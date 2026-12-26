@@ -7,6 +7,7 @@ import { rolldown } from "rolldown";
 /** What a plugin's shipped code does that its manifest has to say. */
 export interface SourceUse {
   readonly modules: ReadonlySet<string>;
+  /** Calls `fetch` or opens a `WebSocket`. */
   readonly fetch: boolean;
   /** Variables read by name, without SyPi's own `SYPI_` ones. */
   readonly variables: ReadonlySet<string>;
@@ -105,8 +106,9 @@ export async function sourceUse(entries: readonly string[]): Promise<SourceUse> 
         (callee.type === "MemberExpression" && member(callee) === "getBuiltinModule");
       if (loads) module(literal((node["arguments"] as unknown[])[0]));
     }
+    if (node.type === "NewExpression" && named(node["callee"], "WebSocket")) fetch = true;
     if (node.type === "MemberExpression" && named(node["object"], "globalThis"))
-      if (member(node) === "fetch") fetch = true;
+      if (member(node) === "fetch" || member(node) === "WebSocket") fetch = true;
     if (!shadowed && node.type === "Identifier" && node["name"] === "fetch") {
       const label =
         (parent?.type === "MemberExpression" &&
@@ -148,7 +150,12 @@ export async function sourceUse(entries: readonly string[]): Promise<SourceUse> 
   return { modules, fetch, variables, wholeEnvironment };
 }
 
-/** One sentence per thing the code does that the manifest does not say. */
+const NETWORK = ["http", "https", "http2", "net", "tls", "dgram"];
+
+/**
+ * One sentence per thing the code does that the manifest does not say. It cannot tell where a file
+ * write goes, so an empty list does not prove `outsideWrites` complete.
+ */
 export function undeclared(
   use: SourceUse,
   declared: Readonly<Partial<Record<string, readonly string[]>>>,
@@ -158,9 +165,10 @@ export function undeclared(
   const uses = (module: string) => use.modules.has(module);
   if (uses("child_process") && !has("programs"))
     missing.push("starts programs (node:child_process) but declares no machineUse.programs");
-  if ((uses("http") || uses("https") || uses("net")) && !has("network", "listen"))
-    missing.push("uses node:http, https or net but declares no machineUse.network or listen");
-  if (use.fetch && !has("network")) missing.push("calls fetch but declares no machineUse.network");
+  if (NETWORK.some(uses) && !has("network", "listen"))
+    missing.push("uses a node network module but declares no machineUse.network or listen");
+  if (use.fetch && !has("network"))
+    missing.push("calls fetch or WebSocket but declares no machineUse.network");
   if (uses("sqlite") && !has("reads", "workspaceWrites", "outsideWrites"))
     missing.push("opens databases (node:sqlite) but declares no machineUse.reads or writes");
   for (const name of use.variables)

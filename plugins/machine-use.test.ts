@@ -51,6 +51,16 @@ describe("the source scan", () => {
     ]);
   });
 
+  it("sees sockets that use neither fetch nor node:http", async () => {
+    const root = join(scratch, "sockets");
+    mkdirSync(root);
+    writeFileSync(join(root, "tls.ts"), `import { connect } from "node:tls";\nconnect(443);\n`);
+    writeFileSync(join(root, "ws.ts"), `new WebSocket("wss://x.test");\n`);
+    writeFileSync(join(root, "global.ts"), `new globalThis.WebSocket("wss://x.test");\n`);
+    for (const file of ["tls.ts", "ws.ts", "global.ts"])
+      expect(undeclared(await sourceUse([join(root, file)]), {})).toHaveLength(1);
+  });
+
   it("ignores text, local names called fetch and SyPi's own variables", async () => {
     const root = join(scratch, "quiet");
     mkdirSync(root);

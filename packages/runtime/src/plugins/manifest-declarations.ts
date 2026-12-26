@@ -1,3 +1,4 @@
+import { showHidden } from "../redaction/hidden-text.ts";
 import {
   type PluginManifestIdentity,
   type PluginManifestContributionDeclaration,
@@ -418,14 +419,17 @@ export function isHostValue(value: unknown): value is PluginHostValue {
   return PLUGIN_HOST_VALUES.some((known) => known === value);
 }
 
-/** Every entry is one printable line, since the review shows it to the person as written. */
+/** Every entry is one printable line with nothing hidden in it: the review shows it as written. */
 export function parseMachineUse(value: unknown): PluginMachineUse {
   const fields = required(object(value), "machineUse");
   const known: readonly string[] = PLUGIN_MACHINE_USE_KEYS;
   const result: Record<string, readonly string[]> = {};
   for (const [key, entries] of Object.entries(fields)) {
     if (!known.includes(key)) reject("invalid-metadata", `machineUse.${key}`);
-    result[key] = required(stringArray(entries, 128), `machineUse.${key}`);
+    const lines = required(stringArray(entries, 128), `machineUse.${key}`);
+    if (lines.some((line) => showHidden(line) !== line))
+      reject("invalid-metadata", `machineUse.${key}`);
+    result[key] = lines;
   }
   return result;
 }
