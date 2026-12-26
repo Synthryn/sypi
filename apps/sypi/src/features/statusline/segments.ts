@@ -14,6 +14,7 @@ import {
   versionsSegment,
 } from "./machine-segments.ts";
 import type { Readings } from "./probes.ts";
+import { machineLabel } from "./host-facts.ts";
 import { clockSegment, focusSegment } from "./time-segments.ts";
 import {
   cacheSegment,
@@ -139,8 +140,11 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
   rate: rateSegment,
   elapsed: elapsedSegment,
   host: ({ host, app, config }) => {
-    const runtimeHost = app.runtime?.host ?? (config.statusline.runtimeHost || undefined);
-    const parts = runtimeHost === undefined ? host : [...host, runtimeHost];
+    const runtimeHost = machineLabel(
+      app.runtime?.host ?? config.statusline.runtimeHost,
+      config.statusline,
+    );
+    const parts = runtimeHost === "" ? host : [...host, runtimeHost];
     return parts.length === 0 ? null : parts.join(config.statusline.hostJoin);
   },
 };

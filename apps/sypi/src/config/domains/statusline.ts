@@ -145,6 +145,14 @@ const statuslineRuntimeHost = text(
   "Name of the machine the runtime runs on when it is not this one; the host segment joins it after this machine's name. Empty names none.",
   "Runtime machine",
 );
+const statuslineMachineName = choiceSetting({
+  id: "statusline.machineName",
+  default: "full",
+  options: ["full", "short", "hidden"] as const,
+  description:
+    "How the host segment shows machine names, which often hold your account name: in full, cut to the first letter, or not at all. ssh, mosh and the multiplexer still show.",
+  ui: { tab: "Appearance", group: "Status line", label: "Machine name" },
+});
 const statuslineRunIdle = text("runIdle", "idle", "Run segment with no active run.", "Run: idle");
 const statuslineRunRunning = text(
   "runRunning",
@@ -177,6 +185,7 @@ export const STATUSLINE_SETTINGS = [
   statuslineHostJoin,
   statuslineLocalHost,
   statuslineRuntimeHost,
+  statuslineMachineName,
   statuslineRunIdle,
   statuslineRunRunning,
   statuslineRunFailed,
@@ -202,6 +211,7 @@ export interface StatuslineConfig extends StatuslineStyleConfig {
   readonly hostJoin: string;
   readonly localHost: string;
   readonly runtimeHost: string;
+  readonly machineName: "full" | "short" | "hidden";
   readonly run: {
     readonly idle: string;
     readonly running: string;
@@ -232,6 +242,7 @@ export function statuslineConfig(get: ReadSetting): StatuslineConfig {
     hostJoin: get(statuslineHostJoin),
     localHost: get(statuslineLocalHost),
     runtimeHost: get(statuslineRuntimeHost),
+    machineName: get(statuslineMachineName),
     run: {
       idle: get(statuslineRunIdle),
       running: get(statuslineRunRunning),

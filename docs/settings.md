@@ -1486,6 +1486,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `statusline.chips` (boolean, default `false`): Draw each segment as a small filled chip instead of text joined by the separator.
 - `statusline.tones` (boolean, default `true`): Colour a segment a package marked info, success, warning or danger with that theme colour.
 - `statusline.workspaceMax` (integer, default `28`; 4 to 200): Longest workspace path, in cells, before its leading folders are dropped.
+- `statusline.machineName` (enum, default `"full"`; one of `"full"`, `"short"`, `"hidden"`): How the host segment shows machine names, which often hold your account name: in full, cut to the first letter, or not at all. ssh, mosh and the multiplexer still show.
 - `statusline.gitBranch` (boolean, default `true`): Name the branch in the git segment; off leaves only the change and sync marks.
 - `statusline.gitDetail` (enum, default `"count"`; one of `"count"`, `"split"`, `"none"`): How the git segment counts changed paths: count (one ±n total), split (+staged ~unstaged ?untracked, as Oh My Pi shows them) or none.
 - `statusline.clockSeconds` (boolean, default `false`): Show seconds in the clock segment.
