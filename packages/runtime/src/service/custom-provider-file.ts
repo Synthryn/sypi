@@ -236,10 +236,15 @@ export class CustomProviderFile {
       keyed,
     );
     const secret: CredentialSecret = { type: "api-key", apiKey };
+    if (entry.key !== undefined && "env" in entry.key) {
+      store.hold(binding, secret, entry.key.env);
+      return;
+    }
     if (
       existing !== undefined &&
       JSON.stringify(existing.binding) === JSON.stringify(binding) &&
-      (!keyed || bearerToken(store.get(existing.id).secret) === apiKey)
+      (!keyed ||
+        (!store.fromEnv(existing.id) && bearerToken(store.get(existing.id).secret) === apiKey))
     )
       return;
     store.save(binding, secret);

@@ -259,6 +259,7 @@ export class RuntimeCommandExecutionOwner {
   readonly #limits: NormalizedLimits;
   readonly #reviewBackends: CommandReviewBackends | undefined;
   readonly #registry: string | undefined;
+  readonly #redact: ((text: string) => string) | undefined;
 
   constructor(input: {
     readonly workspaceRoot: string;
@@ -266,10 +267,13 @@ export class RuntimeCommandExecutionOwner {
     /** Where running commands are listed so a later runtime can reap them if this one is killed. */
     readonly registry?: string;
     readonly policy?: RuntimeCommandPolicy;
+    /** Masks the session's secrets in what a command printed. */
+    readonly redact?: (text: string) => string;
   }) {
     this.#workspaceRoot = realpathSync(input.workspaceRoot);
     this.#originalsDirectory = resolve(input.originalsDirectory);
     this.#registry = input.registry;
+    this.#redact = input.redact;
     const policy = input.policy ?? {};
     if (
       !isPlainRecord(policy) ||
@@ -436,6 +440,7 @@ export class RuntimeCommandExecutionOwner {
         limits: this.#limits,
         reviewBackends: this.#reviewBackends,
         registry: this.#registry,
+        redact: this.#redact,
       },
       input,
     );

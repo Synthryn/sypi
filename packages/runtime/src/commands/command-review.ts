@@ -14,6 +14,7 @@ import {
   reviewAction,
   stateForReview,
 } from "./command-review-input.ts";
+import { redactJoined } from "../redaction/structured.ts";
 
 const REVIEW_TIMEOUT_MS = 10_000;
 export type CommandRisk = "low" | "moderate" | "high" | "critical";
@@ -228,19 +229,22 @@ export function approvalDisplayAction(action: CommandAction): Readonly<Record<st
 export function sanitizeCommandOutput(
   value: string,
   capLongLines = true,
+  redact?: (text: string) => string,
 ): {
   readonly text: string;
   readonly redacted: boolean;
   readonly transformed: boolean;
   readonly truncated: boolean;
 } {
-  const safeInput = value.replaceAll("\0", "\\u0000");
+  // Before escaping and capping, so neither a control character nor a cut leaves part of a secret.
+  const masked = redact ? redactJoined(value, redact) : value;
+  const safeInput = masked.replaceAll("\0", "\\u0000");
   const displayed = boundedText(safeInput, "command output", Number.MAX_SAFE_INTEGER);
   // Control characters are escaped, so a line ends at the escaped line feed.
   const text = capLongLines ? capLines(displayed.value, "\\u000a") : displayed.value;
   return Object.freeze({
     text,
-    redacted: displayed.redacted,
+    redacted: displayed.redacted || masked !== value,
     transformed: text !== value,
     truncated: displayed.truncated,
   });

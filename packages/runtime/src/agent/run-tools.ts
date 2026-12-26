@@ -134,6 +134,7 @@ export class RunTools {
     this.heartbeatMs = options.heartbeatMs ?? DEFAULT_TOOL_HEARTBEAT_MS;
     this.redactor = options.redactor ?? new Redactor();
     this.jobs = new JobManager(options.jobs);
+    this.jobs.redact = (text) => this.redactor.text("transcript", text);
     this.hars = new HarSources((text) => this.redactor.text("transcript", builtinRedact(text)));
     if (!Number.isSafeInteger(this.heartbeatMs) || this.heartbeatMs < 0)
       throw new RangeError("heartbeatMs must be a non-negative integer");
