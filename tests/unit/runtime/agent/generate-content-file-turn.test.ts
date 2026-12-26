@@ -552,6 +552,8 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
                 "contextAfter",
                 "gitignore",
                 "offset",
+                "path",
+                "resumeAfter",
               ],
             },
           },

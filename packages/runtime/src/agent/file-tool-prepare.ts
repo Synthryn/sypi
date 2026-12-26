@@ -596,6 +596,8 @@ export function prepareFileToolBatch(
         contextAfter = null,
         gitignore = null,
         offset = null,
+        path = null,
+        resumeAfter = null,
         ...legacy
       } = value;
       if (
@@ -605,12 +607,18 @@ export function prepareFileToolBatch(
         !flag(gitignore) ||
         !count(contextBefore) ||
         !count(contextAfter) ||
-        !count(offset)
+        !count(offset) ||
+        !(path === null || typeof path === "string") ||
+        !(resumeAfter === null || typeof resumeAfter === "string")
       )
         return { status: "invalid", reason: "malformed-call" };
+      // "./" and a trailing slash are how a model often writes a folder.
+      const folder = path?.replace(/^(?:\.\/)+/u, "").replace(/\/+$/u, "");
       const request = {
         ...legacy,
         callId: call.callId,
+        ...(folder && folder !== "." ? { path: folder } : {}),
+        ...(resumeAfter ? { resumeAfter } : {}),
         ...(regex === true ? { regex: true } : {}),
         ...(caseInsensitive === true ? { caseInsensitive: true } : {}),
         ...(typeof contextBefore === "number" && contextBefore > 0

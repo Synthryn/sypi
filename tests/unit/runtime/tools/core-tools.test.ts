@@ -27,6 +27,7 @@ import { setImageMaxBytes } from "../../../../packages/runtime/src/tools/image-t
 import { setListMaxEntries } from "../../../../packages/runtime/src/tools/directory-tree.ts";
 import { setMaxLineChars } from "../../../../packages/runtime/src/tools/line-cap.ts";
 import { createManagedFileTools } from "../../../../packages/runtime/src/tools/managed-files.ts";
+import { setDeniedPaths } from "../../../../packages/runtime/src/tools/denied-paths.ts";
 import { setSearchDefaults } from "../../../../packages/runtime/src/tools/workspace-search.ts";
 
 const PNG = Buffer.from(
@@ -345,5 +346,75 @@ describe("workspace search", () => {
     expect(await ask("(")).toMatchObject({ status: "rejected" });
     setSearchDefaults({ regex: false });
     expect(await ask("a.c")).toMatchObject({ status: "rejected" });
+  });
+});
+
+const paths = (result: unknown) =>
+  (result as { matches: { path: string }[] }).matches.map((match) => match.path);
+
+describe("workspace search limits", () => {
+  it("counts files only and continues after a file or byte limit", async () => {
+    const { tools, id } = await workspace({
+      "d1/e/a.txt": "needle 001",
+      "d1/e/b.txt": "needle 002",
+      "d2/c.txt": "needle 003",
+    });
+    for (const limit of [{ maxFiles: 2 }, { maxBytes: 25 }]) {
+      const first = await tools.workspaceSearch({ callId: id(), ...search("needle", limit) });
+      expect(paths(first)).toEqual(["d1/e/a.txt", "d1/e/b.txt"]);
+      expect(first).toMatchObject({ truncated: true, resumeAfter: "d1/e/b.txt" });
+      const next = await tools.workspaceSearch({
+        callId: id(),
+        ...search("needle", { ...limit, resumeAfter: "d1/e/b.txt" }),
+      });
+      expect(paths(next)).toEqual(["d2/c.txt"]);
+      expect(next).toMatchObject({ truncated: false });
+    }
+  });
+
+  it("moves past a file larger than the whole byte limit", async () => {
+    const { tools, id } = await workspace({ "a.txt": "x".repeat(100), "b.txt": "needle" });
+    const first = await tools.workspaceSearch({
+      callId: id(),
+      ...search("needle", { maxBytes: 50 }),
+    });
+    expect(first).toMatchObject({
+      resumeAfter: "a.txt",
+      diagnostics: [{ path: "a.txt", reason: "partly-searched:byte-limit" }],
+    });
+  });
+
+  it.each([{}, { caseInsensitive: true }])("leaves a binary file early %o", async (mode) => {
+    const { tools, id } = await workspace({
+      "a.bin": Buffer.alloc(100_000),
+      "b.txt": "needle",
+    });
+    const result = await tools.workspaceSearch({ callId: id(), ...search("needle", mode) });
+    expect(paths(result)).toEqual(["b.txt"]);
+    expect(result).toMatchObject({ truncated: false, bytesRead: 8 * 1024 + 6 });
+  });
+
+  it("keeps denied and linked files out of a folder search and a resumed one", async () => {
+    const { root, tools, id } = await workspace({
+      "open/a.txt": "needle",
+      "open/key.txt": "needle",
+      "open/z.txt": "needle",
+      "secret/s.txt": "needle",
+      "top.txt": "needle",
+    });
+    symlinkSync(join(root, "secret"), join(root, "open/link"));
+    symlinkSync(join(root, "secret"), join(root, "shortcut"));
+    setDeniedPaths(["secret", "open/key.txt"], root);
+    cleanups.push(() => setDeniedPaths([], root));
+    const run = (extra: Record<string, unknown>) =>
+      tools.workspaceSearch({ callId: id(), ...search("needle", extra) });
+    expect(paths(await run({ path: "open" }))).toEqual(["open/a.txt", "open/z.txt"]);
+    expect(paths(await run({ path: "open", resumeAfter: "open/a.txt" }))).toEqual(["open/z.txt"]);
+    for (const path of ["secret", "shortcut", "open/link"]) {
+      expect(paths(await run({ path }))).toEqual([]);
+      expect(paths(await run({ resumeAfter: path }))).not.toContain("secret/s.txt");
+    }
+    for (const outside of [{ path: "../x" }, { path: root }, { resumeAfter: "../x" }])
+      await expect(run(outside)).rejects.toThrow("relative");
   });
 });
