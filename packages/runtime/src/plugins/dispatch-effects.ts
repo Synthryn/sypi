@@ -36,6 +36,8 @@ import type { NestedToolBackend } from "./nested-tools.ts";
 import type { PluginChildBackend } from "./child-service.ts";
 import type { PluginGenerationRegistry } from "./generations.ts";
 import { createDesktopBackend } from "./backends/desktop.ts";
+import { createCommandBackend } from "./backends/command.ts";
+import { commandSafety } from "../sessions/command-policy.ts";
 import { PUBLIC_WEB_DESTINATION, publicWebUrl } from "./backends/public-web.ts";
 import { createOpenBackend, createWriteBackend } from "./backends/workspace-files.ts";
 import { createSessionReadBackend } from "./session-reads.ts";
@@ -87,8 +89,9 @@ export function pluginConsentPreparation(
   effect: PluginHostEffectSpec | ToolConsentEffect,
   context: EffectBackendContext,
   epoch: number,
+  preview?: () => Promise<string | undefined>,
 ) => Promise<{ epoch: number; current(): boolean; revalidate(): Promise<boolean> }> {
-  return async (effect, context, epoch) => {
+  return async (effect, context, epoch, preview) => {
     const { occurrence } = context;
     // A pre-approved unattended run's effects see only its listed grants and are never put to a person.
     const listed = occurrence.runId ? unattendedRunGrants(occurrence.runId) : undefined;
@@ -124,9 +127,13 @@ export function pluginConsentPreparation(
               ? effect.registrationId
               : effect.kind === "workspace.write"
                 ? effect.path
-                : effect.kind === "url.open"
-                  ? openableUrl(effect.url).origin
-                  : effect.kind,
+                : effect.kind === "command.prepare"
+                  ? createHash("sha256")
+                      .update(JSON.stringify([effect.argv, effect.cwd]))
+                      .digest("hex")
+                  : effect.kind === "url.open"
+                    ? openableUrl(effect.url).origin
+                    : effect.kind,
       // Public-web consent covers one exact origin, never the class as a whole.
       destinationId:
         webUrl?.origin ?? (effect.kind === "network.request" ? effect.destinationId : "none"),
@@ -144,10 +151,18 @@ export function pluginConsentPreparation(
       effect.kind !== "tool.invoke" &&
       !consentEffect(effect)
         ? enforced.snapshotClaim(profileId, snapshot)
-        : effect.kind === "tool.invoke" && effect.everyCall
+        : (effect.kind === "tool.invoke" && effect.everyCall) ||
+            (effect.kind === "command.prepare" &&
+              commandSafety({
+                executable: effect.argv[0] ?? "",
+                argv: effect.argv.slice(1),
+                cwd: effect.cwd,
+              }).critical !== undefined)
           ? undefined
           : enforced.match(profileId, snapshot, selector);
     if (!claim) {
+      // Asked for only when a person will see the card; it is never part of what is granted.
+      const said = listed || !preview ? undefined : await preview();
       const approvalId = randomUUID();
       const binding = createHash("sha256")
         .update(
@@ -190,7 +205,8 @@ export function pluginConsentPreparation(
           actionRevision: context.actionRevision,
           operation: webUrl
             ? `Read ${webUrl.href}\nAllowing for the session or always covers every address on ${webUrl.origin}; the whole address is sent to that site.`
-            : (describe?.(effect, context) ?? JSON.stringify(effect)),
+            : (describe?.(effect, context) ??
+              JSON.stringify(said === undefined ? effect : { ...effect, preview: said })),
           selector,
         },
       };
@@ -305,6 +321,7 @@ export async function createPluginEffectLedger(input: {
       "desktop.submit": scrubbed(createDesktopBackend()),
       "workspace.open": perFolder((root) => createOpenBackend(root, input.host?.services ?? {})),
       "url.open": createUrlOpenBackend(input.host?.services ?? {}),
+      "command.prepare": perFolder(createCommandBackend),
       "session.handoff": createSessionHandoffBackend(input.host?.services ?? {}),
       "dialog.ask": createDialogBackend(input.host?.services ?? {}),
       "workspace.write": perFolder(createWriteBackend),

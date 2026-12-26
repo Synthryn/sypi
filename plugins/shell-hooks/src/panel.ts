@@ -4,7 +4,8 @@ import type {
   ContributionDescriptor,
 } from "@synthryn/sypi/sdk/contributions";
 import { plural, type PluginHostScope } from "@synthryn/sypi/sdk/host";
-import { granted, grantOf, type Hook, type Settings } from "./config.ts";
+import { grantOf, type Hook, type Settings } from "./config.ts";
+import type { Grants } from "./grants.ts";
 import type { RunInfo, SessionState } from "./engine.ts";
 import type { Host } from "./host.ts";
 
@@ -62,20 +63,25 @@ const when = (at: number) => {
 };
 
 /** One hook as the panel tells it: what triggers it, whether it may run, how it last ended. */
-function describe(hook: Hook, last: RunInfo | undefined): string {
+function describe(hook: Hook, last: RunInfo | undefined, granted: boolean): string {
   const trigger = `${hook.event}${hook.matcher.length > 0 ? ` ${hook.matcher.join(", ")}` : ""}`;
-  const mark = !hook.enabled ? "○" : granted(hook) ? "●" : "⚠";
+  const mark = !hook.enabled ? "○" : granted ? "●" : "⚠";
   const state = !hook.enabled
     ? "disabled"
-    : granted(hook)
+    : granted
       ? last
         ? `${last.status} · ${last.note} · ${(last.ms / 1000).toFixed(1)} s · ${when(last.at)} · ${plural(last.runs, "run")}`
         : "not run yet"
-      : `not granted: add "grant": "${grantOf(hook)}" to allow exactly this command`;
+      : `not granted: to allow exactly this command, type /hooks grant ${hook.id} ${grantOf(hook)}`;
   return `${mark} ${hook.id} · ${trigger}\n${hook.command.join(" ")}\n${state}`;
 }
 
-function nodes(config: Settings | undefined, state: SessionState, status: string) {
+function nodes(
+  config: Settings | undefined,
+  state: SessionState,
+  status: string,
+  granted: (hook: Hook) => boolean,
+) {
   const children: (TextNode | GroupNode)[] = [text("status", status)];
   if (config?.hooks.length === 0)
     children.push(
@@ -90,7 +96,7 @@ function nodes(config: Settings | undefined, state: SessionState, status: string
       nodeId: "hooks",
       label: "Hooks",
       children: config.hooks.map((hook, index) =>
-        text(`hook-${index}`, describe(hook, state.last[hook.id])),
+        text(`hook-${index}`, describe(hook, state.last[hook.id], granted(hook))),
       ),
     });
   return children;
@@ -104,6 +110,7 @@ export class Panel {
     private readonly host: Host,
     private readonly view: { registrationId: string; revision: string },
     private readonly segment: { registrationId: string; revision: string },
+    private readonly grants: Pick<Grants, "has">,
   ) {}
 
   /** Publishes the status line segment; empty text clears it. */
@@ -181,7 +188,7 @@ export class Panel {
         },
         requiredInteractions: ["group", "text"],
         fallback: { kind: "text", text: status },
-        root: root(nodes(config, state, status)),
+        root: root(nodes(config, state, status, (hook) => this.grants.has(grantOf(hook)))),
       },
     };
     const result = (await this.host.effect(occurrenceId, {

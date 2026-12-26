@@ -18,6 +18,7 @@ import type { PluginRuntimeContext } from "./runtime-context.ts";
 import { createPluginEffectLedger, pluginConsentPreparation } from "./dispatch-effects.ts";
 import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { describeWrite } from "./backends/workspace-files.ts";
+import { describeCommand } from "./backends/command.ts";
 
 export const effectCapabilities: readonly EffectCapability[] = [
   "state.read",
@@ -28,6 +29,7 @@ export const effectCapabilities: readonly EffectCapability[] = [
   "job.register",
   "workspace.open",
   "url.open",
+  "command.prepare",
   "session.handoff",
   "dialog.ask",
   "workspace.write",
@@ -187,11 +189,13 @@ export function effectLedger(ctx: PluginRuntimeContext) {
                         (hosts.get(occurrence.instance.instanceId)?.folder ?? launch).root,
                         shown,
                       )
-                    : shown.kind === "url.open"
-                      ? `Open ${shown.url} in your browser`
-                      : shown.kind === "session.handoff"
-                        ? `Start a new session from this note: ${shown.note}`
-                        : undefined,
+                    : shown.kind === "command.prepare"
+                      ? describeCommand(shown.argv, shown.cwd)
+                      : shown.kind === "url.open"
+                        ? `Open ${shown.url} in your browser`
+                        : shown.kind === "session.handoff"
+                          ? `Start a new session from this note: ${shown.note}`
+                          : undefined,
               )(...args);
             },
           }

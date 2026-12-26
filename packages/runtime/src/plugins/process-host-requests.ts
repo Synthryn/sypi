@@ -24,11 +24,13 @@ export function reviewedHandlers(
     const discovered =
       descriptor.kind === "provider"
         ? [descriptor.prepare, descriptor.complete]
-        : "handler" in descriptor
-          ? [descriptor.handler]
-          : "actionHandler" in descriptor && descriptor.actionHandler
-            ? [descriptor.actionHandler]
-            : [];
+        : descriptor.kind === "tool" && descriptor.preview
+          ? [descriptor.handler, descriptor.preview]
+          : "handler" in descriptor
+            ? [descriptor.handler]
+            : "actionHandler" in descriptor && descriptor.actionHandler
+              ? [descriptor.actionHandler]
+              : [];
     for (const handler of discovered) {
       const previous = handlers.get(handler.id);
       if (

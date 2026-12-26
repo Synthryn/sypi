@@ -399,6 +399,11 @@
         "inputContract": "json-v1",
         "outputContract": "json-v1"
       },
+      "preview": {
+        "id": "http.run.preview",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
       "inputSchemaRevision": "json-v1",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {

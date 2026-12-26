@@ -79,9 +79,19 @@ function operationLines(operation: string): string[] {
         ["oldText", "newText", "expectedDigest", "createsFolders"].includes(key)
       ),
   );
-  return [...Object.entries(args), ...fields].map(([key, value]) =>
-    showForApproval(`${key}: ${show(value)}`, "\n\t"),
-  );
+  const { preview } = effect;
+  return [
+    ...[...Object.entries(args), ...fields.filter(([key]) => key !== "preview")].map(
+      ([key, value]) => showForApproval(`${key}: ${show(value)}`, "\n\t"),
+    ),
+    // Indented, so no line of what the package says reads as a fact of the request.
+    ...(typeof preview === "string" && effect["kind"] === "tool.invoke"
+      ? [
+          "preview (what the package says will happen):",
+          `  ${showForApproval(preview, "\n\t").replaceAll("\n", "\n  ")}`,
+        ]
+      : []),
+  ];
 }
 
 /** Arguments that say which text a change is about, not what it changes. */

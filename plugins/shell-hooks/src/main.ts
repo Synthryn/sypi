@@ -1,3 +1,5 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import {
   Pending,
@@ -14,6 +16,7 @@ import { transformInput, controllerInput } from "@synthryn/sypi/sdk/hooks";
 import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import { HOOKS, SETTLE, declarations } from "./declarations.ts";
 import { Engine } from "./engine.ts";
+import { Grants } from "./grants.ts";
 import { Host } from "./host.ts";
 import { Panel } from "./panel.ts";
 
@@ -199,13 +202,23 @@ const initialized = (async () => {
     return found;
   };
   const host = new Host(instance, tracker.request);
-  const panel = new Panel(host, registration("hooks-view"), registration("hooks-status-view"));
+  const data = process.env["SYPI_PLUGIN_DATA_DIR"];
+  if (!data) throw new Error("Missing plugin data folder");
+  mkdirSync(data, { recursive: true });
+  const grants = new Grants(join(data, "grants.json"));
+  const panel = new Panel(
+    host,
+    registration("hooks-view"),
+    registration("hooks-status-view"),
+    grants,
+  );
   engine = new Engine({
     settings: (occurrenceId, scope) => host.settings(occurrenceId, scope),
     publish: (occurrenceId, scope, config, state, status) =>
       panel.show(occurrenceId, scope, config, state, status),
     segment: (occurrenceId, scope, text) => panel.showSegment(occurrenceId, scope, text),
     workspace: process.env["SYPI_PLUGIN_WORKSPACE"],
+    grants,
   });
   for (const [index, declaration] of declarations.entries()) {
     const observed = described.results[index];

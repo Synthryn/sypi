@@ -13,7 +13,7 @@ import { MAX_ROWS, type Card } from "./card.ts";
 import type { Configuration } from "./config.ts";
 import { Host, type Request } from "./host.ts";
 import { resolve } from "./kubectl.ts";
-import { apply, deletePod, diff, diffOf, rollout, scale } from "./mutate.ts";
+import { diffOf, apply, deletePod, diff, rollout, scale } from "./mutate.ts";
 import { ALL_NAMESPACES, panelChildren, type View } from "./panel.ts";
 import { Publisher, type Registration } from "./publish.ts";
 import { KINDS, type Kind } from "./tables.ts";
@@ -173,6 +173,14 @@ export class Consumer {
     const run = TOOLS[tool];
     if (!run) throw new Error("Unknown handler");
     const config = await this.host.settings(occurrenceId, scope);
+    if (tool === "k8s.apply.preview") {
+      const { digest, ...asked } = input as Record<string, PluginHostJson>;
+      // A fresh set: showing this on a card is not the k8s.diff an apply requires.
+      const call = { ...this.call(config, signal), diffed: new Set<string>() };
+      const { card } = await diffOf(call, asked);
+      const same = card.meta.some((fact) => fact.key === "digest" && fact.value === digest);
+      return `${same ? "" : "The manifest or target differs from the digest named; the apply will refuse.\n"}${card.summary}\n${card.text.slice(0, 3000)}`;
+    }
     const confirm = async (title: string, message: string) => {
       try {
         const value = await this.host.effect(
