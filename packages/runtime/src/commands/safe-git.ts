@@ -87,7 +87,9 @@ const RESTORED: Readonly<Record<string, string>> = {
   "sequence.editor": "false",
 };
 /** Lists: emptied, then filled again with the user's own entries. */
-const LISTS = /^(?:core\.gitproxy|credential\.(?:.*\.)?helper)$/su;
+const LISTS = /^credential\.(?:.*\.)?helper$/su;
+/** git keeps the first of these it reads: a later setting cannot take the repository's back. */
+const FIRST_WINS = /^(?:core\.gitproxy|remote\..+\.(?:uploadpack|receivepack))$/su;
 const DRIVER = /^(filter|diff|merge|hook)\.(.+)\.([a-z]+)$/su;
 
 /** Git is not started at all where its programs cannot be switched off. */
@@ -142,15 +144,15 @@ function overrides(all: readonly Entry[], raw: boolean, write: boolean) {
       found.entries.push(entry);
       drivers.set(id, found);
     } else if (entry.repository) {
-      const remote = /^remote\.(.+)\.(url|pushurl|uploadpack|receivepack)$/su.exec(entry.key);
-      if (remote) {
-        const [, name, kind] = remote;
-        if (kind === "uploadpack") set.push([entry.key, "git-upload-pack"]);
-        else if (kind === "receivepack") set.push([entry.key, "git-receive-pack"]);
-        // Pushing to a folder runs that folder's hooks: the receiving side has them off too.
-        else if (/^(?:file:\/\/|[/.~]|[A-Za-z]:[\\/])|^[^:]*$/u.test(entry.value))
-          set.push([`remote.${name}.receivepack`, "git -c core.hooksPath=/dev/null receive-pack"]);
-      } else if (entry.key in RESTORED || LISTS.test(entry.key)) restore.add(entry.key);
+      if (FIRST_WINS.test(entry.key)) refuse(`the repository sets ${entry.key}`);
+      const remote = /^remote\.(.+)\.(?:url|pushurl)$/su.exec(entry.key);
+      // Pushing to a folder runs that folder's hooks: the receiving side has them off too.
+      if (remote && /^(?:file:\/\/|[/.~]|[A-Za-z]:[\\/])|^[^:]*$/u.test(entry.value))
+        set.push([
+          `remote.${remote[1]}.receivepack`,
+          "git -c core.hooksPath=/dev/null receive-pack",
+        ]);
+      else if (entry.key in RESTORED || LISTS.test(entry.key)) restore.add(entry.key);
     }
   }
   for (const key of restore) {
@@ -300,7 +302,10 @@ function* discover(
         if (!existsSync(resolvePath(cwd, ...inner.filter((_, i) => i % 2 === 1), ".git"))) continue;
         const config = entries(yield [listing(inner), CONFIG_LIMITS]);
         found.push(
-          ...config.filter((entry) => entry.repository && entry.key.startsWith("filter.")),
+          ...config.filter(
+            (entry) =>
+              entry.repository && (entry.key.startsWith("filter.") || FIRST_WINS.test(entry.key)),
+          ),
         );
         pending.push({ links: inner, at: inner });
       }

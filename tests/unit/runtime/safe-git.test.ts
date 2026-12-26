@@ -277,3 +277,87 @@ it("shows a nested repository's commits without running its programs", async () 
     expect((await lab.run(dir, args)).code, args.join(" ")).toBe(0);
   expect(lab.ran()).toBe("");
 });
+
+/** A repository whose `origin` is a bare clone of itself in a folder beside it. */
+function withRemote(lab: ReturnType<typeof setup>) {
+  const dir = lab.repository("repo");
+  const origin = join(lab.base, "origin.git");
+  lab.plain(lab.base, "clone", "-q", "--bare", dir, origin);
+  lab.plain(dir, "remote", "add", "origin", origin);
+  return { dir, origin };
+}
+
+it.each([
+  ["uploadpack", ["fetch", "origin"]],
+  ["uploadpack", ["fetch", "--all"]],
+  ["uploadpack", ["ls-remote", "origin"]],
+  ["receivepack", ["push", "origin", "main:other"]],
+])("never runs a repository's remote %s on %j", async (setting, args) => {
+  const lab = setup();
+  const { dir } = withRemote(lab);
+  lab.plain(dir, "config", `remote.origin.${setting}`, `${lab.mark} ${setting}`);
+  const refused = await lab.attempt(dir, args);
+  expect(lab.ran()).toBe("");
+  expect(refused).toContain(`remote.origin.${setting}`);
+});
+
+it("never runs a repository's git proxy, and keeps the user's", async () => {
+  const lab = setup();
+  const dir = lab.repository("repo");
+  lab.plain(dir, "remote", "add", "origin", "git://host.invalid/repo");
+  lab.plain(dir, "config", "core.gitproxy", lab.mark);
+  const refused = await lab.attempt(dir, ["fetch", "origin"]);
+  expect(lab.ran()).toBe("");
+  expect(refused).toContain("core.gitproxy");
+  lab.plain(dir, "config", "--unset", "core.gitproxy");
+  appendFileSync(lab.global, `[core]\n\tgitProxy = ${lab.mark}\n`);
+  expect(await lab.attempt(dir, ["fetch", "origin"])).toBe("");
+  expect(lab.ran()).toContain("host.invalid");
+});
+
+it("answers no read through a partial clone's own uploadpack, even on an old git", async () => {
+  const lab = setup();
+  const { origin } = withRemote(lab);
+  lab.plain(origin, "config", "uploadpack.allowFilter", "true");
+  const dir = join(lab.base, "partial");
+  lab.plain(
+    lab.base,
+    "clone",
+    "-q",
+    "--filter=blob:none",
+    "--no-checkout",
+    `file://${origin}`,
+    dir,
+  );
+  lab.plain(dir, "config", "remote.origin.uploadpack", `${lab.mark} lazy`);
+  const refused = await lab.attempt(dir, ["show", "HEAD"], true);
+  expect(lab.ran()).toBe("");
+  expect(refused).toContain("remote.origin.uploadpack");
+});
+
+it.each(["gitdir:**/worktrees/**", "onbranch:side"])(
+  "adds no worktree where includeIf.%s could bring in a filter",
+  async (condition) => {
+    const lab = setup();
+    const dir = lab.repository("repo");
+    writeFileSync(join(dir, ".git", "later"), `[filter "x"]\n\tsmudge = ${lab.mark} later\n`);
+    lab.plain(dir, "config", `includeIf.${condition}.path`, "later");
+    const refused = await lab.attempt(dir, ["worktree", "add", "-b", "side", "../tree"]);
+    expect(lab.ran()).toBe("");
+    expect(refused).toContain("includeif.");
+    expect(await lab.attempt(dir, ["status"])).toBe("");
+  },
+);
+
+it("removes a worktree without running the filters only that worktree names", async () => {
+  const lab = setup();
+  const dir = lab.repository("repo");
+  const tree = join(lab.base, "tree");
+  lab.plain(dir, "worktree", "add", "-qb", "side", tree);
+  lab.plain(dir, "config", "extensions.worktreeConfig", "true");
+  lab.plain(tree, "config", "--worktree", "filter.x.clean", `${lab.mark} there`);
+  const later = new Date(Date.now() + 5000);
+  utimesSync(join(tree, "a.txt"), later, later);
+  await lab.attempt(dir, ["worktree", "remove", "../tree"]);
+  expect(lab.ran()).toBe("");
+});
