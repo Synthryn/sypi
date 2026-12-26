@@ -3,6 +3,8 @@ import { memo, useCallback, useMemo, useRef, useState, type ReactElement } from 
 import { Chart, useRenderContext } from "@synthryn/sytui";
 import { Button } from "../../ui/button.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useGraphics } from "../../shell/graphics.tsx";
+import { linksOpen, useTerminalEnvironment } from "../environment/host.ts";
 import { codeBlockProps, markdownClasses, markdownGap, showLinkUrls } from "./chat-look.ts";
 import { contextMenus } from "../context-menu/controller.ts";
 import { runItem } from "../context-menu/run.ts";
@@ -169,6 +171,8 @@ const Prose = memo(function Prose({
   const look = linkClasses(config.addresses.linkStyle);
   const classes = look === undefined ? base : { ...base, ...look };
   const { columns } = useRenderContext().viewport;
+  const terminal = useTerminalEnvironment();
+  const clickable = linksOpen(config.environment.hyperlinks, terminal, useGraphics());
   // A table is charted once its text is whole: a streaming table would redraw a chart per row.
   const pieces: readonly TablePiece[] =
     config.diagrams.tableCharts && !streaming
@@ -201,7 +205,7 @@ const Prose = memo(function Prose({
             source={showLinkUrls(
               links ? linkAddresses(chipped, kinds) : chipped,
               config.chat,
-              config.environment.hyperlinks,
+              clickable,
             )}
             streaming={streaming}
             {...(links ? { onOpenLink: open, appLinkSchemes: ADDRESS_SCHEMES } : {})}
