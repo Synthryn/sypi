@@ -65,6 +65,8 @@ export function openToolTimingStore(options: {
         writePrivateJsonAtomic(
           pathFor(scope, call.callId, "-refused"),
           {
+            // Names the owner, so erasing the session finds this file.
+            scope: { identity: scope.identity },
             ...call,
             what: call.what.slice(0, REFUSAL_TEXT),
             message: call.message.slice(0, REFUSAL_TEXT),
