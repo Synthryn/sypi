@@ -4,12 +4,12 @@ import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { handshake } from "../extension/handshake.js";
 import { BrowserConsumer, configuration } from "../src/consumer.ts";
 import {
   FrameReader,
   PROTOCOL,
   Relay,
-  checkToken,
   encodeFrame,
   filePin,
   memoryPin,
@@ -62,22 +62,62 @@ function connect(port: number, protocols: string[], headers: Headers = {}) {
 }
 const EXT = `chrome-extension://${"a".repeat(32)}`;
 
-/** An extension that answers every request with `{}` and remembers them. */
-function fakeExtension(socket: Socket) {
-  const seen: Record<string, unknown>[] = [];
+/** A connected peer: the messages the relay sent it, and a way to send one. */
+function peer(socket: Socket) {
   const reader = new FrameReader(false);
+  const seen: Record<string, unknown>[] = [];
+  let wake: (() => void) | undefined;
+  let closed = false;
   socket.on("data", (chunk: Buffer) => {
-    for (const frame of reader.push(chunk)) {
-      if (frame.opcode !== 1) continue;
-      const message = JSON.parse(frame.payload.toString()) as Record<string, unknown>;
-      seen.push(message);
-      socket.write(encodeFrame(JSON.stringify({ id: message["id"], result: {} }), 1, true));
-    }
+    for (const frame of reader.push(chunk))
+      if (frame.opcode === 1) seen.push(JSON.parse(frame.payload.toString()));
+    wake?.();
   });
-  return seen;
+  socket.on("error", () => undefined);
+  socket.on("close", () => {
+    closed = true;
+    wake?.();
+  });
+  return {
+    seen,
+    send: (message: unknown) => socket.write(encodeFrame(JSON.stringify(message), 1, true)),
+    /** The next message, or `undefined` once the relay has closed the socket. */
+    async next(at = seen.length): Promise<Record<string, unknown> | undefined> {
+      while (seen.length <= at) {
+        if (closed) break;
+        await new Promise<void>((resolve) => (wake = resolve));
+      }
+      return seen[at];
+    },
+  };
 }
 
-it("pairs once, keeps only the hash, and verifies a token against it", () => {
+/** The extension itself: upgrades, proves it holds `token`, then answers every request with `{}`. */
+async function extension(relay: Relay, port: number, token: string, headers = { Origin: EXT }) {
+  const { status, socket } = await connect(port, [PROTOCOL], headers);
+  if (!socket) return { status, seen: [] as Record<string, unknown>[] };
+  const link = peer(socket);
+  const shake = await handshake(token);
+  const proved = new Promise<void>((resolve) => {
+    const off = relay.onEvent((event) => {
+      if (event["event"] !== "connected") return;
+      off();
+      resolve();
+    });
+  });
+  link.send(shake.hello);
+  const proof = await shake.answer(await link.next(0));
+  if (!proof) return { status, seen: link.seen, refused: true };
+  link.send(proof);
+  await proved;
+  socket.on("data", () => {
+    const asked = link.seen.at(-1);
+    if (asked?.["op"]) link.send({ id: asked["id"], result: {} });
+  });
+  return { status, seen: link.seen };
+}
+
+it("pairs once and keeps only the token's hash, private to the user", () => {
   const dir = mkdtempSync(join(tmpdir(), "sypi-relay-"));
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
   expect(pairedHash(dir)).toBeUndefined();
@@ -85,37 +125,70 @@ it("pairs once, keeps only the hash, and verifies a token against it", () => {
   const hash = pairedHash(dir) as string;
   expect(hash).toBe(hashToken(token));
   expect(hash).not.toContain(token);
-  expect(checkToken(token, hash)).toBe(true);
-  expect(checkToken(token.slice(0, -1) + (token.endsWith("0") ? "1" : "0"), hash)).toBe(false);
-  expect(checkToken("", hash)).toBe(false);
   expect(statSync(join(dir, "relay-pairing.json")).mode & 0o077).toBe(0);
-  // A new pairing replaces the old token.
-  const next = pair(dir);
-  expect(checkToken(token, pairedHash(dir) as string)).toBe(false);
-  expect(checkToken(next, pairedHash(dir) as string)).toBe(true);
+  // A new pairing replaces the old hash.
+  expect(hashToken(pair(dir))).toBe(pairedHash(dir));
+  expect(pairedHash(dir)).not.toBe(hash);
 });
 
-it("refuses a missing or wrong token and accepts the paired one", async () => {
+it("gives a client without the proof no operation and hears nothing from it", async () => {
   const { relay, token, port } = await started();
-  expect((await connect(port, [PROTOCOL], { Origin: EXT })).status).toBe(401);
-  expect((await connect(port, [PROTOCOL, "0".repeat(64)], { Origin: EXT })).status).toBe(401);
-  expect((await connect(port, [token], { Origin: EXT })).status).toBe(401);
-  expect(relay.connected).toBe(false);
-  const ok = await connect(port, [PROTOCOL, token], { Origin: EXT });
-  expect(ok.status).toBe(101);
-  expect(relay.connected).toBe(true);
+  const events: unknown[] = [];
+  relay.onEvent((event) => events.push(event));
+  const attempts = [
+    { id: 1, result: {} },
+    { event: "cdp", tabId: 1, method: "x" },
+    { proof: "0".repeat(64) },
+  ];
+  for (const message of attempts) {
+    const link = peer((await connect(port, [PROTOCOL], { Origin: EXT })).socket as Socket);
+    link.send(message);
+    await expect(relay.request("tabs")).rejects.toThrow(/not connected/);
+    expect(await link.next(0)).toBeUndefined();
+  }
+  // A guessed proof after a proper hello is refused too.
+  const link = peer((await connect(port, [PROTOCOL], { Origin: EXT })).socket as Socket);
+  link.send({ a: "1".repeat(64) });
+  expect(await link.next(0)).toMatchObject({ b: expect.any(String) });
+  link.send({ proof: "0".repeat(64) });
+  expect(await link.next(1)).toBeUndefined();
+  expect(events).toEqual([]);
+  // Control: the paired token is obeyed.
+  await extension(relay, port, token);
+  expect(await relay.request("tabs")).toEqual({});
 });
 
-it("refuses an unpaired relay even with a well-formed token", async () => {
+it("is refused by the extension when it does not hold the pairing, and never sees the token", async () => {
+  const { relay, port } = await started();
+  const other = "f".repeat(64);
+  const { refused } = await extension(relay, port, other);
+  expect(refused).toBe(true);
+  expect(relay.connected).toBe(false);
+});
+
+it("does not let an unproved socket replace the extension or pin an id", async () => {
+  const { relay, token, port } = await started();
+  const squatter = `chrome-extension://${"b".repeat(32)}`;
+  expect((await connect(port, [PROTOCOL], { Origin: squatter })).status).toBe(101);
+  const first = await extension(relay, port, token);
+  expect((await connect(port, [PROTOCOL], { Origin: EXT })).status).toBe(101);
+  expect(await relay.request("tabs")).toEqual({});
+  expect(first.seen.at(-1)).toMatchObject({ op: "tabs" });
+});
+
+it("refuses an unpaired relay and the old protocol that carried the token", async () => {
   const relay = new Relay(() => undefined, memoryPin());
   cleanup.push(() => relay.close());
   const port = await relay.listen(0);
-  expect((await connect(port, [PROTOCOL, "a".repeat(64)], { Origin: EXT })).status).toBe(401);
+  expect((await connect(port, [PROTOCOL], { Origin: EXT })).status).toBe(401);
+  const paired = await started();
+  const old = ["sypi-relay.v1", paired.token];
+  expect((await connect(paired.port, old, { Origin: EXT })).status).toBe(401);
 });
 
 it("refuses a non-loopback Host or a web page Origin and accepts loopback and an extension", async () => {
-  const { token, port } = await started();
-  const proto = [PROTOCOL, token];
+  const { port } = await started();
+  const proto = [PROTOCOL];
   expect((await connect(port, proto, { Host: `evil.example:${port}` })).status).toBe(403);
   expect((await connect(port, proto, { Host: "127.0.0.1:1" })).status).toBe(403);
   expect((await connect(port, proto, { Origin: "https://evil.example" })).status).toBe(403);
@@ -123,30 +196,29 @@ it("refuses a non-loopback Host or a web page Origin and accepts loopback and an
   expect((await connect(port, proto, { Host: `localhost:${port}`, Origin: EXT })).status).toBe(101);
 });
 
-it("pins the first extension id after pairing, refuses others and a missing Origin, and re-pairing resets", async () => {
-  const { dir, token, port } = await started();
-  const other = `chrome-extension://${"b".repeat(32)}`;
-  expect((await connect(port, [PROTOCOL, token])).status).toBe(403);
-  expect((await connect(port, [PROTOCOL, token], { Origin: EXT })).status).toBe(101);
-  expect((await connect(port, [PROTOCOL, token], { Origin: other })).status).toBe(403);
+it("pins the first proved extension id after pairing, refuses others, and re-pairing resets", async () => {
+  const { dir, relay, token, port } = await started();
+  const other = { Origin: `chrome-extension://${"b".repeat(32)}` };
+  expect((await connect(port, [PROTOCOL])).status).toBe(403);
+  expect((await extension(relay, port, token)).status).toBe(101);
+  expect((await extension(relay, port, token, other)).status).toBe(403);
   // Control: the paired id still connects.
-  expect((await connect(port, [PROTOCOL, token], { Origin: EXT })).status).toBe(101);
-  // A new pairing forgets the id, so the next extension to present the new token is pinned.
+  expect((await extension(relay, port, token)).status).toBe(101);
+  // A new pairing forgets the id, so the next extension to prove the new token is pinned.
   const next = pair(dir);
-  expect((await connect(port, [PROTOCOL, next], { Origin: other })).status).toBe(101);
-  expect((await connect(port, [PROTOCOL, next], { Origin: EXT })).status).toBe(403);
+  expect((await extension(relay, port, next, other)).status).toBe(101);
+  expect((await extension(relay, port, next)).status).toBe(403);
 });
 
 it("round-trips requests with a fake extension and a newer connection replaces the older", async () => {
   const { relay, token, port } = await started();
-  const first = await connect(port, [PROTOCOL, token], { Origin: EXT });
-  const seen = fakeExtension(first.socket as Socket);
+  const first = await extension(relay, port, token);
   expect(await relay.request("tabs")).toEqual({});
-  expect(seen[0]).toMatchObject({ op: "tabs" });
-  const second = await connect(port, [PROTOCOL, token], { Origin: EXT });
-  fakeExtension(second.socket as Socket);
+  expect(first.seen.at(-1)).toMatchObject({ op: "tabs" });
+  const count = first.seen.length;
+  await extension(relay, port, token);
   expect(await relay.request("tabs")).toEqual({});
-  expect(seen.length).toBe(1);
+  expect(first.seen.length).toBe(count);
 });
 
 it("reads masked, fragmented, split and large frames, and refuses unmasked or oversized input", () => {
@@ -171,7 +243,7 @@ it("reads masked, fragmented, split and large frames, and refuses unmasked or ov
 
 it("grants a Chrome tab only for an allowlisted origin; others are refused without a prompt", async () => {
   const { relay, token, port } = await started();
-  fakeExtension((await connect(port, [PROTOCOL, token], { Origin: EXT })).socket as Socket);
+  await extension(relay, port, token);
   const link = new RelayLink(relay);
   const consumer = (allowed: string[]) =>
     new BrowserConsumer(

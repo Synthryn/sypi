@@ -54,6 +54,8 @@ still ends. **Between runs: confirm** pauses instead of waiting.
 | Longest wait (minutes)          | 60       | 1 to 1440                                                                                                                                                     |
 | Between runs                    | continue | `continue`: the next run is told how the last answer ended; `repeat`: the same prompt, nothing added; `confirm`: pause after every run until `/loop continue` |
 
+Settings **Token budget** (default 2,000,000; 0: none) and **Cost budget in US dollars** (blank: none) stop a loop once its own model turns have used that much; the result line says what it used. Models without a price count tokens only.
+
 ## Ratchet (agent tool, off by default)
 
 A `ratchet` tool for measured improvement: the agent edits in its own turns, and the tool decides whether each edit

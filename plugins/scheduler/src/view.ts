@@ -1,7 +1,7 @@
 import { button, text, type Node } from "./nodes.ts";
 import { inText, whenText } from "./rules.ts";
-import type { Job } from "./store.ts";
-import { clip, oneLine, plural } from "@synthryn/sypi/sdk/host";
+import { expiry, type Job } from "./store.ts";
+import { clip, oneLine, plural, spendText } from "@synthryn/sypi/sdk/host";
 
 export const COMMAND = "schedule";
 export const IDLE =
@@ -39,6 +39,12 @@ function jobNode(job: Job, now: number): Node {
       `${job.kind === "run" ? "Run" : "Remind"}: ${clip(oneLine(job.text), 300)}`,
     ),
     text(`next:${job.id}`, next),
+    ...(job.kind === "remind" || job.spend === undefined
+      ? []
+      : [text(`spent:${job.id}`, `Used ${spendText(job.spend)}`)]),
+    ...(job.next === null || expiry(job) === undefined
+      ? []
+      : [text(`expires:${job.id}`, `Expires ${whenText(expiry(job) as number, now)}`)]),
     ...(last === "" ? [] : [text(`last:${job.id}`, last)]),
     ...(job.next === null
       ? []

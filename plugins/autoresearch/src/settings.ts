@@ -1,3 +1,5 @@
+import { budgetOf, type Budget } from "@synthryn/sypi/sdk/host";
+
 export interface Settings {
   readonly benchmark: string;
   readonly metric: string;
@@ -6,6 +8,8 @@ export interface Settings {
   readonly maxMinutes: number;
   /** Seconds one benchmark run may take. */
   readonly runTimeout: number;
+  /** Limits on the experiment's own model turns. */
+  readonly budget: Budget;
 }
 
 const whole = (value: unknown, min: number, max: number, fallback: number) =>
@@ -24,5 +28,6 @@ export function settingsOf(value: unknown): Settings {
     maxIterations: whole(c["maxIterations"], 1, 100, 10),
     maxMinutes: whole(c["maxMinutes"], 1, 720, 30),
     runTimeout: whole(c["runTimeout"], 1, 3600, 300),
+    budget: budgetOf(c),
   };
 }

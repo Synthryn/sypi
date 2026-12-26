@@ -1,3 +1,4 @@
+import { addSpend, NO_SPEND, overBudget, spendText } from "@synthryn/sypi/sdk/host";
 import { argvOf, type Bench } from "./bench.ts";
 import type { Worktrees } from "./git.ts";
 import { extractorOf, improves } from "./metric.ts";
@@ -12,13 +13,13 @@ export interface Context {
   readonly best: { readonly commit: string; readonly metric: number };
   readonly history: readonly Result[];
 }
-/** One agent step: edit the files under `cwd` (the experiment's worktree) toward the goal. */
+/** One agent step: edit the files under `cwd` (the experiment's worktree) toward the goal. It answers what the model turn used. */
 export type Agent = (
   context: Context,
   cwd: string,
   ms: number,
   signal: AbortSignal,
-) => Promise<void>;
+) => Promise<unknown>;
 
 export interface Deps {
   readonly git: Worktrees;
@@ -41,6 +42,7 @@ export function report(meta: Meta, results: readonly Result[]): string {
   return (
     `Experiment ${meta.name} ${meta.ended ? `ended: ${meta.ended}` : "is running"}. ` +
     `${results.length > 0 ? results.length - 1 : 0} iterations, ${kept} kept; ${best} (${meta.direction === "min" ? "lower" : "higher"} is better). ` +
+    (meta.spend ? `Used ${spendText(meta.spend)}. ` : "") +
     `Branch ${meta.branch}, worktree ${meta.worktree}. Merge it yourself, for example: git merge ${meta.branch}`
   );
 }
@@ -136,14 +138,20 @@ export async function runExperiment(
       return finish(`reached the limit of ${settings.maxIterations} iterations`);
     const left = settings.maxMinutes * 60_000 - (clock() - began);
     if (left <= 0) return finish(`reached the ${settings.maxMinutes} minute limit`);
+    const over = overBudget(meta.spend ?? NO_SPEND, settings.budget);
+    if (over !== undefined) return finish(over);
     try {
-      await agent(
+      const used = await agent(
         { goal, direction: settings.direction, iteration: i, best, history: results },
         worktree,
         Math.min(AGENT_MS, left),
         signal,
       );
+      meta = { ...meta, spend: addSpend(meta.spend ?? NO_SPEND, used) };
+      store.setMeta(meta);
     } catch (error) {
+      meta = { ...meta, spend: addSpend(meta.spend ?? NO_SPEND, error) };
+      store.setMeta(meta);
       await git.discard(worktree);
       if (signal.aborted) return finish("stopped");
       return finish(

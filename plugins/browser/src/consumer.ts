@@ -537,7 +537,7 @@ export class BrowserConsumer {
     const file = join(directory, `${name ?? `${host}-${Date.now()}`}.har`);
     const body = JSON.stringify(archive, null, 2);
     // "wx": an existing archive is never overwritten.
-    writeFileSync(file, body, { flag: "wx" });
+    writeFileSync(file, body, { flag: "wx", mode: 0o600 });
     return {
       sourceUrl: page?.url ?? "",
       path: relative(this.workspace, file),

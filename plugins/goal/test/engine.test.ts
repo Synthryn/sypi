@@ -25,6 +25,10 @@ class Memory implements Io {
     this.notices.push([severity, text]);
   }
   guidedSetting = false;
+  budgetSetting: number | null = 2_000_000;
+  async defaultBudget() {
+    return this.budgetSetting;
+  }
   async guided() {
     return this.guidedSetting;
   }
@@ -149,6 +153,20 @@ describe("goal engine", () => {
     });
     expect(io.saved).toMatchObject({ guided: false });
     expect(await engine.settle("o", settle(0))).toMatchObject({ decision: "continue" });
+  });
+
+  it("a goal started without --budget gets the default budget and stops at it", async () => {
+    const { io, engine } = setup();
+    await engine.command("o", scope, "Tidy the API");
+    expect(io.saved).toMatchObject({ budget: 2_000_000 });
+    await engine.command("o", scope, "budget 100");
+    await engine.observe("o", {
+      phase: "model.usage",
+      context: { kind: "operation", scope },
+      usage: { inputTokens: 90, outputTokens: 30, cachedInputTokens: 0, costUsd: 0.5 },
+    } as never);
+    await engine.command("o", scope, "status");
+    expect(io.saved).toMatchObject({ status: "limited", used: 120, costUsd: 0.5 });
   });
 
   it("starts guided only when asked or when the setting is on, and guided alone is refused", async () => {

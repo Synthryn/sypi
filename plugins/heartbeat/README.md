@@ -23,15 +23,22 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 | `/heartbeat pause`                | Stops the schedule; nothing is due until you resume                                        |
 | `/heartbeat now`                  | Runs one check-in now, started or not; the next one is one interval after it               |
 | `/heartbeat path notes/checks.md` | Uses that file instead of the setting; `/heartbeat path` alone goes back to the setting    |
+| `/heartbeat approve`              | Allows the workspace checklist as it is now                                                |
+| `/heartbeat keep`                 | Stops the schedule expiring                                                                |
 | `/heartbeat beat`                 | What the wake runs: a check-in when one is due, otherwise nothing                          |
 
 Nothing runs until you start it once. After that the schedule survives restarts (the runtime keeps the wake).
+
+Check-ins pause after 30 days (`/heartbeat keep` turns that off), after 5 failures in a row, or when they reach the
+token or cost budget; `/heartbeat resume` starts again with a fresh budget. Each workspace has its own schedule and
+history. A schedule started before this version has to be started again.
 
 ## The checklist
 
 The text of one file is the prompt: a markdown list of what to look at (`- are there failing checks on my open
 PRs?`, `- is the staging site up?`). A relative path is looked for in the workspace, then in the package's data folder;
-an absolute path or `~/…` is used as it is. At most 8000 characters are read. With no file, or an empty one, a
+an absolute path or `~/…` is used as it is. A workspace file can arrive with a cloned repository, so it is used only
+after you approve it (`/heartbeat approve`, or the panel button), and again after every change. At most 8000 characters are read. With no file, or an empty one, a
 check-in is recorded as skipped and the model is not asked. The model is asked, read-only (it can read but not edit,
 write or run commands), to reply with exactly the quiet word when nothing needs attention, and otherwise with a short
 note.
@@ -40,6 +47,8 @@ note.
 
 | Setting                        | Default        | Meaning                                                                                                    |
 | ------------------------------ | -------------- | ---------------------------------------------------------------------------------------------------------- |
+| Token budget                   | 10,000,000     | Check-ins pause once they have used this many tokens (0: no limit)                                         |
+| Cost budget in US dollars      | none           | The same for cost; models without a price count tokens only                                                |
 | Minutes between check-ins      | 30 (5 to 1440) | Time from one check-in to the next due one                                                                 |
 | Active hours                   | any time       | Local `09:00-18:00` (or `22:00-06:00` overnight); a check-in that would fall outside waits for the opening |
 | Checklist file                 | `HEARTBEAT.md` | See above                                                                                                  |
@@ -73,8 +82,8 @@ hides the notification. Posting is off by default; the address is only reached a
 - A late wake (the machine slept, the runtime was down) runs once and the next one is one interval after it.
 - Outside the active hours a check-in that still arrives is recorded as skipped and not run; `/heartbeat now` ignores
   the hours.
-- State (started or paused, the next time, your path, the history) is `heartbeat.json` in the package's data folder; a file
-  that does not parse is set aside as `heartbeat.json.bad`.
+- State (started or paused, the next time, your path, the history) is one `heartbeat-<workspace hash>.json` per workspace in the
+  package's data folder; a file that does not parse is set aside as `heartbeat-<hash>.json.bad-<time>`.
 
 ## Limits
 

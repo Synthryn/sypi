@@ -2,6 +2,12 @@
 export type Mask = (secret: string) => string;
 
 export const DEFAULT_MASK = "[redacted]";
+/** Header, cookie and parameter names whose value is a credential whatever it looks like. */
+export const SECRET_NAME =
+  /auth|cookie|token|secret|api[-_]?key|password|passwd|session|csrf|xsrf|signature/iu;
+// A sign-in code or a signature in an address; a template (`?code=${x}`) is not one.
+const ADDRESS_PARAMETER =
+  /([?&#](?:code|(?:[\w.~%-]*[_-])?(?:sig|signature))=)(?![${[])[^&#\s"'<>]+/giu;
 
 const PRIVATE_KEY =
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu;
@@ -46,7 +52,7 @@ const LONG_HEX = /\b[A-Fa-f0-9]{48,}\b/gu;
 
 /**
  * The structural pass: private keys, `Authorization`, secret-named assignments and flags, bearer
- * tokens, URL credentials and the best-known key shapes. With `preserveLines` every replacement
+ * tokens, URL credentials, `code` and signature parameters and the best-known key shapes. With `preserveLines` every replacement
  * keeps the line count of what it hides, so diffs stay aligned.
  */
 export function redactStructured(
@@ -84,6 +90,7 @@ export function redactStructured(
     return looksSecret(match.slice(prefix.length)) ? hide(match, prefix, "", "Bearer ") : match;
   });
   value = value.replace(URL_CREDENTIAL, (match, prefix: string) => hide(match, prefix, "@"));
+  value = value.replace(ADDRESS_PARAMETER, (match, prefix: string) => hide(match, prefix));
   for (const pattern of [KEY_PREFIXES, JWT, LONG_HEX])
     value = value.replace(pattern, (match) => hide(match));
   return { value, changed };

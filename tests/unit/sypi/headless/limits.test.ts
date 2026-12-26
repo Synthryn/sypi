@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { watchMaxCost } from "../../../../apps/sypi/src/features/session-commands/max-cost.ts";
 import { createGuard } from "../../../../apps/sypi/src/headless/limits.ts";
+import type { ClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -90,4 +92,44 @@ describe("--max-time", () => {
     expect(quick.breaches).toEqual([]);
     expect(quick.guard.refusal()).toBeUndefined();
   });
+});
+
+it("in a terminal session, --max-cost stops the run that spends it and the runs after", async () => {
+  const runs: Record<string, { status: string }> = {};
+  const session = { runIds: [] as string[] };
+  let changed: () => void = Boolean;
+  const client = {
+    get: () => ({ activeSessionId: "s", entities: { sessions: { s: session }, runs } }),
+    subscribe: (listener: () => void) => ((changed = listener), () => {}),
+    push: () => {},
+    flush: () => {},
+  } as unknown as ClientStore;
+  let cost = 1;
+  const stops: string[] = [];
+  watchMaxCost(
+    0.5,
+    client,
+    {
+      usage: async () => ({ cost: { value: cost } }) as never,
+      stop: async () => (stops.push("stop"), { ok: true }),
+    },
+    10,
+  );
+  const start = async (id: string) => {
+    session.runIds.push(id);
+    runs[id] = { status: "running" };
+    changed();
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  const finish = (id: string) => {
+    runs[id] = { status: "done" };
+    changed();
+  };
+  await start("one");
+  cost = 1.7;
+  await vi.advanceTimersByTimeAsync(10);
+  expect(stops).toHaveLength(1);
+  finish("one");
+  await start("two");
+  expect(stops).toHaveLength(2);
 });

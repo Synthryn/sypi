@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,6 +51,8 @@ interface Behaviour {
   answers?: (string | Error)[];
   /** The checklist file's text; null writes no file. */
   checklist?: string | null;
+  /** Leave the workspace checklist waiting for the person's approval. */
+  unapproved?: boolean;
   onPublish?: (delivery: unknown) => void;
 }
 
@@ -106,7 +109,13 @@ export function app(start: number, behaviour: Behaviour = {}) {
     }
     throw new Error(`Unexpected effect ${String(kind)}`);
   }) as Request;
-  const store = new Store(join(root, "data"));
+  const store = new Store(join(root, "data"), workspace);
+  if (behaviour.checklist !== null && !behaviour.unapproved) {
+    const text = (behaviour.checklist ?? "- check the build").trim();
+    void store.update(
+      (data) => void (data.approved = createHash("sha256").update(text).digest("hex")),
+    );
+  }
   const heartbeat = new Heartbeat(
     new Host(instance, request),
     {

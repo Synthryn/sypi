@@ -7,6 +7,7 @@ import type {
   PluginHostScope,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import type { ModelRole } from "../../../protocol/src/model-controls.ts";
+import type { SubmittedTurn, TurnUsage } from "./turn-service.ts";
 import type { Delegation, ChildDelegationResult } from "./child-service.ts";
 import { EffectRefusal } from "./effects.ts";
 import { randomUUID } from "node:crypto";
@@ -23,7 +24,8 @@ export function invokeCommand(
     instance: PluginHostInstance,
     scope: PluginHostScope,
     role: ModelRole | undefined,
-  ) => Promise<string>,
+    usage: TurnUsage,
+  ) => Promise<SubmittedTurn>,
   delegate?: (
     request: Delegation,
     signal: AbortSignal,
@@ -87,8 +89,8 @@ export function invokeCommand(
   const invocationId = randomUUID();
   const lease = d.generations.acquire(binding.instance.generation, "invocation", invocationId);
   const releaseSubmission = submit
-    ? d.turns.bindSubmission(operationId, (text, signal, role) =>
-        submit(text, signal, binding.instance, scope, role),
+    ? d.turns.bindSubmission(operationId, (text, signal, role, usage) =>
+        submit(text, signal, binding.instance, scope, role, usage),
       )
     : undefined;
   const delegated = new Set<Promise<ChildDelegationResult>>();

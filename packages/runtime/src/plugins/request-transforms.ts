@@ -216,15 +216,16 @@ function scopeOf(admitted: Admitted, operationId: string): PluginHostScope {
 }
 
 function runScopeOf(admitted: Admitted): PluginRunScope {
-  const role = admitted.admission.receipt.queue?.enqueue.child?.snapshot.role;
-  return role === undefined
+  const child = admitted.admission.receipt.queue?.enqueue.child?.snapshot;
+  return child === undefined
     ? { kind: "root" }
     : {
         kind: "child",
+        rootSessionId: child.parent.identity.sessionId,
         owner: {
-          origin: role.origin,
-          packageId: role.packageId,
-          contributionId: role.contributionId,
+          origin: child.role.origin,
+          packageId: child.role.packageId,
+          contributionId: child.role.contributionId,
         },
       };
 }

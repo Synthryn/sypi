@@ -14,6 +14,7 @@ import type { Io, Severity } from "./io.ts";
 /** What observers saw that is not saved yet. Observers only touch this, so they answer at once. */
 interface Live {
   tokens: number;
+  costUsd: number;
   tools: number;
   stopped: boolean;
   /** The run whose turns the settle hook extended. */
@@ -78,7 +79,7 @@ export class Engine {
     if (live === undefined)
       this.live.set(
         sessionId,
-        (live = { tokens: 0, tools: 0, stopped: false, continuedRun: null }),
+        (live = { tokens: 0, costUsd: 0, tools: 0, stopped: false, continuedRun: null }),
       );
     return live;
   }
@@ -117,11 +118,13 @@ export class Engine {
     const saved = await this.io.load(occ, scope);
     const live = this.pending(scope.sessionId);
     const tokens = live.tokens;
+    const costUsd = live.costUsd;
     const stopped = live.stopped;
     live.tokens = 0;
+    live.costUsd = 0;
     live.stopped = false;
     let goal = saved;
-    if (goal !== null && tokens > 0) goal = model.addUsage(goal, tokens, this.now());
+    if (goal !== null && tokens > 0) goal = model.addUsage(goal, tokens, this.now(), costUsd);
     if (goal !== null && stopped && goal.status === "active") {
       const paused = model.pause(goal, this.now(), "Paused: you stopped the run");
       if (paused.ok) goal = paused.goal;
@@ -130,6 +133,7 @@ export class Engine {
       if (goal !== saved) await this.commit(occ, scope, saved, goal);
     } catch (error) {
       live.tokens += tokens;
+      live.costUsd += costUsd;
       live.stopped ||= stopped;
       throw error;
     }
@@ -244,12 +248,13 @@ export class Engine {
     guided: boolean,
   ): Promise<Summary> {
     const flag = /(?:^|\s)--budget(?:=|\s+)(\S+)/u.exec(text);
-    const budget = flag === null ? null : model.parseBudget(flag[1] ?? "");
-    if (budget === undefined)
+    const asked = flag === null ? null : model.parseBudget(flag[1] ?? "");
+    if (asked === undefined)
       throw new Error("--budget takes a number of tokens, for example --budget 200k.");
     const objective = flag === null ? text : text.replace(flag[0], " ");
     return this.locked(scope.sessionId, async () => {
       const previous = await this.current(occ, scope);
+      const budget = asked ?? (await this.io.defaultBudget(occ));
       const result = model.create(previous, randomUUID(), objective, budget, this.now(), guided);
       if (!result.ok) throw new Error(result.reason);
       this.pending(scope.sessionId).tools = 0;
@@ -257,7 +262,7 @@ export class Engine {
       return {
         ...this.summary(
           result.goal,
-          `${guided ? "Guided goal started" : "Goal started"}: ${result.goal.objective.slice(0, 120)}`,
+          `${guided ? "Guided goal started" : "Goal started"}: ${result.goal.objective.slice(0, 120)} (${budget === null ? "no token budget" : `budget ${budget} tokens`}, up to ${GOAL_TURNS} turns)`,
           "started",
         ),
         continuation: allowance(),
@@ -350,7 +355,10 @@ export class Engine {
     const live = this.pending(scope.sessionId);
     switch (event.phase) {
       case "model.usage":
-        if (event.usage) live.tokens += model.tokensOf(event.usage);
+        if (event.usage) {
+          live.tokens += model.tokensOf(event.usage);
+          live.costUsd += event.usage.costUsd ?? 0;
+        }
         return;
       case "tool.finished":
         live.tools += 1;
