@@ -216,6 +216,7 @@ export function createRuntimeAdapter(
                 ? {}
                 : { input: entry.input }),
               ...(entry.original === undefined ? {} : { original: entry.original }),
+              ...(entry.refused === true ? { refused: true } : {}),
             });
             const timing = entities.toolTimings[messageId];
             if (entry.durationMs !== undefined && timing === undefined) {

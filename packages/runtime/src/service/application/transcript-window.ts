@@ -243,19 +243,23 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     // A call that did not run (a hook's refusal, a denial) says who stopped it; a denial that was
     // journaled as a cancelled effect shows this card in place of that bare row.
     for (const refused of runToolsFor(ctx.journal)?.refusedCalls(scope.submissionId) ?? []) {
+      // An edit that did not fit the file is a failed call the model can correct: nobody refused it.
+      const title =
+        refused.headline === "Refused"
+          ? refused.what
+          : refused.packageId === undefined
+            ? `${refused.headline ?? "Denied"} · ${refused.what}`
+            : `${refused.packageId} · Refused: ${refused.what}`;
       const row: PrivateRuntimeSnapshot["transcript"][number] = {
-        id: `tool-${scope.submissionId}-refused-${refused.callId}`,
+        // The id the waiting call's row has, so a client replaces that card instead of adding one.
+        id: `tool-${scope.submissionId}-${refused.callId}`,
         kind: "tool",
         status: "failed",
         tool: refused.tool,
-        // An edit that did not fit the file is a failed call the model can correct: nobody refused it.
         ...(refused.headline === "Refused" ? {} : { refused: true as const }),
-        title:
-          refused.headline === "Refused"
-            ? refused.what
-            : refused.packageId === undefined
-              ? `${refused.headline ?? "Denied"} · ${refused.what}`
-              : `${refused.packageId} · Refused: ${refused.what}`,
+        title,
+        // A client that saw the call waiting holds a stub for its arguments; the card reads this instead.
+        input: title,
         content: refused.message,
       };
       const journaled = results.findIndex((entry) => entry.title === refused.callId);

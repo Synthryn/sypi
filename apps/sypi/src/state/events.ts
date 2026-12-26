@@ -62,7 +62,7 @@ export type UiEvent =
       readonly input?: string;
       /** Where the runtime stored the call's full output, known once the call ended. */
       readonly original?: { readonly submissionId: string; readonly effectId: string };
-    })
+    } & Pick<ToolCallEntity, "refused">)
   | (Base & {
       readonly type: "approval.requested";
       readonly approvalId: string;
@@ -192,7 +192,6 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
     if (at < 0) append(owner, "messageIds", messageId, false);
     else owner.messageIds = owner.messageIds.toSpliced(at, 0, messageId);
   };
-
   for (const event of events) {
     let session = tables.sessions[event.sessionId];
     if (session !== undefined && event.seq <= session.cursor) continue;
@@ -273,6 +272,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
           if (event.name !== undefined) call.name = event.name;
           if (event.input !== undefined) call.input = event.input;
           if (event.original !== undefined) call.original = event.original;
+          if (event.refused === true) call.refused = true;
         }
         break;
       }
