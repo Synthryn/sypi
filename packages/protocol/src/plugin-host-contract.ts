@@ -409,6 +409,10 @@ export type PluginHostEffectValue =
       readonly savedBytes?: number;
       /** The response headers, lower-cased, when the request set `responseHeaders`. */
       readonly headers?: Readonly<Record<string, string>>;
+      /** Where a redirect points; only the public-web destination reports it. */
+      readonly location?: string;
+      /** A public page too large for one frame as plain text. */
+      readonly bodyEncoding?: "gzip-base64";
     };
 export interface PluginHostOccurrenceReference {
   readonly instanceId: PluginHostId;

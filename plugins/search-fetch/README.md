@@ -30,7 +30,7 @@ package's settings), then open **Settings → Plugins → Web search and fetch s
 
 | Field                          | Key                                                 | Meaning                                                                |
 | ------------------------------ | --------------------------------------------------- | ---------------------------------------------------------------------- |
-| Fetch destination              | `fetchDestination`                                  | Id of a connected GET destination; blank leaves fetch off              |
+| Fetch destination              | `fetchDestination`                                  | Id of a connected GET destination; blank reads the public web          |
 | Prefer llms.txt                | `preferLlmsTxt`                                     | Same as `fetch.preferLlmsTxt`                                          |
 | Fetch page size                | `pageBytes`                                         | Same as `fetch.pageBytes`                                              |
 | Search engine                  | `searchEngine`                                      | Same as `search.engine`                                                |
@@ -39,7 +39,7 @@ package's settings), then open **Settings → Plugins → Web search and fetch s
 | Search results, timeout, pause | `defaultResults`, `timeoutSeconds`, `minIntervalMs` | Same as the `search.*` keys of the same name                           |
 
 The form's keys are an alternative to the nested `fetch` and `search` objects below; a field written
-in those objects wins over the form's. Form tuning keys apply only once a destination is chosen.
+in those objects wins over the form's. Search tuning keys apply only once a search destination is chosen.
 The form picks one engine; use **Package settings** for several engines and `search.order`. Package
 settings is the JSON list; save it there:
 
@@ -73,7 +73,7 @@ settings is the JSON list; save it there:
 
 Use the actual IDs/revisions from **Settings → Destinations**. These settings identify
 destinations; they do not authorize requests. Do not put credentials in package settings. Fetch
-and search are independently configurable; an unconfigured operation refuses before requesting
+and search are independently configurable; an unconfigured search refuses before requesting
 any network effect.
 
 Optional limits, all read afresh for each call: `fetch.pageBytes` (1024 to 32768, default 12000) is the
@@ -171,7 +171,19 @@ Pages split at a line break when one is near and never inside a character. Pagin
 converted document of the first response-cap bytes (set the fetch destination's `maxResponseBytes`
 up to 49152); `truncated: true` says the source continued past that cap. Pages with very large
 heads (some encyclopedia pages put 50 KB of navigation first) may therefore show only their
-header: there is no range or redirect following.
+header: there is no range request.
+
+### Public web
+
+With no fetch destination set, `web.fetch` reads any public `https` page (an `http` address is sent as
+`https`). SyPi asks before each new site (scheme, host and port): once, for this workspace, or for all
+workspaces. A redirect is a new request, asked for the same way; at most 5 are followed. Addresses that
+are not on the public internet (loopback, private, link-local and the like) are refused, also when a
+public name resolves to one, and the address checked is the one connected to. Only `GET` is sent, with
+no cookies or credentials. A page is read up to 256 KiB and as much of it as one host message holds
+(about 56 KiB of HTML that does not compress, far more that does) is kept; `truncated: true` says the
+rest was left out. llms.txt and Markdown alternates are off here (each look would be one more request
+to approve); set `fetch.preferLlmsTxt` to `true` to turn them on.
 
 Select each tool explicitly in the profile's plugin tool selections.
 The package requires `host.configuration.v1`; an older host refuses negotiation.
@@ -197,7 +209,8 @@ and search destinations require independent user consent, even within one packag
 Only HTTP(S) is supported. HTTP requires explicit loopback-development and private
 address permission. Private/non-global DNS answers are otherwise refused; the
 validated address is pinned to the connection. Redirects (including same-origin)
-are refused: consent and submit a new request to the new destination instead.
+are refused on a destination you created: consent and submit a new request to the new destination instead.
+The public web follows them as described above.
 No cookies, ambient credentials or plugin-provided authorization headers are sent.
 Host-configured credential-bearing bodies are withheld by default, as for POST.
 Credential-bearing content-type headers are not exposed.
