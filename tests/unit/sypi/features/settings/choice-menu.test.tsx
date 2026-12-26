@@ -35,7 +35,7 @@ describe("settings choice menu", () => {
     const m = await open();
     await m.keys("{Enter}{ArrowDown}{Escape}");
     expect(rowText(m.frame(), "Density")).not.toContain("unsaved");
-    expect(m.frame()).toContain("Close esc");
+    expect(m.frame()).toContain("Close  esc");
     expect(await saved(m)).not.toContain("density");
   });
 

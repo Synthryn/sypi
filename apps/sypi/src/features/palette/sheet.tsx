@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type ReactElement, type ReactNode } from "react";
 import { Header, ListBox, ListBoxItem, ListBoxSection, useRenderContext } from "@synthryn/sytui";
-import { useUiMode } from "../../slots/slot.tsx";
 import { useNarrow } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { clip } from "../../text/graphemes.ts";
@@ -112,7 +111,6 @@ export function PaletteSheet({
   const narrow = useNarrow();
   const { rows: viewportRows, columns } = useRenderContext().viewport;
   const narrowWindow = useFullscreen();
-  const mode = useUiMode();
   const airy = airyRows !== undefined;
   const fullscreen = narrowWindow && !airy;
   // The field shows no ellipsis of its own: a placeholder wider than the box is cut here.
@@ -333,9 +331,7 @@ export function PaletteSheet({
             }}
           />
         ) : hints === "" ? null : (
-          <MinimalInset on={mode === "minimal"}>
-            <PaletteHints hints={hints} scopes={scopeWordsList} quiet={spotlight !== undefined} />
-          </MinimalInset>
+          <PaletteHints hints={hints} scopes={scopeWordsList} quiet={spotlight !== undefined} />
         )}
         {footer}
       </div>
@@ -344,6 +340,3 @@ export function PaletteSheet({
 }
 
 /** Minimal: the hint rule reaches the card's own edges, not a cell past them; other modes draw it as is. */
-function MinimalInset({ on, children }: { on: boolean; children: ReactNode }): ReactElement {
-  return on ? <div className="mx-col-1">{children}</div> : <>{children}</>;
-}
