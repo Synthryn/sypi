@@ -11,7 +11,11 @@ import { versionLine } from "./version.ts";
  * Returns the exit status, or `undefined` when the run goes on (headless or terminal). Loads
  * nothing of the terminal client, so these runs start at once.
  */
-export async function dispatch(argv: readonly string[]): Promise<number | undefined> {
+export async function dispatch(
+  argv: readonly string[],
+  /** Whether stdin and stdout are a terminal, which the interface needs. */
+  terminal = true,
+): Promise<number | undefined> {
   let parsed: Parsed;
   try {
     parsed = parse(argv);
@@ -51,6 +55,10 @@ export async function dispatch(argv: readonly string[]): Promise<number | undefi
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     reportUsage(error);
+    return USAGE_EXIT;
+  }
+  if (!terminal) {
+    process.stderr.write("sypi: no terminal: use `sypi --print`\n");
     return USAGE_EXIT;
   }
   return undefined;

@@ -23,6 +23,8 @@ export interface HeadlessIo {
   readonly stdin: NodeJS.ReadableStream & { readonly isTTY?: boolean };
   readonly stdout: (text: string) => void;
   readonly stderr: (text: string) => void;
+  /** Told how to stop the run, once there is one to stop. */
+  readonly opened?: (stop: () => Promise<unknown>) => void;
 }
 
 async function readAll(stream: NodeJS.ReadableStream): Promise<string> {
@@ -124,13 +126,16 @@ export async function runHeadless(
   let session: (RuntimeSession & HostToolsGate) | undefined;
   try {
     session = await open(options, env, client);
+    const { control } = session;
+    io.opened?.(() => control.stop());
     return options.mode === "print"
       ? await runPrint(session, client, options, prompt, io)
       : await runNdjson(
           session,
           client,
           options,
-          lines ?? createInterface({ input: io.stdin }),
+          // The iterator is made at once: a line read before it exists is lost.
+          lines ?? createInterface({ input: io.stdin })[Symbol.asyncIterator](),
           io.stdout,
         );
   } catch (error) {
@@ -142,13 +147,47 @@ export async function runHeadless(
   }
 }
 
-/** The process entry: runs, lets stdout drain, exits. */
+/** Nothing left to wait for and no result: the runtime went away mid-run. */
+function lost(): void {
+  writeStderr("sypi: the run was lost: the runtime stopped answering before it finished\n");
+  process.exit(1);
+}
+
+/**
+ * The process entry: runs, lets stdout drain, exits. A signal stops the run and then takes its
+ * default effect; a closed stdout stops the run and ends quietly.
+ */
 export async function main(argv: readonly string[]): Promise<void> {
+  let stop: (() => Promise<unknown>) | undefined;
+  let halting = false;
+  /** Stops the run in flight, then ends; a runtime that does not answer gets 2 s. */
+  const halt = (end: () => void): void => {
+    if (halting) return;
+    halting = true;
+    const cap = setTimeout(end, 2000);
+    void Promise.resolve(stop?.())
+      .catch(() => undefined)
+      .finally(() => {
+        clearTimeout(cap);
+        end();
+      });
+  };
+  // `once` has removed the handler when the signal is sent again, so the status is the signal's own.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+    process.once(signal, () => halt(() => process.kill(process.pid, signal)));
+  process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code !== "EPIPE") throw error;
+    halt(() => process.exit(0));
+  });
+  process.once("beforeExit", lost);
   const code = await runHeadless(argv, {
     stdin: process.stdin,
     stdout: writeStdout,
     stderr: writeStderr,
+    opened: (value) => void (stop = value),
   });
+  process.off("beforeExit", lost);
+  if (halting) return;
   await new Promise<void>((done) => process.stdout.write("", () => done()));
   process.exit(code);
 }

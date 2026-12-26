@@ -141,7 +141,8 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
   stateDirectory: string,
   workspaceDirectory: string,
   runtimeArgs: readonly string[],
-  entry: URL = findRuntimeEntry(),
+  /** The built runtime to start; found only when one has to be started. */
+  entry?: URL,
   attach?: (endpoint: RuntimeEndpoint) => Promise<T>,
 ): Promise<T> {
   const connect = attach ?? ((endpoint: RuntimeEndpoint) => Promise.resolve(endpoint as T));
@@ -201,7 +202,10 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
       }
       await waitForRuntimeExit(stateDirectory);
     }
-    await awaitReady(forkRuntime(entry, runtimeArgs, stateDirectory), stateDirectory);
+    await awaitReady(
+      forkRuntime(entry ?? findRuntimeEntry(), runtimeArgs, stateDirectory),
+      stateDirectory,
+    );
     return await connect(endpoint);
   } finally {
     lease?.release();
@@ -253,7 +257,7 @@ export function beginEarlyLaunch(
   stateDirectory: string,
   workspaceDirectory: string,
   runtimeArgs: readonly string[],
-  entry: URL = findRuntimeEntry(),
+  entry?: URL,
 ): void {
   const socketPath = resolve(stateDirectory, "runtime.sock");
   let lease: PrivateFileLease;
@@ -271,7 +275,7 @@ export function beginEarlyLaunch(
   }
   let child: ChildProcess;
   try {
-    child = forkRuntime(entry, runtimeArgs, stateDirectory);
+    child = forkRuntime(entry ?? findRuntimeEntry(), runtimeArgs, stateDirectory);
   } catch (error) {
     lease.release();
     throw error;
