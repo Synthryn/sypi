@@ -16,6 +16,7 @@ import { parseHeadless, type HeadlessOptions } from "./args.ts";
 import type { HostToolsGate } from "./host-tools.ts";
 import { runNdjson } from "./ndjson.ts";
 import { runPrint } from "./print.ts";
+import { writeStdout, writeStderr } from "../terminal-text.ts";
 
 /** What the process offers a headless run; tests pass their own. */
 export interface HeadlessIo {
@@ -145,8 +146,8 @@ export async function runHeadless(
 export async function main(argv: readonly string[]): Promise<void> {
   const code = await runHeadless(argv, {
     stdin: process.stdin,
-    stdout: (text) => void process.stdout.write(text),
-    stderr: (text) => void process.stderr.write(text),
+    stdout: writeStdout,
+    stderr: writeStderr,
   });
   await new Promise<void>((done) => process.stdout.write("", () => done()));
   process.exit(code);

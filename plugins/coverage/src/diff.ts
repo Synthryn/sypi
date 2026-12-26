@@ -1,4 +1,5 @@
 import type { Configuration } from "./config.ts";
+import { safeGit } from "@synthryn/sypi/sdk/process";
 import { exec, findProgram, programEnv } from "./exec.ts";
 import { Refusal, runs, uncoveredSet, zero, type FileCoverage, type Stats } from "./model.ts";
 
@@ -40,13 +41,17 @@ export async function changed(root: string, config: Configuration): Promise<Chan
   if (!git)
     throw new Refusal("git was not found, so there is no diff coverage. Set `path` to its folder.");
   const env = programEnv(config, root);
-  const run = (...args: string[]) =>
-    exec([git, "-c", "core.quotepath=off", ...args], {
+  const run = async (...args: string[]) => {
+    const safe = await safeGit(root, ["-c", "core.quotepath=off", ...args], { env }).catch(() => {
+      throw new Refusal("git could not read the workspace settings, so there is no diff coverage.");
+    });
+    return exec([git, ...safe.args], {
       cwd: root,
-      env,
+      env: safe.env,
       timeoutMs: 20000,
       maxBytes: 8_000_000,
     });
+  };
   const head = await run("rev-parse", "--verify", "HEAD");
   if (head.code !== 0)
     throw new Refusal(
@@ -73,7 +78,6 @@ export async function changed(root: string, config: Configuration): Promise<Chan
     "--relative",
     "--unified=0",
     "--no-color",
-    "--no-ext-diff",
     "--no-renames",
     point,
     "--",

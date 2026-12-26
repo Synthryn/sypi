@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clearResumeRecord,
@@ -11,6 +13,11 @@ import {
   resumeRecord,
   statusRecord,
 } from "../../../../../apps/sypi/src/features/terminal-status/osc.ts";
+import {
+  resumeToken,
+  resumeTokenEnv,
+  takeResumeToken,
+} from "../../../../../apps/sypi/src/features/terminal-status/resume-token.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
 import type { ClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
 import type { SypiConfig } from "../../../../../apps/sypi/src/config/schema.ts";
@@ -181,35 +188,80 @@ const talk = (t: ReturnType<typeof rig>) =>
     sessions: { s: { runIds: ["r"], messageIds: ["m"] } },
   });
 
-describe("resume record (OSC 7577)", () => {
-  const written = (extraEnv: Record<string, string>) =>
-    rig({ busyIndicator: false, programStatus: "off" }, extraEnv, { cwd: "/w" });
+const decode = (value: string) => Buffer.from(value, "base64").toString("utf8");
 
-  it("is silent without OSC7577_TOKEN", () => {
-    const t = written({});
+/** What a terminal does with a record: checks the signature and decodes the fields. */
+function accept(sequence: string, token: string) {
+  const body = sequence.slice("\x1b]7577;".length, -2);
+  const at = body.lastIndexOf(":mac=");
+  const signedPart = body.slice(0, at);
+  expect(body.slice(at + 5)).toBe(
+    createHash("sha256").update(`${signedPart}:${token}`).digest("hex"),
+  );
+  const fields = Object.fromEntries(
+    signedPart.split(":").map((f) => [f.slice(0, f.indexOf("=")), f.slice(f.indexOf("=") + 1)]),
+  );
+  return fields["clear"] === "1"
+    ? { clear: true }
+    : { argv: fields["argv"]?.split(",").map(decode), cwd: decode(fields["cwd"] ?? "") };
+}
+
+describe("resume record (OSC 7577)", () => {
+  const written = (token?: string) =>
+    rig({ busyIndicator: false, programStatus: "off" }, {}, { cwd: "/w", token });
+
+  it("matches the signature of an independent implementation for the specification example", () => {
+    expect(resumeClear("dummy-token-replace-me", 74877, 1795543200)).toBe(
+      "\x1b]7577;pid=74877:time=1795543200:clear=1:mac=c30603369f98fef581a4098be889175b0c74f0641e49f8b25f4326cb38f97c93\x1b\\",
+    );
+  });
+
+  it("is silent without a token", () => {
+    const t = written();
     talk(t);
     expect(t.out).toEqual([]);
   });
 
-  it("carries the resume command once the person has written, and is not repeated", () => {
-    const t = written({ OSC7577_TOKEN: "tok" });
+  it("sends the resume command once the person has written, without the token", () => {
+    const t = written("secret-token");
     expect(t.out).toEqual([]);
     talk(t);
     talk(t);
-    expect(t.out).toEqual([resumeRecord("tok", "s", "/w")]);
-    expect(t.out[0]).toBe("\x1b]7577;token=tok:app=sypi:cmd=sypi --resume s:cwd=/w\x1b\\");
+    expect(t.out).toHaveLength(1);
+    expect(t.out[0]).not.toContain("secret-token");
+    expect(accept(t.out[0] ?? "", "secret-token")).toEqual({
+      argv: ["sypi", "--resume=s"],
+      cwd: "/w",
+    });
+  });
+
+  it("clears instead of naming a folder the record cannot carry", () => {
+    for (const cwd of ["/a\nb", `/${"x".repeat(2000)}`])
+      expect(accept(resumeRecord("t", "s", cwd), "t")).toEqual({ clear: true });
   });
 
   it("is kept when the client stops (a crash) and cleared only by a deliberate quit", () => {
-    const t = written({ OSC7577_TOKEN: "tok" });
+    const t = written("tok");
     talk(t);
     t.stop();
-    expect(t.out.some((x) => x.includes("clear=1"))).toBe(false);
+    expect(t.out).toHaveLength(1);
     const quit: string[] = [];
-    clearResumeRecord((x) => quit.push(x), { OSC7577_TOKEN: "tok" });
-    expect(quit).toEqual([resumeClear("tok")]);
-    expect(quit[0]).toBe("\x1b]7577;token=tok:clear=1\x1b\\");
+    clearResumeRecord((x) => quit.push(x), {}, "tok");
+    expect(accept(quit[0] ?? "", "tok")).toEqual({ clear: true });
+    expect(quit[0]).not.toContain("tok:");
     clearResumeRecord((x) => quit.push(x), {});
     expect(quit).toHaveLength(1);
+  });
+
+  it("takes the token out of the environment that child processes inherit", () => {
+    const env: NodeJS.ProcessEnv = { ...process.env, OSC7577_TOKEN: "secret-token" };
+    takeResumeToken(env);
+    const child = spawnSync(process.execPath, ["-p", "String(process.env.OSC7577_TOKEN)"], {
+      env,
+      encoding: "utf8",
+    });
+    expect(child.stdout.trim()).toBe("undefined");
+    expect(resumeToken()).toBe("secret-token");
+    expect(resumeTokenEnv()).toEqual({ OSC7577_TOKEN: "secret-token" });
   });
 });

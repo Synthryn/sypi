@@ -49,6 +49,7 @@ const scope = (runId: string, sessionId = "s") => ({ sessionId, runId }) as neve
 const root = { kind: "root" } as const;
 const child = {
   kind: "child",
+  rootSessionId: "s",
   owner: { origin: "o", packageId: "p", contributionId: "c" },
 } as const;
 const read = (path: string) => ({ kind: "read", callId: "c", path, range: null }) as never;

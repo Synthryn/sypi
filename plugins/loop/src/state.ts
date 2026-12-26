@@ -1,3 +1,4 @@
+import type { Spend } from "@synthryn/sypi/sdk/host";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -8,6 +9,8 @@ export interface Paused {
   /** Milliseconds the loop has spent running, so the time limit counts only active time. */
   readonly elapsed: number;
   readonly lastReply: string;
+  /** What the runs so far have used; `/loop continue` adds to it. */
+  readonly spend?: Spend;
   /** Seconds the timer waits between runs; absent for a loop without one. */
   readonly interval?: number;
   /** The wait the slowdown has reached, in seconds. */

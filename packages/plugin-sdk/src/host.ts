@@ -74,6 +74,16 @@ export {
   expectChildSnapshot,
 } from "./child.ts";
 export { clip, clipLine, isRecord, oneLine, plural } from "./text.ts";
+export {
+  addSpend,
+  budgetOf,
+  DEFAULT_MAX_TOKENS,
+  NO_SPEND,
+  overBudget,
+  spendText,
+  TurnError,
+} from "./spend.ts";
+export type { Budget, Spend } from "./spend.ts";
 export type { PluginStateMigrationContext } from "../../protocol/src/schemas/plugin-manifest.ts";
 export type { HostRequest } from "./effects.ts";
 export { trackEffects } from "./effects.ts";

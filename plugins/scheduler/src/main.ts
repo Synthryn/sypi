@@ -16,7 +16,12 @@ import { Scheduler } from "./schedule.ts";
 import { Store } from "./store.ts";
 import { COMMAND } from "./view.ts";
 
-const FEATURES = ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"] as const;
+const FEATURES = [
+  "host.supervision.v1",
+  "host.effects.v1",
+  "host.contributions.v1",
+  "host.configuration.v1",
+] as const;
 let serial = 0;
 let instanceId: string | undefined;
 const send = hostSender((line) => process.stdout.write(line));

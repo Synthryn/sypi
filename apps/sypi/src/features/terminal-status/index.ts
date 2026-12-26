@@ -19,6 +19,8 @@ import {
   ttyWriter,
   type RunState,
 } from "./osc.ts";
+import { resumeToken } from "./resume-token.ts";
+import { writeStdout, writeStderr } from "../../terminal-text.ts";
 
 /** Terminals such as Ghostty drop a busy indicator that is not refreshed within about 15 seconds. */
 const HEARTBEAT_MS = 10_000;
@@ -47,6 +49,8 @@ export interface TerminalStatusDeps {
   readonly config: Store<SypiConfig>;
   readonly write: (text: string) => void;
   readonly env?: NodeJS.ProcessEnv;
+  /** The host's resume token; by default the one taken out of the environment at start. */
+  readonly token?: string | undefined;
   /** The model in use, when the runtime reports one. */
   readonly model?: () => string | undefined;
   /** The session's child agents; each live one gets a record of its own. */
@@ -87,12 +91,13 @@ function runMessage(state: ClientState, run: { state: RunState }): string | unde
  * Mirrors the run onto the terminal while the settings ask: the busy indicator (OSC 9;4, kept
  * alive while a turn runs, off by default), the OSC 7501 program status (on by default inside a
  * terminal that reads it; with the message, model, tokens and one record per live child agent)
- * and, when the host gave an `OSC7577_TOKEN`, the OSC 7577 resume record of the open session.
+ * and, when the host gave an `OSC7577_TOKEN`, the signed OSC 7577 resume record of the open session.
  * Turning one off clears what it left behind; the resume record is left for a crash and cleared
  * only by {@link clearResumeRecord} on a deliberate quit.
  */
 export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
   const env = deps.env ?? process.env;
+  const token = deps.token ?? resumeToken();
   const send = (sequence: string) => deps.write(forMultiplexer(sequence, env));
   let busy = false;
   let beat: ReturnType<typeof setInterval> | undefined;
@@ -130,8 +135,7 @@ export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
       .catch(() => undefined);
   };
   const sendResume = () => {
-    const token = env["OSC7577_TOKEN"];
-    if (token === undefined || token === "") return;
+    if (token === undefined) return;
     const state = deps.client.get();
     const id = state.activeSessionId;
     const keep =
@@ -151,7 +155,8 @@ export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
     const run = runState(state);
     setBusy(busyIndicator && (run.state === "working" || run.state === "blocked"));
     sendResume();
-    const on = programStatus === "on" || (programStatus === "auto" && supportsStatusProtocol(env));
+    const on =
+      programStatus === "on" || (programStatus === "auto" && supportsStatusProtocol(env, token));
     const key = `${state.activeSessionId}:${run.state}`;
     if (on && tokensFor !== key) readTokens(key);
     const next = on
@@ -205,16 +210,16 @@ export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
 export function clearResumeRecord(
   write: (text: string) => void = ttyWriter(),
   env: NodeJS.ProcessEnv = process.env,
+  token: string | undefined = resumeToken(),
 ): void {
-  const token = env["OSC7577_TOKEN"];
-  if (token !== undefined && token !== "") write(forMultiplexer(resumeClear(token), env));
+  if (token !== undefined) write(forMultiplexer(resumeClear(token), env));
 }
 
 /** The last words of a deliberate quit: the host's resume record is dropped, then the hints are printed. */
 export function finishQuit(printed: string | undefined, kept: string | undefined): void {
   clearResumeRecord();
-  if (printed !== undefined) process.stdout.write(printed);
-  if (kept !== undefined) process.stderr.write(`${kept}\n`);
+  if (printed !== undefined) writeStdout(printed);
+  if (kept !== undefined) writeStderr(`${kept}\n`);
 }
 
 export function createTerminalStatusFeature(

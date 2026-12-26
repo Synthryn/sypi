@@ -2,16 +2,25 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { safeGitSync } from "@synthryn/sypi/sdk/process";
 
 const LIMIT_MS = 30_000;
-const git = (workspace: string, args: string[], env: NodeJS.ProcessEnv = {}, maxBuffer = 1 << 24) =>
-  execFileSync("git", args, {
+const git = (
+  workspace: string,
+  args: string[],
+  env: NodeJS.ProcessEnv = {},
+  maxBuffer = 1 << 24,
+) => {
+  // Snapshots hold the files' own bytes: no filter of the repository rewrites them.
+  const safe = safeGitSync(workspace, args, { env: { ...process.env, ...env }, raw: true });
+  return execFileSync("git", safe.args, {
     cwd: workspace,
-    env: { ...process.env, ...env, GIT_OPTIONAL_LOCKS: "0" },
+    env: safe.env,
     timeout: LIMIT_MS,
     maxBuffer,
     stdio: ["ignore", "pipe", "ignore"],
   });
+};
 
 /**
  * The working tree (tracked and untracked files, ignored ones left out) as a git tree id, written

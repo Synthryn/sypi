@@ -70,6 +70,8 @@ function at(reply: unknown, ...path: string[]): string {
   return value;
 }
 const percentOf = (where: Where): string => `${where.percent}%`;
+/** A name or folder for tmux, which runs `#(…)` in it and reads a trailing `;` as the next command. */
+const literal = (text: string): string => text.replaceAll("#", "##").replace(/;$/u, "\\;");
 
 const tmux: Driver = {
   id: "tmux",
@@ -77,14 +79,21 @@ const tmux: Driver = {
   self: (env) => env["TMUX_PANE"],
   async open(ctx, spawn, where, from) {
     const target = from ?? ctx.env["TMUX_PANE"];
-    const common = ["-c", spawn.cwd, "-P", "-F", "#{pane_id}", ...(where.focus ? [] : ["-d"])];
+    const common = [
+      "-c",
+      literal(spawn.cwd),
+      "-P",
+      "-F",
+      "#{pane_id}",
+      ...(where.focus ? [] : ["-d"]),
+    ];
     const out =
       where.place === "tab"
         ? await call(
             ctx,
             "new-window",
             "-n",
-            spawn.title,
+            literal(spawn.title),
             ...common,
             "--",
             spawn.command,
@@ -103,30 +112,24 @@ const tmux: Driver = {
             ...spawn.args,
           );
     const id = out.trim();
-    if (where.place === "split") await call(ctx, "select-pane", "-t", id, "-T", spawn.title);
+    if (where.place === "split")
+      await call(ctx, "select-pane", "-t", id, "-T", literal(spawn.title));
     return id;
   },
   async title(ctx, text, target) {
     const pane = ctx.env["TMUX_PANE"];
     const scope = pane === undefined ? [] : ["-t", pane];
     if (target === "tab") {
-      await call(ctx, "rename-window", ...scope, text);
+      await call(ctx, "rename-window", ...scope, literal(text));
       return async () =>
         void (await call(ctx, "set-option", "-w", ...scope, "automatic-rename", "on"));
     }
     const before = (await call(ctx, "display-message", "-p", ...scope, "#{pane_title}")).trim();
-    await call(ctx, "select-pane", ...scope, "-T", text);
-    return async () => void (await call(ctx, "select-pane", ...scope, "-T", before));
+    await call(ctx, "select-pane", ...scope, "-T", literal(text));
+    return async () => void (await call(ctx, "select-pane", ...scope, "-T", literal(before)));
   },
-  // `#` starts a format in tmux messages.
   notify: async (ctx, title, body) =>
-    void (await call(
-      ctx,
-      "display-message",
-      "-d",
-      "5000",
-      `${title}: ${body}`.replaceAll("#", "##"),
-    )),
+    void (await call(ctx, "display-message", "-d", "5000", literal(`${title}: ${body}`))),
 };
 
 const zellij: Driver = {

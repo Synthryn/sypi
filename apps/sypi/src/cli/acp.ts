@@ -14,6 +14,7 @@ import { createClientStore, type ClientStore } from "../state/client-store.ts";
 import { runAcp } from "../acp/server.ts";
 import { openSettings, splitFlags, WHERE_FLAGS } from "./shared-io.ts";
 import { version } from "../../../../packages/runtime/src/package-version.ts";
+import { writeStderr } from "../terminal-text.ts";
 
 const USAGE = `usage: sypi --acp [--model <model>] [--profile <name>]
 Also: --config-file <file>, --workspace <dir>, --state-directory <dir>
@@ -113,7 +114,7 @@ export async function run(args: readonly string[]): Promise<number> {
   const code = await runAcpCommand(args, {
     stdin: process.stdin,
     stdout: process.stdout,
-    stderr: (text) => void process.stderr.write(text),
+    stderr: writeStderr,
   });
   await new Promise<void>((done) => process.stdout.write("", () => done()));
   process.exit(code);

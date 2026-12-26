@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { changedPaths, CowError, ovnfs } from "./child-cow.ts";
+import { safeGit } from "../commands/safe-git.ts";
 
 /** One isolated child's checkout: its own worktree and branch, branched from the parent's HEAD. */
 export interface ChildWorktree {
@@ -43,24 +44,21 @@ interface Ran {
   readonly err: string;
 }
 
-// Inherited GIT_* variables would redirect the command; repository hooks never run for host-owned operations.
+// Inherited GIT_* variables would redirect the command.
 function environment(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(process.env))
     if (!name.startsWith("GIT_")) env[name] = value;
-  env["GIT_TERMINAL_PROMPT"] = "0";
-  env["GIT_OPTIONAL_LOCKS"] = "0";
   return env;
 }
 
-function git(cwd: string, args: readonly string[], input?: string): Promise<Ran> {
+async function git(cwd: string, args: readonly string[], input?: string): Promise<Ran> {
+  const safe = await safeGit(cwd, args, { env: environment() }).catch((error: Error) => error);
+  // A repository whose settings cannot be read fails like any other git command.
+  if (safe instanceof Error) return { code: 1, out: "", err: safe.message };
   // Executor form: this package's lib target predates Promise.withResolvers.
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      "git",
-      ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args],
-      { cwd, env: environment(), stdio: ["pipe", "pipe", "pipe"] },
-    );
+    const child = spawn("git", safe.args, { cwd, env: safe.env, stdio: ["pipe", "pipe", "pipe"] });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let size = 0;
@@ -152,8 +150,7 @@ export class ChildWorktrees {
   /**
    * Refuses a worktree whose git directory no longer leads back to its own repository: `commondir`
    * and `gitdir` are read-only for a sandboxed child, but a child that ran unsandboxed could
-   * repoint them at a config whose filters `git add` would run here, outside any sandbox.
-   * Remaining trust: the repository's own config and `.gitattributes` in the worktree.
+   * repoint them at another repository, whose files `git add` would then take as the child's.
    */
   private async sharesRepository(
     worktree: Pick<ChildWorktree, "path" | "repository">,

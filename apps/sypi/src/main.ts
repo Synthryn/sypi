@@ -12,7 +12,9 @@ import { enableCompileCache } from "node:module";
 import { join } from "node:path";
 import { setFlagsFromString } from "node:v8";
 import { sypiHome } from "./config/home.ts";
+import { takeResumeToken } from "./features/terminal-status/resume-token.ts";
 
+takeResumeToken(); // before any child process (the runtime first) can inherit it
 setFlagsFromString("--no-lazy-feedback-allocation");
 setFlagsFromString("--no-memory-reducer"); // no heap-shrinking collections while idle
 process.env["NODE_ENV"] ??= "production";

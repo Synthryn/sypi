@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -11,6 +12,8 @@ export interface Checklist {
   readonly text: string;
   /** One line for the panel. */
   readonly line: string;
+  /** A workspace file that is new or changed since the person approved one: not used until approved. */
+  readonly pending?: { readonly path: string; readonly hash: string; readonly text: string };
 }
 
 /** The places a setting names: `~/` is the home folder, a relative path is tried in the workspace and then the data folder. */
@@ -19,19 +22,39 @@ function candidates(setting: string, workspace: string, dataDir: string): string
   return isAbsolute(setting) ? [setting] : [join(workspace, setting), join(dataDir, setting)];
 }
 
-export function loadChecklist(setting: string, workspace: string, dataDir: string): Checklist {
+export function loadChecklist(
+  setting: string,
+  workspace: string,
+  dataDir: string,
+  approved: string,
+): Checklist {
   const places = candidates(setting, workspace, dataDir);
+  // The relative workspace place comes with whatever was cloned, so its text needs the person's yes.
+  const untrusted = places.length > 1 ? places[0] : undefined;
+  let pending: Checklist["pending"];
+  const asked = () =>
+    pending === undefined
+      ? ""
+      : ` ${pending.path} is new or changed and is not used until you approve it (/heartbeat approve).`;
   for (const path of places) {
     try {
       if (!statSync(path).isFile()) continue;
       const text = readFileSync(path, "utf8").trim().slice(0, CHECKLIST_CHARS);
+      if (path === untrusted && text !== "") {
+        const hash = createHash("sha256").update(text).digest("hex");
+        if (hash !== approved) {
+          pending = { path, hash, text };
+          continue;
+        }
+      }
       return {
         path,
         text,
         line:
-          text === ""
+          (text === ""
             ? `Checklist: ${path} is empty; no check-in runs until it has text.`
-            : `Checklist: ${path}`,
+            : `Checklist: ${path}`) + asked(),
+        ...(pending === undefined ? {} : { pending }),
       };
     } catch {
       // Try the next place.
@@ -40,6 +63,10 @@ export function loadChecklist(setting: string, workspace: string, dataDir: strin
   return {
     path: "",
     text: "",
-    line: `Checklist: ${setting} was not found (looked in ${places.join(", ")}); no check-in runs until it exists.`,
+    line:
+      pending === undefined
+        ? `Checklist: ${setting} was not found (looked in ${places.join(", ")}); no check-in runs until it exists.`
+        : `Checklist:${asked()}`,
+    ...(pending === undefined ? {} : { pending }),
   };
 }

@@ -1,8 +1,17 @@
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { cpus, loadavg } from "node:os";
-import { join } from "node:path";
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  statSync,
+} from "node:fs";
+import { cpus, homedir, loadavg } from "node:os";
+import { join, parse } from "node:path";
 import { promisify } from "node:util";
+import { safeGit } from "../../../../../packages/runtime/src/commands/safe-git.ts";
 
 export interface Git {
   readonly branch: string;
@@ -33,14 +42,30 @@ export type Versions = Readonly<Record<string, string>>;
 export interface Sources {
   git(workspace: string): Promise<Git | null>;
   battery(): Promise<Battery | null>;
-  versions(workspace: string): Promise<Versions>;
+  /** `offline`: no `go` or `rustc` runs, as either may fetch a toolchain. */
+  versions(workspace: string, offline?: boolean): Promise<Versions>;
   load(): Load;
 }
 
 const exec = promisify(execFile);
-async function run(file: string, args: string[], cwd?: string): Promise<string | null> {
+async function run(
+  file: string,
+  args: string[],
+  cwd?: string,
+  env?: NodeJS.ProcessEnv,
+): Promise<string | null> {
   try {
-    return (await exec(file, args, { cwd, timeout: 1500, maxBuffer: 1 << 20 })).stdout;
+    return (await exec(file, args, { cwd, env, timeout: 1500, maxBuffer: 1 << 20 })).stdout;
+  } catch {
+    return null;
+  }
+}
+
+async function git(args: string[], cwd: string): Promise<string | null> {
+  try {
+    const safe = await safeGit(cwd, args);
+    return (await exec("git", safe.args, { cwd, env: safe.env, timeout: 1500, maxBuffer: 1 << 20 }))
+      .stdout;
   } catch {
     return null;
   }
@@ -114,15 +139,38 @@ const TOOLS: readonly (readonly [string, readonly string[], string, readonly str
 ];
 const VERSION = /(\d+\.\d+(?:\.\d+)?)/u;
 
+/** The version the workspace pins rustc to, read as text: running `rustc` there would obey the file. */
+function rustPin(workspace: string): string | undefined {
+  for (const name of ["rust-toolchain.toml", "rust-toolchain"]) {
+    const path = join(workspace, name);
+    try {
+      // A link to a pipe or a device would block or never end.
+      if (!statSync(path).isFile()) continue;
+      const file = openSync(path, "r");
+      try {
+        const bytes = Buffer.alloc(4096);
+        const text = bytes.toString("utf8", 0, readSync(file, bytes));
+        const channel = /^\s*channel\s*=\s*["']([^"']*)["']/mu.exec(text)?.[1] ?? text;
+        return /^\s*(\d+\.\d+(?:\.\d+)?)\s*$/u.exec(channel)?.[1];
+      } finally {
+        closeSync(file);
+      }
+    } catch {
+      // No such file.
+    }
+  }
+  return undefined;
+}
+
 export const realSources: Sources = {
   async git(workspace) {
     // One probe: the diff counts ride along with the status read; a repository without commits has no HEAD to diff.
     const [out, numstat] = await Promise.all([
-      run("git", ["status", "--porcelain=v1", "--branch"], workspace),
-      run("git", ["diff", "--numstat", "HEAD"], workspace),
+      git(["status", "--porcelain=v1", "--branch"], workspace),
+      git(["diff", "--numstat", "HEAD"], workspace),
     ]);
-    const git = out === null ? null : parseGit(out);
-    return git === null ? null : { ...git, ...parseNumstat(numstat ?? "") };
+    const state = out === null ? null : parseGit(out);
+    return state === null ? null : { ...state, ...parseNumstat(numstat ?? "") };
   },
   async battery() {
     if (process.platform === "darwin") {
@@ -131,12 +179,19 @@ export const realSources: Sources = {
     }
     return process.platform === "linux" ? sysfsBattery() : null;
   },
-  async versions(workspace) {
+  async versions(workspace, offline = false) {
     const found: Record<string, string> = {};
+    // Never in the workspace: `go`, `rustc` and version-manager shims obey files there, and can
+    // download and run the toolchain a repository names.
+    const neutral = parse(homedir()).root;
+    const env = { ...process.env, GOTOOLCHAIN: "local" };
     await Promise.all(
       TOOLS.filter(([, markers]) => markers.some((name) => existsSync(join(workspace, name)))).map(
         async ([key, , file, args]) => {
-          const version = VERSION.exec((await run(file, [...args], workspace)) ?? "")?.[1];
+          const pinned = key === "rust" ? rustPin(workspace) : undefined;
+          if (pinned === undefined && offline && (key === "go" || key === "rust")) return;
+          const version =
+            pinned ?? VERSION.exec((await run(file, [...args], neutral, env)) ?? "")?.[1];
           if (version !== undefined) found[key] = version;
         },
       ),

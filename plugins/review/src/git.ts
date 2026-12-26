@@ -1,16 +1,7 @@
 import { spawn } from "node:child_process";
+import { safeGit } from "@synthryn/sypi/sdk/process";
 
 export class GitError extends Error {}
-
-// A repository's own config can name programs (fsmonitor, textconv, external diff, pager); none may run.
-const SAFE = [
-  "--no-pager",
-  "--no-optional-locks",
-  "-c",
-  "core.fsmonitor=false",
-  "-c",
-  "core.quotepath=false",
-];
 
 /** Inherited GIT_* variables would redirect or hijack the command. */
 function environment(): NodeJS.ProcessEnv {
@@ -28,11 +19,16 @@ export interface Ran {
 const MAX_OUT = 4_000_000;
 
 /** One read-only git subcommand with an argv array (never a shell) in `cwd`. */
-export function run(cwd: string, args: readonly string[], timeoutMs = 15_000): Promise<Ran> {
+export async function run(cwd: string, args: readonly string[], timeoutMs = 15_000): Promise<Ran> {
+  const safe = await safeGit(cwd, ["-c", "core.quotepath=false", ...args], {
+    env: environment(),
+  }).catch((error: Error) => {
+    throw new GitError(`Cannot run git: ${error.message}`);
+  });
   return new Promise((resolve, reject) => {
-    const child = spawn("git", [...SAFE, ...args], {
+    const child = spawn("git", safe.args, {
       cwd,
-      env: environment(),
+      env: safe.env,
       stdio: ["ignore", "pipe", "pipe"],
     });
     const out: Buffer[] = [];

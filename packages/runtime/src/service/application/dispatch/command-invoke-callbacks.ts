@@ -6,9 +6,20 @@ import { allowsUnattendedPackage, unattendedRunsOf } from "../../../profiles/una
 import { takeRefusals } from "../../../sessions/unattended-refusals.ts";
 import { controlValue } from "../rpc-frames.ts";
 import type { RuntimeContext } from "../context.ts";
+import type { neutralUsage } from "../../../usage/reported.ts";
 import type { DispatchRequest } from "./request.ts";
 
 /** What a running package command needs from the connection that invoked it. */
+// shortcut: child runs of a submitted turn are not summed; add them when such a turn may delegate.
+export function addCall(
+  spent: { tokens: number; costUsd: number; unpriced: boolean },
+  call: ReturnType<typeof neutralUsage>,
+): void {
+  spent.tokens += (call.inputTokens ?? 0) + (call.outputTokens ?? 0);
+  spent.costUsd += call.costUsd ?? 0;
+  spent.unpriced ||= call.costUsd === null;
+}
+
 export interface InvokeEnv {
   readonly ctx: RuntimeContext;
   readonly connectionId: string;
@@ -36,7 +47,7 @@ export function packageSubmitter({
 }: InvokeEnv): Parameters<Invoke>[3] {
   const { packageSubmissions, activeTurns, stopActiveTurn, queue, dispatchCore, views } = ctx;
   const { trustedSelection } = ctx;
-  return async (text, signal, instance, scope, role) => {
+  return async (text, signal, instance, scope, role, usage) => {
     if (
       signal.aborted ||
       ctx.windows.get(connectionId)?.session !== commandSession ||
@@ -50,6 +61,7 @@ export function packageSubmitter({
       settled = finish;
     });
     packageSubmissions.set(submissionId, {
+      usage,
       ...(role === undefined ? {} : { role }),
       settle: settled,
       owner: {
@@ -138,7 +150,7 @@ export function packageSubmitter({
       const refused = takeRefusals(submissionId);
       if (!saved && refused.length === 0)
         throw new Error("Package model submission produced no assistant text");
-      return [...refused, saved ?? ""].join("\n\n").trim();
+      return { text: [...refused, saved ?? ""].join("\n\n").trim(), usage };
     } finally {
       takeRefusals(submissionId);
       signal.removeEventListener("abort", cancel);

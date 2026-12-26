@@ -1,3 +1,4 @@
+import { domainToUnicode } from "node:url";
 import { CODE_BLOCK_CLASSES, type CodeBlockProps, type MarkdownProps } from "@synthryn/sytui";
 import type { ChatConfig } from "../../config/domains/chat.ts";
 import type { Theme } from "../../theme/tokens.ts";
@@ -38,19 +39,71 @@ export function markdownClasses(chat: ChatConfig): MarkdownProps["classes"] {
   return classes;
 }
 
-/** A named web link: what to leave alone (code spans) or the label and address. */
-const NAMED_LINK = /(`+)[^`]*?\1|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/gu;
+/**
+ * Code spans (left alone), a named web link's label and address, a reference link's label and name,
+ * or a bare web address.
+ */
+const WEB_LINK =
+  /(`+)[^`]*?\1|\[([^\]\n]+)\]\(<?(https?:\/\/[^)\s>]+)>?(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\)|\[([^\]\n]+)\](?:\[([^\]\n]*)\])?(?![([:\]])|https?:\/\/[^\s<>()[\]"'`]+/giu;
+
+/** `[name]: address`, the far end of a reference link. */
+const DEFINITION = /^ {0,3}\[([^\]\n]+)\]:[ \t]*<?(https?:\/\/[^\s>]+)/gimu;
+
+/** A word that reads as an address; the group is its host. */
+const ADDRESS =
+  /^(?:https?:\/\/)?((?:[^\s./?#@:]+\.)+(?:\p{L}{2,}|xn--[a-z\d-]+))\.?(?::\d+)?(?:[/?#]\S*)?$/iu;
+
+const LOOKALIKE = /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}]/u;
+
+const hostOf = (address: string): string =>
+  URL.parse(address)?.hostname.replace(/^www\./u, "") ?? "";
+
+/** Whether a part of the host mixes Latin letters with a script that has letters like them. */
+const mixesScripts = (host: string): boolean =>
+  domainToUnicode(host)
+    .split(".")
+    .some((part) => /\p{Script=Latin}/u.test(part) && LOOKALIKE.test(part));
+
+/** Whether the label's words name a host other than the one the link opens. */
+const namesAnotherHost = (label: string, host: string): boolean =>
+  label
+    .replace(/[*`~<>()]/gu, " ")
+    .split(/\s+/u)
+    .some((word) => {
+      const named = ADDRESS.exec(word)?.[1];
+      return named !== undefined && hostOf(`http://${named}`) !== host;
+    });
 
 /**
- * `text` with each named web link followed by its address in parentheses when the setting asks:
+ * `text` with a web link followed by its address in parentheses. Always, on every terminal, when
+ * the link could mislead: its label reads as another host, the address carries a user name, or the
+ * host is not plain Latin (shown in `xn--` form). Otherwise for named links when the setting asks:
  * always, or with `auto` only where terminal hyperlinks are off and a link could not be clicked.
  */
 export function showLinkUrls(text: string, chat: ChatConfig, hyperlinks: boolean | "auto"): string {
-  if (chat.showLinkUrl === "never" || (chat.showLinkUrl === "auto" && hyperlinks !== false))
-    return text;
-  return text.replace(NAMED_LINK, (found: string, _fence, label?: string, url?: string) =>
-    url === undefined || label === url ? found : `${found} (${url})`,
-  );
+  if (!text.includes("://")) return text;
+  const asked =
+    chat.showLinkUrl !== "never" && !(chat.showLinkUrl === "auto" && hyperlinks !== false);
+  const defined: Record<string, string> = Object.create(null);
+  for (const [, name = "", to = ""] of text.matchAll(DEFINITION)) defined[name.toLowerCase()] = to;
+  return text.replace(WEB_LINK, (found: string, ...groups: (string | undefined)[]) => {
+    const [fence, inline, target, referred, name] = groups;
+    if (fence !== undefined) return found;
+    const label = inline ?? referred;
+    const named = target ?? defined[(name || referred || "").toLowerCase()];
+    // Brackets that name no definition are not a link.
+    if (label !== undefined && named === undefined) return found;
+    const url = URL.parse(named ?? found);
+    if (url === null) return found;
+    const host = url.hostname.replace(/^www\./u, "");
+    const foreign = host.split(".").some((part) => part.startsWith("xn--"));
+    const misleading =
+      foreign || (label !== undefined && (url.username !== "" || namesAnotherHost(label, host)));
+    if (!misleading && (!asked || label === undefined || label === named)) return found;
+    const address = misleading ? url.href : named;
+    const mark = foreign && mixesScripts(url.hostname) ? ", mixed scripts" : "";
+    return `${found} (${address}${mark})`;
+  });
 }
 
 export function codeBlockProps(chat: ChatConfig, lineNumbers: boolean): Partial<CodeBlockProps> {

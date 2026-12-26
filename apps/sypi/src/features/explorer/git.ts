@@ -1,20 +1,17 @@
 import { execFile } from "node:child_process";
+import { safeGit } from "../../../../../packages/runtime/src/commands/safe-git.ts";
 
 const LIMITS = { timeout: 5000, maxBuffer: 32 * 1024 * 1024 } as const;
 
 /** Runs git in `cwd`; `undefined` when git is missing, the folder is no repository or it takes too long. */
-function git(cwd: string, args: readonly string[], input = ""): Promise<Buffer | undefined> {
+async function git(cwd: string, args: readonly string[], input = ""): Promise<Buffer | undefined> {
+  const safe = await safeGit(cwd, ["-c", "core.quotepath=off", ...args]).catch(() => undefined);
+  if (safe === undefined) return undefined;
   return new Promise((resolve) => {
     const child = execFile(
       "git",
-      ["-c", "core.quotepath=off", ...args],
-      {
-        cwd,
-        ...LIMITS,
-        encoding: "buffer",
-        // A read must not take the index lock a running agent's git command may want.
-        env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
-      },
+      safe.args,
+      { cwd, ...LIMITS, encoding: "buffer", env: safe.env },
       (error, stdout) => {
         // `check-ignore` exits 1 when nothing was ignored: that is an answer, not a failure.
         const status = (error as { code?: unknown } | null)?.code;

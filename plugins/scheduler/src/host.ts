@@ -25,6 +25,14 @@ export class Host {
     readonly report: (report: JobReport) => void,
   ) {}
 
+  async configuration(occurrenceId: string): Promise<unknown> {
+    const read = await this.request("host.configuration.read", {
+      instanceId: this.instance.instanceId,
+      occurrenceId,
+    });
+    return read.configuration;
+  }
+
   /** Admits and runs one effect; the answer is the host's, whether it completed or refused. */
   async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
     const admitted = await this.request("host.effect.admit", {

@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdtemp, open, readFile, rm, writeFile, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import type { SypiConfig } from "../../config/schema.ts";
@@ -37,14 +38,28 @@ export interface ImageSource {
 
 export const localImageSource: ImageSource = {
   async read(path, maxBytes) {
+    let file: FileHandle | undefined;
     try {
-      const info = await stat(path);
+      // One descriptor, checked and read: a pipe cannot hang the open, a grown file is not read.
+      file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+      const info = await file.stat();
       if (!info.isFile()) return { ok: false, reason: "unreadable" };
       if (info.size > maxBytes) return { ok: false, reason: "too-large", size: info.size };
-      return { ok: true, bytes: await readFile(path) };
+      const buffer = Buffer.allocUnsafe(info.size + 1);
+      let read = 0;
+      while (read < buffer.length) {
+        const { bytesRead } = await file.read(buffer, read, buffer.length - read, null);
+        if (bytesRead === 0) break;
+        read += bytesRead;
+      }
+      return read > info.size
+        ? { ok: false, reason: "unreadable" }
+        : { ok: true, bytes: buffer.subarray(0, read) };
     } catch (error) {
       const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
       return { ok: false, reason: missing ? "missing" : "unreadable" };
+    } finally {
+      await file?.close();
     }
   },
 };
@@ -102,7 +117,8 @@ const systemShrinker: Shrinker = async (bytes, side, quality) => {
     await writeFile(from, bytes);
     for (const [program, args] of RESIZERS) {
       try {
-        await run(program, args(from, to, side, quality), { timeout: 20_000 });
+        // ImageMagick reads settings from the folder it runs in: never the workspace.
+        await run(program, args(from, to, side, quality), { cwd: folder, timeout: 20_000 });
         return await readFile(to);
       } catch {
         // Not installed, or it could not read the image: try the next program.

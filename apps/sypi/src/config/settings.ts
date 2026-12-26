@@ -18,6 +18,7 @@ import {
 } from "./files.ts";
 import { SCOPES, type Scope, type SettingDefinition, type SettingsRegistry } from "./registry.ts";
 import { PROJECT_WALK_UP_ID } from "./domains/project-config.ts";
+import { writeStderr } from "../terminal-text.ts";
 
 export { formatProblem, type Problem } from "./files.ts";
 
@@ -334,7 +335,7 @@ export class Settings {
     try {
       call();
     } catch (error) {
-      (this.#options.onError ?? ((e) => process.stderr.write(`sypi: ${String(e)}\n`)))(error);
+      (this.#options.onError ?? ((e) => writeStderr(`sypi: ${String(e)}\n`)))(error);
     }
   }
 

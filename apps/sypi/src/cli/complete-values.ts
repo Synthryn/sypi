@@ -20,6 +20,7 @@ import { defaultStateDirectory } from "../runtime/open.ts";
 import { loadUserThemes } from "../theme/spec.ts";
 import { builtinThemes } from "../theme/themes/builtin.ts";
 import { openSettings, splitFlags, WHERE_FLAGS, whereFrom, type Where } from "./shared-io.ts";
+import { writeStdout } from "../terminal-text.ts";
 
 const KINDS = ["models", "profiles", "sessions", "themes"] as const;
 type Kind = (typeof KINDS)[number];
@@ -136,6 +137,6 @@ export async function run(args: readonly string[]): Promise<number> {
   } catch {
     // An unreadable source offers nothing.
   }
-  if (lines.length > 0) process.stdout.write(`${lines.join("\n")}\n`);
+  if (lines.length > 0) writeStdout(`${lines.join("\n")}\n`);
   return 0;
 }

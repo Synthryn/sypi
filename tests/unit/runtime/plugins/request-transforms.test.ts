@@ -147,7 +147,9 @@ it("request hooks are told whether the run is the user's or a child's and which 
     await transformRequestInstructions(run.admitted, "request", []);
     await executeFileToolBatch(run.admitted, [{ kind: "read", callId: "call", path: "a.txt" }]);
     expect(seen.map((input) => input["run"])).toEqual(
-      Array(3).fill(role ? { kind: "child", owner } : { kind: "root" }),
+      Array(3).fill(
+        role ? { kind: "child", rootSessionId: "root-session", owner } : { kind: "root" },
+      ),
     );
   }
 });

@@ -78,6 +78,11 @@ export function relativeParts(value: unknown, label: string, allowRoot = false):
   ) {
     throw new TypeError(`${label} must be a relative path`);
   }
+  // Refused before any approval: such a name can forge lines of the card that asks about it.
+  if (/[\p{Cc}\u2028\u2029]/u.test(value))
+    throw new TypeError(
+      `${label} must not contain control characters or line breaks; use a plain name`,
+    );
   if (allowRoot && (value === "." || value === "./")) return [];
   const parts = value.split(/[\\/]/u);
   if (parts.some((part) => part === "" || part === "." || part === "..")) {

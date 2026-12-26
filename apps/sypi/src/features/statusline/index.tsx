@@ -29,6 +29,7 @@ export function createStatusline(
         app,
         usage: () => deps.usage?.()?.() ?? Promise.resolve(undefined),
         git: () => config.get().git.enabled,
+        offline: () => config.get().privacy.offline,
         ...(deps.sources === undefined ? {} : { sources: deps.sources }),
       });
       let gitOn = config.get().git.enabled;

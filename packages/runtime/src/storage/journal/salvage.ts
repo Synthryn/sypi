@@ -8,6 +8,22 @@ export function isDamaged(error: unknown): boolean {
   return typeof code === "number" && ((code & 0xff) === 11 || (code & 0xff) === 26);
 }
 
+/** The new journal could not be written: a full disk, a lock or a read-only file, not bad bytes. */
+export function isUnwritable(error: unknown): boolean {
+  const code: unknown = error instanceof Error ? Reflect.get(error, "errcode") : undefined;
+  return typeof code === "number" && [5, 6, 8, 13, 14].includes(code & 0xff);
+}
+
+/** Undoes `setJournalAside`, so the next start can try again. */
+export function restoreJournal(file: string, aside: string): void {
+  for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
+  // A crash in between leaves the WAL without a journal beside it, never the other way round.
+  if (existsSync(`${aside}-wal`)) renameSync(`${aside}-wal`, `${file}-wal`);
+  renameSync(aside, file);
+  // Reading the set-aside journal made this one; SQLite rebuilds it.
+  rmSync(`${aside}-shm`, { force: true });
+}
+
 /** Moves a journal and its WAL to matching `.bad-<time>` names, so SQLite still reads them together. */
 export function setJournalAside(file: string): string {
   let aside = `${file}.bad-${Date.now()}`;
@@ -57,12 +73,14 @@ export function salvage(source: DatabaseSync, target: DatabaseSync): boolean {
                 `INSERT OR ${name === "journal_meta" ? "REPLACE" : "IGNORE"} INTO ${name} (${keys.join(", ")}) VALUES (${keys.map(() => "?").join(", ")})`,
               )
               .run(...keys.map((key) => row[key] ?? null));
-          } catch {
+          } catch (error) {
+            if (isUnwritable(error)) throw error;
             lost = true;
           }
         }
         break;
       } catch (error) {
+        if (isUnwritable(error)) throw error;
         // A table an older journal never had is not a loss.
         if (!/no such table/u.test(String(error))) lost = true;
       }

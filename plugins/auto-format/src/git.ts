@@ -1,14 +1,16 @@
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
+import { safeGit } from "@synthryn/sypi/sdk/process";
 import { formatterEnv } from "./format.ts";
 
 /** NUL-separated output of a git command in `cwd`; empty outside a repository or on any failure. */
-function git(cwd: string, args: readonly string[]): Promise<string[]> {
+async function git(cwd: string, args: readonly string[]): Promise<string[]> {
   const { promise, resolve: done } = Promise.withResolvers<string[]>();
-  // A repository's own config may name programs (fsmonitor); none may run.
-  const child = spawn("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", ...args], {
+  const safe = await safeGit(cwd, args, { env: formatterEnv() }).catch(() => undefined);
+  if (safe === undefined) return [];
+  const child = spawn("git", safe.args, {
     cwd,
-    env: formatterEnv(),
+    env: safe.env,
     stdio: ["ignore", "pipe", "ignore"],
   });
   const out: Buffer[] = [];

@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { ghEnvironment } from "./gh.ts";
 import { GithubError } from "./http.ts";
+import { safeGit } from "@synthryn/sypi/sdk/process";
 
 /** Reads `.git` directly: no git process is spawned. Handles linked worktrees. */
 function locate(workspace: string): { head: string; config: string } | undefined {
@@ -52,7 +53,7 @@ export function originRepository(workspace: string, host: string): string | unde
 }
 
 /** Runs one git command with an argv array (never a shell) in the workspace; the text is git's own words. */
-function runGit(
+async function runGit(
   command: string,
   argv: readonly string[],
   workspace: string,
@@ -67,10 +68,14 @@ function runGit(
     text: string;
     out: string;
   }>();
-  const child = spawn(command, [...argv], {
+  const safe = await safeGit(workspace, argv, {
+    env: { ...ghEnvironment(), GIT_EDITOR: "true" },
+  }).catch((error: Error) => error);
+  if (safe instanceof Error) return { ok: false, text: safe.message.slice(0, 500), out: "" };
+  const child = spawn(command, safe.args, {
     cwd: workspace,
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...ghEnvironment(), GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true" },
+    env: safe.env,
   });
   let said = "";
   let out = "";

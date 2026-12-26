@@ -16,6 +16,7 @@ import {
 import type { Reference } from "./references.ts";
 import type { ModelEntry } from "../../runtime/models.ts";
 import { helperModelSource } from "./helper-models.ts";
+import { GitRefused, safeGit } from "../../../../../packages/runtime/src/commands/safe-git.ts";
 
 export type { SkillInfo };
 
@@ -60,14 +61,22 @@ const run = promisify(execFile);
 /** Tracked and untracked-but-not-ignored files; `undefined` outside a git work tree. */
 async function gitFiles(workspace: string): Promise<string[] | undefined> {
   try {
-    const { stdout } = await run(
-      "git",
-      ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-      { cwd: workspace, maxBuffer: 64 * 1024 * 1024 },
-    );
+    const safe = await safeGit(workspace, [
+      "ls-files",
+      "-z",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+    ]);
+    const { stdout } = await run("git", safe.args, {
+      cwd: workspace,
+      env: safe.env,
+      maxBuffer: 64 * 1024 * 1024,
+    });
     return stdout.split("\0").filter(Boolean);
-  } catch {
-    return undefined;
+  } catch (error) {
+    // Listing from disk instead would offer the files the repository ignores.
+    return error instanceof GitRefused ? [] : undefined;
   }
 }
 

@@ -1,3 +1,5 @@
+import { writeStderr } from "./terminal-text.ts";
+
 /**
  * Client-side notices that have no screen of their own. While the TUI owns the terminal a write to
  * stderr lands in the middle of the page, so notices are held and printed once the terminal is back.
@@ -23,4 +25,4 @@ export function createDiagnostics(write: (text: string) => unknown) {
   };
 }
 
-export const diagnostics = createDiagnostics((text) => process.stderr.write(text));
+export const diagnostics = createDiagnostics(writeStderr);

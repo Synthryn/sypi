@@ -29,7 +29,7 @@ import { transaction } from "./events.ts";
 import { backUpBeforeRepair } from "./repair-backup.ts";
 import { closeInterruptedTurns, hasInterruptedTurns, suspendQueuedAdmissions } from "./queue.ts";
 import { validSequenceCut } from "./validators.ts";
-import { isDamaged, salvage, setJournalAside } from "./salvage.ts";
+import { isDamaged, isUnwritable, restoreJournal, salvage, setJournalAside } from "./salvage.ts";
 import { pinRuntimeId } from "../runtime-id.ts";
 import { addStartupNotice } from "../startup-notices.ts";
 
@@ -82,7 +82,11 @@ async function openRecovered(databasePath: string) {
       fresh.database.close();
     }
     opened = await openDatabaseOnce(databasePath);
-  } catch {
+  } catch (error) {
+    if (isUnwritable(error)) {
+      restoreJournal(databasePath, aside);
+      throw error;
+    }
     // Too damaged to carry over: an empty journal still starts, and the old file is untouched.
     for (const suffix of ["", "-wal", "-shm"]) rmSync(databasePath + suffix, { force: true });
     opened = await openDatabaseOnce(databasePath);

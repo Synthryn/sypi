@@ -132,6 +132,9 @@ it.each(["off", "approved"] as const)("%s holds nothing", (phase) => {
 it("names a held call by its kind and target", () => {
   expect(label(tool("command"))).toBe("command rm -rf x");
   expect(label(tool("edit"))).toBe("edit a.ts");
+  // Cut inside a two-unit character, the panel that lists the call could not be published.
+  const cut = label({ ...tool("edit"), path: `${"a".repeat(154)}\u{1F600}` } as PluginHookTool);
+  expect(cut.isWellFormed()).toBe(true);
 });
 
 it("holds an MCP or package call unless it is read-only, in the phases that hold anything", () => {
@@ -211,4 +214,21 @@ it("stored data round-trips and invalid data is refused, not repaired", () => {
   expect(() => parseMode({ ...review, schemaVersion: 2 })).toThrow("retained unchanged");
   expect(() => parseMode({ ...review, phase: "done" })).toThrow("retained unchanged");
   expect(() => parseMode({ ...review, plan: null })).toThrow("retained unchanged");
+});
+
+it("lets delegation through, since a child's own edits are held, but not an external agent", () => {
+  const delegate = (args: Record<string, unknown> | null) =>
+    ({
+      ...tool("mcp-tool"),
+      source: "plugin",
+      owner: "subagents",
+      alias: "subagents__delegate-tool",
+      arguments: args,
+      readOnly: false,
+    }) as PluginHookTool;
+  const holding = byPhase.planning;
+  expect(holds(holding, delegate({ role: "scout", task: "read" }))).toBe(false);
+  expect(holds(holding, delegate({ backend: "acp", task: "fix" }))).toBe(true);
+  expect(holds(holding, delegate({ tasks: [{ task: "fix", backend: "acp" }] }))).toBe(true);
+  expect(holds(holding, delegate(null))).toBe(true);
 });

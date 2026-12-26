@@ -402,7 +402,7 @@ describe("github.pr.checkout", () => {
     await h.press("approve-w1");
     expect(await call).toMatchObject({ status: "posted" });
     expect(lines(h)).toEqual([
-      "fetch origin +refs/pull/7/head:refs/sypi/pr-7-fetched",
+      "fetch --no-recurse-submodules origin +refs/pull/7/head:refs/sypi/pr-7-fetched",
       "rev-parse --verify refs/sypi/pr-7-fetched^{commit}",
       "rev-parse --verify --quiet refs/heads/pr-7",
       `branch pr-7 ${NEW}`,

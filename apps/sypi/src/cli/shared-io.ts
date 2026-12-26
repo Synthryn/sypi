@@ -7,6 +7,7 @@ import type { ExtensionsSource } from "../runtime/extensions.ts";
 import type { ModelsSource } from "../runtime/models.ts";
 import type { PackControl } from "../runtime/pack-control.ts";
 import { openSettings as openRunSettings } from "./overrides.ts";
+import { writeStdout, writeStderr } from "../terminal-text.ts";
 import { UsageError } from "./usage.ts";
 
 export interface Where {
@@ -79,7 +80,7 @@ function readHidden(): Promise<string> {
 }
 
 async function ask(question: string, secret = false): Promise<string> {
-  process.stdout.write(question);
+  writeStdout(question);
   if (process.stdin.isTTY) {
     if (secret) return readHidden();
     const rl = createInterface({
@@ -145,8 +146,8 @@ async function connectFor(stateDirectory: string | undefined, where: Where) {
 
 export function processIo(): Io {
   return {
-    out: (text) => void process.stdout.write(text),
-    err: (text) => void process.stderr.write(text),
+    out: writeStdout,
+    err: writeStderr,
     env: process.env,
     cwd: process.env["INIT_CWD"] ?? process.cwd(),
     ask,

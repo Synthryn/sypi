@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { readdir } from "node:fs/promises";
 import { promisify } from "node:util";
+import { safeGit } from "../../../../../packages/runtime/src/commands/safe-git.ts";
 
 const run = promisify(execFile);
 
@@ -28,14 +29,19 @@ export async function readWorkspace(
 ): Promise<WorkspaceInfo> {
   const [status, names] = await Promise.all([
     git
-      ? run("git", ["status", "--porcelain=v1", "--branch"], {
-          cwd: directory,
-          timeout: 4000,
-          maxBuffer: 8 * 1024 * 1024,
-        }).then(
-          ({ stdout }) => parseStatus(stdout),
-          () => undefined,
-        )
+      ? safeGit(directory, ["status", "--porcelain=v1", "--branch"])
+          .then((safe) =>
+            run("git", safe.args, {
+              cwd: directory,
+              env: safe.env,
+              timeout: 4000,
+              maxBuffer: 8 * 1024 * 1024,
+            }),
+          )
+          .then(
+            ({ stdout }) => parseStatus(stdout),
+            () => undefined,
+          )
       : undefined,
     readdir(directory).then(
       (found) => new Set(found),

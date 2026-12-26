@@ -139,6 +139,13 @@ function sha256Of(file) {
 
 async function pack(entry, artifact, log) {
   const cwd = join(root, "plugins", entry.id);
+  // Before the pin checks: a package under edit is refused below, but its tests still need this
+  // host and a fresh build.
+  await install(cwd, entry.id, log);
+  rmSync(join(cwd, "dist"), { recursive: true, force: true });
+  const build = await run("pnpm", ["run", "build"], cwd);
+  log.push(build.stdout, build.stderr);
+  if (build.status !== 0) throw new BuildFailure(`pnpm run build failed in plugins/${entry.id}`);
   // The GitHub form, or a /commit/ URL not yet moved to it.
   const revision = entry.source.startsWith(`${SOURCE_BASE}/`)
     ? entry.source.slice(SOURCE_BASE.length).match(/^\/([a-f0-9]{40})\/plugins\/([a-z0-9-]+)$/u)
@@ -200,11 +207,6 @@ async function pack(entry, artifact, log) {
       "manifest differs from the entry",
       "review identity, version and manifestSha256 against sypi-plugin.json before regenerating",
     );
-  await install(cwd, entry.id, log);
-  rmSync(join(cwd, "dist"), { recursive: true, force: true });
-  const build = await run("pnpm", ["run", "build"], cwd);
-  log.push(build.stdout, build.stderr);
-  if (build.status !== 0) throw new BuildFailure(`pnpm run build failed in plugins/${entry.id}`);
   const metadata = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
   const files = [
     ...new Set([

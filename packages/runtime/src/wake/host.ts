@@ -13,6 +13,10 @@ const MAX_TEXT = 200;
 
 /** A wake that runs more than this after its time was due while nothing was watching: it is late. */
 export const LATE_AFTER_MS = 30_000;
+/** The least time between two wake runs of one view. */
+export const MIN_GAP_MS = 5_000;
+/** After this many failures in a row a view's wakes are held until the runtime restarts. */
+const MAX_FAILURES = 5;
 
 export interface WakeViews {
   records(): readonly ContributionRecord[];
@@ -153,6 +157,9 @@ export function startWakeHost(deps: {
   const reported = new Map<string, string>();
   /** The delivery that held the wake a package's command was last run for: its wake is spent. */
   const spent = new Map<string, string>();
+  /** Per view: when its command was last run, and how often in a row it failed. */
+  const ran = new Map<string, number>();
+  const failures = new Map<string, number>();
   let saved = "";
 
   const save = () => {
@@ -175,6 +182,8 @@ export function startWakeHost(deps: {
   /** Why the wake cannot run now, or undefined when its package offers the command in its profile. */
   const blocked = (key: string, wake: Wake): string | undefined => {
     const { profileId, packageId, origin } = partsOf(key);
+    if ((failures.get(key) ?? 0) >= MAX_FAILURES)
+      return `it failed ${MAX_FAILURES} times in a row and waits for a restart`;
     if (profileId !== views.profileId()) return `profile ${profileId} is not the open profile`;
     const mine = views
       .records()
@@ -205,11 +214,14 @@ export function startWakeHost(deps: {
     const newest = newestViews(views).get(key);
     if (newest !== undefined) spent.set(key, newest.deliveryId);
     if (timers.now() - wake.at > LATE_AFTER_MS) deps.onLate?.(packageId, wake.command, wake.at);
-    void views
-      .run(packageId, wake.command, wake.text, { profileId, origin })
-      .catch((error: unknown) =>
-        deps.onProblem?.(`wake ${packageId}/${wake.command} failed: ${describe(error)}`),
-      );
+    ran.set(key, timers.now());
+    void views.run(packageId, wake.command, wake.text, { profileId, origin }).then(
+      () => failures.delete(key),
+      (error: unknown) => {
+        failures.set(key, (failures.get(key) ?? 0) + 1);
+        deps.onProblem?.(`wake ${packageId}/${wake.command} failed: ${describe(error)}`);
+      },
+    );
   };
   const wakes = new Wakes(timers, (key, wake) => {
     run(key, wake);
@@ -237,7 +249,9 @@ export function startWakeHost(deps: {
       spent.delete(key);
       waiting.delete(key);
       reported.delete(key);
-      wakes.set(key, wakeOf(item.root));
+      const wake = wakeOf(item.root);
+      const earliest = (ran.get(key) ?? -MIN_GAP_MS) + MIN_GAP_MS;
+      wakes.set(key, wake && wake.at < earliest ? { ...wake, at: earliest } : wake);
     }
     save();
   }

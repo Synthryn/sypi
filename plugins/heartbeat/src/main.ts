@@ -205,7 +205,12 @@ initialized = (async () => {
   const workspace = process.env["SYPI_PLUGIN_WORKSPACE"];
   if (!workspace) throw new Error("Missing plugin workspace location");
   const host = new Host(handshake.instance, tracker.request);
-  heartbeat = new Heartbeat(host, { panel: view, notice }, new Store(dataDirectory), workspace);
+  heartbeat = new Heartbeat(
+    host,
+    { panel: view, notice },
+    new Store(dataDirectory, workspace),
+    workspace,
+  );
 })();
 void initialized.catch((error) => {
   diagnostic(error);

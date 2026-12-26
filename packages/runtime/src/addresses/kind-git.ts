@@ -10,6 +10,7 @@ import {
   listing,
   type AddressEntry,
 } from "./types.ts";
+import { safeGit } from "../commands/safe-git.ts";
 
 const MAX_TEXT_BYTES = 64 * 1024;
 const git = promisify(execFile);
@@ -18,7 +19,7 @@ const REV = /^[A-Za-z0-9][A-Za-z0-9._/~^@-]{0,200}$/u;
 const SHA = /^[0-9a-fA-F]{4,64}$/u;
 const MAX_COMPLETIONS = 30;
 
-/** Inherited GIT_* variables would redirect the command; the repository's own config must not run programs. */
+/** Inherited GIT_* variables would redirect the command. */
 function gitEnvironment(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env))
@@ -26,28 +27,20 @@ function gitEnvironment(): NodeJS.ProcessEnv {
   return {
     ...env,
     GIT_CONFIG_NOSYSTEM: "1",
-    GIT_TERMINAL_PROMPT: "0",
-    GIT_PAGER: "cat",
   };
 }
 
 async function runGit(root: string, args: readonly string[]): Promise<string> {
   try {
-    const { stdout } = await git(
-      "git",
-      [
-        "--no-pager",
-        "--no-optional-locks",
-        "-c",
-        "core.fsmonitor=false",
-        "-c",
-        "core.hooksPath=/dev/null",
-        "-c",
-        "core.quotepath=off",
-        ...args,
-      ],
-      { cwd: root, timeout: 10_000, maxBuffer: 1024 * 1024, env: gitEnvironment() },
-    );
+    const safe = await safeGit(root, ["-c", "core.quotepath=off", ...args], {
+      env: gitEnvironment(),
+    });
+    const { stdout } = await git("git", safe.args, {
+      cwd: root,
+      timeout: 10_000,
+      maxBuffer: 1024 * 1024,
+      env: safe.env,
+    });
     return stdout;
   } catch {
     throw new AddressError("git could not answer; is the workspace a repository?");

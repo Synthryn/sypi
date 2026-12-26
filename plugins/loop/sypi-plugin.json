@@ -26,7 +26,7 @@
     {
       "id": "loop",
       "name": "loop",
-      "description": "Run a prompt again and again until a check passes, the model reports it is done, or a run or time limit is reached: /loop [interval] <prompt>, /loop continue, /loop stop",
+      "description": "Run a prompt again and again, read-only, until a check passes, the model reports it is done, or a run, time, token or cost limit is reached: /loop [interval] <prompt>, /loop continue, /loop stop",
       "icon": "repeat"
     }
   ],
@@ -102,6 +102,23 @@
   "hostValues": ["dataDirectory", "packageSettings"],
   "requestedCapabilities": ["model.submit", "session.compact", "workspace.write"],
   "settings": [
+    {
+      "id": "usageBudget",
+      "kind": "integer",
+      "label": "Token budget",
+      "help": "A loop stops once its own model turns have used this many tokens (0: no limit).",
+      "min": 0,
+      "max": 1000000000,
+      "default": 2000000
+    },
+    {
+      "id": "maxCostUsd",
+      "kind": "text",
+      "label": "Cost budget in US dollars",
+      "help": "A loop stops once its own model turns have cost this much, for example 2.50. Blank: no limit. Models without a price count tokens only.",
+      "maxLength": 20,
+      "default": ""
+    },
     {
       "id": "maxRuns",
       "kind": "integer",

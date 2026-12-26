@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { safeGit } from "@synthryn/sypi/sdk/process";
 
 export interface Change {
   /** `A` added, `M` modified, `D` deleted, `R` renamed, `C` copied, `T` type changed. */
@@ -12,14 +13,15 @@ export interface Change {
 }
 
 /** NUL-separated output of a read-only git command in `cwd`; undefined outside a repository or on any failure. */
-function git(cwd: string, args: readonly string[]): Promise<string[] | undefined> {
+async function git(cwd: string, args: readonly string[]): Promise<string[] | undefined> {
   const { promise, resolve } = Promise.withResolvers<string[] | undefined>();
-  // A repository's own config may name programs (fsmonitor); none may run.
-  const child = spawn(
-    "git",
-    ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", ...args],
-    { cwd, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
-  );
+  const safe = await safeGit(cwd, ["-c", "core.quotepath=false", ...args]).catch(() => undefined);
+  if (safe === undefined) return undefined;
+  const child = spawn("git", safe.args, {
+    cwd,
+    stdio: ["ignore", "pipe", "ignore"],
+    env: safe.env,
+  });
   const out: Buffer[] = [];
   const timer = setTimeout(() => child.kill("SIGKILL"), 8000);
   child.stdout.on("data", (chunk: Buffer) => out.push(chunk));

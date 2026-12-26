@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { GitRefused, safeGit } from "../commands/safe-git.ts";
 
 /** What git does not ignore under a workspace: its files, and every folder that holds one. */
 export type VisibleFiles = {
@@ -10,9 +11,17 @@ const OUTPUT_LIMIT = 64 * 1024 * 1024;
 
 /**
  * The tracked and not-ignored files under `root` (workspace-relative, `/` separators), or undefined
- * when there is no repository or git cannot answer, in which case nothing is left out.
+ * when there is no repository or git cannot answer, in which case nothing is left out. Throws where
+ * SyPi refuses to run git: the ignored files are there, and must not show up unannounced.
  */
-export function visibleFiles(root: string): Promise<VisibleFiles | undefined> {
+const LIST = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
+
+export async function visibleFiles(root: string): Promise<VisibleFiles | undefined> {
+  const safe = await safeGit(root, LIST).catch((error: unknown) => {
+    if (error instanceof GitRefused) throw error;
+    return undefined;
+  });
+  if (safe === undefined) return undefined;
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -23,8 +32,9 @@ export function visibleFiles(root: string): Promise<VisibleFiles | undefined> {
       resolve(value);
     };
     try {
-      const child = spawn("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+      const child = spawn("git", safe.args, {
         cwd: root,
+        env: safe.env,
         stdio: ["ignore", "pipe", "ignore"],
       });
       child.stdout.on("data", (chunk: Buffer) => {
