@@ -16,6 +16,8 @@ import {
   type ActionMeta,
 } from "../../../../apps/sypi/src/actions/registry.ts";
 import { defaultConfig } from "../../../../apps/sypi/src/config/schema.ts";
+import { composerFeature } from "../../../../apps/sypi/src/features/composer/index.ts";
+import { mountShell } from "../shell/testing.tsx";
 
 const config = defaultConfig("/tmp/home");
 const meta = (id: string, extra: Partial<ActionMeta> = {}): ActionMeta => ({
@@ -265,5 +267,25 @@ describe("registry", () => {
 describe("parity", () => {
   it("the shipped actions are at parity", () => {
     expect(checkParity(shippedCatalog(config).actions, PARITY_EXCEPTIONS)).toEqual([]);
+  });
+
+  it.each([
+    ["full", config.responsive.menuLabel, "palette.open"],
+    ["zen", config.responsive.menuLabel, "palette.open"],
+    ["focus", "Leave focus mode", "focus.toggle"],
+  ])("%s mode draws a control for the pointer", async (mode, name, action) => {
+    const t = await mountShell([composerFeature], mode === "zen" ? { ui: { mode } } : {});
+    const ran: string[] = [];
+    const run = t.actions.run.bind(t.actions);
+    t.actions.run = (id, ...args) => {
+      ran.push(id);
+      return run(id, ...args);
+    };
+    if (mode === "focus") t.app.set((state) => ({ ...state, focus: true }));
+    await t.settle();
+    await t.view.user.press(t.view.getByRole("button", { name }));
+    expect(ran).toContain(action);
+    expect(shippedCatalog(config).actions.map((a) => a.id)).toContain(action);
+    await t.stop();
   });
 });
