@@ -5,6 +5,7 @@ import type { SettingDefinition, SettingsRegistry } from "../config/registry.ts"
 import { Settings } from "../config/settings.ts";
 import type { LaunchArguments } from "../runtime/launch-args.ts";
 import { UsageError } from "./usage.ts";
+import { writeStderr } from "../terminal-text.ts";
 
 function coerce(definition: SettingDefinition, raw: string): unknown {
   switch (definition.type) {
@@ -60,7 +61,7 @@ export function openSettings(
   onError: (error: unknown) => void,
 ): Settings {
   const overrides = resolveOverrides(SETTINGS, args.overrides);
-  for (const warning of overrideWarnings(overrides)) process.stderr.write(warning);
+  for (const warning of overrideWarnings(overrides)) writeStderr(warning);
   if (args.config !== undefined && !existsSync(args.config)) {
     throw new Error(`cannot read config ${args.config}: no such file`);
   }

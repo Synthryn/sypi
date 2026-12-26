@@ -1,16 +1,7 @@
-import { execFile } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
+import { openerFolder, openExternal } from "../../open-external.ts";
 import type { ImageData } from "./media.ts";
-
-const run = promisify(execFile);
-
-const OPENERS: Partial<Record<NodeJS.Platform, readonly string[]>> = {
-  darwin: ["open"],
-  win32: ["cmd", "/c", "start", '""'],
-};
 
 /**
  * Hands the image to the system viewer. An image that only exists as bytes (a tool result) is
@@ -23,16 +14,13 @@ export async function openImage(
   try {
     let target = path;
     if (target === undefined) {
-      const folder = join(tmpdir(), "sypi-images");
-      await mkdir(folder, { recursive: true });
       target = join(
-        folder,
+        await openerFolder(),
         `${Date.now()}-${image.name.replace(/[^\w.-]+/gu, "_")}.${image.mimeType.slice(6)}`,
       );
       await writeFile(target, Buffer.from(image.data, "base64"));
     }
-    const [command = "xdg-open", ...args] = OPENERS[process.platform] ?? ["xdg-open"];
-    await run(command, [...args, target]);
+    await openExternal(target);
     return { ok: true };
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) };

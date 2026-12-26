@@ -262,7 +262,7 @@ it("the git guard probes the repository once before the command and once at spaw
   const log = join(shimDir, "calls.log");
   writeFileSync(
     join(shimDir, "git"),
-    `#!/bin/sh\necho "$1" >> "${log}"\ncase "$1" in rev-parse) echo "${shimDir}"; echo "${shimDir}";; esac\n`,
+    `#!/bin/sh\necho "$*" >> "${log}"\ncase "$*" in *rev-parse*) echo "${shimDir}"; echo "${shimDir}";; esac\n`,
   );
   chmodSync(join(shimDir, "git"), 0o755);
   const path = process.env["PATH"];
@@ -273,7 +273,7 @@ it("the git guard probes the repository once before the command and once at spaw
     expect((await h.run({ executable: git, argv: ["reset", "--hard"] })).status).toBe("completed");
     const probes = readFileSync(log, "utf8")
       .split("\n")
-      .filter((line) => line === "rev-parse");
+      .filter((line) => line.includes("rev-parse"));
     expect(probes.length).toBeGreaterThan(0);
     expect(probes.length).toBeLessThanOrEqual(2);
   } finally {

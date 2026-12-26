@@ -60,6 +60,8 @@ export interface ProbeDeps {
   readonly sources?: Sources;
   /** `git.enabled`: off, the git segment reads nothing. */
   readonly git?: () => boolean;
+  /** `privacy.offline`: the version segment runs no probe that could fetch a toolchain. */
+  readonly offline?: () => boolean;
   readonly now?: () => number;
 }
 
@@ -143,7 +145,7 @@ function createProbes() {
     versions: () =>
       read("versions", async (d) => {
         const at = workspace(d);
-        return at === undefined ? null : sources().versions(at);
+        return at === undefined ? null : sources().versions(at, d.offline?.());
       }),
     load: () => read("load", () => sources().load()),
     battery: () => read("battery", () => sources().battery()),

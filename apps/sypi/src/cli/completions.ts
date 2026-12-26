@@ -5,6 +5,7 @@ import { bash } from "./completions/bash.ts";
 import { fish } from "./completions/fish.ts";
 import { install } from "./completions/install.ts";
 import { zsh } from "./completions/zsh.ts";
+import { writeStdout } from "../terminal-text.ts";
 
 type Shell = (typeof SHELLS)[number];
 
@@ -45,6 +46,6 @@ export async function run(args: readonly string[]): Promise<number> {
     yes,
     interactive: process.stdin.isTTY,
     ask,
-    out: (line) => process.stdout.write(`${line}\n`),
+    out: (line) => writeStdout(`${line}\n`),
   });
 }

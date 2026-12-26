@@ -98,9 +98,7 @@ describe("request hooks", () => {
     };
     expect(outcome.status).toBe("replaced");
     expect(outcome.value.instructions[0]).toBe("base");
-    expect(outcome.value.instructions[1]).toContain(
-      "Jira issue ENG-1 “Fix the header” (state: In Progress)",
-    );
+    expect(outcome.value.instructions[1]).toContain("Jira issue ENG-1 (state: In Progress)");
     harness?.cleanup();
     const quiet = start({ linkInPrompt: false });
     await quiet.invoke("jira_link", { key: "ENG-1" });

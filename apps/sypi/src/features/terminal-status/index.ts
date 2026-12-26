@@ -20,6 +20,7 @@ import {
   type RunState,
 } from "./osc.ts";
 import { resumeToken } from "./resume-token.ts";
+import { writeStdout, writeStderr } from "../../terminal-text.ts";
 
 /** Terminals such as Ghostty drop a busy indicator that is not refreshed within about 15 seconds. */
 const HEARTBEAT_MS = 10_000;
@@ -217,8 +218,8 @@ export function clearResumeRecord(
 /** The last words of a deliberate quit: the host's resume record is dropped, then the hints are printed. */
 export function finishQuit(printed: string | undefined, kept: string | undefined): void {
   clearResumeRecord();
-  if (printed !== undefined) process.stdout.write(printed);
-  if (kept !== undefined) process.stderr.write(`${kept}\n`);
+  if (printed !== undefined) writeStdout(printed);
+  if (kept !== undefined) writeStderr(`${kept}\n`);
 }
 
 export function createTerminalStatusFeature(

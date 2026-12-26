@@ -1,3 +1,5 @@
+import { writeStderr } from "./terminal-text.ts";
+
 /** The message plus its `cause` chain, so a fatal SyTUI failure that wraps a native error stays diagnosable. */
 function describeFatal(error: unknown): string {
   const parts: string[] = [];
@@ -16,6 +18,6 @@ function describeFatal(error: unknown): string {
 }
 
 export function exitFatal(error: unknown): never {
-  process.stderr.write(`sypi: ${describeFatal(error)}\n`);
+  writeStderr(`sypi: ${describeFatal(error)}\n`);
   process.exit(1);
 }

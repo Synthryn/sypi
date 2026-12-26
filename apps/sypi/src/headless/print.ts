@@ -10,7 +10,8 @@ import { quiesce, watchRun, type HeadlessEvent } from "./watch.ts";
 
 export interface Output {
   readonly stdout: (text: string) => void;
-  readonly stderr: (text: string) => void;
+  /** `red`: paint the line, after it is cleaned for a terminal. */
+  readonly stderr: (text: string, red?: boolean) => void;
 }
 
 type Approval = Extract<HeadlessEvent, { type: "approval_request" }>;
@@ -59,18 +60,14 @@ export async function runPrint(
   out: Output,
 ): Promise<number> {
   const { control } = session;
-  const fail = (reason: string): string =>
-    options.color ? `\u001b[31m${reason}\u001b[0m` : reason;
   let prepared;
   try {
     prepared = await prepareSession(session, client, options);
   } catch (error) {
-    return finish(
-      out,
-      options,
-      { ok: false, error: error instanceof Error ? error.message : String(error) },
-      fail,
-    );
+    return finish(out, options, {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
   for (const warning of prepared.warnings) out.stderr(`sypi: warning: ${warning}\n`);
   let text = "";
@@ -241,28 +238,22 @@ export async function runPrint(
   stopMcp();
   if (thinking) out.stderr("\n");
   if (!options.json && text !== "" && !text.endsWith("\n")) out.stdout("\n");
-  return finish(
-    out,
-    options,
-    {
-      ...outcome,
-      text,
-      usage: usageOf(await control.usage?.().catch(() => undefined)),
-      model: prepared.model ?? null,
-      sessionId: prepared.sessionId,
-      toolCalls: [...tools.values()],
-    },
-    fail,
-  );
+  return finish(out, options, {
+    ...outcome,
+    text,
+    usage: usageOf(await control.usage?.().catch(() => undefined)),
+    model: prepared.model ?? null,
+    sessionId: prepared.sessionId,
+    toolCalls: [...tools.values()],
+  });
 }
 
 function finish(
   out: Output,
   options: HeadlessOptions,
   result: { ok: boolean; error?: string } & Record<string, unknown>,
-  fail: (reason: string) => string,
 ): number {
   if (options.json) out.stdout(`${JSON.stringify({ ...result, error: result.error ?? null })}\n`);
-  if (result.error !== undefined) out.stderr(`sypi: ${fail(result.error)}\n`);
+  if (result.error !== undefined) out.stderr(`sypi: ${result.error}\n`, options.color);
   return result.ok ? 0 : 1;
 }

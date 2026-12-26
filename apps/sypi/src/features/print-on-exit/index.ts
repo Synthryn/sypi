@@ -1,5 +1,6 @@
 import type { Feature } from "../feature.ts";
 import { transcriptText } from "./transcript.ts";
+import { writeStdout } from "../../terminal-text.ts";
 
 /**
  * With `ui.printOnExit` on, writes the conversation to the terminal's normal screen once the app has
@@ -12,7 +13,7 @@ export function printOnExitFeature(
     readonly interactive?: () => boolean;
   } = {},
 ): Feature {
-  const write = deps.write ?? ((text: string) => void process.stdout.write(text));
+  const write = deps.write ?? writeStdout;
   const interactive = deps.interactive ?? (() => process.stdout.isTTY);
   return {
     id: "print-on-exit",

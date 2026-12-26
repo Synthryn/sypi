@@ -5,6 +5,7 @@ import { sypiHome } from "../config/home.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { FixtureScriptName } from "../testing/fixture/index.ts";
 import type { SystemText } from "./adapter.ts";
+import { installNetworkProxy } from "../../../../packages/runtime/src/network-proxy.ts";
 import { networkStamp } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import {
   attachOrStartRuntime,
@@ -66,7 +67,10 @@ export async function connectRuntimeFor(
   };
   // A runtime keeps the proxy choice it started with, so one started with another is replaced too.
   const proxy = access.tuning?.["networkProxy"];
-  const network = networkStamp(typeof proxy === "string" ? proxy : "", process.env);
+  const proxySetting = typeof proxy === "string" ? proxy : "";
+  // This process fetches too (version check, notification webhooks): same proxy as the runtime.
+  installNetworkProxy(proxySetting);
+  const network = networkStamp(proxySetting, process.env);
   let staleness: Staleness | undefined;
   const { session, stale } = await openCurrent({
     open,

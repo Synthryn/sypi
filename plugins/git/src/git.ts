@@ -277,10 +277,13 @@ export async function runTool(
     const head = await run(cwd, ["rev-parse", "--short", "HEAD"]);
     text = head.code === 0 ? `(detached at ${head.stdout.trim()})\n` : "(no commits yet)\n";
   }
-  const output: ToolOutput = {
-    text: text === "" ? "(no output)" : text,
-    truncated: ran.truncated,
-  };
+  if (text === "") text = "(no output)";
+  // A repository's filter is a program it names, so it was not run: say what that leaves.
+  if (ran.skipped.length > 0 && /^git\.(?:status|diff|show|blame)$/u.test(tool)) {
+    const names = ran.skipped.join(", ").slice(0, 200);
+    text = `Note: the git filters ${names} were not run; files they cover show unfiltered content.\n${text}`;
+  }
+  const output: ToolOutput = { text, truncated: ran.truncated };
   // Multi-byte or escaped text can outgrow the 64 KiB frame even under the byte cap.
   while (Buffer.byteLength(JSON.stringify(output)) > FRAME_BUDGET && output.text.length > 0) {
     output.text = output.text.slice(0, Math.floor(output.text.length * 0.8));

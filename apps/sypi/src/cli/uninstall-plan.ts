@@ -11,6 +11,7 @@ import { safeGit } from "../../../../packages/runtime/src/commands/safe-git.ts";
 const TEMP_NAMES = [
   "sypi-code",
   "sypi-images",
+  "sypi-open-",
   "sypi-draft-",
   "sypi-mux-",
   "sypi-gc-",

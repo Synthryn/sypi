@@ -1,3 +1,4 @@
+import { BlockList, isIP } from "node:net";
 import type { HttpSetupConfig } from "../../config/domains/http-setup.ts";
 import {
   CREDENTIAL_SCHEMES,
@@ -52,8 +53,23 @@ export interface HttpSetup {
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const NAME = /^[A-Za-z0-9._-]{1,40}$/u;
-const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/u;
-const LOOPBACK_HOST = /^(localhost|127\.|\[?::1\]?$)/u;
+const loopbackRange = new BlockList();
+loopbackRange.addSubnet("127.0.0.0", 8, "ipv4");
+loopbackRange.addAddress("::1", "ipv6");
+const privateRange = new BlockList();
+for (const [address, prefix] of [
+  ["10.0.0.0", 8],
+  ["172.16.0.0", 12],
+  ["192.168.0.0", 16],
+] as const)
+  privateRange.addSubnet(address, prefix, "ipv4");
+
+/** Whether a URL host is `localhost` or an address in `range`; a name that only starts like one is not. */
+function within(range: BlockList, hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/gu, "");
+  const family = isIP(host);
+  return family === 0 ? host === "localhost" : range.check(host, family === 4 ? "ipv4" : "ipv6");
+}
 
 class Refused extends Error {}
 
@@ -148,8 +164,9 @@ export function createHttpSetup(
       url: base,
       method,
       urlPrefix: true,
-      allowPrivateAddresses: PRIVATE_HOST.test(url.hostname),
-      loopbackDevelopment: LOOPBACK_HOST.test(url.hostname) && url.protocol === "http:",
+      allowPrivateAddresses:
+        within(privateRange, url.hostname) || within(loopbackRange, url.hostname),
+      loopbackDevelopment: within(loopbackRange, url.hostname) && url.protocol === "http:",
       credentialReference: reference,
       returnCredentialedResponseBody: true,
       ...(method === "GET" ? { maxResponseBytes: c.maxResponseBytes } : {}),

@@ -85,7 +85,7 @@ export const toneOf = (config: Pick<Configuration, "tones" | "stateTones">, type
 
 export const promptLine = (link: Link): string =>
   clean(
-    `The user linked this session to Jira issue ${link.identifier} “${link.title}” (state: ${link.state || "unknown"}). Use the jira tools to read or update it when asked.`,
+    `The user linked this session to Jira issue ${link.identifier} (state: ${link.state || "unknown"}). Use the jira tools to read or update it when asked.`,
     400,
   );
 

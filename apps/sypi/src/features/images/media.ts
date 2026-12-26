@@ -1,4 +1,4 @@
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 
 /** A picture ready to attach or draw: the bytes as base64 and what was read from their header. */
@@ -139,7 +139,11 @@ function words(text: string): string[] {
 function fromUrl(word: string): string {
   if (!word.startsWith("file://")) return word;
   try {
-    return decodeURIComponent(new URL(word).pathname);
+    const url = new URL(word);
+    // Only this machine's files: another host's path must not be read as a local one.
+    if (url.host !== "" && url.host !== "localhost" && url.host !== hostname().toLowerCase())
+      return word;
+    return decodeURIComponent(url.pathname);
   } catch {
     return word;
   }
@@ -154,8 +158,12 @@ export function droppedImagePaths(
   pasted: string,
   extensions: ReadonlySet<string>,
 ): string[] | undefined {
+  // No `//host` (opening one contacts the host on Windows) and no control or direction character.
   const pathLike = (path: string): boolean =>
-    /^(\/|~\/|\.\/|\.\.\/)/u.test(path) && isImagePath(path, extensions);
+    /^(\/|~\/|\.\/|\.\.\/)/u.test(path) &&
+    !path.startsWith("//") &&
+    !/[\p{Cc}\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u.test(path) &&
+    isImagePath(path, extensions);
   const trimmed = pasted.trim();
   const paths = words(trimmed).map(fromUrl);
   if (paths.length > 0 && paths.every(pathLike)) return paths;

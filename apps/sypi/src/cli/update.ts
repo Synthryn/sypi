@@ -9,7 +9,9 @@ import {
   taggedVersion,
   upgradeCommand,
 } from "../features/update/decide.ts";
-import { processIo, type Io } from "./shared-io.ts";
+import { openSettings, processIo, type Io } from "./shared-io.ts";
+import { NETWORK_PROXY_SETTINGS } from "../config/domains/network-proxy.ts";
+import { installNetworkProxy } from "../../../../packages/runtime/src/network-proxy.ts";
 import { version } from "../../../../packages/runtime/src/package-version.ts";
 
 const CHECKOUT = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -46,6 +48,8 @@ export async function run(
   const tag = distTag(installed);
   let newest: string | undefined;
   try {
+    if (deps.fetch === undefined)
+      installNetworkProxy(openSettings(io).get(NETWORK_PROXY_SETTINGS[0]));
     const response = await (deps.fetch ?? fetch)(DIST_TAGS_URL, {
       headers: { accept: "application/json" },
       signal: AbortSignal.timeout(8000),
