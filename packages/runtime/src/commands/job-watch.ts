@@ -1,5 +1,5 @@
 import { StringDecoder } from "node:string_decoder";
-import { safe } from "./job-output.ts";
+import { safe, type RedactOutput } from "./job-output.ts";
 
 /** Longest pattern a watch accepts, and the longest stretch of a line it is tried on. */
 const MAX_WATCH_PATTERN = 120;
@@ -67,6 +67,7 @@ export class LineWatch {
   readonly #decoder = new StringDecoder("utf8");
   readonly #pending: string[] = [];
   #partial = "";
+  #inKey = false;
   #sent = 0;
   #timer: NodeJS.Timeout | undefined;
 
@@ -74,6 +75,7 @@ export class LineWatch {
   readonly #maxLines: number;
   readonly #intervalMs: number;
   readonly #deliver: (lines: readonly string[], last: boolean) => void;
+  readonly #redact: RedactOutput | undefined;
 
   /** `deliver`'s `last`: the line budget is spent, so nothing more will follow. */
   constructor(
@@ -81,11 +83,13 @@ export class LineWatch {
     maxLines: number,
     intervalMs: number,
     deliver: (lines: readonly string[], last: boolean) => void,
+    redact?: RedactOutput,
   ) {
     this.#pattern = pattern;
     this.#maxLines = maxLines;
     this.#intervalMs = intervalMs;
     this.#deliver = deliver;
+    this.#redact = redact;
   }
 
   feed(chunk: Buffer): void {
@@ -104,7 +108,11 @@ export class LineWatch {
   #take(lines: readonly string[]): void {
     for (const line of lines) {
       if (this.#sent + this.#pending.length >= this.#maxLines) break;
-      const plain = safe(line.replace(/\r$/u, "")).slice(0, MAX_WATCH_LINE);
+      // A private key's inner lines carry no marker a pattern could know them by.
+      const inside = this.#inKey;
+      if (/-----(?:BEGIN|END) [A-Z ]*PRIVATE KEY/u.test(line)) this.#inKey = line.includes("BEGIN");
+      if (inside) continue;
+      const plain = safe(line.replace(/\r$/u, ""), this.#redact).slice(0, MAX_WATCH_LINE);
       if (plain !== "" && this.#pattern.test(plain)) this.#pending.push(plain);
     }
     if (this.#pending.length > 0 && this.#timer === undefined) {

@@ -1,5 +1,31 @@
 import { stripVTControlCharacters } from "node:util";
-import { redactStructured } from "../redaction/structured.ts";
+import { redactJoined, redactStructured } from "../redaction/structured.ts";
+
+/** The session's own redactor; the structural pass runs beside it whatever it does. */
+export type RedactOutput = (text: string) => string;
+
+/** How far a cut is moved to reach a line boundary, so a pattern sees the whole secret. */
+const CONTEXT_BYTES = 64 * 1024;
+const PRIVATE_KEY_MARK = /-----(BEGIN|END) [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/gu;
+
+const lineEnd = (text: string, before = text.length): number =>
+  Math.max(text.lastIndexOf("\n", before - 1), text.lastIndexOf("\r", before - 1)) + 1;
+
+/** Where a private key that `text` leaves open begins; `text.length` when it leaves none. */
+function openKeyAt(text: string): number {
+  const last = [...text.matchAll(PRIVATE_KEY_MARK)].at(-1);
+  return last?.[1] === "BEGIN" ? last.index : text.length;
+}
+
+/**
+ * How much of a stream that is still being written can be redacted and shown: whole lines, and
+ * nothing of a private key that has not ended.
+ */
+export function completeLength(text: string): number {
+  const length = Math.min(lineEnd(text), openKeyAt(text));
+  // shortcut: a line or key longer than the context is shown in pieces.
+  return text.length - length > CONTEXT_BYTES ? text.length : length;
+}
 
 /** A job's output retained within a byte window; offsets count every byte ever written. */
 export class OutputWindow {
@@ -55,8 +81,35 @@ export class OutputWindow {
     return { from, bytes: Buffer.concat(parts) };
   }
 
-  tail(limit: number): Buffer {
-    return this.read(Math.max(0, this.#written - limit), limit).bytes;
+  /**
+   * About `limit` retained bytes from `offset`, cut at line boundaries: a secret sits on one line, and
+   * a cut inside it would show the halves unmasked. A range that begins inside a private key starts at
+   * the key's first line. `growing`: more may follow, so an unfinished last line is held back.
+   */
+  page(
+    offset: number,
+    limit: number,
+    growing: boolean,
+  ): { readonly from: number; readonly to: number; readonly bytes: Buffer } {
+    const at = Math.min(Math.max(offset, this.start), this.#written);
+    const back = Math.max(this.start, at - CONTEXT_BYTES);
+    // latin1 keeps one character per byte, so indexes are offsets.
+    const before = this.read(back, at - back).bytes.toString("latin1");
+    const line = lineEnd(before);
+    const from =
+      back + Math.min(line > 0 || back === this.start ? line : before.length, openKeyAt(before));
+    const want = Math.min(this.#written, at + limit);
+    const ahead = this.read(at, want - at + CONTEXT_BYTES).bytes.toString("latin1");
+    let to = want;
+    if (want < this.#written || growing) {
+      const inside = lineEnd(ahead, want - at);
+      const after = ahead.slice(want - at).search(/[\r\n]/u);
+      if (inside > 0) to = at + inside;
+      else if (after >= 0) to = want + after + 1;
+      else if (at + ahead.length === this.#written && ahead.length <= CONTEXT_BYTES)
+        to = growing ? at : this.#written;
+    }
+    return { from, to, bytes: this.read(from, to - from).bytes };
   }
 }
 
@@ -72,8 +125,9 @@ export function decode(bytes: Buffer, atStart: boolean, atEnd: boolean): string 
 }
 
 /** Output fit to show: secrets masked, terminal escape sequences dropped, other control characters written out. */
-export function safe(text: string): string {
-  const plain = redactStructured(stripVTControlCharacters(text).replace(/\r\n?/gu, "\n")).value;
+export function safe(text: string, redact?: RedactOutput): string {
+  const printed = stripVTControlCharacters(text).replace(/\r\n?/gu, "\n");
+  const plain = redactStructured(redact ? redactJoined(printed, redact) : printed).value;
   let shown = "";
   for (const character of plain) {
     const code = character.codePointAt(0) ?? 0;
