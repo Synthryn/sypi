@@ -216,6 +216,7 @@
       "default": false
     }
   ],
+  "hostValues": ["sshAgentSocket"],
   "machineUse": {
     "programs": ["git", "ssh, through git"],
     "network": ["github.com, skills.sh and the skill sources you add"],

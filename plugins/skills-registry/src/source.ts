@@ -1,3 +1,4 @@
+import type { Configuration } from "./config.ts";
 import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -54,7 +55,11 @@ export function describe(location: Location): string {
   return `${bare.replace(":", "/").replace(/\.git$/u, "")}${location.ref ? `#${location.ref}` : ""}`;
 }
 
-function git(args: readonly string[], cwd: string, sshCommand: string | undefined) {
+type GitAccess = Partial<Pick<Configuration, "sshCommand" | "gitCredentials">>;
+
+function git(args: readonly string[], cwd: string, access: GitAccess) {
+  // The runtime hands a declared agent socket over under this name.
+  const socket = process.env["SYPI_PLUGIN_SSH_AUTH_SOCK"];
   return new Promise<string>((done, fail) => {
     execFile(
       "git",
@@ -69,8 +74,10 @@ function git(args: readonly string[], cwd: string, sshCommand: string | undefine
           GIT_TERMINAL_PROMPT: "0",
           GIT_ALLOW_PROTOCOL: "https:ssh:file",
           GIT_CONFIG_NOSYSTEM: "1",
-          GIT_SSH_COMMAND: sshCommand ?? "ssh -o BatchMode=yes",
-          ...(process.env["SSH_AUTH_SOCK"] ? { SSH_AUTH_SOCK: process.env["SSH_AUTH_SOCK"] } : {}),
+          // A global filter or alias would run programs on a repository from a stranger.
+          ...(access.gitCredentials ? {} : { GIT_CONFIG_GLOBAL: "/dev/null" }),
+          GIT_SSH_COMMAND: access.sshCommand ?? "ssh -o BatchMode=yes",
+          ...(socket ? { SSH_AUTH_SOCK: socket } : {}),
         },
       },
       (error, stdout, stderr) => {
@@ -92,7 +99,7 @@ function git(args: readonly string[], cwd: string, sshCommand: string | undefine
 export async function fetchSkills(
   location: Location,
   scratch: string,
-  sshCommand?: string,
+  access: GitAccess = {},
 ): Promise<Fetched> {
   if (location.kind === "folder") return { ...discover(location.path), label: describe(location) };
   const parent = mkdtempSync(join(scratch, "clone-"));
@@ -123,9 +130,9 @@ export async function fetchSkills(
         target,
       ],
       parent,
-      sshCommand,
+      access,
     );
-    const commit = (await git(["rev-parse", "HEAD"], target, sshCommand)).trim();
+    const commit = (await git(["rev-parse", "HEAD"], target, access)).trim();
     return { ...discover(target), label: describe(location), commit };
   } finally {
     rmSync(parent, { recursive: true, force: true });
