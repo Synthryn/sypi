@@ -32,15 +32,8 @@ import type { JournalScope } from "../../storage/journal.ts";
 import { generatedVerdict } from "./generated.ts";
 import { noteEdited, noteSeenAll, seenKey, unseenChange } from "./seen.ts";
 import { readSnapshot } from "./snapshot.ts";
+import { splitHunks } from "../../service/approval-hunks.ts";
 import { cancelIntent, finish, operationIdentity, priorEffect } from "./intent.ts";
-
-/** Unchanged lines kept on each side of a saved edit diff. */
-const DIFF_CONTEXT = 3;
-
-/** Unchanged lines `from..from+count` as unified-diff context lines. */
-function contextLines(lines: readonly string[], from: number, count: number): string[] {
-  return lines.slice(from, from + count).map((line) => ` ${line}`);
-}
 
 export const NO_CHANGE: ManagedFileToolResult = {
   status: "rejected",
@@ -358,47 +351,38 @@ export function createEditOperation(
               final.text,
             );
           if (options.originalStore && intent.effect) {
-            const oldLines = latest.bytes.toString("utf8").split("\n");
-            const newLines = final.text.split("\n");
-            let prefix = 0;
-            while (
-              prefix < oldLines.length &&
-              prefix < newLines.length &&
-              oldLines[prefix] === newLines[prefix]
-            )
-              prefix++;
-            let oldEnd = oldLines.length;
-            let newEnd = newLines.length;
-            while (
-              oldEnd > prefix &&
-              newEnd > prefix &&
-              oldLines[oldEnd - 1] === newLines[newEnd - 1]
-            ) {
-              oldEnd--;
-              newEnd--;
-            }
-            const removed = oldEnd - prefix;
-            const added = newEnd - prefix;
-            // Detect multiline secrets before unchanged delimiters leave the hunk.
-            const safeOldLines = redactStructured(latest.bytes.toString("utf8"), {
-              preserveLines: true,
-            }).value.split("\n");
-            const safeNewLines = redactStructured(final.text, {
-              preserveLines: true,
-            }).value.split("\n");
-            // Unchanged lines around the change, so a card can show where it sits; the file's trailing newline is no line.
-            const ctxBefore = Math.min(DIFF_CONTEXT, prefix);
-            const trailing = newLines.length - newEnd - (final.text.endsWith("\n") ? 1 : 0);
-            const ctxAfter = Math.max(0, Math.min(DIFF_CONTEXT, trailing));
-            const start = prefix - ctxBefore;
+            const oldText = latest.bytes.toString("utf8");
+            // Masked on the whole text, so a multiline secret is caught; masks keep the line count.
+            const safeOldLines = redactStructured(oldText, { preserveLines: true }).value.split(
+              "\n",
+            );
+            const safeNewLines = redactStructured(final.text, { preserveLines: true }).value.split(
+              "\n",
+            );
+            let added = 0;
+            let removed = 0;
+            // Hunks are cut on the real text (two masked secrets look alike), lines read from the safe one.
+            const hunks = (splitHunks(oldText, final.text)?.hunks ?? []).flatMap((hunk) => {
+              const oldFrom = hunk.oldStart - hunk.leading;
+              const newFrom = hunk.newStart - hunk.leading;
+              let oldAt = oldFrom;
+              let newAt = newFrom;
+              const body = hunk.lines.map(({ kind }) => {
+                if (kind === "-") {
+                  removed++;
+                  return `-${safeOldLines[oldAt++] ?? ""}`;
+                }
+                if (kind === "+") added++;
+                else oldAt++;
+                return `${kind}${safeNewLines[newAt++] ?? ""}`;
+              });
+              const range = `-${oldFrom + 1},${oldAt - oldFrom} +${newFrom + 1},${newAt - newFrom}`;
+              return [`@@ ${range} @@`, ...body];
+            });
             const diff = [
               `--- ${resource.relativePath}`,
               `+++ ${resource.relativePath}`,
-              `@@ -${start + 1},${ctxBefore + removed + ctxAfter} +${start + 1},${ctxBefore + added + ctxAfter} @@`,
-              ...contextLines(safeNewLines, start, ctxBefore),
-              ...safeOldLines.slice(prefix, oldEnd).map((line) => `-${line}`),
-              ...safeNewLines.slice(prefix, newEnd).map((line) => `+${line}`),
-              ...contextLines(safeNewLines, newEnd, ctxAfter),
+              ...hunks,
             ].join("\n");
             try {
               await options.originalStore.capture(intent.effect, {
