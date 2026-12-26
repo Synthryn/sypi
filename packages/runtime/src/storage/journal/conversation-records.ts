@@ -359,14 +359,17 @@ export function appendConversationRecord(
 }
 
 // A user-stopped turn may close while its interrupted model request stays outcome-unknown; any
-// other unresolved effect still blocks completion.
+// other unresolved effect still blocks completion, unless the caller accepts unknown outcomes: the turn is
+// over, and each call without a result is told to the model as "outcome unknown".
 export function completeConversationSubmission(
   database: Database,
   scope: ConversationScope,
   interruptedEffectId?: string,
+  acceptUnknown = false,
 ): ConversationCompletion {
   return transaction(database, () => {
     const submission = conversationSubmission(database, scope);
+    if (!submission && acceptUnknown) return { completed: false };
     if (!submission) throw new Error("conversation submission has no stored user message");
     const journalSubmission = findSubmission(database, scope);
     if (
@@ -391,7 +394,8 @@ export function completeConversationSubmission(
            AND submission_id = ? AND outcome IS NULL AND effect_id IS NOT ? LIMIT 1`,
       )
       .get(...identityValues(scope), interruptedEffectId ?? null);
-    if (unresolvedEffect) conflict("conversation submission has an effect with unknown outcome");
+    if (unresolvedEffect && !acceptUnknown)
+      conflict("conversation submission has an effect with unknown outcome");
     const updated = database
       .prepare(
         `UPDATE conversation_submissions_v1 SET completed = 1

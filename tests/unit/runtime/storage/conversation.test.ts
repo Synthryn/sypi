@@ -477,48 +477,28 @@ it.each(["unknown-effect", "intent-only", "running-only", "completed"] as const)
           return error.message;
         },
       );
+      // Opening the journal closed the interrupted turn, so it blocks no later one. A submission
+      // without a queue row was never a running turn and keeps the refusal.
+      const released = outcome !== "intent-only";
       expect(records).toEqual(
-        outcome === "completed"
-          ? ["user-b", "assistant-b", "user-a"]
+        released
+          ? outcome === "completed"
+            ? ["user-b", "assistant-b", "user-a"]
+            : ["user-b", "user-a"]
           : "conversation request cut is unavailable until every earlier submission completes",
       );
       const stored = await journal.conversation.readRequestCut(paused, request.requestId);
       expect(stored?.records.map(({ recordId }) => recordId)).toEqual(
-        outcome === "completed" ? ["user-b", "assistant-b", "user-a"] : undefined,
+        released
+          ? outcome === "completed"
+            ? ["user-b", "assistant-b", "user-a"]
+            : ["user-b", "user-a"]
+          : undefined,
       );
       expect(
         (await journal.readSubmission(overtaking))?.effects.map((effect) => effect.outcome),
       ).toEqual(outcome === "running-only" ? [] : [outcome === "completed" ? "completed" : null]);
       expect((await journal.readSubmission(paused))?.effects).toEqual([]);
-      let freshRecords: string[] | undefined;
-      let resumedRecords: string[] | undefined;
-      let repeatedRecords: string[] | undefined;
-      if (outcome === "running-only") {
-        const fresh = await journal.conversation.captureRequestCut({
-          ...overtaking,
-          ...binding,
-          requestId: "request-b-fresh",
-        });
-        freshRecords = fresh.records.map(({ recordId }) => recordId);
-        await journal.conversation.appendRecord({
-          ...overtaking,
-          recordId: "assistant-b",
-          kind: "assistant-message",
-          content: { text: "B finished" },
-          provider: binding,
-        });
-        await journal.conversation.completeSubmission(overtaking);
-        const unblocked = await journal.conversation.captureRequestCut(request);
-        resumedRecords = unblocked.records.map(({ recordId }) => recordId);
-        repeatedRecords = (await journal.conversation.captureRequestCut(request)).records.map(
-          ({ recordId }) => recordId,
-        );
-      }
-      expect(freshRecords).toEqual(outcome === "running-only" ? ["user-b"] : undefined);
-      const completedRecords =
-        outcome === "running-only" ? ["user-b", "assistant-b", "user-a"] : undefined;
-      expect(resumedRecords).toEqual(completedRecords);
-      expect(repeatedRecords).toEqual(completedRecords);
     } finally {
       await journal?.close();
       rmSync(root, { recursive: true, force: true });
@@ -863,6 +843,65 @@ it("oversized planning refuses before materializing large record payloads", asyn
   } finally {
     spy.mockRestore();
     database.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it.each([
+  { effect: "call-1", closed: true },
+  { effect: "__sypi_chat_completions_file_loop_round_1", closed: false },
+])("a restart closes a failed turn with an unanswered effect %o", async ({ effect, closed }) => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-conversation-close-"));
+  const path = join(root, "journal.sqlite");
+  let journal: QueueJournal | undefined;
+  try {
+    journal = await openJournal(path);
+    const binding = { providerId: "provider", accountBindingId: "account" };
+    const begin = async (db: QueueJournal, id: string) => {
+      const scope = conversationScope(id);
+      const admitted = await db.admit({
+        scope,
+        payload: {},
+        enqueue: {
+          profileId: scope.profileId,
+          message: { text: id },
+          selectionRevision: "selection:1",
+          references: {},
+        },
+      });
+      const running = await db.transitionQueue({
+        scope,
+        expectedVersion: admitted.sequence,
+        state: "running",
+      });
+      await db.conversation.appendRecord({
+        ...scope,
+        recordId: `user-${id}`,
+        kind: "user-message",
+        content: { text: id },
+      });
+      return { scope, running };
+    };
+    const first = await begin(journal, "first");
+    // A provider round without a result is how a turn fenced for a credential echo is stored.
+    await journal.recordIntent(first.scope, effect, { kind: "tool" });
+    await journal.transitionQueue({
+      scope: first.scope,
+      expectedVersion: first.running.version,
+      state: "failed",
+    });
+    await journal.close();
+    journal = await openJournal(path);
+    const next = await begin(journal, "next");
+    const cut = await journal.conversation
+      .captureRequestCut({ ...next.scope, ...binding, requestId: "r" })
+      .then(
+        () => true,
+        (error: unknown) => !(error instanceof JournalConflictError),
+      );
+    expect(cut).toBe(closed);
+  } finally {
+    await journal?.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

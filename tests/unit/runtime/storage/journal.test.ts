@@ -1182,7 +1182,8 @@ it("reopened unstarted admissions are suspended and never dispatch", async () =>
       ).rejects.toBeInstanceOf(JournalConflictError);
       expect((await reopened.readSubmission(queueScope))?.effects).toEqual([]);
       expect((await reopened.readSubmission(runningScope))?.recovery).toBe("outcome-unknown");
-      expect((await reopened.readQueue(runningScope))?.state).toBe("running");
+      // The interrupted turn is closed at open: its call keeps the unknown outcome and never runs again.
+      expect((await reopened.readQueue(runningScope))?.state).toBe("cancelled");
       const resumed = await reopened.transitionQueue({
         scope: queueScope,
         expectedVersion: suspended.version,
@@ -1261,7 +1262,8 @@ it("approval decision compare-and-set has one winner", async () => {
         }),
       ).rejects.toBeInstanceOf(JournalConflictError);
       expect((await reopened.readSubmission(queueScope))?.effects).toEqual([]);
-      expect(await reopened.lastSequence()).toBe("3");
+      // One more event: opening closed the interrupted turn.
+      expect(await reopened.lastSequence()).toBe("4");
     } finally {
       await reopened.close();
     }

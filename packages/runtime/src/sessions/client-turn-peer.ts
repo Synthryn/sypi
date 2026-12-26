@@ -73,9 +73,9 @@ function turnOutcome(
 ): TurnOutcome {
   if (turn.status === "completed") return { status: "completed", text: turn.text };
   if (turn.status === "stopped") return { status: "stopped" };
-  if (signal?.aborted) return { status: "reconciliation-required" };
   if (turn.status === "reconciliation-required" && turn.closed)
-    return { status: "provider-failed" };
+    return { status: signal?.aborted ? "stopped" : "provider-failed" };
+  if (signal?.aborted) return { status: "reconciliation-required" };
   return { status: turn.status };
 }
 

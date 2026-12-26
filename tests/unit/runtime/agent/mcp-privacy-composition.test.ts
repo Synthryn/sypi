@@ -479,7 +479,8 @@ async function assertUnknownRecovery(
       providerId: "openai-responses",
       accountBindingId: "synthetic",
     }),
-  ).rejects.toThrow("conversation request cut cannot include an unknown effect outcome");
+    // The turn was closed with the outcome unknown: it can never start another provider request.
+  ).rejects.toThrow("completed conversation submissions cannot start another request");
 }
 
 async function assertRuntimeOutcome(

@@ -1699,8 +1699,11 @@ it("chat completions keeps admitted file and command history", async () => {
           ),
         ]),
     });
-    expect(oversized).toMatchObject({ status: "invalid-tool-batch", reason: "malformed-call" });
-    expect(oversized.toolResults).toEqual([]);
+    expect(oversized).toMatchObject({ status: "invalid-tool-batch", reason: "duplicate-call" });
+    // Answered once as not run; the same call id sent again ends the turn.
+    expect(oversized.toolResults).toMatchObject([
+      { callId: "oversized-edit", result: { status: "denied", reason: "policy" } },
+    ]);
     expect(commandInputs).toHaveLength(2);
     expect(readFileSync(file, "utf8")).toBe(before);
 
@@ -5229,18 +5232,11 @@ it("Chat Completions MCP calls preserve admitted binding without replay", async 
           : undefined;
         const expectedStatus = aliasRejected
           ? undefined
-          : mode === "unselected"
-            ? "invalid-tool-batch"
-            : unknownOutcome
-              ? "reconciliation-required"
-              : "completed";
-        const expectedReason =
-          mode === "unselected" ? "unsupported-tool" : unknownOutcome ? "tool-outcome" : undefined;
-        const expectedProviderCalls = aliasRejected
-          ? 0
-          : mode === "unselected" || unknownOutcome
-            ? 1
-            : 2;
+          : unknownOutcome
+            ? "reconciliation-required"
+            : "completed";
+        const expectedReason = unknownOutcome ? "tool-outcome" : undefined;
+        const expectedProviderCalls = aliasRejected ? 0 : unknownOutcome ? 1 : 2;
         const expectsToolCall = mode === "permit" || unknownOutcome;
         const expectedAuthorizationInput = {
           entry,
@@ -5312,12 +5308,19 @@ it("Chat Completions MCP calls preserve admitted binding without replay", async 
               }
             : refusal
               ? { status: "denied", reason: "policy" }
-              : undefined;
+              : mode === "unselected"
+                ? {
+                    status: "denied",
+                    reason: "policy",
+                    detail:
+                      "Not run: there is no tool with that name in this session. Correct the call and send it again.",
+                  }
+                : undefined;
         const expectedTurnToolResults = aliasRejected
           ? undefined
           : mode === "permit"
             ? [{ callId, result: expectedToolResult }]
-            : refusal
+            : refusal || mode === "unselected"
               ? [{ callId, result: expectedToolResult }]
               : [];
         const recorded = await activeJournal.readSubmission(admitted.admission.scope);

@@ -599,7 +599,7 @@ it("keeps a call's own time limit instead of moving it to the background", async
             argv: ["-e", "setTimeout(() => {}, 20000)"],
             cwd: ".",
             why: "Run it",
-            timeoutSeconds: 1,
+            timeoutSeconds: 2,
           },
         },
       ],
@@ -608,10 +608,11 @@ it("keeps a call's own time limit instead of moving it to the background", async
       const result = await turn();
       // Stopped by its own limit in the foreground: not moved to a job, and not refused unrun.
       expect(result.toolResults[0]?.result).toMatchObject({
-        status: "reconcile",
+        status: "completed",
         operation: "command",
-        reason: "outcome-unknown",
-        partial: { stdout: "" },
+        exitCode: null,
+        signal: "SIGTERM",
+        note: "stopped after 2 s at its time limit.",
       });
       expect(tools.jobs.list(sessionKey)).toEqual([]);
     },

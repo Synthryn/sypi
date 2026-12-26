@@ -377,6 +377,7 @@ export type JournalCommand =
       readonly type: "conversation-complete";
       readonly scope: ConversationScope;
       readonly interruptedEffectId?: string;
+      readonly acceptUnknown?: boolean;
     }
   | { readonly type: "conversation-read-assistant-text"; readonly scope: ConversationScope }
   | { readonly type: "conversation-read-segments"; readonly scope: ConversationScope }

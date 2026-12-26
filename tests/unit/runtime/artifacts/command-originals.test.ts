@@ -140,7 +140,7 @@ it.each(["preview", "range"] as const)(
         const result = await executor.execute({ call, requestId: `request-${mode}` });
         expect(result).toMatchObject(
           mode === "killed"
-            ? { status: "reconcile", reason: "outcome-unknown" }
+            ? { status: "completed", signal: "SIGTERM", note: "ended by signal SIGTERM." }
             : {
                 status: "completed",
                 stdoutTruncated: true,
@@ -155,7 +155,7 @@ it.each(["preview", "range"] as const)(
         }
         const effect = (await journal.readSubmission(scope))?.effects[0];
         if (!effect) throw new Error("missing effect");
-        expect(effect.outcome).toBe(mode === "killed" ? null : "completed");
+        expect(effect.outcome).toBe("completed");
         const store = createOriginalStore({ directory, scope, journal });
         const stored = await store.read(effect);
         const storedResult = object(object(stored)["result"]);
@@ -175,9 +175,9 @@ it.each(["preview", "range"] as const)(
             : storedStderr ===
                 stderrCharacter.repeat(count) + (mode === "killed" ? "\\u000a[redacted]" : ""),
         ).toBe(true);
-        expect(storedResult["captureStatus"]).toBe(mode === "large" ? undefined : "partial");
-        expect(storedResult["storageLimitBytes"]).toBe(mode === "large" ? undefined : 65536);
-        expect(storedResult["status"]).toBe(mode === "killed" ? "partial" : "completed");
+        expect(storedResult["captureStatus"]).toBe(mode === "overflow" ? "partial" : undefined);
+        expect(storedResult["storageLimitBytes"]).toBe(mode === "overflow" ? 65536 : undefined);
+        expect(storedResult["status"]).toBe("completed");
         const bytes = Buffer.from(JSON.stringify(stored));
         const first = await peer.getSessionOriginalRange(mode, "capture", 0, 8192);
         const second = await peer.getSessionOriginalRange(mode, "capture", 8192, 8192);
@@ -189,7 +189,7 @@ it.each(["preview", "range"] as const)(
         });
         expect(Buffer.from(text(first["base64"]), "base64")).toEqual(bytes.subarray(0, 8192));
         expect(Buffer.from(text(second["base64"]), "base64")).toEqual(bytes.subarray(8192, 16384));
-        expect(first["captureStatus"]).toBe(mode === "large" ? undefined : "partial");
+        expect(first["captureStatus"]).toBe(mode === "overflow" ? "partial" : undefined);
         const preview = await peer.getSessionOriginal(mode, "capture");
         expect(preview).toMatchObject({ status: "available", truncated: true });
         await executor.execute({ call, requestId: `replay-${mode}` });
@@ -200,7 +200,7 @@ it.each(["preview", "range"] as const)(
       for (const mode of ["large", "overflow", "killed"]) {
         const expired = await peer.getSessionOriginalRange(mode, "capture", 0, 8192);
         expect(expired).toMatchObject({ status: "expired" });
-        expect(expired["captureStatus"]).toBe(mode === "large" ? undefined : "partial");
+        expect(expired["captureStatus"]).toBe(mode === "overflow" ? "partial" : undefined);
         expect(readFileSync(join(workspace, `${mode}.runs`), "utf8")).toBe("one\n");
       }
       // oxlint-disable-next-line typescript/unbound-method -- the real method is re-bound below with .call(this)

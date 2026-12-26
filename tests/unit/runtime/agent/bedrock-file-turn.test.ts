@@ -1187,7 +1187,6 @@ it("Bedrock Converse MCP calls preserve admitted binding without replay", async 
           };
         } else if (
           ![
-            "unselected",
             "duplicate-call",
             "prior",
             "cancel-before",
@@ -1224,7 +1223,7 @@ it("Bedrock Converse MCP calls preserve admitted binding without replay", async 
           ? undefined
           : mode === "disabled-at-intent" || mode === "disabled-at-contributors"
             ? "context-unavailable"
-            : mode === "unselected" || mode === "duplicate-call"
+            : mode === "duplicate-call"
               ? "invalid-tool-batch"
               : mode === "cancel-before"
                 ? "stopped"
@@ -1278,7 +1277,6 @@ it("Bedrock Converse MCP calls preserve admitted binding without replay", async 
         !declarationRefusal &&
           ![
             "permit",
-            "unselected",
             "duplicate-call",
             "prior",
             "cancel-before",

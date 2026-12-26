@@ -42,7 +42,11 @@ const SCOPED = "runtime_id = ? AND history_id = ? AND session_id = ?";
 function unrecordedEffect(database: DatabaseSync, key: SessionKey): boolean {
   return (
     database
-      .prepare(`SELECT 1 FROM journal_effects WHERE ${SCOPED} AND result_sequence IS NULL LIMIT 1`)
+      .prepare(`SELECT 1 FROM journal_effects AS effect WHERE ${SCOPED} AND result_sequence IS NULL
+        AND NOT EXISTS (SELECT 1 FROM conversation_submissions_v1 AS turn
+          WHERE turn.runtime_id = effect.runtime_id AND turn.history_id = effect.history_id
+            AND turn.session_id = effect.session_id AND turn.client_id = effect.client_id
+            AND turn.submission_id = effect.submission_id AND turn.completed = 1) LIMIT 1`)
       .get(...key) !== undefined
   );
 }

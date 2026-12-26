@@ -240,6 +240,23 @@ export async function closeStoppedConversation(
 }
 
 /**
+ * Closes a turn that is over although a tool's outcome was never recorded. The effect keeps its unknown
+ * outcome, is never repeated, and the next request tells the model so. False when the store refused.
+ */
+export async function closeUnknownOutcome(
+  journal: OpenJournal,
+  admitted: AdmittedSubmission,
+): Promise<boolean> {
+  try {
+    await settlePrepared(journal, scopeOf(admitted).identity.sessionId);
+    await journal.conversation.completeSubmission(scopeOf(admitted), undefined, true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * A model request has no workspace effect, so a transport or protocol failure leaves only its own
  * outcome unknown: close the submission so the next message continues. A response that echoed the
  * credential stays fenced.

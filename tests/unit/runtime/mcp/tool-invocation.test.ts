@@ -487,7 +487,7 @@ it("selected MCP tool dispatch preserves admitted authority and exact binding", 
       const expectedRequests =
         expectedError || mode === "disabled-during-intent"
           ? 0
-          : mode === "unselected" || mode === "cancel" || mode === "credential-output"
+          : mode === "cancel" || mode === "credential-output"
             ? 1
             : 2;
       let result: Awaited<ReturnType<typeof runAdmittedResponsesFileLoop>> | undefined;
@@ -508,16 +508,13 @@ it("selected MCP tool dispatch preserves admitted authority and exact binding", 
           ? undefined
           : mode === "disabled-during-intent"
             ? "context-unavailable"
-            : mode === "unselected"
-              ? "invalid-tool-batch"
-              : mode === "cancel" || mode === "credential-output"
-                ? "reconciliation-required"
-                : "completed",
+            : mode === "cancel" || mode === "credential-output"
+              ? "reconciliation-required"
+              : "completed",
       );
       expect(result?.toolResults[0]?.result.status).toBe(
         expectedError ||
           mode === "disabled-during-intent" ||
-          mode === "unselected" ||
           mode === "cancel" ||
           mode === "credential-output"
           ? undefined

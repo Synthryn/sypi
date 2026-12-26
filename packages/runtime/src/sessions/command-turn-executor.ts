@@ -403,6 +403,7 @@ export function createCommandTurnExecutor(
         ? controller.signal
         : AbortSignal.any([inputCommand.signal, controller.signal]);
     let processResult: OwnedCommandResult;
+    let limitMs = 0;
     let streaming: OwnedSession | undefined;
     try {
       // Recheck on the effect owner's turn after the journal await; spawn follows synchronously.
@@ -473,6 +474,7 @@ export function createCommandTurnExecutor(
         terminationGraceMs: owner.limits.terminationGraceMs,
         ...(owner.registry === undefined ? {} : { registry: owner.registry }),
       };
+      limitMs = runnerInput.deadlineMs ?? deadlineMs;
       if (backgroundCalls.has(inputCommand.callId) && input.jobs) {
         return await startBackground({
           jobs: input.jobs,
@@ -523,7 +525,7 @@ export function createCommandTurnExecutor(
       if (active.size === 0) owner.active.delete(grantId);
     }
 
-    const completed = runResultValue(processResult, inputCommand.decision);
+    const completed = runResultValue(processResult, inputCommand.decision, limitMs);
     if (completed) {
       try {
         await originalStore.capture(intent.effect, {
@@ -557,10 +559,8 @@ export function createCommandTurnExecutor(
       };
     }
 
-    if (
-      (processResult.status === "spawn_error" || processResult.status === "rejected") &&
-      processResult.cleanup.status === "not_started"
-    ) {
+    // Nothing was started, so the outcome is known whatever stopped it.
+    if (processResult.cleanup.status === "not_started") {
       const stdout = sanitizeCommandOutput(processResult.stdout.toString("utf8"));
       const stderr = sanitizeCommandOutput(processResult.stderr.toString("utf8"));
       const failed: CommandToolResult = Object.freeze({

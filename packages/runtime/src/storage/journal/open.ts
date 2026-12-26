@@ -24,7 +24,7 @@ import {
 import { NEWEST_EVENT_SQL, PURGED_EVENTS_KEY } from "./purge-markers.ts";
 import { type Database, type JournalBuild } from "./types.ts";
 import { transaction } from "./events.ts";
-import { suspendQueuedAdmissions } from "./queue.ts";
+import { closeInterruptedTurns, suspendQueuedAdmissions } from "./queue.ts";
 import { validSequenceCut } from "./validators.ts";
 
 /**
@@ -243,6 +243,7 @@ async function openDatabaseOnce(
     if (schemaVersion < JOURNAL_SCHEMA_VERSION) upgradeJournalSchema(database);
     sessionCatalogRevision(database);
     suspendQueuedAdmissions(database);
+    closeInterruptedTurns(database);
     transaction(database, () => recoverChildren(database));
 
     return {

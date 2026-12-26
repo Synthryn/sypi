@@ -300,6 +300,7 @@ async function startWorker(databasePath: string): Promise<void> {
               database,
               message.scope,
               message.interruptedEffectId,
+              message.acceptUnknown === true,
             );
             break;
           case "conversation-capture-cut":

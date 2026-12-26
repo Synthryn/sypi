@@ -1,6 +1,10 @@
 import { supportedOpenRouterReasoningDetails } from "../providers/_dialects/chat-completions-body.ts";
 import type { ConversationRecord } from "../storage/journal.ts";
-import { type ControlValue, parseControlFrame } from "../../../protocol/src/session-contract.ts";
+import {
+  type ControlObject,
+  type ControlValue,
+  parseControlFrame,
+} from "../../../protocol/src/session-contract.ts";
 import { userContent, imageParts, type ImageDelivery } from "../sessions/image-parts.ts";
 import {
   recordText,
@@ -18,6 +22,39 @@ import {
 import { validateMetaResponsesInput } from "../providers/_dialects/responses.ts";
 import { type ChatCompletionsService } from "../providers/_dialects/chat-completions-request.ts";
 
+/** Said for a call whose result was never recorded. It must not read as "did not run". */
+export const OUTCOME_UNKNOWN =
+  "Outcome unknown: no result of this call was recorded. It may have run fully, partly or not at all, and it was not repeated. Check the current state before you run it again.";
+
+/** Whether a result is stored after this user message and before the next model reply: a late result. */
+function answeredLater(
+  records: readonly ConversationRecord[],
+  userMessage: ConversationRecord,
+  matches: (result: ConversationRecord) => boolean,
+): boolean {
+  for (let index = records.indexOf(userMessage) + 1; index < records.length; index++) {
+    const record = records[index] as ConversationRecord;
+    if (record.kind === "assistant-message") return false;
+    if (record.kind === "tool-result" && matches(record)) return true;
+  }
+  return false;
+}
+
+/** The pending call ids that no stored result answers; they are removed from `pending`. */
+function takeUnanswered(
+  records: readonly ConversationRecord[],
+  pending: Set<string>,
+  userMessage: ConversationRecord | undefined,
+): string[] {
+  const open = [...pending].filter(
+    (callId) =>
+      userMessage === undefined ||
+      !answeredLater(records, userMessage, (result) => result.effectId === callId),
+  );
+  for (const callId of open) pending.delete(callId);
+  return open;
+}
+
 const BEDROCK_TOOL_USE_ID = /^[A-Za-z0-9_.:-]{1,64}$/u;
 
 export function responsesHistory(
@@ -30,8 +67,13 @@ export function responsesHistory(
 ): ControlValue[] {
   const input: ControlValue[] = [];
   const pendingCalls = new Set<string>();
+  const settleUnknown = (userMessage?: ConversationRecord): void => {
+    for (const call_id of takeUnanswered(records, pendingCalls, userMessage))
+      input.push({ type: "function_call_output", call_id, output: OUTCOME_UNKNOWN });
+  };
   for (const record of records) {
     if (record.kind === "user-message") {
+      settleUnknown(record);
       input.push({
         role: "user",
         content: userContent(
@@ -45,6 +87,7 @@ export function responsesHistory(
       continue;
     }
     if (record.kind === "assistant-message") {
+      settleUnknown();
       const opaque = nativeOpaque(record, providerId, accountBindingId);
       if (opaque === undefined) {
         input.push({ role: "assistant", content: recordText(record) });
@@ -85,7 +128,7 @@ export function responsesHistory(
     });
     included?.(record);
   }
-  if (pendingCalls.size > 0) throw contextUnavailable();
+  settleUnknown();
   if (!meta) return input;
   try {
     return validateMetaResponsesInput(input) ?? input;
@@ -162,8 +205,15 @@ export function messagesHistory(
 ): ControlValue[] {
   const messages: ControlValue[] = [];
   const pendingCalls = new Set<string>();
+  const settleUnknown = (userMessage?: ConversationRecord): void => {
+    const blocks = takeUnanswered(records, pendingCalls, userMessage).map((id): ControlValue => {
+      return { type: "tool_result", tool_use_id: id, content: OUTCOME_UNKNOWN, is_error: true };
+    });
+    if (blocks.length > 0) messages.push({ role: "user", content: blocks });
+  };
   for (const record of records) {
     if (record.kind === "user-message") {
+      settleUnknown(record);
       messages.push({
         role: "user",
         content: userContent(
@@ -177,6 +227,7 @@ export function messagesHistory(
       continue;
     }
     if (record.kind === "assistant-message") {
+      settleUnknown();
       const opaque = nativeOpaque(record, providerId, accountBindingId);
       if (opaque === undefined) {
         messages.push({ role: "assistant", content: [{ type: "text", text: recordText(record) }] });
@@ -231,7 +282,7 @@ export function messagesHistory(
     }
     included?.(record);
   }
-  if (pendingCalls.size > 0) throw contextUnavailable();
+  settleUnknown();
   return mergeUserTurns(messages, "content", "user", textOrArrayBlocks);
 }
 
@@ -244,8 +295,17 @@ export function bedrockHistory(
 ): ControlValue[] {
   const messages: ControlValue[] = [];
   const pendingCalls = new Set<string>();
+  const settleUnknown = (userMessage?: ConversationRecord): void => {
+    const blocks = takeUnanswered(records, pendingCalls, userMessage).map(
+      (toolUseId): ControlValue => ({
+        toolResult: { toolUseId, content: [{ text: OUTCOME_UNKNOWN }] },
+      }),
+    );
+    if (blocks.length > 0) messages.push({ role: "user", content: blocks });
+  };
   for (const record of records) {
     if (record.kind === "user-message") {
+      settleUnknown(record);
       messages.push({
         role: "user",
         content: userContent(
@@ -259,6 +319,7 @@ export function bedrockHistory(
       continue;
     }
     if (record.kind === "assistant-message") {
+      settleUnknown();
       const opaque = nativeOpaque(record, providerId, accountBindingId);
       if (opaque === undefined) {
         messages.push({ role: "assistant", content: [{ text: recordText(record) }] });
@@ -329,7 +390,7 @@ export function bedrockHistory(
     }
     included?.(record);
   }
-  if (pendingCalls.size > 0) throw contextUnavailable();
+  settleUnknown();
   return mergeUserTurns(messages, "content", "user", arrayBlocks);
 }
 
@@ -342,8 +403,28 @@ export function generateContentHistory(
 ): ControlValue[] {
   const contents: ControlValue[] = [];
   const pendingCalls = new Map<string, number>();
+  const settleUnknown = (userMessage?: ConversationRecord): void => {
+    const open: ControlValue[] = [];
+    for (const [key, count] of pendingCalls) {
+      const lateResult = (result: ConversationRecord): boolean =>
+        JSON.stringify(result.provider?.opaque) === key;
+      if (userMessage !== undefined && answeredLater(records, userMessage, lateResult)) continue;
+      pendingCalls.delete(key);
+      const { functionCall } = JSON.parse(key) as { functionCall: { id?: string; name: string } };
+      for (let left = count; left > 0; left--)
+        open.push({
+          functionResponse: {
+            ...(typeof functionCall.id === "string" ? { id: functionCall.id } : {}),
+            name: functionCall.name,
+            response: { error: OUTCOME_UNKNOWN },
+          },
+        });
+    }
+    if (open.length > 0) contents.push({ role: "user", parts: open });
+  };
   for (const record of records) {
     if (record.kind === "user-message") {
+      settleUnknown(record);
       contents.push({
         role: "user",
         parts: userContent(
@@ -357,6 +438,7 @@ export function generateContentHistory(
       continue;
     }
     if (record.kind === "assistant-message") {
+      settleUnknown();
       const opaque = nativeOpaque(record, providerId, accountBindingId);
       if (opaque === undefined) {
         contents.push({ role: "model", parts: [{ text: recordText(record) }] });
@@ -426,8 +508,34 @@ export function generateContentHistory(
     }
     included?.(record);
   }
-  if (pendingCalls.size > 0) throw contextUnavailable();
+  settleUnknown();
   return mergeUserTurns(contents, "parts", "user", arrayBlocks);
+}
+
+function readableArguments(value: ControlValue | undefined): boolean {
+  try {
+    return isObject(
+      parseControlFrame(new TextEncoder().encode(`${typeof value === "string" ? value : ""}\n`))
+        .value,
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** A call whose arguments are not a JSON object was refused; servers that parse history need an object there. */
+function withReadableArguments(message: ControlObject): ControlObject {
+  const calls = message["tool_calls"];
+  if (!Array.isArray(calls)) return message;
+  return {
+    ...message,
+    tool_calls: calls.map((call) => {
+      const fn = isObject(call) ? call["function"] : undefined;
+      return !isObject(call) || !isObject(fn) || readableArguments(fn["arguments"])
+        ? call
+        : { ...call, function: { ...fn, arguments: "{}" } };
+    }),
+  };
 }
 
 export function chatCompletionsHistory(
@@ -440,8 +548,13 @@ export function chatCompletionsHistory(
 ): ControlValue[] {
   const messages: ControlValue[] = [];
   const pendingCalls = new Set<string>();
+  const settleUnknown = (userMessage?: ConversationRecord): void => {
+    for (const tool_call_id of takeUnanswered(records, pendingCalls, userMessage))
+      messages.push({ role: "tool", tool_call_id, content: OUTCOME_UNKNOWN });
+  };
   for (const record of records) {
     if (record.kind === "user-message") {
+      settleUnknown(record);
       messages.push({
         role: "user",
         content: userContent(recordText(record), imageParts.chat, () => recordText(record), images),
@@ -450,6 +563,7 @@ export function chatCompletionsHistory(
       continue;
     }
     if (record.kind === "assistant-message") {
+      settleUnknown();
       const opaque = nativeOpaque(record, providerId, accountBindingId);
       if (opaque === undefined) {
         messages.push({ role: "assistant", content: recordText(record) });
@@ -517,17 +631,10 @@ export function chatCompletionsHistory(
           ) {
             throw contextUnavailable();
           }
-          let parsed: ControlValue;
-          try {
-            parsed = parseControlFrame(new TextEncoder().encode(`${functionArgs}\n`)).value;
-          } catch {
-            throw contextUnavailable();
-          }
-          if (!isObject(parsed)) throw contextUnavailable();
           pendingCalls.add(callId);
         }
       }
-      messages.push(opaque);
+      messages.push(withReadableArguments(opaque));
       included?.(record);
       continue;
     }
@@ -546,6 +653,6 @@ export function chatCompletionsHistory(
     });
     included?.(record);
   }
-  if (pendingCalls.size > 0) throw contextUnavailable();
+  settleUnknown();
   return mergeChatUserTurns(messages);
 }

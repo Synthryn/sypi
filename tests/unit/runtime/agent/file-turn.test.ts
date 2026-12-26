@@ -51,7 +51,6 @@ import {
   type OpenJournal,
 } from "../../../../packages/runtime/src/storage/journal.ts";
 import { prepareFileToolBatch } from "../../../../packages/runtime/src/agent/file-tool-prepare.ts";
-import { resumeFileTurnSessions } from "../../../../packages/runtime/src/agent/file-turn-core.ts";
 import {
   runAdmittedResponsesFileLoop,
   runAdmittedResponsesFileTurn,
@@ -470,9 +469,13 @@ it("admitted Responses turns execute approved file calls without replay", async 
         journal: openedJournal,
         fetcher: async () => syntheticResponse(responseId, [validEdit, invalidCall]),
       });
+      // Answered as not run and sent back once; the provider repeats it at the turn's request limit.
       expect(invalidTurn).toMatchObject({
-        status: "invalid-tool-batch",
-        reason: "malformed-call",
+        status: "continuation-required",
+        toolResults: [
+          { result: { status: "denied", reason: "policy" } },
+          { result: { status: "denied", reason: "policy" } },
+        ],
       });
       expect(approvals).toHaveLength(approvalsBeforeInvalidBatches);
       expect(readFileSync(file, "utf8")).toBe(unchangedFile);
@@ -480,7 +483,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
         (await openedJournal.readSubmission(invalidAdmission.admission.scope))?.effects.map(
           (effect) => effect.effectId,
         ),
-      ).toEqual(["__sypi_file_turn_provider_initial__"]);
+      ).not.toContain(`call-valid-${sequenceId}`);
     };
     await rejectBatchBeforeEffects(
       "submission-malformed-path",
@@ -1664,34 +1667,38 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
       "reject unsupported aliases",
       "session-loop-unsupported",
     );
-    const unsupported = await scriptedLoop(unsupportedAdmission, [
+    const unsupported = await scriptedLoop(
+      unsupportedAdmission,
       [
-        functionCall(
-          "item-unsupported-read",
-          "call-unsupported-read",
-          "read",
-          '{"path":"allowed/notes.txt"}',
-        ),
+        [
+          functionCall(
+            "item-unsupported-read",
+            "call-unsupported-read",
+            "read",
+            '{"path":"allowed/notes.txt"}',
+          ),
+        ],
+        [
+          functionCall(
+            "item-valid-but-blocked-edit",
+            "call-valid-but-blocked-edit",
+            "edit",
+            JSON.stringify({
+              path: "allowed/notes.txt",
+              expectedRevision: revision("after-loop\n"),
+              replacement: "must-not-be-applied\n",
+            }),
+          ),
+          functionCall(
+            "item-unsupported-alias",
+            "call-unsupported-alias",
+            "read_file",
+            '{"path":"allowed/notes.txt"}',
+          ),
+        ],
       ],
-      [
-        functionCall(
-          "item-valid-but-blocked-edit",
-          "call-valid-but-blocked-edit",
-          "edit",
-          JSON.stringify({
-            path: "allowed/notes.txt",
-            expectedRevision: revision("after-loop\n"),
-            replacement: "must-not-be-applied\n",
-          }),
-        ),
-        functionCall(
-          "item-unsupported-alias",
-          "call-unsupported-alias",
-          "read_file",
-          '{"path":"allowed/notes.txt"}',
-        ),
-      ],
-    ]);
+      2,
+    );
     expect(await unsupported.promise).toMatchObject({
       status: "invalid-tool-batch",
       reason: "unsupported-tool",
@@ -1705,34 +1712,38 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
       "reject invalid final arguments",
       "session-loop-malformed",
     );
-    const malformed = await scriptedLoop(malformedAdmission, [
+    const malformed = await scriptedLoop(
+      malformedAdmission,
       [
-        functionCall(
-          "item-malformed-read",
-          "call-malformed-read",
-          "read",
-          '{"path":"allowed/notes.txt"}',
-        ),
+        [
+          functionCall(
+            "item-malformed-read",
+            "call-malformed-read",
+            "read",
+            '{"path":"allowed/notes.txt"}',
+          ),
+        ],
+        [
+          functionCall(
+            "item-valid-before-malformed",
+            "call-valid-before-malformed",
+            "edit",
+            JSON.stringify({
+              path: "allowed/notes.txt",
+              expectedRevision: revision("after-loop\n"),
+              replacement: "must-not-be-applied\n",
+            }),
+          ),
+          functionCall(
+            "item-malformed-edit",
+            "call-malformed-edit",
+            "edit",
+            '{"path":"allowed/notes.txt","replacement":"incomplete"}',
+          ),
+        ],
       ],
-      [
-        functionCall(
-          "item-valid-before-malformed",
-          "call-valid-before-malformed",
-          "edit",
-          JSON.stringify({
-            path: "allowed/notes.txt",
-            expectedRevision: revision("after-loop\n"),
-            replacement: "must-not-be-applied\n",
-          }),
-        ),
-        functionCall(
-          "item-malformed-edit",
-          "call-malformed-edit",
-          "edit",
-          '{"path":"allowed/notes.txt","replacement":"incomplete"}',
-        ),
-      ],
-    ]);
+      2,
+    );
     expect(await malformed.promise).toMatchObject({
       status: "invalid-tool-batch",
       reason: "malformed-call",
@@ -2067,18 +2078,22 @@ it("admitted file loops search authorized bounded ranges", async () => {
         validEdit(sequenceId),
         makeSearchCall(`item-invalid-${label}`, `call-invalid-${label}`, args),
       ]);
+      // Neither call runs; both are answered as not run and the model gets another turn.
       expect(invalid.turn).toMatchObject({
-        status: "invalid-tool-batch",
-        reason: "malformed-call",
+        status: "completed",
+        toolResults: [
+          { result: { status: "denied", reason: "policy" } },
+          { result: { status: "denied", reason: "policy" } },
+        ],
       });
-      expect(invalid.requests).toBe(1);
+      expect(invalid.requests).toBe(2);
       expect(approvals).toHaveLength(0);
       expect(readFileSync(file)).toEqual(originalBytes);
       expect(
         (await openedJournal.readSubmission(invalid.admitted.admission.scope))?.effects.map(
           (effect) => effect.effectId,
         ),
-      ).toEqual(["__sypi_file_loop_provider_round_1__"]);
+      ).not.toContain(`call-edit-${sequenceId}`);
     }
 
     const beforeDuplicate = await openedJournal.lastSequence();
@@ -2213,6 +2228,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
       originalsDirectory,
       "session-stopped-tool",
     );
+    // The stopped search is answered "outcome unknown" to the model, is not run again, and the session goes on.
     await expect(
       runAdmittedResponsesFileLoop({
         admitted: await startAdmitted(stoppingJournal, afterStopAdmission),
@@ -2222,44 +2238,12 @@ it("admitted file loops search authorized bounded ranges", async () => {
         fetcher: async () => {
           afterStopRequests += 1;
           return syntheticResponse("search-after-stopped-response", [
-            messageItem("after-stop-message", "must not be sent"),
+            messageItem("after-stop-message", "carried on"),
           ]);
         },
       }),
-    ).resolves.toMatchObject({
-      status: "reconciliation-required",
-      reason: "session-suspended",
-    });
-    expect(afterStopRequests).toBe(0);
-
-    // Resuming the queue is the person's answer: the in-memory hold is lifted, so the session
-    // reports its real state (the unsettled search blocks its context) instead of "cut off" again.
-    resumeFileTurnSessions(stoppingJournal, afterStopAdmission.admission.scope.identity);
-    const afterResumeAdmission = await admitWithJournal(
-      submitFrame,
-      "search-after-resume",
-      "continue after the person resumed",
-      stoppingJournal,
-      owner,
-      workspace,
-      originalsDirectory,
-      "session-stopped-tool",
-    );
-    await expect(
-      runAdmittedResponsesFileLoop({
-        admitted: await startAdmitted(stoppingJournal, afterResumeAdmission),
-        selection,
-        journal: stoppingJournal,
-        maxModelRequests: 3,
-        fetcher: async () => {
-          afterStopRequests += 1;
-          return syntheticResponse("search-after-resume-response", [
-            messageItem("after-resume-message", "must not be sent"),
-          ]);
-        },
-      }),
-    ).resolves.toMatchObject({ status: "context-unavailable" });
-    expect(afterStopRequests).toBe(0);
+    ).resolves.toMatchObject({ status: "completed", text: "carried on", toolResults: [] });
+    expect(afterStopRequests).toBe(1);
 
     const beforeUnknownDuplicate = await openedJournal.lastSequence();
     rmSync(file);

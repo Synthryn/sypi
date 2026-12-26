@@ -117,8 +117,15 @@ export interface ConversationStore {
   /** The round text and tool results of a submission, oldest first, so a transcript can interleave them. */
   readSegments(scope: ConversationScope): Promise<readonly ConversationSegment[]>;
   appendRecord(input: ConversationRecordInput): Promise<ConversationRecord>;
-  /** `interruptedEffectId` names a stopped model request allowed to remain outcome-unknown. */
-  completeSubmission(scope: ConversationScope, interruptedEffectId?: string): Promise<boolean>;
+  /**
+   * `interruptedEffectId` names a stopped model request allowed to remain outcome-unknown;
+   * `acceptUnknown` closes a finished turn whatever its effects' outcomes are.
+   */
+  completeSubmission(
+    scope: ConversationScope,
+    interruptedEffectId?: string,
+    acceptUnknown?: boolean,
+  ): Promise<boolean>;
   captureRequestCut(input: ConversationRequestCutInput): Promise<ConversationRequestCut>;
   readRequestCut(
     scope: ConversationScope,

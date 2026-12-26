@@ -113,14 +113,9 @@ export type CommandToolResult =
       readonly stderrTransformed: boolean;
       readonly stdoutTruncated: boolean;
       readonly stderrTruncated: boolean;
-      readonly cleanup: {
-        readonly status: "complete";
-        readonly scope: "posix-process-group-only";
-        readonly groupEmpty: true;
-        readonly stdioClosed: true;
-        readonly detachedDescendants: "not_certified";
-        readonly signalSent: "SIGTERM" | "SIGKILL" | null;
-      };
+      /** Set when the command did not simply exit: how it ended. Its output is the output so far. */
+      readonly note?: string;
+      readonly cleanup: Exclude<OwnedCommandCleanup, { readonly status: "not_started" }>;
       readonly decision: {
         readonly mode: "always-ask" | "auto-approve" | "approve-all";
         readonly source: "mode" | "user" | "review";
