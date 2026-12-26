@@ -7,7 +7,7 @@ const ENTRY = "[^,\\u0000-\\u001f]*[^,\\s\\u0000-\\u001f][^,\\u0000-\\u001f]*";
 const deniedPaths = sensitive(
   textSetting({
     id: "permissions.deniedPaths",
-    default: "",
+    default: "~/.ssh,~/.aws,~/.gnupg",
     empty: true,
     pattern: new RegExp(`^${ENTRY}(?:,${ENTRY})*$`, "u"),
     expect: "a comma-separated list of folders or globs",
