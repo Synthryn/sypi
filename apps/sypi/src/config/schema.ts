@@ -63,6 +63,7 @@ import {
 import * as transcriptDomain from "./domains/transcript.ts";
 import { actionOverrides } from "./domains/runtime.ts";
 import { commandReviewer, runtimeTuning } from "./domains/runtime-limits.ts";
+import { subagentsParallel } from "./domains/subagents.ts";
 import { backgroundModelTuning } from "./domains/background-model.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
 import type { ActionOverrides } from "../actions/catalog.ts";
@@ -377,6 +378,7 @@ export function configFromGetter(get: ReadSetting, home: string): SypiConfig {
         commandApproval: get(commandApproval),
         tuning: {
           ...runtimeTuning(get),
+          childParallel: get(subagentsParallel),
           ...backgroundModelTuning(get),
         },
         reviewer: commandReviewer(get),

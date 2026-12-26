@@ -49,6 +49,7 @@ import { setImageMaxBytes } from "./tools/image-types.ts";
 import { configureBackgroundModel } from "./plugins/background-model.ts";
 import { setCommandEnvSettings } from "./commands/command-env.ts";
 import { setWaitSeconds, waitSeconds } from "./tools/wait.ts";
+import { setStartChildParallel } from "./profiles/child-work.ts";
 import { setDeniedPaths } from "./tools/denied-paths.ts";
 import { ENV_FILES_MODES, setEnvFilesMode, type EnvFilesMode } from "./tools/env-files.ts";
 import { setDefaultSearchExcludes, setSearchDefaults } from "./tools/workspace-search.ts";
@@ -84,6 +85,8 @@ export interface RuntimeTuning {
   readonly jobWatchMaxLines?: number;
   readonly jobWatchIntervalSeconds?: number;
   readonly waitDefaultSeconds?: number;
+  /** `subagents.parallel` at start; a client that publishes its policy replaces it. */
+  readonly childParallel?: number;
   readonly waitMaxSeconds?: number;
   readonly readMaxBytes?: number;
   readonly searchExcludes?: readonly string[];
@@ -145,6 +148,7 @@ const INTEGER_RANGES = {
   jobWatchMaxLines: [1, 200],
   jobWatchIntervalSeconds: [1, 300],
   waitDefaultSeconds: [1, 3600],
+  childParallel: [1, 16],
   waitMaxSeconds: [10, 3600],
   readMaxBytes: [4096, 256 * 1024],
   originalRetentionDays: [1, 365],
@@ -294,6 +298,7 @@ export function tuningJobLimits(tuning: RuntimeTuning): Partial<JobLimits> | und
 export function applyRuntimeTuning(tuning: RuntimeTuning, workspace = process.cwd()): void {
   setDeniedPaths(tuning.deniedPaths ?? [], workspace);
   setEnvFilesMode(tuning.envFiles ?? "ask");
+  setStartChildParallel(tuning.childParallel);
   setToolApproval(
     (tuning.toolApproval ?? []).flatMap((entry) => {
       const at = entry.lastIndexOf("=");
