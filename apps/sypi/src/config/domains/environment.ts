@@ -88,7 +88,7 @@ const environmentBusyIndicator = boolSetting({
   id: "environment.busyIndicator",
   default: false,
   description:
-    "Show the terminal's busy indicator (OSC 9;4, a tab or taskbar spinner in terminals that draw one) while a turn runs. Under tmux it needs allow-passthrough.",
+    "Show the terminal's busy indicator (OSC 9;4, a tab or taskbar spinner in terminals known to draw one) while a turn runs, paused while it waits on you.",
   ui: ui("Busy indicator"),
 });
 const environmentProgramStatus = choiceSetting({
@@ -96,7 +96,7 @@ const environmentProgramStatus = choiceSetting({
   default: "auto",
   options: ["auto", "on", "off"] as const,
   description:
-    "Report whether the agent is working, waiting on you, done or failed over OSC 7501 (the Program Status Protocol), with its message, model, tokens and one record per child agent, for terminal tab indicators and agent inboxes. auto reports only inside a terminal that reads it (Rex). Under tmux it needs allow-passthrough.",
+    "Report whether the agent is working, waiting on you, done or failed over OSC 7501 (the Program Status Protocol), with its message, model, tokens and one record per child agent, for terminal tab indicators and agent inboxes. auto reports only inside a terminal that reads it (Rex).",
   ui: ui("Program status"),
 });
 const environmentCopyHosts = textSetting({
