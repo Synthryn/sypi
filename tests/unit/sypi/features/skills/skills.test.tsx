@@ -280,6 +280,36 @@ describe("skills model", () => {
   });
 });
 
+/** Long enough for a change to be seen and read once. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 600));
+
+describe("following the skill folders", () => {
+  it("re-reads for a skill's own folder, also a new one, and not for files deeper down", async () => {
+    const root = tempDir("sypi-skill-watch-");
+    mkdirSync(join(root, "review", "assets"), { recursive: true });
+    let reads = 0;
+    const base = inMemorySkills([REVIEW]);
+    const skills = createSkills(
+      { ...base, list: () => (reads++, base.list()) },
+      () => ({}) as never,
+      { follow: { auto: () => true, roots: () => [root] } },
+    );
+    await skills.refresh();
+    await settled();
+    let before = reads;
+    writeFileSync(join(root, "review", "assets", "data.txt"), "x");
+    await settled();
+    expect(reads).toBe(before);
+    mkdirSync(join(root, "added"));
+    await settled();
+    before = reads;
+    writeFileSync(join(root, "added", "SKILL.md"), "x");
+    await settled();
+    expect(reads).toBeGreaterThan(before);
+    skills.dispose();
+  });
+});
+
 describe("removing a skill folder", () => {
   it("deletes a listed skill folder and refuses links, strangers and a bare path", async () => {
     const root = tempDir("sypi-skill-rm-");
