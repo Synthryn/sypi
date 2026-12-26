@@ -126,11 +126,28 @@ export class Consumer {
     return config;
   }
 
-  private async effect(occurrenceId: string, effect: PluginHostEffectSpec) {
+  /**
+   * The program and arguments to start instead of `argv`: the person's command rules applied,
+   * approval asked and their sandbox wrapped round it.
+   */
+  private async launch(occurrenceId: string, argv: readonly string[]): Promise<readonly string[]> {
+    try {
+      const spec = { kind: "command.prepare", argv, cwd: this.workspace } as const;
+      const value = (await this.effect(occurrenceId, spec, 120_000)) as {
+        executable: string;
+        argv: string[];
+      };
+      return [value.executable, ...value.argv];
+    } catch (error) {
+      throw new Refusal(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  private async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,
       occurrenceId,
-      remainingMs: 5000,
+      remainingMs,
       effect,
     });
     const result = await this.request("host.effect.execute", {
@@ -270,7 +287,9 @@ export class Consumer {
       const args = argumentsOf(input, ["name", "args", "background", "readyLog", "readyPort"]);
       const task = this.find(config, parse.name(args));
       const probe = parse.ready(args);
-      const job = this.jobs.start(task, argvOf(task, parse.args(args)), config, scope.sessionId);
+      const argv = argvOf(task, parse.args(args));
+      const launch = await this.launch(occurrenceId, argv);
+      const job = this.jobs.start(task, argv, config, scope.sessionId, null, launch);
       await this.show(occurrenceId, job, config, scope.sessionId);
       let ready: boolean | undefined;
       if (!parse.background(args)) {
@@ -333,6 +352,8 @@ export class Consumer {
         await this.show(occurrenceId, job, config, scope.sessionId, true);
     } else {
       const name = job.service;
+      // Asked before the stop, so a refusal leaves the service running.
+      const launch = await this.launch(occurrenceId, job.argv);
       if (job.status === "running") {
         this.jobs.stop(job.id);
         await this.jobs.wait(job.id, Math.min(5000, budget), signal);
@@ -346,6 +367,7 @@ export class Consumer {
         config,
         scope.sessionId,
         name,
+        launch,
       );
       // The old run is history; the name belongs to the new one.
       found.service = null;
@@ -435,7 +457,9 @@ export class Consumer {
       else if (verb === "refresh") notice = "";
       else if (verb === "run") {
         const task = this.find(config, rest);
-        const job = this.jobs.start(task, argvOf(task, []), config, scope.sessionId);
+        const argv = argvOf(task, []);
+        const launch = await this.launch(occurrenceId, argv);
+        const job = this.jobs.start(task, argv, config, scope.sessionId, null, launch);
         await this.show(occurrenceId, job, config, scope.sessionId);
         notice = `Started ${task.name} (${job.id}).`;
       } else if (verb === "stop") {

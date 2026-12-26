@@ -205,13 +205,15 @@ export class Jobs {
     config: Configuration,
     session: string,
     service: string | null = null,
+    /** What is really started: `argv` as the host handed it back, in the person's sandbox. */
+    launch: readonly string[] = argv,
   ): Job {
     if (service !== null) this.claim(service, config);
     if (this.running() >= config.maxRunning)
       throw new Refusal(
         `${config.maxRunning} tasks are already running. Stop one (tasks.stop) or wait for it to finish.`,
       );
-    const [program = "", ...rest] = argv;
+    const [program = "", ...rest] = launch;
     const job: Job = {
       id: `t${++this.serial}`,
       taskId: task.id,

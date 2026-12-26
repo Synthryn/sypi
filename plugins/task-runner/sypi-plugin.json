@@ -625,7 +625,7 @@
     "schema": 0,
     "concurrentGenerationWrites": false
   },
-  "requestedCapabilities": ["job.register", "presentation.publish"],
+  "requestedCapabilities": ["command.prepare", "job.register", "presentation.publish"],
   "settings": [
     {
       "id": "enabled",
