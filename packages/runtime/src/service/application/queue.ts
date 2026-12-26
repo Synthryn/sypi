@@ -21,6 +21,7 @@ import {
 } from "./provider-binding.ts";
 import { controlValue, digest, asJsonFrame, notify } from "./rpc-frames.ts";
 import { admitForSession, initialSession, pauseKey, appendEvent } from "./session-state.ts";
+import { taskLine } from "../../../../protocol/src/child-work-contract.ts";
 import { childProgress } from "./child-progress.ts";
 import { childInWindow } from "./child-scope.ts";
 import { folderPart, sessionFolder, type WholeQueue } from "./queue-folders.ts";
@@ -170,6 +171,9 @@ export function installQueue(ctx: RuntimeContext): void {
           child,
           parent,
           roleLabel: role.label,
+          ...(snapshot.task === undefined
+            ? {}
+            : { task: taskLine(ctx.redactor.text("transcript", snapshot.task)) }),
           // The binding reference is opaque (`credential-<id>:<digest>`); a client names the model.
           ...optionalModel(
             providerBindingForReferences(

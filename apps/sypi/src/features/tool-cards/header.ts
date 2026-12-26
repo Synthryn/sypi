@@ -1,3 +1,6 @@
+import { taskLine } from "../../../../../packages/protocol/src/child-work-contract.ts";
+import { isRecord } from "../../../../../packages/protocol/src/value-guards.ts";
+import type { CardTask } from "../subagents/strip.tsx";
 import { rowStart } from "../../ui/long-text.ts";
 import type { ToolKind } from "../../config/domains/tools.ts";
 import type { SypiConfig } from "../../config/schema.ts";
@@ -44,6 +47,8 @@ export interface CallHeader {
   /** Present for a package's parallel call: how many tasks it holds. */
   readonly batch: number | undefined;
   readonly labels: readonly string[];
+  /** The tasks a parallel call was given, as its rows name them. */
+  readonly tasks: readonly CardTask[];
   /** A package's own tool (not a built-in kind). */
   readonly packaged: boolean;
   readonly failedPackage: boolean;
@@ -63,9 +68,19 @@ export function callHeader(
   const labels = delegatedLabels(call.output);
   const tool = kind === "other" ? toolNaming(names, call.name) : undefined;
   // A package's parallel call: its progress line, its settled result's headers, or the tasks it was given.
-  const tasks =
-    tool !== undefined && Array.isArray(parsed.args["tasks"]) ? parsed.args["tasks"].length : 0;
-  const batch = batchSize(named.rest) ?? [labels.length, tasks].find((count) => count > 1);
+  const given: unknown = tool === undefined ? undefined : parsed.args["tasks"];
+  const list: readonly unknown[] = Array.isArray(given) ? given : [];
+  const batch = batchSize(named.rest) ?? [labels.length, list.length].find((count) => count > 1);
+  const tasks = list.flatMap((item): CardTask[] =>
+    isRecord(item) && typeof item["task"] === "string"
+      ? [
+          {
+            role: typeof item["role"] === "string" ? item["role"] : "",
+            line: maskForDisplay(taskLine(item["task"]), config),
+          },
+        ]
+      : [],
+  );
   // The browser package's calls draw as the built-in web card but are named like any other package's tool.
   const titled = kind === "web" ? toolNaming(names, call.name) : tool;
   const heading =
@@ -103,6 +118,7 @@ export function callHeader(
     ranBy,
     batch,
     labels,
+    tasks,
     packaged: tool !== undefined,
     failedPackage,
     stats: diffStats(kind, parsed, call.output),
