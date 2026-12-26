@@ -31,6 +31,8 @@ export function fakeSsh(directory: string): {
     path,
     `#!/bin/sh
 dir=$(dirname "$0")
+g=""; for a in "$@"; do [ "$a" = -G ] && g=1; last="$a"; done
+if [ -n "$g" ]; then printf 'hostname %s\\nuser tester\\nport 22\\n' "$last"; exit 0; fi
 { for a in "$@"; do printf '%s\\n' "$a"; done; echo '--end--'; } >> "$dir/argv.log"
 printf '%s\\n' "$SSH_AUTH_SOCK" >> "$dir/sock.log"
 dest=""; last=""

@@ -25,7 +25,7 @@ import { confirmFoldersTrusted } from "./config/trust.ts";
 import { loadStately } from "./ui/stately.ts";
 import { exitIfUsage } from "./cli/usage.ts";
 import { withWorkspaceSwitch } from "./runtime/workspace-switch.ts";
-import { CONNECTING_SESSION, pendingSession, type PendingSession } from "./runtime/pending.ts";
+import { pendingSession, showStandIn, type PendingSession } from "./runtime/pending.ts";
 import { exitFatal } from "./describe-fatal.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import { openLaunchSession } from "./features/session-commands/launch.ts";
@@ -127,9 +127,8 @@ async function main(): Promise<void> {
       extensionOptions(configStore),
       (entry) => systemEntryText(configStore.get().session, entry),
     );
-  // The screen is drawn at once on a stand-in session; the runtime's attach finishes behind it.
-  // The connection (its code, the handshake, the first snapshot) starts once the first frame is
-  // painted: its work would otherwise compete with drawing the screen.
+  // The screen is drawn at once on a stand-in session. The attach (its code, the handshake, the
+  // first snapshot) starts once the first frame is painted, so it does not compete with drawing.
   const [drawn, startConnecting] = signal();
   const [committed, firstCommit] = signal();
   setTimeout(startConnecting, 1000).unref(); // never wait on a frame that does not come
@@ -148,6 +147,7 @@ async function main(): Promise<void> {
       admit: (to) =>
         confirmFoldersTrusted(configStore.get().projectConfig.requireTrust, home, [to]),
       released: () => waitForRuntimeExit(stateDirectoryFor(args)),
+      notices: client,
     });
   } else {
     // Not a static import: only a fixture run needs the scripted runtime.
@@ -164,7 +164,7 @@ async function main(): Promise<void> {
       runtime: ready === undefined ? session.status : undefined,
     });
     // Typing and sending work at once; both belong to the session the runtime opens.
-    if (ready !== undefined) client.switchSession(CONNECTING_SESSION);
+    if (ready !== undefined) showStandIn(client, args.resume);
     const unbind = bindSettings(settings, home, { config: configStore, app: store });
     settings.start();
     // File mentions in a prompt become attachments the runtime reads; `!` lines run in the runtime.
@@ -366,7 +366,7 @@ async function main(): Promise<void> {
       receipt = await handle.waitUntilExit();
     }
     terminalReleased(); // an uncaught error throws here, which keeps the resume record
-    const kept = await privates.erase(control);
+    const kept = (await privates.erase(control))?.message;
     diagnostics.release();
     stopRebinding();
     stopPolicy();

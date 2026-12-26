@@ -13,6 +13,7 @@ import {
   where,
   type Ctx,
   type Target,
+  assertProvidersUntracked,
 } from "./target.ts";
 
 export type Tool = (input: PluginHostJson, ctx: Ctx) => Promise<Result>;
@@ -45,49 +46,62 @@ export function planRows(found: Review, config: Configuration): string[][] {
 
 export const PLAN_COLUMNS = ["change", "resource", "detail"];
 
-/** tf.plan: `plan -out` into the package's folder, read back as a review, saved under a digest. */
-export const plan: Tool = async (input, ctx) => {
-  const args = argumentsOf(input, ["dir", "workspace", "destroy", "refresh"]);
-  const target = targetOf(ctx, args);
-  const { config } = ctx;
-  const scratch = ctx.plans.scratch();
-  const argv = [
-    "plan",
-    "-input=false",
-    "-no-color",
-    "-detailed-exitcode",
-    `-lock-timeout=${config.lockTimeoutSeconds}s`,
-    `-out=${scratch}`,
-    ...(flag(args, "destroy") ? ["-destroy"] : []),
-    ...(flag(args, "refresh") === false ? ["-refresh=false"] : []),
-  ];
-  const shown = display([target.program.file, ...argv.filter((part) => !part.startsWith("-out="))]);
-  const planned = await run(ctx, target, argv, config.planTimeoutSeconds);
-  const base = { ...where(target), command: shown };
-  if (planned.code === 0)
-    return blank({
-      ...base,
-      type: "plan",
-      summary: "No changes: the infrastructure matches the configuration.",
-    });
-  if (planned.code !== 2 || planned.timedOut || planned.aborted)
-    return failure(shown, planned, base);
-  const read = await readPlan(ctx, target, scratch, base, shown);
-  if ("failed" in read) return read.failed;
-  const found = read.review;
-  const saved = ctx.plans.save(
-    scratch,
-    {
-      dir: target.dir,
-      workspace: target.workspace,
-      tool: target.program.name,
-      counts: found.counts,
-    },
-    config.keepPlans,
-  );
-  ctx.remember(found, saved.digest, target.dir, target.workspace);
-  return planResult(found, saved.digest, 1, config, { ...base, command: shown });
-};
+/**
+ * `plan -out` into the package's folder, read back as a review, saved under a digest. A teardown is
+ * its own tool, so no argument of `tf.plan` can turn it into one.
+ */
+const planner =
+  (destroy: boolean): Tool =>
+  async (input, ctx) => {
+    const args = argumentsOf(input, ["dir", "workspace", "refresh"]);
+    const target = targetOf(ctx, args);
+    await assertProvidersUntracked(target.cwd);
+    const { config } = ctx;
+    const scratch = ctx.plans.scratch();
+    const argv = [
+      "plan",
+      "-input=false",
+      "-no-color",
+      "-detailed-exitcode",
+      `-lock-timeout=${config.lockTimeoutSeconds}s`,
+      `-out=${scratch}`,
+      ...(destroy ? ["-destroy"] : []),
+      ...(flag(args, "refresh") === false ? ["-refresh=false"] : []),
+    ];
+    const shown = display([
+      target.program.file,
+      ...argv.filter((part) => !part.startsWith("-out=")),
+    ]);
+    const planned = await run(ctx, target, argv, config.planTimeoutSeconds);
+    const base = { ...where(target), command: shown };
+    if (planned.code === 0)
+      return blank({
+        ...base,
+        type: "plan",
+        summary: "No changes: the infrastructure matches the configuration.",
+      });
+    if (planned.code !== 2 || planned.timedOut || planned.aborted)
+      return failure(shown, planned, base);
+    const read = await readPlan(ctx, target, scratch, base, shown);
+    if ("failed" in read) return read.failed;
+    const found = read.review;
+    const saved = ctx.plans.save(
+      scratch,
+      {
+        dir: target.dir,
+        workspace: target.workspace,
+        tool: target.program.name,
+        counts: found.counts,
+      },
+      config.keepPlans,
+    );
+    ctx.remember(found, saved.digest, target.dir, target.workspace);
+    return planResult(found, saved.digest, 1, config, { ...base, command: shown });
+  };
+/** tf.plan */
+export const plan = planner(false);
+/** tf.plan.destroy */
+export const planDestroy = planner(true);
 
 /** The saved plan file read back with `show -json`; a plan too large to read whole is not guessed at. */
 async function readPlan(
@@ -220,6 +234,7 @@ function parseValidate(stdout: string): ValidateReport {
 
 export const validate: Tool = async (input, ctx) => {
   const target = targetOf(ctx, argumentsOf(input, ["dir"]));
+  await assertProvidersUntracked(target.cwd);
   const argv = ["validate", "-json", "-no-color"];
   const command = display([target.program.file, ...argv]);
   const outcome = await run(ctx, target, argv, ctx.config.readTimeoutSeconds);
@@ -343,6 +358,7 @@ export const stateShow: Tool = async (input, ctx) => {
   const target = targetOf(ctx, args);
   const what = address(args, "address");
   if (what === undefined) throw new Refusal("address is required");
+  await assertProvidersUntracked(target.cwd);
   const argv = ["state", "show", "-no-color", what];
   const command = display([target.program.file, ...argv]);
   const outcome = await run(ctx, target, argv, ctx.config.readTimeoutSeconds);

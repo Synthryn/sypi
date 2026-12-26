@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { estimateRequestTokensFromBytes } from "../context/capacity.ts";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type {
   ContextBlock,
@@ -130,8 +131,8 @@ interface RecordRow {
   readonly completed: number;
 }
 
-/** Four bytes per token is a rough, provider-independent estimate; the viewer says so. */
-const tokensOf = (bytes: number): number => Math.ceil(bytes / 4);
+/** A rough, provider-independent estimate; the viewer says so. */
+const tokensOf = (bytes: number): number => estimateRequestTokensFromBytes(bytes).tokens;
 const LABEL_CHARS = 80;
 
 const flat = (text: string): string => {

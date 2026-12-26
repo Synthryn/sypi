@@ -1,36 +1,18 @@
-import type { ReceiptCall } from "../../runtime/saved-requests.ts";
+import { countsOf, type ReceiptCall } from "../../runtime/saved-requests.ts";
 import type { ModelPrice, StatsSession, StatsSource } from "../../runtime/stats-source.ts";
 import type { CallRecord, RollupStore } from "../../features/ledger/rollups.ts";
 import type { StatsBook } from "../../features/ledger/book.ts";
 import { addRequest, dayKey, UNDATED, type RequestRow } from "../../features/ledger/ledger.ts";
 
-const field = (call: ReceiptCall, ...names: readonly string[]): number | null => {
-  for (const name of names) {
-    const value = call.counts.find((count) => count.field === name)?.value;
-    if (value !== undefined && value !== null) return value;
-  }
-  return null;
-};
-
 /** One provider call as the ledger counts it: input includes cached input whatever the API's convention. */
 export function rowOf(call: ReceiptCall, model: string | null): RequestRow {
-  const cacheRead = field(call, "cacheReadInputTokens");
-  // Messages-style APIs report cache reads and writes apart from the input they bill at full price.
-  const apart = call.counts.some((count) => count.field === "cacheReadInputTokens");
-  const plain = field(call, "inputTokens", "promptTokens");
-  const input =
-    apart && plain !== null
-      ? plain +
-        (cacheRead ?? 0) +
-        (field(call, "cacheCreationInputTokens", "cacheWriteInputTokens") ?? 0)
-      : plain;
+  const counts = countsOf(call);
   return {
     provider: call.provider,
     model: call.reviewer === undefined ? model : call.reviewer.model,
-    input,
-    output: field(call, "outputTokens", "completionTokens", "candidateTokens"),
-    cached:
-      cacheRead ?? field(call, "cachedInputTokens", "cachedPromptTokens", "cachedContentTokens"),
+    input: counts.inputTokens,
+    output: counts.outputTokens,
+    cached: counts.cachedInputTokens,
     cost: call.costUsd,
   };
 }

@@ -58,8 +58,6 @@ const TAG_TONE: Readonly<Record<Certainty, Tone>> = {
 
 const BAR_CELLS = 24;
 
-const tokens = (value: number): string => value.toLocaleString("en-US");
-
 function MeasuredValue({
   measured,
   format,
@@ -102,6 +100,9 @@ function Sections({
   readonly ui: UsageConfig;
 }): ReactElement {
   const { usage, context } = load;
+  const { config } = useEnvironment();
+  const tokens = (value: number): string =>
+    value.toLocaleString(config.environment.locale ?? "en-US");
   const width =
     Math.max(...[ui.input, ui.output, ui.cost, ui.used, ui.window, ui.share].map((l) => l.length)) +
     1;

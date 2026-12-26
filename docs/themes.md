@@ -74,7 +74,8 @@ cannot be parsed is skipped and reported the same way; the other themes keep wor
 
 ## Picking and editing themes
 
-**Settings > Appearance > Themes and appearance** (Alt+T) lists the themes in a Dark and a Light
+**Settings > Appearance > Themes and appearance** (Alt+T while Settings is open; in the conversation
+Alt+T folds the todo list) lists the themes in a Dark and a Light
 group. Type to search by name or id, Up and Down preview the theme under the cursor on the whole
 interface (nothing is kept until Enter), and Left and Right change the options below the list
 (density, ASCII mode, high contrast). The row says `selected` for the staged theme, `edited` for a

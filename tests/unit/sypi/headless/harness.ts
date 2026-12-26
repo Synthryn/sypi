@@ -173,9 +173,12 @@ export async function start(
       },
     },
   });
+  let dead = false;
   cleanup.push(async () => {
-    await app.waitForActiveDispatches();
-    await app.close();
+    if (!dead) {
+      await app.waitForActiveDispatches();
+      await app.close();
+    }
     rmSync(root, { recursive: true, force: true });
   });
   const open: Parameters<typeof runHeadless>[3] = async (_options, _env, client) =>
@@ -187,7 +190,12 @@ export async function start(
       ),
       { hostToolsEnabled: options.hostTools === true },
     );
-  return { bodies, open, workspace };
+  const settled = () => app.waitForActiveDispatches();
+  const die = () => {
+    dead = true;
+    return app.close();
+  };
+  return { bodies, open, workspace, stateDirectory, settled, die };
 }
 
 export function io(stdin?: string): HeadlessIo & { out: string; err: string } {

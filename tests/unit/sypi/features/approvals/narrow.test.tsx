@@ -15,13 +15,13 @@ describe("the approval dock on a narrow window", () => {
   it("answers in words alone: a phone keyboard has no chords", async () => {
     const frame = await frameAt(40);
     expect(frame).toContain("Allow once");
-    expect(frame).not.toContain("(alt+o)");
+    expect(frame).not.toContain("(alt+w)");
     expect(frame).not.toContain("(ctrl+x)");
   });
 
   it("shows the chords from the width the setting names", async () => {
-    expect(await frameAt(80)).toContain("(alt+o)");
-    expect(await frameAt(80, { responsive: { narrowColumns: 100 } })).not.toContain("(alt+o)");
+    expect(await frameAt(80)).toContain("(alt+w)");
+    expect(await frameAt(80, { responsive: { narrowColumns: 100 } })).not.toContain("(alt+w)");
   });
 
   it("keeps Allow and Deny side by side on one row, with the rest in a menu", async () => {

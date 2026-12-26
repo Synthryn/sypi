@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { watchMaxCost } from "../../../../apps/sypi/src/features/session-commands/max-cost.ts";
-import { createGuard } from "../../../../apps/sypi/src/headless/limits.ts";
+import { createGuard, type Spend } from "../../../../apps/sypi/src/headless/limits.ts";
 import type { ClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 
 beforeEach(() => vi.useFakeTimers());
@@ -9,7 +9,7 @@ afterEach(() => vi.useRealTimers());
 /** A guard over a cost the test moves by hand. */
 function setup(limits: { maxTime?: number; maxCost?: number; warnCost?: number }) {
   const { maxTime, maxCost, warnCost } = limits;
-  const state = { cost: 1 as number | null };
+  const state = { cost: 1 as Spend };
   const stops: string[] = [];
   const breaches: string[] = [];
   const warnings: string[] = [];
@@ -37,7 +37,7 @@ describe("--max-cost", () => {
     expect(breaches[0]).toMatch(/^max-cost: .*--max-cost/u);
     // A later run is refused: the budget is spent.
     expect(guard.refusal()).toMatch(/--max-cost/u);
-    guard.end();
+    void guard.end();
   });
 
   it("lets the run go on while the spend stays below it", async () => {
@@ -45,7 +45,7 @@ describe("--max-cost", () => {
     await guard.begin();
     state.cost = 1.3; // spent 0.3 of 0.5
     await vi.advanceTimersByTimeAsync(100);
-    guard.end();
+    void guard.end();
     expect(stops).toEqual([]);
     expect(breaches).toEqual([]);
     expect(guard.refusal()).toBeUndefined();
@@ -58,7 +58,7 @@ describe("--max-cost", () => {
     state.cost = 0.6;
     await vi.advanceTimersByTimeAsync(10);
     expect(breaches).toHaveLength(1);
-    guard.end();
+    void guard.end();
   });
 });
 
@@ -70,7 +70,7 @@ describe("--warn-cost", () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(warnings).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(60);
-    guard.end();
+    void guard.end();
     expect(warnings).toHaveLength(1);
     expect(stops).toEqual([]);
   });
@@ -87,7 +87,7 @@ describe("--max-time", () => {
     const quick = setup({ maxTime: 5 });
     await quick.guard.begin();
     await vi.advanceTimersByTimeAsync(2000);
-    quick.guard.end();
+    void quick.guard.end();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(quick.breaches).toEqual([]);
     expect(quick.guard.refusal()).toBeUndefined();
@@ -110,7 +110,8 @@ it("in a terminal session, --max-cost stops the run that spends it and the runs 
     0.5,
     client,
     {
-      usage: async () => ({ cost: { value: cost } }) as never,
+      usage: async () =>
+        ({ cost: { value: cost }, input: { value: 1 }, output: { value: 1 } }) as never,
       stop: async () => (stops.push("stop"), { ok: true }),
     },
     10,
@@ -132,4 +133,15 @@ it("in a terminal session, --max-cost stops the run that spends it and the runs 
   finish("one");
   await start("two");
   expect(stops).toHaveLength(2);
+});
+
+it("--max-cost warns once when a model's requests have no price", async () => {
+  const { state, stops, warnings, guard } = setup({ maxCost: 0.5 });
+  state.cost = null;
+  await guard.begin();
+  state.cost = "unpriced";
+  await vi.advanceTimersByTimeAsync(50);
+  await guard.end();
+  expect(warnings).toEqual(["no price is known for this model, so --max-cost cannot apply"]);
+  expect(stops).toEqual([]);
 });

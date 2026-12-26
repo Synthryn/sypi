@@ -64,7 +64,138 @@ const REFUSED: Readonly<Record<Provider, readonly string[]>> = {
   az: ["--subscription", "-s", "--debug", "--verbose"],
 };
 
+/** Operations that hand back credentials, keys or stored secrets: refused whatever the settings allow. */
+const SECRETS = [
+  "aws secretsmanager get-secret-value",
+  "aws secretsmanager batch-get-secret-value",
+  "aws ssm get-parameter*",
+  "aws redshift get-cluster-credentials*",
+  "aws redshift-serverless get-credentials",
+  "aws lightsail get-relational-database-master-user-password",
+  "aws lightsail get-instance-access-details",
+  "aws lightsail download-default-key-pair",
+  "aws ecr* get-login-password",
+  "aws ecr* get-authorization-token",
+  "aws codeartifact get-authorization-token",
+  "aws apigateway get-api-key*",
+  "aws appsync list-api-keys",
+  "aws cognito-idp describe-user-pool-client",
+  "aws cognito-identity get-credentials-for-identity",
+  "aws cognito-identity get-open-id-token*",
+  "aws sso get-role-credentials",
+  "aws sts get-session-token",
+  "aws sts get-federation-token",
+  "aws sts assume-role*",
+  "aws iam create-access-key",
+  "aws eks get-token",
+  "aws connect get-federation-token",
+  "aws gamelift get-instance-access",
+  "aws lambda get-function",
+  "aws lambda get-function-configuration",
+  "aws ecs describe-task-definition",
+  "aws ec2 get-password-data",
+  "aws ec2 describe-instance-attribute",
+  "aws glue get-connection*",
+  "aws configure export-credentials",
+  "aws configure get",
+  "gcloud secrets versions access",
+  "gcloud auth print-access-token",
+  "gcloud auth print-identity-token",
+  "gcloud auth application-default print-access-token",
+  "gcloud config config-helper",
+  "gcloud sql generate-login-token",
+  "gcloud iam service-accounts keys create",
+  "az keyvault secret show",
+  "az keyvault secret download",
+  "az account get-access-token",
+  "az storage account keys",
+  "az storage account show-connection-string",
+  "az acr credential",
+  "az acr login",
+  "az aks get-credentials",
+  "az cosmosdb keys",
+  "az cosmosdb list-keys",
+  "az cosmosdb list-connection-strings",
+  "az redis list-keys",
+  "az functionapp keys",
+  "az functionapp config appsettings",
+  "az webapp config appsettings",
+  "az webapp config connection-string",
+  "az webapp deployment list-publishing-profiles",
+];
+/** aws operations whose last word names a local file they write. */
+const OUTFILE =
+  /^(get-object(-torrent)?|select-object-content|invoke(-\w+)*|get-export|get-job-output|get-snapshot-block|get-media(-for-fragment-list)?|get-clip)$/u;
+const COPIES: Readonly<Record<string, string>> = {
+  "aws s3 cp": "s3://",
+  "aws s3 mv": "s3://",
+  "aws s3 sync": "s3://",
+  "gcloud storage cp": "gs://",
+  "gcloud storage mv": "gs://",
+  "gcloud storage rsync": "gs://",
+};
+const LOCAL = [
+  "gcloud compute scp",
+  "gcloud compute copy-files",
+  "az storage blob upload*",
+  "az storage blob download*",
+  "az storage file upload*",
+  "az storage file download*",
+];
+
+/** The words of `pattern` appear in this order, the first one as the service, even with flags between. */
+function names(pattern: string, provider: Provider, args: readonly string[]): boolean {
+  const [program, service, ...words] = pattern.split(" ");
+  if (program !== provider || !glob(service ?? "").test(args[0] ?? "")) return false;
+  let from = 1;
+  return words.every((word) => {
+    const re = glob(word);
+    const found = args.findIndex((arg, index) => index >= from && re.test(arg));
+    from = found + 1;
+    return found >= 0;
+  });
+}
+
+function refuseSecretsAndFiles(provider: Provider, args: readonly string[]) {
+  const secret = SECRETS.find((pattern) => names(pattern, provider, args));
+  if (secret)
+    throw new CloudError(
+      `${secret} returns credentials or secrets: the cloud plugin never runs it.`,
+    );
+  for (const token of args) {
+    const flag = token.startsWith("-") ? (token.split("=")[0] ?? "") : "";
+    if (
+      /fileb?:\/\/|(^|=)@/iu.test(token) ||
+      /-files?$/u.test(flag) ||
+      (flag.length > 2 && "--body".startsWith(flag)) ||
+      (provider === "az" && (flag === "-f" || (flag.length > 2 && "--file".startsWith(flag))))
+    )
+      throw new CloudError(
+        `${flag || "An argument"} reads or writes a local file: pass the value itself.`,
+      );
+  }
+  const copies = Object.entries(COPIES).find(([pattern]) => names(pattern, provider, args));
+  if (
+    LOCAL.some((pattern) => names(pattern, provider, args)) ||
+    (copies && args.filter((token) => token.startsWith(copies[1])).length < 2) ||
+    (provider === "aws" && args.some((token, index) => index > 0 && OUTFILE.test(token)))
+  )
+    throw new CloudError("This command reads or writes a local file, which the plugin refuses.");
+}
+
 const quoted = (token: string) => (/^[\w./:@=+,%-]+$/u.test(token) ? token : JSON.stringify(token));
+
+/**
+ * A refused flag, or (aws and az accept abbreviations) any start of one, including an ambiguous one.
+ * gcloud accepts none. az also takes a short flag's value attached (`-sNAME`).
+ */
+const refused = (provider: Provider, name: string) =>
+  REFUSED[provider].includes(name) ||
+  (provider !== "gcloud" &&
+    name.length > 2 &&
+    name.startsWith("--") &&
+    REFUSED[provider].some((flag) => flag.startsWith(name))) ||
+  (provider === "az" && name.startsWith("-s"));
 
 /** Parses `aws ec2 describe-instances --output json`; refuses what could not run as written. */
 export function parse(line: unknown): Command {
@@ -84,11 +215,12 @@ export function parse(line: unknown): Command {
     );
   for (const token of args) {
     const name = token.split("=")[0] ?? "";
-    if (REFUSED[provider].includes(name))
+    if (refused(provider, name))
       throw new CloudError(
         `${name} is not accepted: use the account and region parameters of the call (they honour the settings' pins).`,
       );
   }
+  refuseSecretsAndFiles(provider, args);
   const stop = args.findIndex((token) => token.startsWith("-"));
   return {
     provider,

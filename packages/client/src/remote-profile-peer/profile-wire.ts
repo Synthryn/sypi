@@ -130,6 +130,9 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
         (!isRecord(original) || !text(original["submissionId"]) || !text(original["effectId"]))
       )
         throw new Error("private runtime returned an invalid original reference");
+      const reason = entry["reason"];
+      if (reason !== undefined && !text(reason))
+        throw new Error("private runtime returned an invalid failure reason");
       const canonicalMessage = entry["canonicalMessage"];
       if (canonicalMessage !== undefined && canonicalMessage !== true)
         throw new Error("private runtime returned invalid canonical message metadata");
@@ -152,6 +155,7 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
         title: entry["title"],
         content: entry["content"],
         ...(replaced === undefined ? {} : { replaced }),
+        ...(reason === undefined ? {} : { reason }),
         ...(canonicalMessage === true ? { canonicalMessage: true as const } : {}),
         ...(tool === undefined ? {} : { tool }),
         ...(input === undefined ? {} : { input }),

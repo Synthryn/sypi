@@ -67,7 +67,7 @@ describe("sypi --print", () => {
   it("never approves: a tool that needs approval fails the run and names the way to allow it", async () => {
     const runtime = await start();
     const streams = io();
-    expect(await run(runtime, ["--print", "please run it"], streams)).toBe(1);
+    expect(await run(runtime, ["--print", "please run it"], streams)).toBe(4);
     expect(streams.err).toContain('approval needed for tool "command"');
     expect(streams.err).toContain("--allow command");
     expect(streams.out).not.toContain("All done.");
@@ -87,7 +87,7 @@ describe("sypi --print", () => {
     expect(result.toolCalls[0]?.status).toBe("done");
     // Allow-once is not a grant: the next run asks again.
     const again = io();
-    expect(await run(runtime, ["--print", "please run it"], again)).toBe(1);
+    expect(await run(runtime, ["--print", "please run it"], again)).toBe(4);
     expect(again.err).toContain("approval needed");
   });
 
@@ -98,7 +98,7 @@ describe("sypi --print", () => {
       fetcher: () => Promise.resolve(asksToRun(["/usr/bin/touch", name])),
     });
     const streams = io();
-    expect(await run(runtime, ["--print", "please run it"], streams)).toBe(1);
+    expect(await run(runtime, ["--print", "please run it"], streams)).toBe(4);
     expect(streams.err).toContain(name);
   });
 
@@ -133,7 +133,7 @@ describe("sypi --print", () => {
   ])("refuses a critical command even under --allow command: %s", async (script, why) => {
     const runtime = await start({ command: ["/bin/sh", "-c", script] });
     const streams = io();
-    expect(await run(runtime, ["--print", "please run it", "--allow", "command"], streams)).toBe(1);
+    expect(await run(runtime, ["--print", "please run it", "--allow", "command"], streams)).toBe(4);
     expect(streams.err).toContain("critical command refused");
     expect(streams.err).toContain(why);
     expect(existsSync(join(runtime.workspace, "crit.txt"))).toBe(false);
@@ -162,7 +162,7 @@ describe("sypi --print", () => {
     });
     workspace = runtime.workspace;
     const streams = io();
-    expect(await run(runtime, ["--print", "please run it", "--allow", "command"], streams)).toBe(1);
+    expect(await run(runtime, ["--print", "please run it", "--allow", "command"], streams)).toBe(4);
     expect(streams.err).toContain("critical command refused");
     expect(streams.err).toContain("writes directly to a device");
     expect(existsSync(join(runtime.workspace, "crit.txt"))).toBe(false);

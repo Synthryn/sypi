@@ -103,7 +103,10 @@ export async function ask(
   text: string,
   answer: string,
 ): Promise<void> {
-  expect(await runtime.session.control.send(text)).toEqual({ ok: true });
+  expect(await runtime.session.control.send(text)).toEqual({
+    ok: true,
+    submissionId: expect.any(String),
+  });
   await eventually(() => expect(textsOf(runtime.client, sessionId)).toContain(answer));
   // The reply streams in before the run ends; a switch is only allowed once it has.
   await eventually(() => {

@@ -63,7 +63,6 @@ import {
 import * as transcriptDomain from "./domains/transcript.ts";
 import { actionOverrides } from "./domains/runtime.ts";
 import { commandReviewer, runtimeTuning } from "./domains/runtime-limits.ts";
-import { subagentsParallel } from "./domains/subagents.ts";
 import { backgroundModelTuning } from "./domains/background-model.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
 import type { ActionOverrides } from "../actions/catalog.ts";
@@ -157,7 +156,6 @@ export interface SypiConfig extends DomainConfig {
     readonly slashMaxResults: number;
     readonly filePrefix: string;
     readonly noFilesLabel: string;
-    readonly cutFilesLabel: string;
     readonly noSkillsLabel: string;
     readonly fileEnabled: boolean;
     readonly fileMaxResults: number;
@@ -242,6 +240,7 @@ export const configFrom = (settings: Settings, home: string): SypiConfig =>
 /** The same configuration from any source of values, such as the Settings page's staged choices. */
 export function configFromGetter(get: ReadSetting, home: string): SypiConfig {
   const directory = get(themeDirectory);
+  const domains = domainConfigFrom(get, home);
   return {
     theme: {
       id: get(themeId),
@@ -288,7 +287,7 @@ export function configFromGetter(get: ReadSetting, home: string): SypiConfig {
       contextMenuAlt: get(keyContextMenuAlt),
       ...keyActionChords(get),
     },
-    ...domainConfigFrom(get, home),
+    ...domains,
     composer: {
       autoFocus: get(composer.composerAutoFocus),
       minRows: get(composer.composerMinRows),
@@ -311,7 +310,6 @@ export function configFromGetter(get: ReadSetting, home: string): SypiConfig {
       slashMaxResults: get(composer.composerSlashMaxResults),
       filePrefix: get(composer.composerFilePrefix),
       noFilesLabel: get(composer.composerNoFilesLabel),
-      cutFilesLabel: get(composer.composerCutFilesLabel),
       noSkillsLabel: get(composer.composerNoSkillsLabel),
       fileEnabled: get(composer.composerFileEnabled),
       fileMaxResults: get(composer.composerFileMaxResults),
@@ -380,8 +378,10 @@ export function configFromGetter(get: ReadSetting, home: string): SypiConfig {
         commandApproval: get(commandApproval),
         tuning: {
           ...runtimeTuning(get),
-          childParallel: get(subagentsParallel),
           ...backgroundModelTuning(get),
+          ...(domains.transport.customProviders.enabled && {
+            providersFile: domains.transport.customProviders.path,
+          }),
         },
         reviewer: commandReviewer(get),
       },

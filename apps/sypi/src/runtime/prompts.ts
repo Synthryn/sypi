@@ -28,6 +28,9 @@ export interface PromptDeps {
   readonly reread: () => Promise<void>;
 }
 
+/** A message whose send failed: sent again, it keeps its ID, so the runtime admits it once. */
+let unanswered: { readonly message: string; readonly id: string } | undefined;
+
 /** Sends to whichever session the runtime serves at the moment of the call. */
 export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "shell"> {
   const { connection, peer } = deps;
@@ -95,11 +98,15 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
       // Admitted with no model bound, a message would wait in the queue and never run. The session's
       // own model counts: a profile whose default went stale still sends through it.
       if (peer.sessionDestination()?.status === "unavailable") {
-        return unbound("no model is selected for this session; choose one with /model");
+        return unbound(
+          "no model is selected for this session; choose one with /model, or --model for a headless run",
+        );
       }
       // The bubble paints on the frame of the key press, not after the runtime's round trip; a
       // message the runtime then does not take is withdrawn again.
-      let shown = randomUUID();
+      const message = (): string =>
+        JSON.stringify([deps.sessionId(), role, text, attachments, images]);
+      let shown = unanswered?.message === message() ? unanswered.id : randomUUID();
       let unsend = sending(shown, text);
       try {
         let status = await submit(text, attachments, images, selectionRevision, role, shown);
@@ -134,12 +141,15 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
             status = await submit(text, attachments, images, fresh, role, shown);
           }
         }
+        unanswered = undefined;
         if (status !== "admitted") {
           unsend();
           return { ok: false, reason: `the runtime did not admit the message (${String(status)})` };
         }
-        return { ok: true };
+        return { ok: true, submissionId: shown };
       } catch (error) {
+        // The runtime may have taken it before the connection dropped.
+        unanswered = { message: message(), id: shown };
         unsend();
         return failure(error);
       }

@@ -58,6 +58,29 @@ describe("SubscriptionPause", () => {
     await expect(pause.gate("anthropic", "acct")).resolves.toBeUndefined();
   });
 
+  it("resumes an API key's rate limit exactly when its retry-after ends", async () => {
+    const clock = fakeClock(START);
+    const pause = new SubscriptionPause({ clock, jitterMs: 15_000, random: () => 0.9 });
+    pause.observe({
+      ...limits(null),
+      billing: "API billing",
+      windows: [
+        {
+          id: "retry",
+          label: "Rate limited",
+          usedPercent: 100,
+          resetsAt: iso(2000),
+          windowMinutes: null,
+          status: "exhausted",
+        },
+      ],
+      blockedUntil: iso(2000),
+    });
+    const held = pause.gate("anthropic", "acct");
+    clock.advance(2000);
+    expect(await isSettled(held)).toBe(true);
+  });
+
   it("does not pause without a stated reset, and a later clear record ends the pause", async () => {
     const clock = fakeClock(START);
     const pause = new SubscriptionPause({ clock, jitterMs: 0 });

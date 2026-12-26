@@ -20,7 +20,7 @@ const USAGE_TEXT = textTable(
     toolsTotal: ["Total", "Tools total", "Label of the summed tool cost."],
     nameOnly: ["name only", "Name-only tag", "Tag of a tool whose cost counts only its name."],
     toolsNote: [
-      "Estimates at about four bytes a token; plugin and MCP tools are sized by name only.",
+      "Estimates at about three bytes a token; plugin and MCP tools are sized by name only.",
       "Tools note",
       "Explains how the tool costs are worked out.",
     ],

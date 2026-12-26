@@ -38,6 +38,7 @@ function hostGroup(host: Host, state: State, now: number): Node {
   const reach = state.reach[host.alias];
   const facts = [
     host.target,
+    ...(host.proxy === undefined ? [] : [host.proxy.slice(0, 120)]),
     host.source === "config" ? "ssh config" : "added here",
     approved ? "Approved" : "Not approved",
     used ? `used ${ago(now, used.at)}` : "never used",

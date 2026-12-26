@@ -104,6 +104,13 @@ describe("usage and context view", () => {
     expect(m.view.frame()).toContain("TRANSCRIPT");
   });
 
+  it("formats counts with the configured locale", async () => {
+    const m = await mountUsage({ usage: () => Promise.resolve(TOTALS) });
+    m.config.set(testConfig({ environment: { locale: "de-DE" } }));
+    await m.settle();
+    expect(m.line("Input tokens")).toContain("12.345");
+  });
+
   it("lists each tool with its estimated tokens and the total, MCP tools by name only", async () => {
     const m = await mountUsage(
       {
@@ -129,8 +136,8 @@ describe("usage and context view", () => {
     );
     expect(m.line("read")).toMatch(/1,200/u);
     expect(m.line("edit")).toMatch(/300/u);
-    expect(m.line("docs: search_pages")).toMatch(/3\s+\(name only\)/u);
+    expect(m.line("docs: search_pages")).toMatch(/4\s+\(name only\)/u);
     expect(m.view.frame()).not.toContain("hidden");
-    expect(m.line("Total")).toMatch(/1,503/u);
+    expect(m.line("Total")).toMatch(/1,504/u);
   });
 });

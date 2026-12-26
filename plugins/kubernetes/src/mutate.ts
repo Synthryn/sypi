@@ -16,13 +16,13 @@ import { KubeError } from "./config.ts";
 import { guard, kubectl, resolve, scope, type Target } from "./kubectl.ts";
 import { TARGET_KEYS, targetFacts, wanted, type Call } from "./tools.ts";
 
-const GUARD_KEYS = [...TARGET_KEYS, "allowProtected"];
+const GUARD_KEYS = TARGET_KEYS;
 const MAX_MANIFEST = 1_048_576;
 
 /** Resolves the call's target and applies the protected-context guard; nothing has run when this throws. */
 async function mutationTarget(call: Call, args: Record<string, unknown>): Promise<Target> {
   const target = await resolve(call.config, wanted(args), call.signal);
-  guard(call.config, target, args["allowProtected"]);
+  await guard(call.config, target, call.confirm);
   return target;
 }
 
@@ -153,6 +153,7 @@ export async function diffOf(
   const added = (text.match(/^\+(?!\+\+)/gmu) ?? []).length;
   const removed = (text.match(/^-(?!--)/gmu) ?? []).length;
   const changed = ran.code !== 0;
+  call.diffed.add(manifest.digest);
   const card = textCard(
     "diff",
     changed ? `${path}: +${added} −${removed}` : `${path}: no changes`,
@@ -175,12 +176,16 @@ export async function apply(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, [...GUARD_KEYS, "path", "digest"]);
   const path = required(args, "path", PATH, "a workspace file path");
   const digest = required(args, "digest", /^[0-9a-f]{32}$/u, "the digest k8s.diff returned");
-  const target = await mutationTarget(call, args);
+  const target = await resolve(call.config, wanted(args), call.signal);
   const manifest = manifestOf(call, path, target);
-  if (manifest.digest !== digest)
+  if (manifest.digest !== digest || !call.diffed.has(digest))
     throw new KubeError(
       "The manifest or the target changed since k8s.diff (or the diff was never shown): run k8s.diff again, then apply with its digest. Nothing was changed.",
     );
+  await guard(call.config, target, call.confirm);
+  // The manifest could have been edited while the question was open.
+  if (manifestOf(call, path, target).digest !== digest)
+    throw new KubeError("The manifest changed: run k8s.diff again. Nothing was changed.");
   const ran = await kubectl(call.config, ["apply", "--filename", manifest.file, ...scope(target)], {
     signal: call.signal,
     writes: true,

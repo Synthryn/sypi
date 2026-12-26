@@ -26,6 +26,7 @@ import {
   type UsageObservation,
 } from "../../../../packages/runtime/src/usage/reported.ts";
 import { requestChatCompletions } from "../../../../packages/runtime/src/providers/_dialects/chat-completions.ts";
+import { completionAsStream } from "../../../helpers/completion-stream.ts";
 
 function required<T>(value: T | undefined, label: string): T {
   if (value === undefined) throw new Error(`missing ${label}`);
@@ -387,30 +388,26 @@ it("incomplete adapter responses retain validated USD spend through persistence"
           body: { messages: [{ role: "user", content: "Hello" }] },
         },
         async () =>
-          new Response(
-            JSON.stringify({
-              id: "completion",
-              object: "chat.completion",
-              created: 1_800_000_000,
-              model: "test-model",
-              system_fingerprint: null,
-              choices: [
-                {
-                  index: 0,
-                  message: { role: "assistant", content: "Partial" },
-                  finish_reason: finishReason,
-                },
-              ],
-              usage: {
-                prompt_tokens: 12,
-                completion_tokens: 2,
-                total_tokens: 14,
-                cost: 0.00012,
-                private_metadata: "not retained",
+          completionAsStream({
+            id: "completion",
+            created: 1_800_000_000,
+            model: "test-model",
+            system_fingerprint: null,
+            choices: [
+              {
+                index: 0,
+                message: { role: "assistant", content: "Partial" },
+                finish_reason: finishReason,
               },
-            }),
-            { headers: { "content-type": "application/json" } },
-          ),
+            ],
+            usage: {
+              prompt_tokens: 12,
+              completion_tokens: 2,
+              total_tokens: 14,
+              cost: 0.00012,
+              private_metadata: "not retained",
+            },
+          }),
       );
       expect(result.status).toBe("incomplete");
       expect(result.usage).not.toHaveProperty("private_metadata");
@@ -430,6 +427,38 @@ it("incomplete adapter responses retain validated USD spend through persistence"
       if (read.status !== "present") throw new Error("missing incomplete spend");
       expect(read.call.costUsd).toBe(0.00012);
     }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("counts the model call that summarized the context", async () => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-summary-usage-"));
+  const stateDirectory = join(directory, "state");
+  const workspaceDirectory = join(directory, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const scope = {
+    identity: { runtimeId: "runtime", historyId: "history", sessionId: "profile" },
+    clientId: "client",
+    submissionId: "submission",
+  };
+  try {
+    const store = openUsageReceiptStore({ stateDirectory, workspaceDirectory });
+    const effectId = "context-summary:plan";
+    const call = reportedUsage("messages", 1, { usage: { input_tokens: 900, output_tokens: 80 } });
+    store.record({ scope, effectId, resultSequence: "2", call });
+    const readback = readSubmissionUsage({
+      scope,
+      profileId: "profile",
+      submission: {
+        scope,
+        effects: [{ effectId, resultSequence: "2", outcome: "completed" }],
+      } as unknown as Parameters<typeof readSubmissionUsage>[0]["submission"],
+      store,
+      classify,
+    });
+    expect(readback).toMatchObject({ status: "available", calls: [{ effectId, call }] });
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

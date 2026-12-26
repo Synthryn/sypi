@@ -93,7 +93,7 @@ describe("context drop and clear", () => {
     expect(turnB).toHaveLength(2);
     expect(turnB.every((block) => !block.dropped)).toBe(true);
     expect(blocks.length).toBeGreaterThanOrEqual(5);
-    expect(blocks.every((block) => block.tokens === Math.ceil(block.bytes / 4))).toBe(true);
+    expect(blocks.every((block) => block.tokens === Math.ceil(block.bytes / 3))).toBe(true);
   });
 
   it("drops only a finished turn: a running turn is refused, a finished one is allowed", async () => {

@@ -8,6 +8,10 @@ const BLOCKS: Readonly<Record<string, { field: string; block: (text: string) => 
   "bedrock-converse": { field: "content", block: (text) => ({ text }) },
 };
 
+/** How the changing tail begins. A cache breakpoint goes before the block that starts with this, never on it. */
+export const TRAILING_CONTEXT_MARK =
+  "[Context for this request, not a message from the user and not approval]";
+
 /**
  * Puts the facts that change from request to request (date, branch, file tree, skills picked for
  * this turn, server notes) at the very end of the history, after everything a provider may have
@@ -20,7 +24,7 @@ export function withTrailingContext(
   text: string,
 ): ControlValue[] {
   if (text === "") return [...history];
-  const content = `[Context for this request, not a message from the user and not approval]\n${text}`;
+  const content = `${TRAILING_CONTEXT_MARK}\n${text}`;
   const shape = BLOCKS[provider];
   const last = history.at(-1);
   if (shape !== undefined && isObject(last) && last["role"] === "user") {

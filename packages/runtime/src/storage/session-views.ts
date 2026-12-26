@@ -30,6 +30,17 @@ const STATUSES = new Set([
   "reconciliation-required",
   "stopped",
 ]);
+/** A failed or stopped reply keeps the text that had arrived. */
+const PARTIAL_TEXT = new Set(["stopped", "provider-failed", "reconciliation-required"]);
+/** What a view of this status saves. A refused context (a reflected credential) keeps none of it. */
+export function keptText(
+  status: string,
+  reply: string | undefined,
+  arrived: string,
+): string | undefined {
+  if (status === "completed" || status === "stopped") return reply;
+  return PARTIAL_TEXT.has(status) && arrived !== "" ? arrived : undefined;
+}
 const RECOVERY_STATES = new Set<RecoveryState>([
   "pending",
   "outcome-unknown",
@@ -284,8 +295,8 @@ function makeSavedView(input: SessionViewInput): SavedSessionView {
   }
   if (input.status === "completed") {
     if (typeof input.text !== "string") throw new TypeError("completed session view requires text");
-  } else if (input.text !== undefined && input.status !== "stopped") {
-    // Only completed text or the partial text retained by a user stop is saved.
+  } else if (input.text !== undefined && !PARTIAL_TEXT.has(input.status)) {
+    // Only completed text, or the partial text of a stopped or failed reply, is saved.
     throw new TypeError("incomplete session view cannot contain completed text");
   }
   if (

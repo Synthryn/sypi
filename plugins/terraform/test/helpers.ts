@@ -203,6 +203,9 @@ export function app(
   const statuses: { text: string; kind: string; tone: string }[] = [];
   const effects: { kind: string; [key: string]: unknown }[] = [];
   let admitted = "";
+  /** What the user answers to a confirmation; `asks` collects the questions. */
+  const answer = { yes: false };
+  const asks: string[] = [];
   const request = (async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
       return { configRevision: `rev-${revision}`, configuration: current };
@@ -210,6 +213,7 @@ export function app(
       const effect = params["effect"] as { kind: string; delivery?: { view: View } };
       effects.push(effect);
       admitted = effect.kind;
+      if (effect.kind === "dialog.ask") asks.push((effect as { message?: string }).message ?? "");
       const view = effect.delivery?.view;
       if (view && !isPublicClientNode(view.root))
         throw new Error(`The host would refuse this tree: ${JSON.stringify(view.root)}`);
@@ -228,6 +232,11 @@ export function app(
         });
       return { actionId: "a", actionRevision: "r", remainingMs: 1000 };
     }
+    if (method === "host.effect.execute" && admitted === "dialog.ask")
+      return {
+        status: "completed",
+        value: { outcome: "answered", selected: [], text: null, confirmed: answer.yes },
+      };
     if (method === "host.effect.execute")
       return admitted === "job.register" && options.refuseJobs
         ? { status: "refused", reason: "not-authorized" }
@@ -276,6 +285,8 @@ export function app(
     plans,
     reports,
     effects,
+    answer,
+    asks,
     panels,
     statuses,
     latest,

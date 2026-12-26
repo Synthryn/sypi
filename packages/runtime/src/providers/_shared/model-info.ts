@@ -1,4 +1,14 @@
 /** What a provider reported about one selectable model. */
+/** A cache price is absent where none is published. */
+export interface TokenPrices {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead?: number;
+  readonly cacheWrite?: number;
+  /** Price of writing the one-hour cache. */
+  readonly cacheWrite1h?: number;
+}
+
 export interface ProviderModelInfo {
   readonly id: string;
   readonly name: string;
@@ -13,12 +23,10 @@ export interface ProviderModelInfo {
     /** Token range of the thinking budget, for a model that takes one. */
     readonly budget?: { readonly min: number; readonly max: number };
   } | null;
-  /** USD per million tokens, when the provider publishes prices; `cacheRead` is the cached-input price where one is published. */
-  readonly pricing: {
-    readonly input: number;
-    readonly output: number;
-    readonly cacheRead?: number;
-  } | null;
+  /** USD per million tokens, when the provider publishes prices. */
+  readonly pricing:
+    | (TokenPrices & { readonly above?: TokenPrices & { readonly tokens: number } })
+    | null;
   /** ISO date (`YYYY-MM-DD`) the model was released, when a source said. */
   readonly releaseDate?: string;
   /** Set when a source marks the model deprecated. */

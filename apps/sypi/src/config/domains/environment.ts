@@ -41,13 +41,6 @@ const environmentTextSizing = boolSetting({
   description: `Draw top-level headings in replies at twice the size with Kitty's text sizing (OSC 66), when Headings is sized. Kitty only, outside tmux and Mosh; elsewhere headings keep their size.${REMOUNT}`,
   ui: ui("Large headings"),
 });
-const environmentResizeScrollback = choiceSetting({
-  id: "environment.resizeScrollback",
-  default: "preserve",
-  options: ["preserve", "rebuild"] as const,
-  description: `Zen mode, when the terminal width changes: preserve leaves the conversation above the footer as the terminal reflowed it; rebuild clears the screen and its scrollback (shell output from before SyPi too) and writes the last 500 messages again at the new width.${REMOUNT}`,
-  ui: ui("Scrollback on resize"),
-});
 const environmentFrameBudgetMs = intSetting({
   id: "environment.frameBudgetMs",
   default: 16,
@@ -88,7 +81,7 @@ const environmentBusyIndicator = boolSetting({
   id: "environment.busyIndicator",
   default: false,
   description:
-    "Show the terminal's busy indicator (OSC 9;4, a tab or taskbar spinner in terminals that draw one) while a turn runs. Under tmux it needs allow-passthrough.",
+    "Show the terminal's busy indicator (OSC 9;4, a tab or taskbar spinner in terminals known to draw one) while a turn runs, paused while it waits on you.",
   ui: ui("Busy indicator"),
 });
 const environmentProgramStatus = choiceSetting({
@@ -96,7 +89,7 @@ const environmentProgramStatus = choiceSetting({
   default: "auto",
   options: ["auto", "on", "off"] as const,
   description:
-    "Report whether the agent is working, waiting on you, done or failed over OSC 7501 (the Program Status Protocol), with its message, model, tokens and one record per child agent, for terminal tab indicators and agent inboxes. auto reports only inside a terminal that reads it (Rex). Under tmux it needs allow-passthrough.",
+    "Report whether the agent is working, waiting on you, done or failed over OSC 7501 (the Program Status Protocol), with its message, model, tokens and one record per child agent, for terminal tab indicators and agent inboxes. auto reports only inside a terminal that reads it (Rex).",
   ui: ui("Program status"),
 });
 const environmentCopyHosts = textSetting({
@@ -121,7 +114,6 @@ export const ENVIRONMENT_SETTINGS = [
   environmentMouse,
   environmentHyperlinks,
   environmentTextSizing,
-  environmentResizeScrollback,
   environmentFrameBudgetMs,
   environmentRenderer,
   environmentColorDepth,
@@ -139,7 +131,6 @@ export interface EnvironmentConfig {
   readonly mouse: "auto" | "capture" | "passthrough";
   readonly hyperlinks: boolean | "auto";
   readonly textSizing: boolean;
-  readonly resizeScrollback: "preserve" | "rebuild";
   readonly frameBudgetMs: number;
   readonly renderer: "auto" | "kitty" | "cell";
   /** Absent: the terminal's own report. */
@@ -164,7 +155,6 @@ export function environmentConfig(get: ReadSetting): EnvironmentConfig {
     mouse: get(environmentMouse),
     hyperlinks: links === "auto" ? "auto" : links === "on",
     textSizing: get(environmentTextSizing),
-    resizeScrollback: get(environmentResizeScrollback),
     frameBudgetMs: get(environmentFrameBudgetMs),
     renderer: get(environmentRenderer),
     ...(colorDepth === "auto" ? {} : { colorDepth }),

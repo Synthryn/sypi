@@ -21,7 +21,7 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 | `/vulns [filter]`                                   | The vulnerability panel: severity counts as chips, a severity floor, a name filter, then packages (worst first) with each advisory's id and aliases, summary, fixed versions, a severity chip (and the exploited one) and **Open advisory**.                                                                                                                                   |
 | `vulns_check` (read-only)                           | A table of package, installed version, advisory, severity, fixed in, exploited (see below).                                                                                                                                                                                                                                                                                    |
 | `/deps upgrade <package> [latest\|wanted\|version]` | Hands the upgrade to `deps.upgrade` as a run of its own (no model turn): the tool's approval prompt, limits and Jobs-tray entry apply.                                                                                                                                                                                                                                         |
-| `deps.outdated` (read-only)                         | A table: package id (`ecosystem:name`), current, wanted, latest, jump, security, changelog; `ecosystem`, `filter`, `jump`, `security`, `limit` narrow it; `refresh` scans again. Notes say which tool was missing or failed.                                                                                                                                                   |
+| `deps.outdated`                                     | A table: package id (`ecosystem:name`), current, wanted, latest, jump, security, changelog; `ecosystem`, `filter`, `jump`, `security`, `limit` narrow it; `refresh` scans again. Notes say which tool was missing or failed.                                                                                                                                                   |
 | `deps.upgrade`                                      | Upgrades one package from the list. `to` is `latest`, `wanted` or an exact version (default: the `upgradeTo` setting). Waits up to `waitSeconds`, then keeps running as a background job.                                                                                                                                                                                      |
 
 ## Where the data comes from
@@ -83,8 +83,9 @@ severity, fixed in and exploited; `severity` is the lowest level listed, `filter
 
 ## Consent
 
-`deps.outdated` and the panel only read: they run the outdated and audit commands (which contact the package
-registries themselves). `deps.upgrade` changes the manifest and lockfile and may run install scripts, so it is
+`deps.outdated` runs the outdated and audit commands, which contact the package registries and, for Gradle and
+Maven, run the project's own build scripts and wrapper, so it asks on every call. The `/deps` panel is yours and runs
+the same commands. `deps.upgrade` changes the manifest and lockfile and may run install scripts, so it is
 not read-only: the host asks for each call until you grant it for the session, and `/deps upgrade` reaches it
 the same way. The **Upgrade** button does not run anything: it puts `/deps upgrade ecosystem:name latest` in
 the message box, so every upgrade goes through that approval. The package name comes from the scan and is

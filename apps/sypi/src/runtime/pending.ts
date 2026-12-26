@@ -1,4 +1,5 @@
 import type { RuntimeSession } from "./connect.ts";
+import type { ResumeRequest } from "./launch-args.ts";
 import { failure, type ControlResult } from "./control.ts";
 import { unavailableDestinations } from "./destinations.ts";
 import type { ExtensionsSource } from "./extensions.ts";
@@ -299,6 +300,19 @@ export function pendingSession(workspace: string, ready: Promise<RuntimeSession>
 export const CONNECTING_SESSION = "connecting";
 
 /**
+ * Puts the screen on the stand-in session. While `--continue` or `--resume` loads it says so, rather
+ * than showing a new session and its welcome.
+ */
+export function showStandIn(client: ClientStore, resume: ResumeRequest | undefined): void {
+  client.switchSession(CONNECTING_SESSION);
+  if (resume === undefined || resume.kind === "pick") return;
+  const title = "Opening session ...";
+  client.push({ type: "session.opened", sessionId: CONNECTING_SESSION, seq: 1, title });
+  postNotice(client, title);
+  client.flush();
+}
+
+/**
  * Moves the screen from the stand-in session to the one the runtime opened: it becomes the active
  * session and takes over the draft and the attachments (`carry`) made before the runtime attached.
  */
@@ -317,7 +331,21 @@ export function adoptSession(
   if (sessionId !== undefined) handOver(client, sessionId);
   // Without a session id the next runtime event names the active session.
   client.switchSession(sessionId);
+  if (sessionId !== undefined) dropStandIn(client);
   releaseNotices(client);
+}
+
+/** The stand-in's transcript and title, so the session list does not keep a row for it. */
+function dropStandIn(client: ClientStore): void {
+  client.flush();
+  client.set((state) => {
+    const stand = state.entities.sessions[CONNECTING_SESSION];
+    if (stand === undefined) return state;
+    let entities = state.entities;
+    for (const id of stand.messageIds) entities = withoutMessage(entities, CONNECTING_SESSION, id);
+    const { [CONNECTING_SESSION]: _dropped, ...sessions } = entities.sessions;
+    return { ...state, entities: { ...entities, sessions } };
+  });
 }
 
 /** Notices posted while the screen was on the stand-in session, waiting for the session that replaces it. */

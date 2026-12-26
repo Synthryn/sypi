@@ -53,7 +53,7 @@ function answer(frame: Invocation, occurrenceId: string, signal: AbortSignal) {
       p.scope,
       (p.input as { arguments?: { text?: unknown } } | null)?.arguments?.text,
     );
-  return consumer.invoke(occurrenceId, p.scope, p.handler.id, p.input, signal);
+  return consumer.invoke(occurrenceId, p.scope, p.handler.id, p.input, p.remainingMs, signal);
 }
 async function handle(frame: PluginHostRequest) {
   await initialized;

@@ -113,11 +113,16 @@ describe("sypi --debug", () => {
             },
           ],
         }),
+      customFile: async () => ({
+        ok: true,
+        state: { problems: ['providers "mine" skipped: environment variable KEY is not set'] },
+      }),
     } as unknown as ModelsSource;
     const io = harness({ source });
     expect(await run(["auth"], io)).toBe(0);
     expect(io.text()).toContain("anthropic [api-key] signed in: work (API billing)");
     expect(io.text()).toContain("openai [oauth] not signed in");
+    expect(io.text()).toContain('providers file: providers "mine" skipped');
     expect(io.text()).not.toContain("cred-secret-ref");
   });
 

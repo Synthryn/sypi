@@ -106,7 +106,7 @@ describe("/migrate panel", () => {
     );
     await box.command();
     expect(box.chips()).toContain("production/danger");
-    expect(box.texts().join("\n")).toContain("need --confirm-production");
+    expect(box.texts().join("\n")).toContain("ask you to confirm");
     expect(box.texts().join("\n")).not.toContain("pw@");
   });
 
@@ -172,12 +172,12 @@ describe("/migrate command", () => {
   it("hands apply, rollback and create to migrations.apply as a run of its own", async () => {
     const box = start();
     await box.command("apply");
-    await box.command("rollback --confirm-production");
+    await box.command("rollback");
     await box.command("create add users");
     const delegated = box.effects.filter((effect) => effect["kind"] === "child.delegate");
     expect(delegated.map((effect) => [effect["tool"], effect["input"]])).toEqual([
       ["migrations.apply", { action: "apply" }],
-      ["migrations.apply", { action: "rollback", confirmProduction: true }],
+      ["migrations.apply", { action: "rollback" }],
       ["migrations.apply", { action: "create", name: "add users" }],
     ]);
     expect(box.texts()[0]).toContain("Migration create started: approve it");

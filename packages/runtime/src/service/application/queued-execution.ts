@@ -11,7 +11,12 @@ import { providerSlots } from "../../profiles/child-work.ts";
 import { isDiskFull, onceSpaceReturns } from "../../storage/full-disk.ts";
 import { bindingForRole, isModelRole, turnRoleFor } from "../../profiles/model-roles.ts";
 import { userImages } from "../../sessions/image-parts.ts";
-import { describeRejection, describeTransportFailure } from "../provider-failure.ts";
+import {
+  describeRejection,
+  describeStreamFailure,
+  describeTransportFailure,
+} from "../provider-failure.ts";
+import { noteStop } from "../../context/request-notes.ts";
 import { RECORD_LIMIT_BLOCKED } from "../../context/compaction-text.ts";
 import { contextSettings, requestBudget } from "../../profiles/context-settings.ts";
 import { handoffTool } from "../../plugins/handoff.ts";
@@ -28,10 +33,11 @@ import {
 import { watchUnattendedRun } from "../../sessions/unattended-refusals.ts";
 import type { ContributorObservation } from "../../usage/contributors.ts";
 import { neutralUsage, type UsageObservation } from "../../usage/reported.ts";
+import { pricedUsage } from "../usage-price.ts";
 import { addCall } from "./dispatch/command-invoke-callbacks.ts";
 import { toolDefinitionsWithDescriptions } from "../../agent/file-turn.ts";
 import type { ControlObject } from "../../../../protocol/src/session-contract.ts";
-import type { SessionViewFailure } from "../../storage/session-views.ts";
+import { keptText, type SessionViewFailure } from "../../storage/session-views.ts";
 import {
   projectRuntimeCommandResult,
   type RuntimeCommandApprovalOptions,
@@ -80,9 +86,7 @@ import { accountRouting, modelChain } from "./account-routing.ts";
 import { promotionOffer, resendCause, resendNotice } from "./resend-decision.ts";
 import type { RuntimeContext } from "./context.ts";
 import { approveCommandsIn, ownersOfAdmitted, runGrants, runHostScope } from "./folder-owners.ts";
-
 export type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
-
 export function installQueuedExecution(ctx: RuntimeContext): void {
   ctx.executeQueued = executeQueued;
   ctx.modelFallback = newFallbackState();
@@ -342,8 +346,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       activeStop: ctx.activeStopSnapshot() ?? null,
     });
     let outcome: ClientTurnDisplayResult | undefined;
-    // Background agents that ended while the turn only waited for them: their results are for a turn of their own.
-    let backgroundWoken = false;
+    let backgroundWoken = false; // woken by agents that ended while the turn only waited for them
     let capturedText: string | undefined;
     const fallbackNote =
       standInProvider && resent
@@ -441,7 +444,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           }),
       recordContributors: (observation: ContributorObservation) =>
         ctx.contributorReceipts?.record(observation),
-      recordUsage: (observation: UsageObservation) => {
+      recordUsage: await pricedUsage(ctx, selectedProvider, (observation: UsageObservation) => {
         ctx.usageReceipts?.record(observation);
         ctx.contextControl.reported(current.identity.sessionId, observation.call);
         const spent = packageSubmissions.get(admitted.admission.scope.submissionId)?.usage;
@@ -473,7 +476,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
             { modelId: selection.selection.model, ...usage },
           );
         }
-      },
+      }),
       journal: ctx.journal,
       workspaceDirectory: folder.workspace.directory,
       reportFailure: (failure: SessionViewFailure, detail: string, trace?: string) => {
@@ -646,6 +649,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       admitted,
       on: policy.on,
     });
+    noteStop(admitted, ctx.views.loadSessionView(admitted.admission.scope.identity));
     const offer = resent ? undefined : promotionOffer(ctx, resendInput(), selectedProvider, policy);
     const releaseUnattended = listed
       ? registerUnattendedRun(actualExecution.runId, listed)
@@ -883,6 +887,8 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     }
     const stopped = result?.status === "stopped";
     const interrupted = stopped || activeTurn.controller.signal.aborted;
+    if (observed.responded && !observed.rejection && !interrupted)
+      Object.assign(observed, describeStreamFailure(result, credentials, redactText));
     const status = stopped
       ? "stopped"
       : interrupted
@@ -966,7 +972,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         current,
         admitted,
         status,
-        status === "completed" || status === "stopped" ? text : undefined,
+        keptText(status, text, capturedText ?? ""),
         ctx.journal,
         ctx.views,
         observed.rejection,
@@ -989,7 +995,6 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         () => undefined,
       );
   }
-
   const packageSubmissions: RuntimeContext["packageSubmissions"] = new Map();
   ctx.packageSubmissions = packageSubmissions;
 }

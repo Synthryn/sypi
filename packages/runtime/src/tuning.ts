@@ -135,6 +135,8 @@ export interface RuntimeTuning {
   readonly backgroundModelSeconds?: number;
   /** `network.proxy`: "" reads the proxy variables, "off" never proxies, else a proxy URL. */
   readonly networkProxy?: string;
+  /** The providers file to read at start; absent when `providers.customFile` is off. */
+  readonly providersFile?: string;
 }
 
 const INTEGER_RANGES = {
@@ -241,6 +243,8 @@ function validSetting(key: string, entry: unknown): boolean {
     case "appendInstructions":
     case "personalityText":
       return typeof entry === "string" && entry.length <= MAX_APPENDED_INSTRUCTIONS;
+    case "providersFile":
+      return typeof entry === "string" && entry.length <= 4096;
     case "basePrompt":
       return typeof entry === "string" && entry !== "";
     case "toolDescriptions":

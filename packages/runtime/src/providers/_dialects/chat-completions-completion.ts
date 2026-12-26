@@ -4,7 +4,6 @@ import {
 } from "../../../../protocol/src/session-contract.ts";
 import { reflectsSelectedCredential } from "../_shared/safe-progress.ts";
 import { MAX_TOOL_CALLS } from "./chat-completions-request.ts";
-import { supportedOpenRouterReasoningDetails } from "./chat-completions-body.ts";
 import {
   ChatCompletionsProtocolError,
   MAX_COMPLETION_JSON_BYTES,
@@ -66,9 +65,6 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
       "choices",
       "usage",
       "system_fingerprint",
-      ...(state.options.service === "openrouter"
-        ? ["openrouter_metadata", "service_tier", "provider"]
-        : []),
       ...(state.options.service === "venice"
         ? ["cost", "prompt_logprobs", "venice_parameters"]
         : []),
@@ -85,36 +81,16 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
   }
   if (payload["object"] !== "chat.completion") protocolError("unexpected-completion-object");
   state.completionId = requiredText(payload["id"], "malformed-completion-id");
-  const reportedModel = requiredText(payload["model"], "malformed-completion-model");
-  if (state.options.service === "openrouter") state.reportedModel = reportedModel;
+  requiredText(payload["model"], "malformed-completion-model");
   const created = payload["created"];
   if (typeof created !== "number" || !Number.isSafeInteger(created) || created < 0) {
     protocolError("malformed-completion-created");
   }
   if (Object.hasOwn(payload, "system_fingerprint")) {
     const fingerprint = payload["system_fingerprint"];
-    if (
-      (typeof fingerprint !== "string" || fingerprint.length > 256) &&
-      !(state.options.service === "openrouter" && fingerprint === null)
-    ) {
+    if (typeof fingerprint !== "string" || fingerprint.length > 256) {
       protocolError("malformed-system-fingerprint");
     }
-  }
-  if (Object.hasOwn(payload, "openrouter_metadata")) {
-    if (state.options.service !== "openrouter" || !isObject(payload["openrouter_metadata"])) {
-      protocolError("malformed-openrouter-metadata");
-    }
-    state.openrouterMetadata = freezeTree(payload["openrouter_metadata"]);
-  }
-  if (Object.hasOwn(payload, "service_tier")) {
-    const serviceTier = payload["service_tier"];
-    if (
-      state.options.service !== "openrouter" ||
-      (serviceTier !== null && (typeof serviceTier !== "string" || serviceTier.length > 256))
-    ) {
-      protocolError("malformed-service-tier");
-    }
-    state.serviceTier = serviceTier;
   }
   if (Object.hasOwn(payload, "usage") && !isObject(payload["usage"])) {
     protocolError("malformed-usage");
@@ -133,7 +109,6 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
       "message",
       "finish_reason",
       "logprobs",
-      ...(state.options.service === "openrouter" ? ["native_finish_reason"] : []),
       ...(state.options.service === "venice" ? ["stop_reason"] : []),
     ]) ||
     choice["index"] !== 0
@@ -160,9 +135,6 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
       "tool_calls",
       ...(state.options.service === "moonshot" ? ["reasoning_content"] : []),
       ...(state.options.service === "venice" ? ["reasoning_content"] : []),
-      ...(state.options.service === "openrouter"
-        ? ["reasoning_details", "reasoning", "refusal", "annotations"]
-        : []),
     ]) ||
     message["role"] !== "assistant" ||
     !Object.hasOwn(message, "content") ||
@@ -196,34 +168,6 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
   if (state.options.service === "novita" && toolCalls !== undefined) {
     protocolError("unsupported-tool-call-output");
   }
-  if (Object.hasOwn(message, "reasoning_details")) {
-    if (
-      state.options.service !== "openrouter" ||
-      !supportedOpenRouterReasoningDetails(message["reasoning_details"])
-    ) {
-      protocolError("unsupported-reasoning-details");
-    }
-    state.reasoningDetails = freezeTree(message["reasoning_details"]);
-  }
-  const reasoningText = message["reasoning"];
-  if (
-    (reasoningText !== undefined && reasoningText !== null && typeof reasoningText !== "string") ||
-    (message["refusal"] !== undefined && message["refusal"] !== null) ||
-    (message["annotations"] !== undefined && !Array.isArray(message["annotations"]))
-  ) {
-    protocolError("unsupported-completion-message");
-  }
-  // The router's readable summary of the model's thinking; replay rides on `reasoning_details`.
-  if (
-    state.options.service === "openrouter" &&
-    typeof reasoningText === "string" &&
-    reasoningText !== ""
-  ) {
-    state.reasoningBytes = bytes(reasoningText);
-    if (state.reasoningBytes > MAX_TEXT_BYTES) protocolError("reasoning-content-limit-exceeded");
-    state.reasoningParts.push(reasoningText);
-    state.hasReasoning = true;
-  }
   if (toolCalls !== undefined) {
     if (!Array.isArray(toolCalls) || toolCalls.length > MAX_TOOL_CALLS) {
       protocolError("malformed-tool-calls");
@@ -233,13 +177,7 @@ function processCompletionJson(state: StreamState, raw: string): ChatCompletions
       if (
         !call ||
         !["id", "type", "function"].every((key) => Object.hasOwn(call, key)) ||
-        hasUnsupportedFields(call, [
-          "id",
-          "type",
-          "function",
-          ...(state.options.service === "openrouter" ? ["index"] : []),
-        ]) ||
-        (Object.hasOwn(call, "index") && call["index"] !== index) ||
+        hasUnsupportedFields(call, ["id", "type", "function"]) ||
         call["type"] !== "function"
       ) {
         protocolError("malformed-tool-call");

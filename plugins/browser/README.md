@@ -47,7 +47,7 @@ disclosure in the tool descriptions.
 | `browser.console`    | Console messages and page errors of the tab                                        |
 | `browser.close`      | Close every tab and stop the engine                                                |
 
-Each tool is a separate `tool.invoke` consent. Screenshots are downscaled to fit one
+Each tool is a separate `tool.invoke` consent. `click`, `type`, `select`, `drag`, `dialog`, `har`, `eval` and `upload` ask on every call. Screenshots are downscaled to fit one
 result frame (64 KiB). HAR files hold URLs, headers, timings and sizes, with mode 0600; secrets in addresses are masked, also in an address nested inside another.
 Headers and address parameters named like a credential (`authorization`, `cookie`, tokens, keys,
 `code`, signatures) and other recognised secrets are replaced with `[redacted]`; request and

@@ -10,6 +10,7 @@ export type ClientTurnUsageCall = (
       readonly totalTokens: number | null;
       readonly cachedInputTokens: number | null;
       readonly reasoningOutputTokens: number | null;
+      readonly cacheWritePromptTokens?: number | null;
     }
   | {
       readonly request: number;
@@ -50,6 +51,8 @@ export type ClientTurnUsageCall = (
     }
 ) & {
   readonly costUsd?: number | null;
+  /** What the request costs at listed prices, when the provider states none and bills per token. */
+  readonly estimatedCostUsd?: number;
   /** Wall-clock finish of the provider call, epoch ms; absent on receipts saved before it was recorded. */
   readonly finishedAtMs?: number;
   /** When the request was sent, epoch ms; absent where the caller did not time it. */
@@ -84,6 +87,15 @@ function reportedNestedField(usage: unknown, objectField: string, field: string)
     : null;
 }
 
+/** OpenAI-shaped cache writes; absent where the service does not report them. */
+function writtenTokens(usage: unknown, details: string) {
+  return isRecord(usage) &&
+    isRecord(usage[details]) &&
+    Object.hasOwn(usage[details], "cache_write_tokens")
+    ? { cacheWritePromptTokens: reportedNestedField(usage, details, "cache_write_tokens") }
+    : {};
+}
+
 export function responsesUsageCalls(
   results: readonly UsageSource[],
 ): readonly ClientTurnUsageCall[] {
@@ -96,6 +108,7 @@ export function responsesUsageCalls(
         outputTokens: reportedField(usage, "output_tokens"),
         totalTokens: reportedField(usage, "total_tokens"),
         cachedInputTokens: reportedNestedField(usage, "input_tokens_details", "cached_tokens"),
+        ...writtenTokens(usage, "input_tokens_details"),
         reasoningOutputTokens: reportedNestedField(
           usage,
           "output_tokens_details",
@@ -176,18 +189,9 @@ export function chatCompletionsUsageCalls(
           isRecord(usage["prompt_tokens_details"]) &&
           Object.hasOwn(usage["prompt_tokens_details"], "cached_tokens")
             ? reportedNestedField(usage, "prompt_tokens_details", "cached_tokens")
-            : reportedField(usage, "cached_tokens"),
-        ...(isRecord(usage) &&
-        isRecord(usage["prompt_tokens_details"]) &&
-        Object.hasOwn(usage["prompt_tokens_details"], "cache_write_tokens")
-          ? {
-              cacheWritePromptTokens: reportedNestedField(
-                usage,
-                "prompt_tokens_details",
-                "cache_write_tokens",
-              ),
-            }
-          : {}),
+            : (reportedField(usage, "cached_tokens") ??
+              reportedField(usage, "prompt_cache_hit_tokens")),
+        ...writtenTokens(usage, "prompt_tokens_details"),
         ...(provider === "openrouter-chat-completions" &&
         isRecord(usage) &&
         Object.hasOwn(usage, "cost")
@@ -217,9 +221,8 @@ export interface UsageObservation {
   readonly resultSequence: string;
   readonly call: ClientTurnUsageCall;
 }
-/** One call's counts in provider-neutral names; input includes cached input whatever the API's convention. */
-export function neutralUsage(call: ClientTurnUsageCall) {
-  const record = call as unknown as Record<string, number | null | undefined>;
+/** Raw count fields, by the runtime's names, as neutral ones; input includes cached input whatever the API's convention. */
+export function neutralCounts(record: Readonly<Record<string, unknown>>) {
   const pick = (...names: string[]) => {
     for (const name of names) {
       const value = record[name];
@@ -227,7 +230,10 @@ export function neutralUsage(call: ClientTurnUsageCall) {
     }
     return null;
   };
-  const plain = pick("inputTokens", "promptTokens");
+  const prompt = pick("inputTokens", "promptTokens");
+  // Gemini counts tool-use prompts and thoughts apart from the prompt and the answer, and bills both.
+  const plain = prompt === null ? null : prompt + (pick("toolUsePromptTokens") ?? 0);
+  const answer = pick("outputTokens", "completionTokens", "candidateTokens");
   // Messages-style APIs report cache reads and writes apart from the input they bill at full price.
   const apart = typeof record["cacheReadInputTokens"] === "number";
   const cacheRead = pick("cacheReadInputTokens");
@@ -237,13 +243,19 @@ export function neutralUsage(call: ClientTurnUsageCall) {
     "cacheWritePromptTokens",
   );
   return {
-    provider: call.provider,
     inputTokens: apart && plain !== null ? plain + (cacheRead ?? 0) + (cacheWrite ?? 0) : plain,
-    outputTokens: pick("outputTokens", "completionTokens", "candidateTokens"),
+    outputTokens: answer === null ? null : answer + (pick("thoughtTokens") ?? 0),
     cachedInputTokens:
       cacheRead ?? pick("cachedInputTokens", "cachedPromptTokens", "cachedContentTokens"),
     cacheWriteTokens: cacheWrite,
-    costUsd: typeof call.costUsd === "number" ? call.costUsd : null,
+  };
+}
+/** One call's counts in provider-neutral names. */
+export function neutralUsage(call: ClientTurnUsageCall) {
+  return {
+    provider: call.provider,
+    ...neutralCounts(call),
+    costUsd: typeof call.costUsd === "number" ? call.costUsd : (call.estimatedCostUsd ?? null),
     finishedAtMs: call.finishedAtMs ?? null,
   };
 }
@@ -295,9 +307,13 @@ export function parseReportedUsage(value: unknown): ClientTurnUsageCall | undefi
     return undefined;
   const template = reportedUsage(provider, value["request"] as number, {});
   const keys = Object.keys(template);
-  if (provider === "chat-completions" && Object.hasOwn(value, "cacheWritePromptTokens"))
+  if (
+    (provider === "chat-completions" || provider === "responses") &&
+    Object.hasOwn(value, "cacheWritePromptTokens")
+  )
     keys.push("cacheWritePromptTokens");
   if (Object.hasOwn(value, "costUsd")) keys.push("costUsd");
+  if (Object.hasOwn(value, "estimatedCostUsd")) keys.push("estimatedCostUsd");
   for (const key of TIMING_KEYS) if (Object.hasOwn(value, key)) keys.push(key);
   if (Object.keys(value).length !== keys.length || keys.some((key) => !Object.hasOwn(value, key)))
     return undefined;
@@ -309,7 +325,7 @@ export function parseReportedUsage(value: unknown): ClientTurnUsageCall | undefi
         ((TIMING_KEYS as readonly string[]).includes(key)
           ? reportedCount(value[key]) === null
           : value[key] !== null &&
-            (key === "costUsd"
+            (key === "costUsd" || key === "estimatedCostUsd"
               ? typeof value[key] !== "number" || !Number.isFinite(value[key]) || value[key] < 0
               : reportedCount(value[key]) === null)),
     )

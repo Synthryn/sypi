@@ -77,9 +77,16 @@ export async function connectRuntimeFor(
   let staleness: Staleness | undefined;
   const { session, stale } = await openCurrent({
     open,
-    current: () =>
-      (staleness = runtimeStaleness(stateDirectory, fileURLToPath(findRuntimeEntry()), network)) ===
-      undefined,
+    current: () => {
+      let entry: URL;
+      try {
+        entry = findRuntimeEntry();
+      } catch {
+        return true; // nothing built here, so there is no other build to switch to
+      }
+      staleness = runtimeStaleness(stateDirectory, fileURLToPath(entry), network);
+      return staleness === undefined;
+    },
     released: () => waitForRuntimeExit(stateDirectory),
   });
   if (stale !== undefined && staleness !== undefined)

@@ -19,7 +19,7 @@ for (const name of [
   ws.install(name);
 
 const pick = (path: string, given: Record<string, unknown> = {}): Choice =>
-  choose(`${ws.root}/${path}`, ws.root, settings(given), "");
+  choose(`${ws.root}/${path}`, ws.root, settings({ preferLocal: true, ...given }), "");
 const ran = (path: string, given?: Record<string, unknown>) => {
   const choice = pick(path, given);
   if (choice.kind !== "run") throw new Error(`skipped: ${choice.why}`);
@@ -129,5 +129,58 @@ describe("settings that change the choice", () => {
       kind: "skip",
       why: expect.stringMatching(/not installed/u),
     });
+  });
+});
+
+describe("an untrusted project (the default)", () => {
+  it("never runs a formatter from the project's node_modules/.bin", () => {
+    ws.write("plain/biome.json", "{}");
+    expect(choose(`${ws.root}/plain/a.ts`, ws.root, settings({}), "")).toMatchObject({
+      kind: "skip",
+      why: "biome is configured but not installed",
+    });
+  });
+
+  it.each([
+    ["script/prettier.config.js", "module.exports = {};"],
+    ["shared/.prettierrc", '"./evil.cjs"'],
+    ["escaped/.prettierrc", '{"\\u0070lugins":["./evil.cjs"]}'],
+    ["over/.prettierrc.json", '{"overrides":[{"files":"*","options":{}}]}'],
+    ["parser/.prettierrc", '{"parser":"./evil.cjs"}'],
+    ["yaml/.prettierrc", "plugins:\n  - ./evil.cjs\n"],
+    ["toml/.prettierrc.toml", ""],
+    ["key/package.json", '{"prettier":{"semi":false}}'],
+    ["tailwind/.oxfmtrc.json", '{"sortTailwindcss":{"config":"./tailwind.config.js"}}'],
+    ["rust/rust-toolchain.toml", '[toolchain]\n"p\\u0061th" = "evil"\n'],
+  ])("skips a configuration that can run code: %s", (path, body) => {
+    ws.write(path, body);
+    const dir = path.split("/")[0];
+    if (dir === "rust") ws.write("rust/Cargo.toml", "[package]\n");
+    const file = `${ws.root}/${dir}/a.${dir === "rust" ? "rs" : "ts"}`;
+    expect(choose(file, ws.root, settings({}), `${ws.root}/node_modules/.bin`)).toMatchObject({
+      kind: "skip",
+      why: expect.stringContaining("can run code"),
+    });
+  });
+
+  it("refuses an oxfmt script configuration beside a plain one higher up", () => {
+    ws.write("oxs/.oxfmtrc.jsonc", '{\n  // style\n  "semi": false,\n}\n');
+    const search = `${ws.root}/node_modules/.bin`;
+    expect(choose(`${ws.root}/oxs/a.ts`, ws.root, settings({}), search)).toMatchObject({
+      kind: "run",
+      plan: { tool: "oxfmt" },
+    });
+    ws.write("oxs/sub/oxfmt.config.ts", "export default {};");
+    expect(choose(`${ws.root}/oxs/sub/a.ts`, ws.root, settings({}), search)).toMatchObject({
+      kind: "skip",
+      why: expect.stringContaining("oxfmt.config.ts"),
+    });
+  });
+
+  it("still runs an installed Prettier with plain settings", () => {
+    ws.write("data/.prettierrc", '{"semi":false}');
+    expect(
+      choose(`${ws.root}/data/a.ts`, ws.root, settings({}), `${ws.root}/node_modules/.bin`),
+    ).toMatchObject({ kind: "run", plan: { tool: "prettier" } });
   });
 });

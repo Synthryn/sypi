@@ -382,7 +382,7 @@ it("mistral service preserves selected identity and bounded tool output", async 
     expect(unknownSnapshot["transcript"]).toContainEqual(
       expect.objectContaining({
         status: "failed",
-        content: "Operation outcome unknown. No automatic replay was attempted.",
+        reason: "The reply broke off before it finished.\nReason: connection lost",
       }),
     );
     await queueTerminalPromise;

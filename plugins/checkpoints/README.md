@@ -49,6 +49,6 @@ Separate from file snapshots, the model can keep its own context short:
 
 - `context-checkpoint` saves a point with a short goal before exploratory work. While it is open, each request reminds the model to finish with a report.
 - `context-rewind` ends the exploration with a concise report. From then on every request carries the report in place of everything since the checkpoint; stored history and the transcript are untouched, and files are not reverted (use `/rewind` for files).
-- `new-context` starts a new session seeded with a handoff note, recorded as a handoff from the current one like `/handoff`. It asks for your consent first and starts once the current run has ended.
+- `new-context` starts a new session seeded with a handoff note, recorded as a handoff from the current one like `/handoff`. It asks for your consent on every call and starts once the current run has ended.
 
 These are tools, not slash commands, so nothing here needs hiding.

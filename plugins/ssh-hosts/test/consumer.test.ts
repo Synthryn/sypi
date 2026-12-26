@@ -70,7 +70,15 @@ const view = { registrationId: "reg", revision: "view-0" };
 
 function setup(offeredAgent = "") {
   const host = memoryHost();
-  const consumer = new SshConsumer(instance, host.request, view, () => 1_000_000, offeredAgent);
+  const consumer = new SshConsumer(
+    instance,
+    host.request,
+    view,
+    () => 1_000_000,
+    offeredAgent,
+    "",
+    [root],
+  );
   const press = (nodeId: string, value: object = { kind: "press" }) =>
     consumer.action({ occurrenceId: "o", scope, nodeId, value } as never);
   const call = (tool: string, input: object) =>

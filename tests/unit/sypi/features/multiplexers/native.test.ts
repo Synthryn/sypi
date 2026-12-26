@@ -184,13 +184,13 @@ describe("notifications through the multiplexer", () => {
       notifications: {
         channelTerminal: false,
         channelNative: false,
-        textApprovalTitle: "Approve #1",
+        textApprovalTitle: "Approve #1 at 100%d",
         textApprovalBody: "needs you",
       },
     });
     ask();
     await eventually(() => expect(calls()).toHaveLength(1));
-    expect(calls()[0]).toBe("display-message|-d|5000|Approve ##1: needs you");
+    expect(calls()[0]).toBe("display-message|-d|5000|Approve ##1 at 100%%d: needs you");
     stop();
   });
 

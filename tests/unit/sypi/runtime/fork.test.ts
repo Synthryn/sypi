@@ -111,7 +111,10 @@ const textsOf = (client: ClientStore, sessionId: string): string[] => {
 };
 
 async function ask(held: Held, sessionId: string, text: string, answer: string): Promise<void> {
-  expect(await held.session.control.send(text)).toEqual({ ok: true });
+  expect(await held.session.control.send(text)).toEqual({
+    ok: true,
+    submissionId: expect.any(String),
+  });
   await eventually(() => expect(textsOf(held.client, sessionId)).toContain(answer));
   // The reply streams in before the run ends; a switch is only allowed once it has.
   await eventually(() => {
@@ -206,7 +209,10 @@ describe("forking a session against a real runtime", () => {
     if (first === undefined) throw new Error("no session opened");
     await ask(held, first, "one", "answer 1");
     const release = held.hold();
-    expect(await held.session.control.send("slow one")).toEqual({ ok: true });
+    expect(await held.session.control.send("slow one")).toEqual({
+      ok: true,
+      submissionId: expect.any(String),
+    });
     await eventually(() => expect(held.requests).toHaveLength(2));
     const before = (await held.session.control.library?.list())?.length;
     await eventually(async () => {

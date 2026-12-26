@@ -223,6 +223,7 @@ const REPLACED_SETTINGS: Readonly<
 
 /** Settings removed without a replacement: a saved value is reported once and the rest of its file still applies. */
 const RETIRED_SETTINGS: Readonly<Record<string, true>> = {
+  "environment.resizeScrollback": true,
   "session.autoCompact": true,
   "session.compactThreshold": true,
   "session.compactThresholdTokens": true,

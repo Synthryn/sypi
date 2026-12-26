@@ -127,7 +127,6 @@ export function serializeChatCompletionsRequestBody(
         : options.service === "local"
           ? options.local.responseMode === "sse"
           : options.service !== "siliconflow-cn" &&
-            options.service !== "openrouter" &&
             options.service !== "venice" &&
             options.service !== "coreweave" &&
             options.service !== "novita",

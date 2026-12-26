@@ -55,28 +55,46 @@ export type ClientTurnDisplayResult =
   | (ClientTurnDisplayIdentity & { readonly status: "context-unavailable" })
   | (ClientTurnDisplayIdentity & {
       readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed">;
+      /** Why the turn's last reply broke off, as its dialect recorded it. */
+      readonly error?: unknown;
     });
 
 type TurnOutcome =
   | { readonly status: "completed"; readonly text: string }
   | { readonly status: "stopped" }
   | { readonly status: "context-unavailable" }
-  | { readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed"> };
+  | {
+      readonly status: Exclude<AdmittedResponsesFileTurnResult["status"], "completed">;
+      readonly error?: unknown;
+    };
 
 // Only a loop that closed its submission reports stopped; an abort that left an effect open
 // still needs reconciliation.
 function turnOutcome(
   turn:
     | { readonly status: "completed"; readonly text: string }
-    | { readonly status: Exclude<TurnOutcome["status"], "completed">; readonly closed?: true },
+    | {
+        readonly status: Exclude<TurnOutcome["status"], "completed">;
+        readonly closed?: true;
+        readonly responses?: readonly object[];
+        readonly messages?: readonly object[];
+      },
   signal: AbortSignal | undefined,
 ): TurnOutcome {
   if (turn.status === "completed") return { status: "completed", text: turn.text };
   if (turn.status === "stopped") return { status: "stopped" };
+  if (signal?.aborted)
+    return {
+      status:
+        turn.status === "reconciliation-required" && turn.closed
+          ? "stopped"
+          : "reconciliation-required",
+    };
+  const last = (turn.responses ?? turn.messages)?.at(-1);
+  const why = last !== undefined && "error" in last ? { error: last.error } : {};
   if (turn.status === "reconciliation-required" && turn.closed)
-    return { status: signal?.aborted ? "stopped" : "provider-failed" };
-  if (signal?.aborted) return { status: "reconciliation-required" };
-  return { status: turn.status };
+    return { status: "provider-failed", ...why };
+  return { status: turn.status, ...why };
 }
 
 export type ClientTurnProgress = ClientTurnDisplayIdentity & {

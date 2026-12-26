@@ -139,7 +139,10 @@ describe("a tool approval waiting in a session another window shows", () => {
       send: (notice) => void sent.push(notice),
     });
 
-    expect(await second.control.send("read the notes")).toEqual({ ok: true });
+    expect(await second.control.send("read the notes")).toEqual({
+      ok: true,
+      submissionId: expect.any(String),
+    });
     await eventually(() => expect(pending(asking).length).toBe(1));
     await eventually(() => expect(pending(elsewhere).length).toBe(1));
     await eventually(() =>

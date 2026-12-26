@@ -37,11 +37,12 @@ import {
 import { resolvedView } from "../profile-view.ts";
 import { providerBindingForReferences, checkedModelControls } from "../provider-binding.ts";
 import type { RuntimeContext } from "../context.ts";
+import { estimateRequestTokensFromBytes } from "../../../context/capacity.ts";
 import { ownersOf } from "../folder-owners.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
-/** A tool definition costs about one token per four bytes. */
-const estimateTokens = (text: string): number => Math.ceil(Buffer.byteLength(text) / 4);
+const estimateTokens = (text: string): number =>
+  estimateRequestTokensFromBytes(Buffer.byteLength(text)).tokens;
 
 const SECTION_SOURCES = {
   context: {

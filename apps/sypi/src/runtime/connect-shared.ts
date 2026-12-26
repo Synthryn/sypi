@@ -234,6 +234,8 @@ export interface RuntimeSession {
   setPolicy(policy: RuntimePolicy): Promise<PolicyResult>;
   /** Called each time a different runtime is attached; it holds none of what was sent to the last. */
   onAttach?(listener: () => void): () => void;
+  /** Called when the connection to the runtime drops without this client having closed it. */
+  onLost?(listener: () => void): () => void;
   /** Re-reads the workspace and returns once the client holds it, so a finished run's results are in. */
   readonly readback?: () => Promise<void>;
   /** The session this attachment opened; `undefined` when the runtime reported none. */

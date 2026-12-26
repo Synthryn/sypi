@@ -47,6 +47,12 @@ describe("resume at launch", () => {
     expect(problems).toEqual([]);
   });
 
+  it("continues the newest session even when the runtime already serves it", async () => {
+    const resumed: string[] = [];
+    const serving = { ...opened(resumed), sessionId: "b" };
+    expect(await resumeRequested(serving, where, { kind: "last" }, () => {})).toBe("b");
+  });
+
   it("reports a missing session and keeps the fresh one; the picker leaves it alone", async () => {
     const resumed: string[] = [];
     const problems: string[] = [];

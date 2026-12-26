@@ -365,7 +365,7 @@ it("a first-event stall that outlasts the retries fails with a stall error", asy
     expect(message).toContain("`openai`");
     expect(message).toContain("`gpt-5`");
     expect(message).toContain("providers.streamFirstEventTimeoutSeconds");
-    expect(message).toContain("sent again");
+    expect(message).toContain("no retries are left");
   } finally {
     vi.useRealTimers();
   }

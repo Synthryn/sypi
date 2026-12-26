@@ -14,6 +14,8 @@ export interface ApprovalPreview {
   readonly truncated: boolean;
   /** Hunks (zero-based) whose drawn lines hide a secret; they can be kept or dropped but not rewritten. */
   readonly masked?: readonly number[];
+  /** Present when the change leaves fewer than half the file's lines: its length before and after. */
+  readonly shrinks?: { readonly from: number; readonly to: number };
 }
 
 /** Largest file read to work out a change, and the most hunk lines and characters kept. */
@@ -128,6 +130,11 @@ function maskedHunks(raw: string, shown: string): number[] {
   return rawRows.length === shownRows.length ? out : Array.from({ length: hunk + 1 }, (_, i) => i);
 }
 
+// shortcut: counts lines only, so a fragment replacing a one-line file is not flagged; compare
+// characters too if minified files turn out to matter.
+const lineCount = (text: string): number =>
+  text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+
 function compute(target: PreviewTarget, redactor: Redactor): ApprovalPreview | undefined {
   const before = readBefore(target);
   if (before === undefined) return undefined;
@@ -135,5 +142,12 @@ function compute(target: PreviewTarget, redactor: Redactor): ApprovalPreview | u
   if (preview === undefined) return undefined;
   const patch = redactor.patch("display", target.path, preview.patch);
   const masked = maskedHunks(preview.patch, patch);
-  return { ...preview, patch, ...(masked.length === 0 ? {} : { masked }) };
+  const from = lineCount(before);
+  const to = lineCount(target.replacement);
+  return {
+    ...preview,
+    patch,
+    ...(masked.length === 0 ? {} : { masked }),
+    ...(to * 2 < from ? { shrinks: { from, to } } : {}),
+  };
 }

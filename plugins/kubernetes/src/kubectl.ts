@@ -147,14 +147,19 @@ export const scope = (target: Target, all = false): string[] => [
       : [`--namespace=${target.namespace}`]),
 ];
 
-export function guard(config: Configuration, target: Target, allowProtected: unknown): void {
+export async function guard(
+  config: Configuration,
+  target: Target,
+  confirm: (title: string, message: string) => Promise<boolean>,
+): Promise<void> {
   if (!target.protected || config.protectedMutations === "allow") return;
   if (config.protectedMutations === "never")
     throw new KubeError(
       `${target.context} is a protected context (it matches protectedContexts) and protectedMutations is "never": nothing was changed.`,
     );
-  if (allowProtected !== true)
+  const where = `context ${target.context}${target.namespace === undefined ? "" : `, namespace ${target.namespace}`}`;
+  if (!(await confirm("Change a production cluster?", `This changes ${where}.`)))
     throw new KubeError(
-      `${target.context} is a protected context (it matches protectedContexts): nothing was changed. If the user really wants this change there, repeat the call with allowProtected: true.`,
+      `${target.context} is a protected context (it matches protectedContexts) and the user did not confirm: nothing was changed.`,
     );
 }

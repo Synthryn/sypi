@@ -93,11 +93,14 @@ async function authStates(
   try {
     const listing = await source.providers();
     if (!listing.ok) throw new Error(listing.reason);
-    return listing.providers.map((provider) => {
+    const file = await source.customFile?.("status");
+    const states = listing.providers.map((provider) => {
       const accounts = provider.accounts.map((a) => `${a.accountId} (${a.billing})`);
       const state = accounts.length === 0 ? "not signed in" : `signed in: ${accounts.join(", ")}`;
       return `${provider.id} [${provider.flow}] ${state}${provider.refusal === undefined ? "" : ` (unavailable: ${provider.refusal})`}`;
     });
+    const problems = file?.ok === true ? file.state.problems : [];
+    return [...states, ...problems.map((problem) => `providers file: ${problem}`)];
   } finally {
     await connection.close();
   }
@@ -117,7 +120,10 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
       const { entries, problems } = settingsReport(io, at, parsed.on.has("--all"));
       io.out(
         `${[
-          ...entries.map((e) => `${e.id} = ${String(e.value)}  [${e.source}]`),
+          ...entries.map(
+            (e) =>
+              `${e.id} = ${typeof e.value === "string" ? e.value : JSON.stringify(e.value)}  [${e.source}]`,
+          ),
           ...problems.map((p) => `problem: ${p}`),
         ].join("\n")}\n`,
       );

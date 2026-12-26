@@ -23,6 +23,8 @@ import type { DirectoryResult } from "./directory-result.ts";
 export type ControlResult =
   | {
       readonly ok: true;
+      /** The run a sent message starts, when it was sent as a submission. */
+      readonly submissionId?: string;
       /** A command's request to keep working, as the person decided it (set only when one was made). */
       readonly continuation?: "armed" | "denied" | "refused";
       readonly shellId?: string;
@@ -142,7 +144,7 @@ export interface RuntimeControl
   /** The runtime's session catalogue; absent when the runtime keeps none. */
   library?: LibraryControl | undefined;
   /** Start a fresh session named `name` under the active session's profile and serve it from now on. */
-  newSession?: () => Promise<SessionSwitch>;
+  newSession?: (options?: { readonly leaveRunning?: boolean }) => Promise<SessionSwitch>;
   /** Fork the active session through a message into a new session; absent when the runtime cannot. */
   fork?: ForkControl | undefined;
   /** Summarize the active session and continue it in a new one; absent when the runtime cannot. */

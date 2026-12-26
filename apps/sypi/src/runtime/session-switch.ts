@@ -41,14 +41,16 @@ type Refusal = { readonly ok: false; readonly reason: string };
  */
 export function sessionSwitching(deps: SessionSwitchDeps): {
   resume: (target: Pick<LibrarySession, "id" | "title">) => Promise<SessionSwitch>;
-  newSession: () => Promise<SessionSwitch>;
+  newSession: (options?: { readonly leaveRunning?: boolean }) => Promise<SessionSwitch>;
   fork: ForkControl;
   handoff: HandoffControl;
 } {
-  const leave = (): { readonly now: ActiveSession } | { readonly refusal: Refusal } => {
+  const leave = (
+    leaveRunning = false,
+  ): { readonly now: ActiveSession } | { readonly refusal: Refusal } => {
     const now = deps.active();
     if (now === undefined) return { refusal: { ok: false, reason: "no session is open" } };
-    if (now.busy) {
+    if (now.busy && !leaveRunning) {
       return {
         refusal: { ok: false, reason: "a run is active; stop it before switching sessions" },
       };
@@ -84,12 +86,12 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
         return failure(error);
       }
     },
-    async newSession() {
-      const left = leave();
+    async newSession({ leaveRunning = false } = {}) {
+      const left = leave(leaveRunning);
       if ("refusal" in left) return left.refusal;
       try {
         return await arrived(
-          await deps.peer.createSession(left.now.profileId, { whileIdle: true }),
+          await deps.peer.createSession(left.now.profileId, { whileIdle: !leaveRunning }),
         );
       } catch (error) {
         return failure(error);

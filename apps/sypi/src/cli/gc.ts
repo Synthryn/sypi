@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -43,6 +43,13 @@ export function describe(report: GcReport, apply: boolean): string {
     if (originals.unreadable > 0)
       lines.push(`stored files kept: ${originals.unreadable} with unreadable retention records`);
   }
+  const { expired } = report;
+  if (expired !== undefined)
+    lines.push(
+      apply
+        ? `sessions: deleted ${expired.deleted} of ${expired.eligible} past the age limit`
+        : `sessions: ${expired.eligible} past the age limit`,
+    );
   if (sessions === undefined) lines.push("sessions: skipped (gc.archive is off)");
   else
     lines.push(
@@ -106,10 +113,26 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
       runGc({ stateDirectory, storage, activity, now: Date.now(), apply }, journal),
     );
     io.out(describe(report, apply));
+    if (apply) io.out(await compact(join(stateDirectory, "journal.sqlite")));
     return 0;
   } finally {
     lease?.release();
   }
+}
+
+const megabytes = (bytes: number): string => (bytes / 1_048_576).toFixed(1);
+
+/** Gives the space of deleted rows back to the disk. */
+async function compact(journal: string): Promise<string> {
+  const before = statSync(journal).size;
+  const { DatabaseSync } = await import("node:sqlite");
+  const database = new DatabaseSync(journal);
+  try {
+    database.exec("VACUUM; PRAGMA wal_checkpoint(TRUNCATE)");
+  } finally {
+    database.close();
+  }
+  return `journal: compacted from ${megabytes(before)} to ${megabytes(statSync(journal).size)} MB\n`;
 }
 
 /** A dry run reads a private copy: opening a journal recovers queued and unfinished work, which must not touch the real one. */

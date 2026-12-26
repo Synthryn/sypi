@@ -16,6 +16,7 @@ import {
 interface Cost {
   /** US dollars the providers reported; `null` while none did. */
   readonly usd: number | null;
+  readonly estimated?: boolean;
   readonly tokens: number;
   readonly input: number;
   readonly output: number;
@@ -140,7 +141,14 @@ function createProbes() {
         const cacheRead = totals.cacheRead?.value ?? null;
         return input + output === 0 && totals.cost.value === null
           ? null
-          : { usd: totals.cost.value, tokens: input + output, input, output, cacheRead };
+          : {
+              usd: totals.cost.value,
+              estimated: totals.cost.certainty === "estimated",
+              tokens: input + output,
+              input,
+              output,
+              cacheRead,
+            };
       }),
     versions: () =>
       read("versions", async (d) => {

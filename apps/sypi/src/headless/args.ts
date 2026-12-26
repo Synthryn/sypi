@@ -1,6 +1,6 @@
 import { allOf, has, parse, textOf, valueOf } from "../cli/parse.ts";
 import { UsageError } from "../cli/usage.ts";
-import { basePromptOf, type Arguments } from "../runtime/launch-args.ts";
+import { settingOverride, type Arguments } from "../runtime/launch-args.ts";
 import { loadOutputSchema, type OutputSchema } from "./output-schema.ts";
 
 export interface HeadlessOptions {
@@ -29,8 +29,12 @@ export interface HeadlessOptions {
   readonly warnCost: number | undefined;
   /** `--output-schema`: the JSON Schema the final answer of a `--print` run must match. */
   readonly outputSchema: OutputSchema | undefined;
-  /** `--system-prompt` as `context.basePrompt` reads it, for this run only. */
-  readonly basePrompt: string | undefined;
+  /** `--set`, `--private`, `--tools` and the like: settings for this run only, unchecked. */
+  readonly overrides: readonly { readonly id: string; readonly raw: string }[];
+  /** `--stream`: `--print` writes each event as a JSON line, then the result. */
+  readonly stream: boolean;
+  /** `--fail-on-error`: ndjson exits 1 when the last run it was asked for failed. */
+  readonly failOnError: boolean;
   /** Show the model's reasoning (stderr in `--print`, `thinking` events in ndjson). */
   readonly printThoughts: boolean;
   /** Stay until background jobs have finished and the runs their results start are over. */
@@ -39,7 +43,31 @@ export interface HeadlessOptions {
   readonly runtime: Arguments;
 }
 
+const APPROVAL_NAMES = new Set(["read", "edit", "create", "replace", "write", "file", "command"]);
+
+/** What to say about `--allow` names that are no approval of SyPi's own; such a name can still be an MCP server's tool. */
+export const unknownAllowed = (allow: readonly string[]): string[] =>
+  allow
+    .filter((name) => !APPROVAL_NAMES.has(name) && !name.includes(":"))
+    .map(
+      (name) =>
+        `--allow ${name}: not an approval SyPi knows (read, edit, create, replace, write, command, or "<plugin>: <tool>"); it answers only an MCP tool of that name`,
+    );
+
+/** Whether `--allow` answers this approval; a new file is approved as `create`, which people call writing. */
+export const allows = (allow: readonly string[], tool: string): boolean =>
+  allow.includes(tool) || (tool === "create" && allow.includes("write"));
+
 const LIMIT_FLAGS = ["--max-time", "--max-cost", "--warn-cost"];
+
+/** The TUI's flags that override a setting and mean the same without it. */
+const OVERRIDE_FLAGS = [
+  "--system-prompt",
+  "--set",
+  "--private",
+  "--tools",
+  "--append-instructions",
+];
 
 /** The flags beside the headless ones that mean something without the UI. */
 const SHARED = new Set([
@@ -52,7 +80,7 @@ const SHARED = new Set([
   "--continue",
   "--fork",
   "--add-dir",
-  "--system-prompt",
+  ...OVERRIDE_FLAGS,
   "--state-directory",
   "--workspace",
   "--config-file",
@@ -96,9 +124,17 @@ export function parseHeadless(
     throw new UsageError("--output-schema applies to --print only");
   }
   const launchDirectory = textOf(parsed, "--workspace") ?? env["INIT_CWD"] ?? process.cwd();
-  const systemPrompt = textOf(parsed, "--system-prompt");
-  if (mode !== undefined && (has(parsed, "--json") || has(parsed, "--color"))) {
-    throw new UsageError("--json and --color apply to --print only");
+  const overrides = parsed.given.flatMap(({ spec, value }) =>
+    OVERRIDE_FLAGS.includes(spec.flag) ? (settingOverride(spec, value, launchDirectory) ?? []) : [],
+  );
+  if (
+    mode !== undefined &&
+    (has(parsed, "--json") || has(parsed, "--color") || has(parsed, "--stream"))
+  ) {
+    throw new UsageError("--json, --stream and --color apply to --print only");
+  }
+  if (mode === undefined && has(parsed, "--fail-on-error")) {
+    throw new UsageError("--fail-on-error applies to --mode ndjson only");
   }
   const continued = valueOf(parsed, "--continue");
   if (has(parsed, "--profile") && continued !== undefined) {
@@ -128,7 +164,7 @@ export function parseHeadless(
   return {
     mode: mode === undefined ? "print" : "ndjson",
     prompt,
-    json: has(parsed, "--json"),
+    json: has(parsed, "--json") || has(parsed, "--stream"),
     color: has(parsed, "--color"),
     model: textOf(parsed, "--model"),
     effort: textOf(parsed, "--effort"),
@@ -147,8 +183,9 @@ export function parseHeadless(
     warnCost: limits.get("--warn-cost"),
     outputSchema:
       schemaFlag === undefined ? undefined : loadOutputSchema(schemaFlag, launchDirectory),
-    basePrompt:
-      systemPrompt === undefined ? undefined : basePromptOf(systemPrompt, launchDirectory),
+    overrides,
+    stream: has(parsed, "--stream"),
+    failOnError: has(parsed, "--fail-on-error"),
     printThoughts: has(parsed, "--print-thoughts"),
     waitAsync: has(parsed, "--wait-async"),
     runtime: {

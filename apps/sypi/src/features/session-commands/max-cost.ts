@@ -1,4 +1,4 @@
-import { createGuard } from "../../headless/limits.ts";
+import { createGuard, spendOf } from "../../headless/limits.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { postNotice } from "../../state/notice.ts";
@@ -17,10 +17,10 @@ export function watchMaxCost(
   const guard = createGuard(
     { maxCost, maxTime: undefined, warnCost: undefined },
     {
-      cost: async () => (await control.usage?.())?.cost.value ?? null,
+      cost: async () => spendOf(await control.usage?.()),
       stop: () => control.stop(),
       breached: (_limit, message) => postNotice(client, `${message}; the run was stopped`),
-      warn: () => undefined,
+      warn: (message) => postNotice(client, message),
       ...(pollMs === undefined ? {} : { pollMs }),
     },
   );
@@ -35,7 +35,7 @@ export function watchMaxCost(
     const last = id === undefined ? undefined : entities.sessions[id]?.runIds.at(-1);
     const next = last !== undefined && entities.runs[last]?.status === "running" ? last : undefined;
     if (next === running) return;
-    if (running !== undefined) guard.end();
+    if (running !== undefined) void guard.end();
     running = next;
     if (next === undefined) return;
     const refusal = guard.refusal();

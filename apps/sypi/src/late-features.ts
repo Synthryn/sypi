@@ -69,7 +69,7 @@ import { pluginStatusFeature } from "./features/plugin-status/index.ts";
 import { pluginViewsFeature } from "./features/plugin-views/index.tsx";
 import { planModeFeature } from "./features/plan-mode/index.ts";
 import { profilesFeature } from "./features/profiles/index.tsx";
-import { settingsFeature } from "./features/settings/index.tsx";
+import { lazySettings } from "./features/settings/lazy.ts";
 import { skillsFeature } from "./features/skills/index.tsx";
 import { skillUsesIn } from "./features/skills/uses.ts";
 import { skillRoots } from "./features/composer/shell.ts";
@@ -167,7 +167,7 @@ export function lateFeatures(deps: {
     pluginNoticesFeature({ control }),
     changesReviewFeature({ home }),
     lazyReplay(),
-    settingsFeature({ settings, catalog }),
+    lazySettings({ settings, catalog }),
     themeStudioFeature({ catalog }),
     themeSchemeFeature({ catalog }),
     printOnExitFeature(),

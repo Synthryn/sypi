@@ -239,7 +239,7 @@ describe("sypi --print MCP consent", () => {
     const finished = run(rig.runtime, ["--print", "hang forever"], streams);
     await started(rig);
     rig.raise("p1");
-    expect(await finished).toBe(1);
+    expect(await finished).toBe(4);
     expect(rig.decided).toEqual([["p1", false]]);
     expect(streams.err).toContain(
       'MCP tool "search" on server "sha256:docs" needs approval; headless runs never approve for you: allow it once with --allow search',
@@ -274,7 +274,7 @@ describe("sypi --print MCP consent", () => {
     const finished = run(rig.runtime, ["--print", "hang forever", "--allow", "search"], streams);
     await started(rig);
     rig.raise("p1");
-    expect(await finished).toBe(1);
+    expect(await finished).toBe(4);
     expect(rig.decided).toEqual([
       ["p1", true],
       ["p1", false],

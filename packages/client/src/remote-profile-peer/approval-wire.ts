@@ -348,8 +348,15 @@ function maskedShape(value: unknown): boolean {
 function approvalPreviewShape(value: unknown): boolean {
   if (!isRecord(value)) return false;
   const masked = Object.hasOwn(value, "masked");
+  const shrinks = Object.hasOwn(value, "shrinks");
+  const size = value["shrinks"];
   return (
-    Object.keys(value).length === (masked ? 5 : 4) &&
+    Object.keys(value).length === 4 + Number(masked) + Number(shrinks) &&
+    (!shrinks ||
+      (isRecord(size) &&
+        Object.keys(size).length === 2 &&
+        Number.isSafeInteger(size["from"]) &&
+        Number.isSafeInteger(size["to"]))) &&
     (!masked || maskedShape(value["masked"])) &&
     typeof value["patch"] === "string" &&
     value["patch"].length <= 1_048_576 &&

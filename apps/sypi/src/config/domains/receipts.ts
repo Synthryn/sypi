@@ -85,6 +85,16 @@ const RECEIPTS_TEXT = textTable("receipts", UI, {
     "Partial spend note",
     "Added to the request spend when some calls reported none.",
   ],
+  spendEstimate: [
+    "{value} (estimated from listed prices)",
+    "Estimated spend",
+    "How a spend worked out from listed prices is written; {value}.",
+  ],
+  spendIncludesEstimate: [
+    "includes estimates from listed prices",
+    "Estimated spend note",
+    "Added to the request spend when some of it was estimated.",
+  ],
   field: [
     "Provider-reported {label}: {value}",
     "Count line",

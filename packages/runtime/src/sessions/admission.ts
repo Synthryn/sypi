@@ -4,6 +4,7 @@ import { parseControlFrame, type ControlValue } from "../../../protocol/src/sess
 import {
   JournalConflictError,
   type Journal,
+  type JournalQueueState,
   type JournalScope,
   type JournalSubmission,
   type JournalFrozenSelection,
@@ -38,6 +39,12 @@ export interface AcceptedRuntimeSubmission {
 }
 
 export type RuntimeSubmissionAdmissionResult =
+  | {
+      /** A repeated submission whose turn ended: its first answer. */
+      readonly status: "finished";
+      readonly sequence: string;
+      readonly state: JournalQueueState;
+    }
   | { readonly status: "admitted"; readonly admission: AcceptedRuntimeSubmission }
   | {
       readonly status: "reconciliation-required";
@@ -67,6 +74,11 @@ interface Entry {
   generationLease?: GenerationLease;
   pending: Promise<RuntimeSubmissionAdmissionResult> | undefined;
   result: RuntimeSubmissionAdmissionResult | undefined;
+}
+
+interface Finished {
+  readonly fingerprint: string;
+  readonly result: Extract<RuntimeSubmissionAdmissionResult, { readonly status: "finished" }>;
 }
 
 type JournalAdmission = Awaited<ReturnType<Journal["admit"]>>;
@@ -159,6 +171,8 @@ export class RuntimeSubmissionAdmission {
     | undefined;
   // Entries live as long as this runtime instance and are not bounded.
   readonly #entries = new Map<string, Entry>();
+  /** What stays of an admission whose turn ended: enough to answer the same submission again. */
+  readonly #finished = new Map<string, Finished>();
 
   constructor(input: {
     readonly profiles: ProfileDraftCatalog;
@@ -203,6 +217,9 @@ export class RuntimeSubmissionAdmission {
     });
     const requestFingerprint = fingerprint(payload);
     const key = entryKey(scope);
+    const done = this.#finished.get(key);
+    if (done)
+      return Promise.resolve(done.fingerprint === requestFingerprint ? done.result : conflict());
     const previous = this.#entries.get(key);
     if (previous) {
       if (previous.fingerprint !== requestFingerprint) return Promise.resolve(conflict());
@@ -286,6 +303,23 @@ export class RuntimeSubmissionAdmission {
     if (lease) entry.generationLease = lease;
     this.#entries.set(key, entry);
     return this.#persist(entry);
+  }
+
+  /** Releases the message, profile and tools of an ended turn. */
+  forget(scope: JournalScope): void {
+    const key = entryKey(scope);
+    const entry = this.#entries.get(key);
+    if (entry?.result?.status !== "admitted") return;
+    const { sequence, receipt } = entry.result.admission;
+    this.#entries.delete(key);
+    this.#finished.set(key, {
+      fingerprint: entry.fingerprint,
+      result: Object.freeze({
+        status: "finished",
+        sequence,
+        state: receipt.queue?.state ?? "running",
+      }),
+    });
   }
 
   /** Explicit trusted Resume only; ordinary retries never reauthorize or replay work. */
