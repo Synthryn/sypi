@@ -17,7 +17,6 @@ function UserTime({ metas, id }: { readonly metas: Store<TurnMetas>; readonly id
     config,
     Date.now(),
     false,
-    false,
     config.chat.timestampWhen === "hover",
   );
   return time === undefined ? null : <span className="shrink-0 text-subtle">{time}</span>;
@@ -71,8 +70,6 @@ export const CliFrame = ({
             metas={turn.metas}
             id={turn.id}
             role="assistant"
-            live={turn.live}
-            waiting={turn.waiting === true}
             lead={false}
             hideTime={config.chat.timestampWhen === "hover"}
             timeAfterSeparator

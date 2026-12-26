@@ -74,6 +74,8 @@ function Frame({
     readonly metas: Store<TurnMetas>;
     readonly id: string;
     readonly live: boolean;
+    /** Text or a tool call of this reply is on screen. */
+    readonly begun?: boolean;
     readonly waiting?: boolean;
   };
   /** A failed turn: the bubble takes the danger tint. */
@@ -90,7 +92,13 @@ function Frame({
   const layout = useTranscriptLayout();
   const { padCard, gap } = theme.spacing[config.density];
   const { reduceMotion, livePulse, pulseMs } = config.progress;
-  const live = turn?.live === true && turn.waiting !== true && livePulse !== "off" && !reduceMotion;
+  // The mark moves only until the reply has something to read: nothing blinks above changing text.
+  const live =
+    turn?.live === true &&
+    turn.begun !== true &&
+    turn.waiting !== true &&
+    livePulse !== "off" &&
+    !reduceMotion;
   const beat = useTicker(live, pulseMs);
   const [over, setOver] = useState(false);
   const [tapped, setTapped] = useState(false);
@@ -119,8 +127,6 @@ function Frame({
         metas={turn.metas}
         id={turn.id}
         role={role}
-        live={turn.live}
-        waiting={turn.waiting === true}
         lead={lead}
         hideTime={hideTime}
         collapse
@@ -263,13 +269,19 @@ export function assistantMessage(
     const failed = useStore(client, (s) => selectMessage(s, messageId)?.failure !== undefined);
     const live = useStore(client, (state) => isStreaming(state, ids.at(-1) ?? messageId));
     const waiting = useStore(client, (s) => selectMessageWaiting(s, messageId));
+    const begun = useStore(client, (s) =>
+      ids.some((id) => {
+        const message = selectMessage(s, id);
+        return (message?.blockIds.length ?? 0) > 0 || (message?.toolCallIds.length ?? 0) > 0;
+      }),
+    );
     return (
       <Frame
         role="assistant"
         wide={hasTools}
         failed={failed}
         continued={continued}
-        turn={{ metas, id: messageId, live, waiting }}
+        turn={{ metas, id: messageId, live, waiting, begun }}
       >
         {failed ? (
           <>

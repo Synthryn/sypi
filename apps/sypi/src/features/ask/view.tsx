@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AskEntity } from "../../state/entities.ts";
@@ -28,22 +28,12 @@ import {
   type KeyEvent,
 } from "./model.ts";
 import { CliAsk } from "./cli.tsx";
+import { useTicker } from "../ticker.ts";
 import { useAskMentions } from "./mentions.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ComposerSources } from "../composer/sources.ts";
 import { useUiMode } from "../../slots/slot.tsx";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
-
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return undefined;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [active]);
-  return now;
-}
 
 /**
  * The question card above the composer: the oldest question the model asked and is waiting on,
@@ -124,7 +114,8 @@ function AskCard({
     ask.deadline !== null &&
     ask.timeoutAnswersNothing !== true &&
     settings.showCountdown;
-  const now = useNow(counting);
+  useTicker(counting, 1000);
+  const now = Date.now();
   const { gap } = theme.spacing[config.density];
   // The card never takes more than its share of the screen: the options scroll inside it.
   const { rows: screenRows } = useRenderContext().viewport;

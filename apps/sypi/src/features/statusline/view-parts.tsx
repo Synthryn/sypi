@@ -29,12 +29,13 @@ export function dotFor(
   id: string,
   connected: boolean,
   run: SegmentData["run"],
+  asked = false,
 ): PlacedDot | undefined {
   if (id === "runtime") {
     return { tone: connected ? "success" : "muted", pulse: false };
   }
   if (id === "run") {
-    if (run === "running") return { tone: "accent", pulse: true };
+    if (run === "running") return { tone: "accent", pulse: !asked };
     if (run === "failed") return { tone: "danger", pulse: false };
     return undefined;
   }

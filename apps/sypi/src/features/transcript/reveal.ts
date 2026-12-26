@@ -1,12 +1,41 @@
 import { useEffect, useRef, useState } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useTicker } from "../ticker.ts";
+import { onStreamFrame, STREAM_MS } from "../../state/frame.ts";
 
 /** Characters per second a reply is revealed at when it is not behind. */
 const BASE_CPS = 90;
 /** The reveal never lags the received text by more than about this long. */
 const CATCH_UP_MS = 700;
-const STEP_MS = 40;
+/** Text held for its line to end shows after this long without new text. */
+const IDLE_MS = 500;
+/** An unfinished line longer than this shows without waiting for its end. */
+const LONG_LINE = 160;
+
+const FENCE = /^\s*(```|~~~)/u;
+const TABLE_ROW = /^\s*\|/u;
+
+/**
+ * How much of a still-streaming `text` is ready to draw: whole lines, so markup is not redrawn in
+ * half. A table still growing is held back; a long unfinished line shows up to its last space, in
+ * batches of `LONG_LINE`. A first line shows as it arrives, so a reply never starts blank.
+ */
+export function committedLength(text: string): number {
+  let end = text.lastIndexOf("\n") + 1;
+  const tail = text.slice(end);
+  if (end === 0) return TABLE_ROW.test(tail) ? 0 : text.length;
+  const lines = text.slice(0, end - 1).split("\n");
+  const fenced = lines.filter((line) => FENCE.test(line)).length % 2 === 1;
+  if (!fenced && TABLE_ROW.test(lines.at(-1) ?? "")) {
+    for (let i = lines.length - 1; i >= 0 && TABLE_ROW.test(lines[i] as string); i--)
+      end -= (lines[i] as string).length + 1;
+    return end;
+  }
+  if (TABLE_ROW.test(tail)) return end;
+  const batch = tail.length - (tail.length % LONG_LINE);
+  if (batch === 0) return end;
+  const space = tail.lastIndexOf(" ", batch);
+  return end + (space > 0 ? space + 1 : batch);
+}
 
 /**
  * How many characters of `text` to show after `elapsedMs` more time, given that `shown` are showing.
@@ -25,9 +54,9 @@ export function nextReveal(text: string, shown: number, elapsedMs: number): numb
 }
 
 /**
- * The part of a streaming reply to draw. With `progress.smoothStreaming` on, text that arrives in
- * bursts is revealed at an even pace; the received text is never changed, only how much of it the view
- * shows. Reduced motion, a zero `ui.motionScale` and a reply that has finished show everything at once.
+ * The part of a streaming reply to draw: its committed lines (`committedLength`). With
+ * `progress.smoothStreaming` on, lines that arrive in bursts appear at an even pace, several at
+ * once when behind. Reduced motion, a zero `ui.motionScale` and a reply that has finished do not pace.
  */
 export function useRevealedText(text: string, streaming: boolean): string {
   const { config } = useEnvironment();
@@ -36,20 +65,30 @@ export function useRevealedText(text: string, streaming: boolean): string {
     config.progress.smoothStreaming &&
     !config.progress.reduceMotion &&
     config.ui.motionScale > 0;
-  const [shown, setShown] = useState(text.length);
+  const [settled, setSettled] = useState("");
+  useEffect(() => {
+    if (!streaming) return undefined;
+    const timer = setTimeout(() => setSettled(text), IDLE_MS);
+    return () => clearTimeout(timer);
+  }, [text, streaming]);
+  const ready = !streaming || settled === text ? text : text.slice(0, committedLength(text));
+  const [shown, setShown] = useState(ready.length);
   const last = useRef(Date.now());
-  const tick = useTicker(active && shown < text.length, STEP_MS);
   useEffect(() => {
     if (!active) {
-      setShown(text.length);
-      return;
+      setShown(ready.length);
+      return undefined;
     }
-    const now = Date.now();
-    // Capped: after a pause the first step must not count the idle time and show a burst at once.
-    const elapsed = Math.min(2 * STEP_MS, Math.max(STEP_MS, now - last.current));
-    last.current = now;
-    setShown((current) => nextReveal(text, Math.min(current, text.length), elapsed));
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the text is read on each tick; a delta alone does not need a step
-  }, [tick, active]);
-  return active ? text.slice(0, Math.min(shown, text.length)) : text;
+    if (shown >= ready.length) return undefined;
+    return onStreamFrame(() => {
+      const now = Date.now();
+      // Capped: after a pause the first step must not count the idle time and show a burst at once.
+      const elapsed = Math.min(2 * STREAM_MS, Math.max(STREAM_MS, now - last.current));
+      last.current = now;
+      const next = nextReveal(ready, shown, elapsed);
+      const line = ready.indexOf("\n", next - 1);
+      setShown(line < 0 ? ready.length : line + 1);
+    });
+  }, [ready, shown, active]);
+  return active ? ready.slice(0, Math.min(shown, ready.length)) : ready;
 }

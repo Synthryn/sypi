@@ -52,7 +52,9 @@ export function IntentLine({
   // The runtime reports a tool's time in steps; between them the counter runs on this clock.
   const smooth = active && smoothElapsed && model.tool !== undefined;
   const step = waiting ? waitingTickMs : tickMs;
-  useTicker(smooth || (zen && active), step);
+  // The turn's clock sits here, on the last row: the reply header above the text holds still.
+  const clocked = zen || (config.turns.duration && !reduceMotion);
+  useTicker(smooth || (clocked && active), step);
   const [seen, setSeen] = useState({ elapsedMs: -1, at: 0 });
   // Re-stamped during render, so the counter restarts from the step in this very render.
   if (model !== undefined && seen.elapsedMs !== model.elapsedMs) {
@@ -70,7 +72,7 @@ export function IntentLine({
   const glyph =
     spinner.length === 0 || quiet || asking ? "" : (spinner[frame % spinner.length] ?? "");
   const turn =
-    zen && !waiting && timing !== undefined && timing.end === null
+    clocked && !waiting && timing !== undefined && timing.end === null
       ? ` \u00b7 ${formatElapsed(Date.now() - timing.start, config.intent)}`
       : "";
   // One row: what is happening, and at the right how to stop it (a phone has the Stop button).
