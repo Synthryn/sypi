@@ -3,6 +3,25 @@ import { takeRefusals } from "../../../../packages/runtime/src/sessions/unattend
 import { executeFileToolBatch } from "../../../../packages/runtime/src/agent/file-tool-execute.ts";
 import type { FileToolCall } from "../../../../packages/runtime/src/agent/file-tool-prepare.ts";
 import type { AdmittedSubmission } from "../../../../packages/runtime/src/agent/file-turn-core.ts";
+import { isNoEffectRefusal } from "../../../../packages/runtime/src/storage/journal/conversation-records.ts";
+
+// A call refused before its effect is journaled has no receipt; the store must still keep it.
+it.each([
+  { status: "rejected", reason: "no SEARCH/REPLACE blocks found" },
+  { status: "stale", revision: `sha256:${"a".repeat(64)}` },
+  { status: "denied", reason: "policy" },
+])("the store takes a $status result that has no receipt", (result) => {
+  expect(isNoEffectRefusal(JSON.stringify(result))).toBe(true);
+});
+
+it.each([
+  { status: "completed", operation: "edit", revision: `sha256:${"a".repeat(64)}` },
+  { status: "rejected", reason: "x", revision: "y" },
+  { status: "stale", revision: "not-a-revision" },
+  { status: "reconcile", reason: "result-unavailable" },
+])("the store still wants a receipt for $status $revision", (result) => {
+  expect(isNoEffectRefusal(JSON.stringify(result))).toBe(false);
+});
 
 function unattended(submissionId: string, setting: unknown): AdmittedSubmission {
   return {

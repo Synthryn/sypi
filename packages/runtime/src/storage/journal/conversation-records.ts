@@ -222,7 +222,12 @@ function sameConversationWrite(row: RawConversationRecord, write: ConversationWr
   );
 }
 
-function isNoEffectPermissionRefusal(contentJson: string): boolean {
+/**
+ * A result that may be stored without a journal receipt: a refusal made before any effect was
+ * journaled. Every tool journals its intent before it acts, and such a call has a row that needs
+ * its own result, so `rejected` and `stale` here never stand for work that happened.
+ */
+export function isNoEffectRefusal(contentJson: string): boolean {
   let content: unknown;
   try {
     content = JSON.parse(contentJson) as unknown;
@@ -231,6 +236,17 @@ function isNoEffectPermissionRefusal(contentJson: string): boolean {
   }
   if (content === null || typeof content !== "object" || Array.isArray(content)) return false;
   const result = content as Record<string, unknown>;
+  if (result["status"] === "rejected") {
+    return Object.keys(result).length === 2 && typeof result["reason"] === "string";
+  }
+  if (result["status"] === "stale") {
+    const revision = result["revision"];
+    return (
+      Object.keys(result).length === 2 &&
+      typeof revision === "string" &&
+      /^sha256:[0-9a-f]{64}$/u.test(revision)
+    );
+  }
   const detail = result["detail"];
   // A policy refusal may say why (a deny pattern, a bad working directory) so the model can correct it.
   const explained =
@@ -296,8 +312,8 @@ export function appendConversationRecord(
         if (result.result_sequence === null || result.outcome === null) {
           conflict("tool result cannot be stored before its journaled effect has a known result");
         }
-      } else if (!isNoEffectPermissionRefusal(write.contentJson)) {
-        conflict("tool result without a journal receipt must be a no-effect permission refusal");
+      } else if (!isNoEffectRefusal(write.contentJson)) {
+        conflict("tool result without a journal receipt must be a no-effect refusal");
       }
     }
 
