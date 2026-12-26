@@ -1,4 +1,4 @@
-import { realpathSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { sandboxed } from "../../commands/sandbox.ts";
 import { commandSafety } from "../../sessions/command-policy.ts";
@@ -7,8 +7,16 @@ import { EffectFailure, EffectRefusal, type EffectBackend } from "../effects.ts"
 const refused = (reason: string) =>
   new EffectFailure({ effects: "none", reason: reason.slice(0, 512) });
 
-/** The real folder `cwd` names, which must be the workspace or inside it. */
-function inside(root: string, cwd: string): string {
+const below = (root: string, folder: string) => {
+  const rel = relative(root, folder);
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+};
+
+/**
+ * The real folder `cwd` names and the folder the command may write to: the workspace, or for a folder
+ * below the package's own `data` folder just that folder.
+ */
+function placed(root: string, cwd: string, data: string | undefined) {
   let folder: string;
   try {
     folder = realpathSync(resolve(root, cwd));
@@ -16,10 +24,12 @@ function inside(root: string, cwd: string): string {
   } catch {
     throw refused("folder-missing");
   }
-  const rel = relative(root, folder);
-  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
-    throw refused("outside-workspace");
-  return folder;
+  if (below(root, folder)) return { cwd: folder, root };
+  if (data !== undefined && existsSync(data)) {
+    const own = realpathSync(data);
+    if (folder !== own && below(own, folder)) return { cwd: folder, root: folder };
+  }
+  throw refused("outside-workspace");
 }
 
 /**
@@ -27,15 +37,22 @@ function inside(root: string, cwd: string): string {
  * to start in its place, wrapped in the sandbox the person chose. The package names neither. The
  * package's own process is not sandboxed, so this holds for packages that start only what it returns.
  */
-export function createCommandBackend(workspace: string): EffectBackend {
+export function createCommandBackend(
+  workspace: string,
+  dataFolder?: (packageId: string) => string,
+): EffectBackend {
   return {
     capMs: 120_000,
     async prepare(effect, context) {
       if (effect.kind !== "command.prepare") throw new EffectRefusal("unavailable");
       const [executable = "", ...argv] = effect.argv;
       const check = () => {
-        const root = realpathSync(workspace);
-        const command = { executable, argv, cwd: inside(root, effect.cwd) };
+        const { cwd, root } = placed(
+          realpathSync(workspace),
+          effect.cwd,
+          dataFolder?.(context.occurrence.instance.package.id),
+        );
+        const command = { executable, argv, cwd };
         const { refusal } = commandSafety(command);
         if (refusal !== undefined) throw refused(refusal);
         return { command, root };

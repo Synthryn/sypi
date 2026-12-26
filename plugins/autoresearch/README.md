@@ -11,14 +11,15 @@ changes, the benchmark scores them, and only improvements are kept.
 
 Set the benchmark, metric and caps in the package settings:
 
-| Setting           | Meaning                                                                                                                                                | Default |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| Benchmark command | Run without a shell in the worktree; must exit 0                                                                                                       | none    |
-| Metric            | `regex:<pattern>` (first group, else whole match; last match counts) or `json:<path>` such as `json:stats.p95` (whole stdout or its last line is JSON) | none    |
-| Better is         | `min` or `max`                                                                                                                                         | `min`   |
-| Most iterations   | agent steps per experiment                                                                                                                             | 10      |
-| Most minutes      | wall time per experiment                                                                                                                               | 30      |
-| Benchmark timeout | seconds per benchmark run                                                                                                                              | 300     |
+| Setting                 | Meaning                                                                                                                                                | Default |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| Benchmark command       | Run without a shell in the worktree; must exit 0                                                                                                       | none    |
+| Metric                  | `regex:<pattern>` (first group, else whole match; last match counts) or `json:<path>` such as `json:stats.p95` (whole stdout or its last line is JSON) | none    |
+| Better is               | `min` or `max`                                                                                                                                         | `min`   |
+| Most iterations         | agent steps per experiment                                                                                                                             | 10      |
+| Most minutes            | wall time per experiment                                                                                                                               | 30      |
+| Benchmark timeout       | seconds per benchmark run                                                                                                                              | 300     |
+| Use the command sandbox | apply your command rules and command sandbox to the benchmark; turn off when it needs the network or a GPU                                             | on      |
 
 ## Install
 
@@ -36,6 +37,8 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
   or commits first checks that its directory is a linked worktree on an `autoresearch/*` branch and refuses
   otherwise, so your checkout, index and branch are never reset, cleaned, stashed or checked out.
 - You approve the benchmark command before every experiment (a confirm dialog).
+- The benchmark follows your command rules and, when it is on, your command sandbox: it can write only to
+  its worktree. The rules are applied once per experiment, which can ask a second question.
 - The benchmark gets a minimal environment (`PATH`, `HOME`) and is killed at the per-run timeout.
 - Model replies can only write inside the worktree (never `.git`, never outside it).
 - Nothing is merged. When the experiment ends, the branch and best commit are reported:

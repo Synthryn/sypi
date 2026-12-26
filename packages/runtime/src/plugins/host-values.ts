@@ -38,8 +38,11 @@ function packageSettings({ stateDirectory, packageId, workspaceId, notify }: Hos
   return { SYPI_PLUGIN_SETTINGS: JSON.stringify({ ...settings, workspace: workspaceId }) };
 }
 
+export const pluginDataFolder = (stateDirectory: string, packageId: string): string =>
+  join(stateDirectory, "data", packageId);
+
 function dataDirectory({ stateDirectory, packageId }: HostValueContext) {
-  const directory = join(stateDirectory, "data", packageId);
+  const directory = pluginDataFolder(stateDirectory, packageId);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   return { SYPI_PLUGIN_DATA_DIR: directory };
 }

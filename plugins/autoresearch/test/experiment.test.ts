@@ -16,7 +16,11 @@ import {
 import { createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
+import type {
+  PluginHostEffectSpec,
+  PluginHostInstance,
+  PluginHostScope,
+} from "@synthryn/sypi/sdk/host";
 import { afterEach, expect, it, vi } from "vitest";
 import { applyReply } from "../src/agent.ts";
 import { runBench, type Bench } from "../src/bench.ts";
@@ -287,8 +291,10 @@ it("leaves the user's checkout HEAD, index and files byte-identical after a run"
 
 it("asks before running, and a refusal creates nothing", async () => {
   const t = fixture();
-  const ask = (confirmed: boolean) => {
+  const ask = (confirmed: boolean, rule?: string, sandbox = true) => {
     const asked: string[] = [];
+    const prepared: string[][] = [];
+    let kind = "";
     const request = (async (method: string, params: Record<string, unknown>) => {
       if (method === "host.configuration.read")
         return {
@@ -296,12 +302,20 @@ it("asks before running, and a refusal creates nothing", async () => {
             benchmark: "node bench.mjs",
             metric: "regex:METRIC (\\S+)",
             maxIterations: 1,
+            sandbox,
           },
         };
       if (method === "host.effect.admit") {
-        asked.push((params["effect"] as { message?: string }).message ?? "");
+        const effect = params["effect"] as PluginHostEffectSpec;
+        kind = effect.kind;
+        if (effect.kind === "command.prepare") prepared.push([...effect.argv, effect.cwd]);
+        else asked.push((effect as { message?: string }).message ?? "");
         return { actionId: "a", actionRevision: "r", remainingMs: 1000 };
       }
+      if (kind === "command.prepare")
+        return rule === undefined
+          ? { status: "completed", value: { executable: "node", argv: ["bench.mjs"] } }
+          : { status: "failed", reason: rule };
       return {
         status: "completed",
         value: { outcome: "answered", selected: [], text: null, confirmed },
@@ -314,7 +328,7 @@ it("asks before running, and a refusal creates nothing", async () => {
     const app = new Autoresearch(host, t.store, runBench, t.repo, undefined, () => scripted([5]));
     const call = (text: string) =>
       app.invoke("o", {} as PluginHostScope, text, new AbortController().signal);
-    return { call, asked };
+    return { call, asked, prepared };
   };
   const no = ask(false);
   expect(await no.call("start a speed up")).toMatch(/Not approved/);
@@ -324,7 +338,16 @@ it("asks before running, and a refusal creates nothing", async () => {
   expect(await yes.call("start a speed up")).toMatch(
     /ended: reached the limit of 1 iterations.*best 5/s,
   );
-  expect(await yes.call("status")).toMatch(/Branch autoresearch\/a/);
+  // The host prepares the command once, for the worktree, however many runs follow.
+  expect(yes.prepared).toEqual([["node", "bench.mjs", t.store.path("a", "worktree")]]);
+  const ruled = ask(true, "Your rules deny this command.");
+  expect(await ruled.call("start b speed up")).toMatch(
+    /may not run: Your rules deny.*no baseline/s,
+  );
+  const outside = ask(true, "never asked", false);
+  expect(await outside.call("start c speed up")).toMatch(/best 5/);
+  expect(outside.prepared).toEqual([]);
+  expect(await yes.call("status")).toMatch(/Branch autoresearch\//);
   expect(await yes.call("start")).toMatch(/Use \/autoresearch/);
 });
 

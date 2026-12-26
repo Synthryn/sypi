@@ -52,6 +52,20 @@ export class Host {
     }
   }
 
+  /** What to start instead of `argv`: the person's command rules applied, their sandbox round it. */
+  async command(
+    occurrenceId: string,
+    argv: readonly string[],
+    cwd: string,
+    signal: AbortSignal,
+  ): Promise<readonly string[]> {
+    const effect = { kind: "command.prepare", argv, cwd } as const;
+    const result = await this.effect(occurrenceId, effect, 120_000, signal);
+    if (result.status !== "completed") throw new Error(result.reason ?? result.status);
+    const value = result.value as { executable: string; argv: string[] };
+    return [value.executable, ...value.argv];
+  }
+
   async configuration(occurrenceId: string): Promise<unknown> {
     const read = await this.request("host.configuration.read", {
       instanceId: this.instance.instanceId,

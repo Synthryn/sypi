@@ -37,6 +37,7 @@ import type { PluginChildBackend } from "./child-service.ts";
 import type { PluginGenerationRegistry } from "./generations.ts";
 import { createDesktopBackend } from "./backends/desktop.ts";
 import { createCommandBackend } from "./backends/command.ts";
+import { pluginDataFolder } from "./host-values.ts";
 import { commandSafety } from "../sessions/command-policy.ts";
 import { PUBLIC_WEB_DESTINATION, publicWebUrl } from "./backends/public-web.ts";
 import { createOpenBackend, createWriteBackend } from "./backends/workspace-files.ts";
@@ -336,7 +337,9 @@ export async function createPluginEffectLedger(input: {
       "desktop.submit": scrubbed(createDesktopBackend()),
       "workspace.open": perFolder((root) => createOpenBackend(root, input.host?.services ?? {})),
       "url.open": createUrlOpenBackend(input.host?.services ?? {}),
-      "command.prepare": perFolder(createCommandBackend),
+      "command.prepare": perFolder((root) =>
+        createCommandBackend(root, (id) => pluginDataFolder(input.stateDirectory, id)),
+      ),
       "session.handoff": createSessionHandoffBackend(input.host?.services ?? {}),
       "dialog.ask": createDialogBackend(input.host?.services ?? {}),
       "workspace.write": perFolder(createWriteBackend),
