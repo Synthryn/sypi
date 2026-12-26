@@ -118,3 +118,11 @@ export function resolveFallbacks(value: unknown): HostChildWork["fallbacks"] {
   }
   return Object.freeze(chains);
 }
+
+/** Requests one run may have in flight: no saved profile or user setting ever lowers another's share. */
+export const providerSlots = (
+  hostChildWork: unknown,
+  capacity: number,
+  childParallel: number | undefined,
+): number =>
+  Math.max(resolveChildWork(hostChildWork).limits.providerRequests, capacity, childParallel ?? 0);

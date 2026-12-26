@@ -26,7 +26,7 @@ import {
   setOriginalRetentionSettings,
 } from "../../../../packages/runtime/src/artifacts/retention.ts";
 
-it("expires only original bytes at seven days, retaining durable pins, queued roots and receipts", async () => {
+it("expires only original bytes at seven days, retaining durable pins, running turns and receipts", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-retention-"));
   const directory = join(root, "originals");
   const database = join(root, "journal.sqlite");
@@ -44,7 +44,7 @@ it("expires only original bytes at seven days, retaining durable pins, queued ro
     protectedNow: (scope) => active && scope.submissionId === "active",
   });
   try {
-    for (const submissionId of ["ordinary", "pinned", "active", "queued"]) {
+    for (const submissionId of ["ordinary", "pinned", "active", "running"]) {
       const scope = {
         identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
         clientId: "user",
@@ -54,7 +54,7 @@ it("expires only original bytes at seven days, retaining durable pins, queued ro
       await journal.admit({
         scope,
         payload: { text: submissionId },
-        ...(submissionId === "queued"
+        ...(submissionId === "running"
           ? {
               enqueue: {
                 profileId: "profile",
@@ -65,7 +65,7 @@ it("expires only original bytes at seven days, retaining durable pins, queued ro
             }
           : {}),
       });
-      if (submissionId === "queued") {
+      if (submissionId === "running") {
         const receipt = await journal.readQueue(scope);
         if (!receipt) throw new Error("missing queue receipt");
         await journal.transitionQueue({
@@ -92,17 +92,17 @@ it("expires only original bytes at seven days, retaining durable pins, queued ro
     expect(readdirSync(directory).filter((name) => name.endsWith(".json"))).toHaveLength(4);
     now = 7 * ORIGINAL_DAY_MS;
     expect(await collector.collect()).toBe(1);
-    const [scope, pinnedScope, activeScope, queuedScope] = scopes;
-    const [effect, pinnedEffect, activeEffect, queuedEffect] = effects;
+    const [scope, pinnedScope, activeScope, runningScope] = scopes;
+    const [effect, pinnedEffect, activeEffect, runningEffect] = effects;
     if (
       !scope ||
       !pinnedScope ||
       !activeScope ||
-      !queuedScope ||
+      !runningScope ||
       !effect ||
       !pinnedEffect ||
       !activeEffect ||
-      !queuedEffect
+      !runningEffect
     )
       throw new Error("missing fixtures");
     expect(await createOriginalStore({ directory, scope, journal }).read(effect)).toEqual({
@@ -114,6 +114,9 @@ it("expires only original bytes at seven days, retaining durable pins, queued ro
     ).toHaveProperty("result.text", "original bytes");
     expect(
       await createOriginalStore({ directory, scope: activeScope, journal }).read(activeEffect),
+    ).toHaveProperty("result.text", "original bytes");
+    expect(
+      await createOriginalStore({ directory, scope: runningScope, journal }).read(runningEffect),
     ).toHaveProperty("result.text", "original bytes");
     expect(await journal.readSubmission(scope)).toMatchObject({
       effects: [{ outcome: "completed", resultSequence: effect.resultSequence }],
@@ -135,10 +138,11 @@ it("expires only original bytes at seven days, retaining durable pins, queued ro
     expect(
       await createOriginalStore({ directory, scope: pinnedScope, journal }).lifetime(pinnedEffect),
     ).toMatchObject({ pinned: true, expired: false });
-    expect(await collector.collect()).toBe(0);
+    // Reopening ends the turn a dead process left running, so its original expires like any other.
+    expect(await collector.collect()).toBe(1);
     expect(
-      await createOriginalStore({ directory, scope: queuedScope, journal }).read(queuedEffect),
-    ).toHaveProperty("result.text", "original bytes");
+      await createOriginalStore({ directory, scope: runningScope, journal }).read(runningEffect),
+    ).toHaveProperty("result.status", "expired");
     expect(originalRetentionSettings(settings)).toEqual({ revision: 0, retentionDays: 7 });
     expect(setOriginalRetentionSettings(settings, 0, 14)).toMatchObject({
       status: "updated",
@@ -178,13 +182,10 @@ it("expires only original bytes at seven days, retaining durable pins, queued ro
     expect(await collector.collect()).toBe(0);
     now = 14 * ORIGINAL_DAY_MS;
     expect(await collector.collect()).toBe(2);
-    expect(
-      await createOriginalStore({ directory, scope: queuedScope, journal }).read(queuedEffect),
-    ).toHaveProperty("result.text", "original bytes");
     expect(await createOriginalStore({ directory, scope, journal }).pin(effect, true)).toBe(
       "expired",
     );
-    expect(readdirSync(directory).filter((name) => name.endsWith(".json"))).toHaveLength(1);
+    expect(readdirSync(directory).filter((name) => name.endsWith(".json"))).toHaveLength(0);
   } finally {
     await collector.close();
     await journal.close();

@@ -41,6 +41,8 @@ const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
     "Could not connect to the provider (connection refused or network error). Nothing was sent. Check that the provider is running and its base URL, then retry.",
   "request-refused":
     "A plugin stopped this request, so nothing was sent. You can send the next message.",
+  "internal-error":
+    "SyPi hit an internal error, so this turn ended early. Nothing was replayed; check the workspace, then send the message again to retry.",
 };
 
 /** What a run that did not complete says for itself, in place of its raw status name. */

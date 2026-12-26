@@ -2,6 +2,7 @@ import {
   decodeAssistantText,
   decodeToolCard,
   conversationSegmentLimit,
+  CREDENTIAL_ECHO_EFFECT,
   IMPORTED_BINDING,
   type ConversationSegment,
   type ConversationScope,
@@ -221,7 +222,12 @@ function sameConversationWrite(row: RawConversationRecord, write: ConversationWr
   );
 }
 
-function isNoEffectPermissionRefusal(contentJson: string): boolean {
+/**
+ * A result that may be stored without a journal receipt: a refusal made before any effect was
+ * journaled. Every tool journals its intent before it acts, and such a call has a row that needs
+ * its own result, so `rejected` and `stale` here never stand for work that happened.
+ */
+export function isNoEffectRefusal(contentJson: string): boolean {
   let content: unknown;
   try {
     content = JSON.parse(contentJson) as unknown;
@@ -230,6 +236,17 @@ function isNoEffectPermissionRefusal(contentJson: string): boolean {
   }
   if (content === null || typeof content !== "object" || Array.isArray(content)) return false;
   const result = content as Record<string, unknown>;
+  if (result["status"] === "rejected") {
+    return Object.keys(result).length === 2 && typeof result["reason"] === "string";
+  }
+  if (result["status"] === "stale") {
+    const revision = result["revision"];
+    return (
+      Object.keys(result).length === 2 &&
+      typeof revision === "string" &&
+      /^sha256:[0-9a-f]{64}$/u.test(revision)
+    );
+  }
   const detail = result["detail"];
   // A policy refusal may say why (a deny pattern, a bad working directory) so the model can correct it.
   const explained =
@@ -295,8 +312,8 @@ export function appendConversationRecord(
         if (result.result_sequence === null || result.outcome === null) {
           conflict("tool result cannot be stored before its journaled effect has a known result");
         }
-      } else if (!isNoEffectPermissionRefusal(write.contentJson)) {
-        conflict("tool result without a journal receipt must be a no-effect permission refusal");
+      } else if (!isNoEffectRefusal(write.contentJson)) {
+        conflict("tool result without a journal receipt must be a no-effect refusal");
       }
     }
 
@@ -359,14 +376,17 @@ export function appendConversationRecord(
 }
 
 // A user-stopped turn may close while its interrupted model request stays outcome-unknown; any
-// other unresolved effect still blocks completion.
+// other unresolved effect still blocks completion, unless the caller accepts unknown outcomes: the turn is
+// over, and each call without a result is told to the model as "outcome unknown".
 export function completeConversationSubmission(
   database: Database,
   scope: ConversationScope,
   interruptedEffectId?: string,
+  acceptUnknown = false,
 ): ConversationCompletion {
   return transaction(database, () => {
     const submission = conversationSubmission(database, scope);
+    if (!submission && acceptUnknown) return { completed: false };
     if (!submission) throw new Error("conversation submission has no stored user message");
     const journalSubmission = findSubmission(database, scope);
     if (
@@ -391,7 +411,16 @@ export function completeConversationSubmission(
            AND submission_id = ? AND outcome IS NULL AND effect_id IS NOT ? LIMIT 1`,
       )
       .get(...identityValues(scope), interruptedEffectId ?? null);
-    if (unresolvedEffect) conflict("conversation submission has an effect with unknown outcome");
+    const echoed = database
+      .prepare(
+        `SELECT 1 AS present FROM journal_effects
+         WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+           AND submission_id = ? AND effect_id = ?`,
+      )
+      .get(...identityValues(scope), CREDENTIAL_ECHO_EFFECT);
+    if (echoed) conflict("conversation submission is fenced for an echoed credential");
+    if (unresolvedEffect && !acceptUnknown)
+      conflict("conversation submission has an effect with unknown outcome");
     const updated = database
       .prepare(
         `UPDATE conversation_submissions_v1 SET completed = 1

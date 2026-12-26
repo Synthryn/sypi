@@ -788,9 +788,10 @@ it("admitted Messages loops preserve native tool pairs", async () => {
           toolUse("call-unsupported", "read_file", { path: "allowed/notes.txt" }),
         ]),
     });
+    // Both calls were answered as not run; the provider repeating them ends the turn.
     expect(invalidResult).toMatchObject({
       status: "invalid-tool-batch",
-      reason: "unsupported-tool",
+      reason: "duplicate-call",
     });
     expect(approvals).toHaveLength(approvalsBeforeInvalid);
     expect(readFileSync(file).equals(fileBeforeInvalid)).toBe(true);
@@ -798,7 +799,7 @@ it("admitted Messages loops preserve native tool pairs", async () => {
       (await openedJournal.readSubmission(invalidAdmission.admission.scope))?.effects.map(
         (effect) => effect.effectId,
       ),
-    ).toEqual(["__sypi_messages_file_loop_round_1__"]);
+    ).not.toContain("call-invalid-edit");
 
     const unknownAdmission = await admit(
       "messages-unknown-outcome",
@@ -1162,7 +1163,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
       expect(
         (bodies[0]?.["tools"] as readonly ControlObject[] | undefined)?.map((tool) => tool["name"]),
       ).toEqual(["read", "edit", "workspace_search", "glob", "todo", "har"]);
-      expect(outcome).toMatchObject({ status: "invalid-tool-batch", reason: "unsupported-tool" });
+      expect(outcome).toMatchObject({ status: "invalid-tool-batch", reason: "duplicate-call" });
       expect(calls).toHaveLength(callsBefore);
     }
     const unknownAdmission = await createClientSubmitHandler({

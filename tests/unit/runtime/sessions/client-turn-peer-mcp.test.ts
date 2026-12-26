@@ -172,7 +172,8 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
         requests: 1,
         calls: 1,
         outcome: null,
-        status: "reconciliation-required",
+        // The turn is closed with the call's outcome unknown, so the session stays usable.
+        status: "provider-failed",
         advertised: true,
       },
       {
@@ -181,6 +182,7 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
         requests: 1,
         calls: 1,
         outcome: "completed",
+        // A turn whose result echoed the credential stays closed to everything after it.
         status: "reconciliation-required",
         advertised: true,
       },
@@ -226,7 +228,7 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
         requests: 1,
         calls: 1,
         outcome: "completed",
-        status: "reconciliation-required",
+        status: "provider-failed",
         advertised: true,
       },
       {
@@ -236,7 +238,7 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
         calls: 1,
         outcome: "completed",
         // Revocation prevents projection even when cancellation follows a known completion.
-        status: "reconciliation-required",
+        status: "stopped",
         advertised: true,
       },
       {
@@ -523,9 +525,10 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
         expect(value.execution).toEqual(selectedContext?.execution);
         expect(value.scope).toEqual(scope);
       }
-      if (mode === "unknown") {
+      if (mode === "unknown" || mode === "reflection") {
         await peer.sendFrame(frame("after-unknown", execution, scenarioIdentity));
         unknownFollowups.push({
+          leaked: requests.some((body) => body.includes(selection.apiKey)),
           status: results.at(-1)?.status,
           providerCalls,
           invocations,
@@ -558,7 +561,14 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
       }),
     ]);
     expect(unknownFollowups).toEqual([
-      { status: "reconciliation-required", providerCalls: 1, invocations: 1, selectorCalls: 2 },
+      { status: "completed", providerCalls: 2, invocations: 1, selectorCalls: 2, leaked: false },
+      {
+        status: "reconciliation-required",
+        providerCalls: 1,
+        invocations: 1,
+        selectorCalls: 2,
+        leaked: false,
+      },
     ]);
 
     const { promise: entered, resolve: providerEntered } = deferred<void>();

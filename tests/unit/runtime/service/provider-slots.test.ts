@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { providerSlots } from "../../../../packages/runtime/src/service/application/queued-execution.ts";
+import { providerSlots } from "../../../../packages/runtime/src/profiles/child-work.ts";
 
 const profile = (providerRequests: number) => ({
   roles: [],

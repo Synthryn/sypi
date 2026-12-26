@@ -250,6 +250,13 @@ function gitAccess(root: string, on: SandboxHost = host): GitAccess {
               readOnly.push(
                 ...["commondir", "gitdir", WORKTREE_CONFIG].map((n) => join(folder, n)),
               );
+              // Beside a SyPi child's worktree: names the checkout its changes are applied to.
+              try {
+                const pointer = readFileSync(join(folder, "gitdir"), "utf8").trim();
+                readOnly.push(`${dirname(pointer)}.checkout`);
+              } catch {
+                // A worktree without a pointer has no folder to name.
+              }
             }
           }
         }

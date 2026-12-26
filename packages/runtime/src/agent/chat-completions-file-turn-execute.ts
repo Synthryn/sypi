@@ -35,6 +35,7 @@ import {
   hasCurrentSkillAuthority,
   validateProviderRequestCapacity,
 } from "../context/request-context.ts";
+import { refuseBatch } from "./refused-batch.ts";
 import { continueBeforeSettle } from "./settle.ts";
 import { absorbLoopedStream, guardRound, noteAfterTools } from "./loop-guard.ts";
 import { nudgeCutStream, nudgeStoppedTurn, STOPPED_ASK } from "./recover.ts";
@@ -403,6 +404,26 @@ export async function executeTurn(
       advertisedMcpTools,
     );
     if (batch.status !== "valid") {
+      const callIds = response.toolCalls.map(({ callId }) => callId);
+      const answers =
+        roundNumber < input.maxModelRequests
+          ? refuseBatch(admitted, callIds, completedCallIds, batch.reason)
+          : undefined;
+      if (answers) {
+        toolResults.push(...answers);
+        await appendToolResults({
+          journal,
+          admitted,
+          results: answers,
+          provider: "chat-completions",
+          service: options.service,
+          model: selection.model,
+          chatCompletionsOptions: options,
+          accountBindingId: selection.accountId,
+        });
+        for (const callId of callIds) completedCallIds.add(callId);
+        continue;
+      }
       await completeConversationSubmission(journal, admitted);
       return result("invalid-tool-batch", {
         reason: batch.reason,

@@ -43,7 +43,8 @@ sypi --print --allow command --json run the tests
 
 Assistant text goes to stdout as it streams; text before and after a tool call is separated by a
 newline. Exit status: `0` the run completed, `1` the run or the setup failed (one line
-`sypi: <reason>` on stderr), `2` bad command line.
+`sypi: <reason>` on stderr), `2` bad command line. If the continued session's queue is paused, the
+message is withdrawn and the run exits with `1`; continue the queue with `/continue-queue` first.
 
 `--json` prints one object (and, on failure, still prints it, with `ok: false`):
 

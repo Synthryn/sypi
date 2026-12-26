@@ -104,6 +104,8 @@ export interface ChatCompletionsToolCall {
   readonly callId: string;
   readonly name: string;
   readonly arguments: string;
+  /** The arguments were not a JSON object: the text was dropped and the call must never run. */
+  readonly unreadable?: true;
 }
 
 export type ChatCompletionsError =

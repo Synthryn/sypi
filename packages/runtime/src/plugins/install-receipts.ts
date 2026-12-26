@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import {
   openPrivateSubdirectory,
@@ -144,6 +144,7 @@ export class InstallReceiptStore {
   }
   private parse(text: string): State {
     const state: unknown = JSON.parse(text);
+    rebase(state, this.stagingDirectory);
     if (!isState(state, this.stagingDirectory)) throw new Error("invalid installation receipts");
     return state;
   }
@@ -439,6 +440,30 @@ export function stagedPackageKey(review: ReviewedArtifact): string {
     .digest("hex");
 }
 
+/**
+ * A copied, moved or restored home still names its old path. A package keeps its place under
+ * `plugin-packages`, so point it at this home's copy; `isState` then checks everything as before.
+ */
+function rebase(state: unknown, stagingDirectory: string): void {
+  if (!isRecord(state)) return;
+  const transactions: unknown = state["transactions"];
+  const graphs = [
+    state["active"],
+    ...(Array.isArray(transactions) ? transactions : []).map((item: unknown) =>
+      isRecord(item) ? item["graph"] : undefined,
+    ),
+  ];
+  for (const graph of graphs) {
+    if (!isRecord(graph) || !Array.isArray(graph["packages"])) continue;
+    for (const item of graph["packages"] as unknown[]) {
+      if (!isRecord(item) || !isReview(item["review"])) continue;
+      const tail = join("plugin-packages", stagedPackageKey(item["review"]), "package");
+      const recorded = item["directory"];
+      if (typeof recorded === "string" && recorded.endsWith(sep + tail))
+        item["directory"] = join(stagingDirectory, stagedPackageKey(item["review"]), "package");
+    }
+  }
+}
 function isReview(value: unknown): value is ReviewedArtifact {
   return (
     isRecord(value) &&

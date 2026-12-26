@@ -88,7 +88,7 @@ interface RefusedCall {
   /** The tool the model called, so the card and headless output name what was refused. */
   readonly tool: string;
   /** What the card is headed with when no package refused it. */
-  readonly headline?: "Denied" | "Stopped";
+  readonly headline?: "Denied" | "Stopped" | "Refused";
   /** What the call was, in words ("Edit README.md"). */
   readonly what: string;
   readonly message: string;
@@ -304,8 +304,19 @@ export function derivedIntent(call: IntentSubject): string {
 
 type ToolResultLike = { readonly status: string; readonly reason?: string };
 
+const MISFITS: Readonly<Record<string, string>> = {
+  exists: "A file is already there, so nothing was written.",
+  missing: "The file or its folder does not exist, so nothing was written.",
+};
+
+/** Why a file call did not fit what is on disk. It comes back as denied, yet nobody refused it. */
+export function fileMisfit(result: ToolResultLike): string | undefined {
+  return result.status === "denied" ? MISFITS[result.reason ?? ""] : undefined;
+}
+
 function outcomeOf(result: ToolResultLike): ToolOutcome {
   if (result.status === "completed" || result.status === "started") return "completed";
+  if (fileMisfit(result) !== undefined) return "failed";
   if (result.status === "denied") return result.reason === "stopped" ? "stopped" : "denied";
   return "failed";
 }
@@ -394,7 +405,7 @@ export class BatchActivity {
     callId: string,
     packageId: string | undefined,
     message: string,
-    headline?: "Denied" | "Stopped",
+    headline?: "Denied" | "Stopped" | "Refused",
   ): void {
     const call = this.#inFlight.get(inFlightKey(this.#scope.submissionId, callId));
     const mask = (value: string) => this.#redactor.text("transcript", value);
@@ -457,11 +468,22 @@ export class BatchActivity {
     const named = this.#runTools
       .refusedCalls(this.#scope.submissionId)
       .some((refused) => refused.callId === callId);
+    const misfit = fileMisfit(result);
     if (!named) {
-      if (outcome === "denied")
+      if (misfit !== undefined) this.refuse(callId, undefined, misfit, "Refused");
+      else if (outcome === "denied")
         this.refuse(callId, undefined, deniedMessage(result.reason), "Denied");
       else if (outcome === "stopped")
         this.refuse(callId, undefined, "You stopped the turn before this ran.", "Stopped");
+      else if (!UNJOURNALED_KINDS.has(kind) && result.status === "stale")
+        this.refuse(
+          callId,
+          undefined,
+          "The file changed since it was read, so this was not done.",
+          "Refused",
+        );
+      else if (!UNJOURNALED_KINDS.has(kind) && result.status === "rejected")
+        this.refuse(callId, undefined, result.reason ?? "It could not be applied.", "Refused");
     }
     // A refused or stopped call touched nothing.
     const shape = outcome === "completed" ? this.#shapes.get(callId) : undefined;

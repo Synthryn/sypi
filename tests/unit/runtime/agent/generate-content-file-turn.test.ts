@@ -632,16 +632,20 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
     });
     expect(invalidResult).toMatchObject({
       status: "invalid-tool-batch",
-      reason: "unsupported-tool",
+      reason: "duplicate-call",
     });
-    expect(invalidResult.toolResults).toEqual([]);
+    // Both calls were answered as not run; the provider repeating them ends the turn.
+    expect(invalidResult.toolResults.map((entry) => entry.result.status)).toEqual([
+      "denied",
+      "denied",
+    ]);
     expect(approvals).toHaveLength(approvalsBeforeInvalidBatch);
     expect(readFileSync(file, "utf8")).toBe("after\n");
     expect(
       (await journal.readSubmission(invalidAdmission.admission.scope))?.effects.map(
         ({ effectId }) => effectId,
       ),
-    ).toEqual(["__sypi_generate_content_file_loop_round_1__"]);
+    ).not.toContain("invalid-edit-id");
 
     const unknownAdmission = await admit(
       "generate-content-unknown",
@@ -1356,9 +1360,9 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
         },
         unselected: {
           error: undefined,
-          status: "invalid-tool-batch",
-          toolStatus: undefined,
-          requests: 1,
+          status: "completed",
+          toolStatus: "denied",
+          requests: 2,
           authorizations: 0,
           effects: 0,
           outcome: undefined,
@@ -1532,14 +1536,17 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
       expect(modelParts?.[0]?.["thoughtSignature"]).toBe(
         expected.requests === 2 ? "retained-signature" : undefined,
       );
+      const unselectedResult: unknown = expect.objectContaining({ id: "native-mcp-call" });
       expect(resultParts?.[0]?.["functionResponse"]).toEqual(
-        expected.requests === 2
-          ? {
-              id: "native-mcp-call",
-              name: "selected_echo",
-              response: nativeResult,
-            }
-          : undefined,
+        mode === "unselected"
+          ? unselectedResult
+          : expected.requests === 2
+            ? {
+                id: "native-mcp-call",
+                name: "selected_echo",
+                response: nativeResult,
+              }
+            : undefined,
       );
       expect(receipt?.outcome).toBe(expected.outcome);
       expect(receipt?.recovery).toBe(expected.recovery);

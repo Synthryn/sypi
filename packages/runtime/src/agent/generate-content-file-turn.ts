@@ -41,6 +41,7 @@ import {
   hasCurrentSkillAuthority,
   validateProviderRequestCapacity,
 } from "../context/request-context.ts";
+import { refuseBatch } from "./refused-batch.ts";
 import { continueBeforeSettle } from "./settle.ts";
 import { absorbLoopedStream, guardRound, noteAfterTools } from "./loop-guard.ts";
 import { nudgeCutStream, nudgeStoppedTurn, STOPPED_ASK } from "./recover.ts";
@@ -667,6 +668,26 @@ async function executeGenerateContentFileLoop(
       advertisedMcpTools,
     );
     if (batch.status !== "valid") {
+      const callIds = providerCalls.map(({ callId }) => callId);
+      const answers =
+        roundNumber < maxModelRequests
+          ? refuseBatch(admitted, callIds, completedCallIds, batch.reason)
+          : undefined;
+      if (answers) {
+        toolResults.push(...answers);
+        await appendToolResults({
+          journal,
+          admitted,
+          results: answers,
+          provider: "generate-content",
+          accountBindingId: selection.accountId,
+          callOpaque: new Map(
+            [...nativeCallsById].map(([callId, call]) => [callId, call.part] as const),
+          ),
+        });
+        for (const callId of callIds) completedCallIds.add(callId);
+        continue;
+      }
       await completeConversationSubmission(journal, admitted);
       return result("invalid-tool-batch", {
         reason: batch.reason,

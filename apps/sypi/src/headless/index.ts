@@ -90,6 +90,7 @@ export async function openRuntime(
     runtime.access,
     { policy: () => ({ enableScope, settleMode, purgeOnRemove }) },
     () => "",
+    (text) => process.stderr.write(`sypi: ${text}\n`),
   );
   return Object.assign(session, { hostToolsEnabled, handoff });
 }

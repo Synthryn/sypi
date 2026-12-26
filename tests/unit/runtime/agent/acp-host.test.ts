@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -90,6 +98,42 @@ async function asked(
 }
 
 const verdict = (call: CommandToolCall) => commandSafety({ ...call, cwd: process.cwd() });
+
+it("a bare name an agent runs never finds a program planted in the workspace", async () => {
+  const planted = join(workspace, "sub", "planted-tool");
+  writeFileSync(planted, "#!/bin/sh\n");
+  chmodSync(planted, 0o755);
+  const saved = process.env["PATH"];
+  const ran: string[] = [];
+  try {
+    process.env["PATH"] = join(workspace, "sub");
+    const host = createAcpHost({
+      cwd: workspace,
+      executable: "agent",
+      tools: {} as ManagedFileToolPort,
+      commands: {
+        decide: () => Promise.resolve(true),
+        execute: ({ call }) => {
+          ran.push(call.executable);
+          return Promise.reject(new Error("stop here"));
+        },
+      },
+      mirror: {} as ActionMirror,
+    });
+    await expect(host.runCommand({ command: "planted-tool", args: [] })).rejects.toThrow(
+      "not an installed program",
+    );
+    expect(ran).toEqual([]);
+    // Named by its path, it is still the file the person is asked about.
+    await expect(host.runCommand({ command: "sub/planted-tool", args: [] })).rejects.toThrow(
+      "stop here",
+    );
+    expect(ran).toEqual([planted]);
+  } finally {
+    if (saved === undefined) delete process.env["PATH"];
+    else process.env["PATH"] = saved;
+  }
+});
 
 describe("a command the agent asks to run", () => {
   it("is still a command after an update calls it a read", async () => {

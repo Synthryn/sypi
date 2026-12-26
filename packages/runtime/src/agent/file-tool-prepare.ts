@@ -1,3 +1,4 @@
+import { CREDENTIAL_ECHO_EFFECT } from "../storage/conversation.ts";
 import type { SelectedModelTool } from "../plugins/tools.ts";
 import {
   parseControlFrame,
@@ -113,14 +114,9 @@ export type CommandToolResult =
       readonly stderrTransformed: boolean;
       readonly stdoutTruncated: boolean;
       readonly stderrTruncated: boolean;
-      readonly cleanup: {
-        readonly status: "complete";
-        readonly scope: "posix-process-group-only";
-        readonly groupEmpty: true;
-        readonly stdioClosed: true;
-        readonly detachedDescendants: "not_certified";
-        readonly signalSent: "SIGTERM" | "SIGKILL" | null;
-      };
+      /** Set when the command did not simply exit: how it ended. Its output is the output so far. */
+      readonly note?: string;
+      readonly cleanup: Exclude<OwnedCommandCleanup, { readonly status: "not_started" }>;
       readonly decision: {
         readonly mode: "always-ask" | "auto-approve" | "approve-all";
         readonly source: "mode" | "user" | "review";
@@ -368,6 +364,7 @@ interface ProviderFileToolCall {
   readonly itemId: string;
   readonly name: string;
   readonly arguments: string | ControlObject;
+  readonly unreadable?: true | undefined;
 }
 
 type FileToolBatch =
@@ -387,6 +384,7 @@ export type FileToolBatchExecution =
   | { readonly status: "reconcile"; readonly toolResults: readonly FileTurnToolResult[] };
 
 const RESERVED_CALL_IDS = new Set([
+  CREDENTIAL_ECHO_EFFECT,
   "__sypi_file_turn_provider_initial__",
   "__sypi_file_turn_provider_continuation__",
 ]);
@@ -455,7 +453,7 @@ export function prepareFileToolBatch(
     items.add(call.itemId);
 
     const argumentsValue = argumentsObject(call.arguments);
-    if (!argumentsValue) return { status: "invalid", reason: "malformed-call" };
+    if (!argumentsValue || call.unreadable) return { status: "invalid", reason: "malformed-call" };
     const selected = mcpTools.filter((tool) => tool.alias === call.name);
     if (selected.length > 1) return { status: "invalid", reason: "unsupported-tool" };
     if (selected[0]) {

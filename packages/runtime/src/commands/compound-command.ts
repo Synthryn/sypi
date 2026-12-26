@@ -1,5 +1,5 @@
-import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { basename, delimiter, isAbsolute, join } from "node:path";
+import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
+import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "mksh", "csh", "tcsh", "fish"]);
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/u;
@@ -720,10 +720,20 @@ function scriptsOf(
   return only(scripts);
 }
 
-/** The real path of `name` as a shell with `env`'s PATH would find it; undefined when it is not an executable file there. */
+function isWithin(root: string, path: string): boolean {
+  const inside = relative(root, path);
+  return !isAbsolute(inside) && inside !== ".." && !inside.startsWith(`..${sep}`);
+}
+
+/**
+ * The real path of `name` as a shell with `env`'s PATH would find it; undefined when it is not an
+ * executable file there. A link that leads from a PATH folder outside `workspaceRoot` to a file
+ * inside it is passed over: the agent can rewrite that file.
+ */
 export function resolveProgram(
   name: string,
   env: Readonly<Record<string, string | undefined>>,
+  workspaceRoot?: string,
 ): string | undefined {
   const candidates = isAbsolute(name)
     ? [name]
@@ -737,6 +747,13 @@ export function resolveProgram(
     try {
       const real = realpathSync(candidate);
       if (!statSync(real).isFile()) continue;
+      // A workspace folder that is gone holds no file a link could lead to.
+      if (workspaceRoot !== undefined && !isAbsolute(name) && existsSync(workspaceRoot)) {
+        // `native` gives the letter case on disk, so a path written in another case still compares.
+        const root = realpathSync.native(workspaceRoot);
+        const folder = realpathSync.native(dirname(candidate));
+        if (isWithin(root, realpathSync.native(candidate)) && !isWithin(root, folder)) continue;
+      }
       accessSync(real, constants.X_OK);
       return real;
     } catch {

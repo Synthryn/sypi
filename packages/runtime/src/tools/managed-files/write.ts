@@ -72,6 +72,8 @@ export function createWriteOperations(ctx: ManagedFileContext) {
       );
       created = true;
       try {
+        // The mode given to open went through the umask; the old file's is kept exactly.
+        await handle.chmod(snapshot.mode);
         if (!(await stillAllowed())) throw new RevokedManagedFileError();
         await handle.writeFile(bytes);
       } finally {

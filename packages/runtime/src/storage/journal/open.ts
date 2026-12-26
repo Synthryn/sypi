@@ -1,3 +1,4 @@
+import { basename, dirname } from "node:path";
 import { SESSION_HOME_SCHEMA_OBJECTS } from "../session-home.ts";
 import { SESSION_CATALOG_SCHEMA_OBJECTS, sessionCatalogRevision } from "../session-catalog.ts";
 import { recoverChildren, CHILD_SCHEMA_OBJECTS } from "../child-work.ts";
@@ -24,25 +25,47 @@ import {
 import { NEWEST_EVENT_SQL, PURGED_EVENTS_KEY } from "./purge-markers.ts";
 import { type Database, type JournalBuild } from "./types.ts";
 import { transaction } from "./events.ts";
-import { suspendQueuedAdmissions } from "./queue.ts";
+import { backUpBeforeRepair } from "./repair-backup.ts";
+import { closeInterruptedTurns, hasInterruptedTurns, suspendQueuedAdmissions } from "./queue.ts";
 import { validSequenceCut } from "./validators.ts";
+import { finishRecovery, recoverJournal } from "./recovery.ts";
+import { isDamaged } from "./salvage.ts";
+import { pinRuntimeId } from "../runtime-id.ts";
 
 /**
- * Two runtimes opening one fresh home both see an empty schema and race to create it; the loser fails
- * with "already exists" or a lock timeout. Reopening sees the winner's finished schema, so retry those.
+ * A runtime opens the journal only while it holds the state directory, so two runtimes never open one
+ * store. openJournal itself takes no lock: callers that race to create one file see "already exists"
+ * or a lock timeout, and reopening sees the winner's finished schema.
  */
 export async function openDatabase(
   databasePath: string,
 ): Promise<{ database: Database; build: JournalBuild }> {
+  finishRecovery(databasePath);
   for (let attempt = 1; ; attempt++) {
     try {
-      return await openDatabaseOnce(databasePath);
+      return await openPinned(databasePath);
     } catch (error) {
+      if (isDamaged(error)) {
+        await recoverJournal(databasePath, openDatabaseOnce);
+        return openPinned(databasePath);
+      }
       const raced = error instanceof Error && /already exists|locked|busy/iu.test(error.message);
       if (!raced || attempt >= 6) throw error;
       await new Promise((resolve) => setTimeout(resolve, 25 * attempt));
     }
   }
+}
+
+async function openPinned(databasePath: string): ReturnType<typeof openDatabaseOnce> {
+  const opened = await openDatabaseOnce(databasePath);
+  try {
+    if (basename(databasePath) === "journal.sqlite")
+      pinRuntimeId(opened.database, dirname(databasePath));
+  } catch (error) {
+    opened.database.close();
+    throw error;
+  }
+  return opened;
 }
 
 async function openDatabaseOnce(
@@ -242,7 +265,9 @@ async function openDatabaseOnce(
     }
     if (schemaVersion < JOURNAL_SCHEMA_VERSION) upgradeJournalSchema(database);
     sessionCatalogRevision(database);
+    const repair = hasInterruptedTurns(database) && backUpBeforeRepair(database, databasePath);
     suspendQueuedAdmissions(database);
+    if (repair) closeInterruptedTurns(database);
     transaction(database, () => recoverChildren(database));
 
     return {

@@ -1,9 +1,11 @@
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   existsSync,
   readFileSync,
   realpathSync,
+  statSync,
   symlinkSync,
   writeFileSync,
   rmSync,
@@ -64,4 +66,33 @@ it("undoing a write that made the file deletes it, and an edit that added all of
   writeFileSync(join(root, "kept.txt"), "hello\n");
   const edited = { before: "", after: "hello", created: false } as ReviewHunk;
   expect(planRevert(root, "kept.txt", edited).remove).toBe(false);
+});
+
+it("refuses a change whose saved text was masked and leaves the file untouched", () => {
+  const root = workspace();
+  const file = join(root, "real", "a.ts");
+  writeFileSync(file, "token=fresh\n");
+  const masked = { before: "token=[redacted]", after: "token=fresh" } as ReviewHunk;
+  expect(() => planRevert(root, "real/a.ts", masked)).toThrow('contains "[redacted]"');
+  expect(readFileSync(file, "utf8")).toBe("token=fresh\n");
+});
+
+it("refuses a file that is not UTF-8 instead of rewriting its bytes", () => {
+  const root = workspace();
+  const file = join(root, "real", "a.ts");
+  writeFileSync(file, Buffer.from("x \xe9\nnew\n", "latin1"));
+  expect(() => planRevert(root, "real/a.ts", hunk)).toThrow("not valid UTF-8");
+});
+
+it.skipIf(process.platform === "win32")("keeps the file's mode through a narrower umask", () => {
+  const root = workspace();
+  const file = join(root, "real", "a.ts");
+  chmodSync(file, 0o664);
+  const previous = process.umask(0o022);
+  try {
+    writeRevert(planRevert(root, "real/a.ts", hunk));
+  } finally {
+    process.umask(previous);
+  }
+  expect(statSync(file).mode & 0o777).toBe(0o664);
 });

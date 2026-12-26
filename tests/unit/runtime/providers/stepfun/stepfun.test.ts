@@ -99,7 +99,7 @@ it("StepFun fragmented SSE preserves general reasoning, tools and final cumulati
   });
   expect(sends).toBe(1);
 });
-it("StepFun fails closed on role, usage, alternate reasoning and malformed terminal fragments", async () => {
+it("StepFun fails closed on role, usage, alternate reasoning and a missing finish", async () => {
   const cases = [
     [chunk({ role: "user" }, "stop")],
     [chunk({ content: "A" }, "", 2), chunk({ content: "B" }, "stop", 1)],
@@ -111,16 +111,6 @@ it("StepFun fails closed on role, usage, alternate reasoning and malformed termi
     ],
     [chunk({ reasoning_content: "alternate" }, "stop")],
     [chunk({ reasoning: null }, "stop")],
-    [
-      chunk(
-        {
-          tool_calls: [
-            { index: 0, id: "bad", type: "function", function: { name: "read", arguments: "{" } },
-          ],
-        },
-        "tool_calls",
-      ),
-    ],
     [chunk({ content: "unfinished" })],
   ];
   for (const events of cases) {
@@ -394,7 +384,21 @@ it.each([
         total_tokens: 6,
       });
       expect(result.events).toEqual([]);
-      expect(result.toolCalls).toEqual([]);
+      const unreadable = !reflected && finish === "tool_calls";
+      expect(result.toolCalls).toEqual(
+        unreadable
+          ? [
+              {
+                itemId: "read-call",
+                callId: "read-call",
+                name: "read",
+                arguments: "{}",
+                unreadable: true,
+              },
+            ]
+          : [],
+      );
+      expect(JSON.stringify(result)).not.toContain("synthetic-");
       const expectedOutcome = reflected
         ? {
             status: "unknown",
@@ -408,10 +412,7 @@ it.each([
                 error: { kind: "provider", code: "context_length_exceeded", message: "Too long" },
               }
             : done
-              ? {
-                  status: "unknown",
-                  error: { kind: "protocol", reason: "malformed-tool-arguments" },
-                }
+              ? { status: "completed" }
               : { status: "unknown", error: { kind: "transport", phase: "stream" } };
       expect(result).toMatchObject(expectedOutcome);
       expect(JSON.stringify(result)).not.toContain(selection.apiKey);

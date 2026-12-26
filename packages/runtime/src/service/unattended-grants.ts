@@ -9,12 +9,7 @@ export function restrictGrants(base: GrantEnforcement, ids: ReadonlySet<string>)
   return {
     ...base,
     unattended: true,
-    match: (profileId, snapshot, operation) =>
-      base.match(
-        profileId,
-        { ...snapshot, grants: snapshot.grants.filter((grant) => ids.has(grant.id)) },
-        operation,
-      ),
+    match: (profileId, snapshot, operation) => base.match(profileId, snapshot, operation, ids),
     approved: () => Promise.resolve(undefined),
   };
 }

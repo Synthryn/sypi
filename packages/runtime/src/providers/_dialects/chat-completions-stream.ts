@@ -228,16 +228,26 @@ function finalizedCalls(state: StreamState): readonly ChatCompletionsToolCall[] 
         protocolError("incomplete-tool-call");
       }
       requiredText(name, "malformed-tool-name");
-      let parsed: ControlValue;
+      let parsed: ControlValue | undefined;
       try {
         parsed = parseControlFrame(new TextEncoder().encode(`${args}\n`)).value;
       } catch {
-        protocolError("malformed-tool-arguments");
+        // Answered below: the model gets the call back as not run.
       }
-      if (!isObject(parsed)) protocolError("tool-arguments-not-object");
-      if (reflectsCompletedCredential(parsed, state.selection.apiKey))
+      if (reflectsCompletedCredential(parsed ?? args, state.selection.apiKey))
         protocolError("credential-reflected-in-response");
       ids.add(callId);
+      if (!isObject(parsed)) {
+        // Broken text cannot be shown free of an encoded credential, so neither it nor its events are kept.
+        state.events.length = 0;
+        return Object.freeze({
+          itemId: callId,
+          callId,
+          name,
+          arguments: "{}",
+          unreadable: true as const,
+        });
+      }
       return Object.freeze({ itemId: callId, callId, name, arguments: args });
     }),
   );

@@ -419,7 +419,8 @@ it("a saved command tool call carries its arguments, exit code and readable outp
   const entry = done.transcript.find((item) => item.tool === "command");
   expect(entry).toMatchObject({ kind: "tool", exitCode: 0, content: "a\nb\n" });
   expect(JSON.parse(entry?.input ?? "{}")).toEqual({
-    executable: args.executable,
+    // PATH finds it, so it shows by its bare name; the approval card had the full path.
+    executable: "node",
     argv: args.argv,
     cwd: ".",
   });

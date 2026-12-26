@@ -7,10 +7,13 @@ import {
 import { applyChildStoreCommand } from "./child-work.ts";
 import { applyCompactionCommand } from "./compaction.ts";
 import { applyGrantCommand } from "../permissions/grants.ts";
+import { rmSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
 import { forkConversation, linkHandoff, readForkLinks } from "./conversation-fork.ts";
 import { dropContext, readContextBlocks, stampProviderRequest } from "./session-context.ts";
 import { purgeSession } from "./session-purge.ts";
+import { repairBackupPath } from "./journal/repair-backup.ts";
+import type { SessionDeleteResult } from "../../../protocol/src/session-catalog.ts";
 import { findExisting, importConversation, readPackSource } from "./session-pack.ts";
 import { sqliteSessionSource } from "./session-search.ts";
 import {
@@ -300,6 +303,7 @@ async function startWorker(databasePath: string): Promise<void> {
               database,
               message.scope,
               message.interruptedEffectId,
+              message.acceptUnknown === true,
             );
             break;
           case "conversation-capture-cut":
@@ -366,6 +370,9 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "session-delete":
             value = transaction(database, () => purgeSession(database, message.identity));
+            // The copy from before the first repair still holds the erased session.
+            if ((value as SessionDeleteResult).status === "deleted")
+              rmSync(repairBackupPath(databasePath), { force: true });
             break;
           case "context-blocks":
             value = readContextBlocks(database, message.identity);

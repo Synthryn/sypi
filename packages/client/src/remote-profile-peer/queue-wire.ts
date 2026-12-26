@@ -47,6 +47,7 @@ export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSn
         !text(row["profileId"]) ||
         typeof row["text"] !== "string" ||
         row["text"].length > 200 ||
+        (row["held"] !== undefined && row["held"] !== true) ||
         typeof row["admissionSequence"] !== "string" ||
         !/^[1-9]\d*$/u.test(row["admissionSequence"]) ||
         !["queued", "running", "suspended", "removed", "completed", "failed", "cancelled"].includes(

@@ -56,3 +56,14 @@ export function similarWindows(
   }
   return found;
 }
+
+const QUOTED = 60;
+
+/** A line for an error message, cut between words: half a secret would no longer be recognised and masked. */
+export function quoteLine(line: string): string {
+  if (line.length <= QUOTED) return line;
+  return `${line
+    .slice(0, QUOTED + 1)
+    .replace(/\S+$/u, "")
+    .trimEnd()}…`;
+}

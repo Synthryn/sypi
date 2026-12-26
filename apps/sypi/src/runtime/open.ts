@@ -5,6 +5,7 @@ import { sypiHome } from "../config/home.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { FixtureScriptName } from "../testing/fixture/index.ts";
 import type { SystemText } from "./adapter.ts";
+import { takeStartupNotices } from "../../../../packages/runtime/src/storage/startup-notices.ts";
 import { installNetworkProxy } from "../../../../packages/runtime/src/network-proxy.ts";
 import { networkStamp } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import {
@@ -40,6 +41,8 @@ export async function connectRuntimeFor(
   access: ToolAccess,
   extensions: Omit<ExtensionsOptions, "checkout">,
   systemText: SystemText,
+  // What the runtime repaired while starting; a caller without a transcript says it elsewhere.
+  notice: (text: string) => void = (text) => postNoticeWhenOpen(client, text),
 ): Promise<RuntimeSession> {
   const stateDirectory = stateDirectoryFor(args);
   const runtimeArgs = runtimeArguments(
@@ -81,6 +84,7 @@ export async function connectRuntimeFor(
   });
   if (stale !== undefined && staleness !== undefined)
     postNoticeWhenOpen(client, staleNotice(staleness, stale));
+  for (const text of takeStartupNotices(stateDirectory)) notice(`[SyPi warning] ${text}`);
   return session;
 }
 

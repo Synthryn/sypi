@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -10,7 +11,9 @@ it("an unopenable journal reports why, not only that it failed", async () => {
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory, { mode: 0o700 });
-  writeFileSync(join(stateDirectory, "journal.sqlite"), "not a database", { mode: 0o600 });
+  const foreign = new DatabaseSync(join(stateDirectory, "journal.sqlite"));
+  foreign.exec("CREATE TABLE someone_elses (value TEXT)");
+  foreign.close();
   try {
     await expect(
       startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory }),

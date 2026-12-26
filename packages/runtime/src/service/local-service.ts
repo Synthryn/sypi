@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { constants, lstatSync, unlinkSync } from "node:fs";
 import { chmod, lstat, open, readFile, realpath, unlink } from "node:fs/promises";
-import { createServer, type Server, type Socket } from "node:net";
+import { createServer, type Server, type Socket, createConnection } from "node:net";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
@@ -156,12 +156,23 @@ async function unlinkOwnedSocket(path: string, device: number, inode: number): P
   }
 }
 
+function listening(socketPath: string): Promise<boolean> {
+  return new Promise((accept) => {
+    const probe = createConnection(socketPath)
+      .once("connect", () => {
+        probe.destroy();
+        accept(true);
+      })
+      .once("error", () => accept(false));
+  });
+}
+
 function reclaimCrashedEndpoint(
   socketPath: string,
   credentialPaths: Readonly<Record<PrivateLocalPrincipal, string>>,
   uid: number,
 ): void {
-  // The lifetime lease has already proved the previous recorded PID is gone.
+  // Only the holder of the lifetime lease calls this, so no live runtime owns these files.
   const entries = [socketPath, ...Object.values(credentialPaths)].flatMap((path, index) => {
     try {
       const info = lstatSync(path);
@@ -372,6 +383,14 @@ export async function startPrivateLocalService(input: {
       );
     throw error;
   }
+  // With the lease held and nothing listening, leftover tokens are stale: a crash or a copied home.
+  try {
+    if (await listening(socketPath)) throw new Error(OWNER_CONFLICT);
+    reclaimCrashedEndpoint(socketPath, credentialPaths, uid);
+  } catch (error) {
+    lease.release();
+    throw error;
+  }
   const credentials: OwnedCredential[] = [];
   const activeDispatches = new Map<Promise<void>, string>();
   let server: Server | undefined;
@@ -400,10 +419,10 @@ export async function startPrivateLocalService(input: {
   };
 
   try {
+    await input.onOwnershipAcquired?.();
     for (const principal of ["user", "model", "plugin"] as const) {
       credentials.push(await createCredential(credentialPaths[principal], principal, uid));
     }
-    await input.onOwnershipAcquired?.();
     // Published under the lease before listening, so no client can reach this endpoint
     // through a crashed predecessor's record.
     recordRuntimeWorkspace(statePath);

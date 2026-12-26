@@ -61,8 +61,18 @@ export function actionForCall(call: CommandToolCall, workspaceRoot: string): Cal
       ? call.executable
       : call.executable.includes("/")
         ? undefined
-        : resolveProgram(call.executable, { ...passedCommandEnvironment(), ...call.environment });
-    if (named === undefined) return REFUSED;
+        : resolveProgram(
+            call.executable,
+            { ...passedCommandEnvironment(workspaceRoot), ...call.environment },
+            workspaceRoot,
+          );
+    if (named === undefined)
+      return {
+        status: "refused",
+        detail: call.executable.includes("/")
+          ? "Give a program name or an absolute path, not a relative path."
+          : `The program "${call.executable.slice(0, 200)}" was not found on PATH (directories inside the workspace are not searched). Give its absolute path.`,
+      };
     const executable = canonicalExecutable(named);
     if (typeof executable !== "string")
       return { status: "refused", detail: `The executable ${executable.why}.` };
@@ -310,7 +320,9 @@ export function originalResult(value: unknown): CommandToolResult | undefined {
     typeof value["stdoutTruncated"] !== "boolean" ||
     typeof value["stderrTruncated"] !== "boolean" ||
     !isRecord(cleanup) ||
+    (value["note"] !== undefined && typeof value["note"] !== "string") ||
     (value["status"] === "completed" &&
+      value["note"] === undefined &&
       (cleanup["status"] !== "complete" ||
         cleanup["scope"] !== "posix-process-group-only" ||
         cleanup["groupEmpty"] !== true ||
@@ -346,12 +358,28 @@ export function originalResult(value: unknown): CommandToolResult | undefined {
   return value as unknown as CommandToolResult;
 }
 
+/** How a command ended, when that was not a plain exit; `undefined` when nobody knows how it ended. */
+function endNote(output: OwnedCommandResult, limitMs: number): string | null | undefined {
+  // Without an exit code or a signal the process was never seen to end.
+  if (output.exitCode === null && output.signal === null) return undefined;
+  const left =
+    output.cleanup.status === "complete" ? "" : " Processes it started may still be running.";
+  const stopped = output.status === "incomplete" ? output.cause : output.status;
+  if (stopped === "timed_out")
+    return `${output.reason ?? `stopped after ${limitMs / 1000} s at its time limit`}.${left}`;
+  // A cancelled or revoked command stays unknown: it was stopped in the middle of its work.
+  if (stopped !== "exited") return undefined;
+  if (output.signal !== null) return `ended by signal ${output.signal}.${left}`;
+  return left === "" ? null : left.trim();
+}
+
 export function runResultValue(
   output: OwnedCommandResult,
   decision: CommandDecisionReceipt,
+  limitMs: number,
 ): Extract<CommandToolResult, { status: "completed" }> | undefined {
-  if (output.status !== "exited" || output.cleanup.status !== "complete" || output.signal !== null)
-    return undefined;
+  const note = endNote(output, limitMs);
+  if (note === undefined || output.cleanup.status === "not_started") return undefined;
   const stdout = sanitizeCommandOutput(output.stdout.toString("utf8"));
   const stderr = sanitizeCommandOutput(output.stderr.toString("utf8"));
   return Object.freeze({
@@ -367,6 +395,7 @@ export function runResultValue(
     stderrTransformed: stderr.transformed,
     stdoutTruncated: output.stdoutTruncated || stdout.truncated,
     stderrTruncated: output.stderrTruncated || stderr.truncated,
+    ...(note === null ? {} : { note }),
     cleanup: output.cleanup,
     decision: decisionForTool(decision),
   });

@@ -1,3 +1,4 @@
+import { closeUnknownOutcome } from "../context/request-conversation.ts";
 import { exposeToolSurface, type ToolSurface } from "../plugins/nested-tools.ts";
 import type { SelectedPluginTool, SelectedModelTool } from "../plugins/tools.ts";
 import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
@@ -198,6 +199,8 @@ interface ActiveTurn {
 interface SessionTurns {
   tail: Promise<void>;
   suspended: boolean;
+  /** The turn that suspended the session, when it can still be closed (a full disk, for example). */
+  unsettled?: AdmittedSubmission | undefined;
 }
 
 const activeTurns = new WeakMap<AdmittedSubmission["admission"], ActiveTurn>();
@@ -227,6 +230,10 @@ function sameSignature(left: readonly unknown[], right: readonly unknown[]): boo
     left.length === right.length && left.every((value, index) => Object.is(value, right[index]))
   );
 }
+
+/** Whether only a tool's outcome is unknown; an uncertain model reply stays fenced. */
+const endedOnTool = (turn: unknown): boolean =>
+  typeof turn === "object" && turn !== null && "reason" in turn && turn.reason === "tool-outcome";
 
 export function runSharedFileTurn<Result>(input: {
   readonly admitted: AdmittedSubmission;
@@ -279,22 +286,33 @@ export function runSharedFileTurn<Result>(input: {
     sessions.set(key, session);
   }
 
-  const promise = session.suspended
-    ? Promise.resolve(input.suspendedResult())
-    : session.tail.then(async () => {
-        if (session.suspended) return input.suspendedResult();
-        await input.prepare();
-        const release = input.surface
-          ? exposeToolSurface(admitted.execution.runId, input.surface())
-          : undefined;
-        try {
-          const turn = await input.execute(scope);
-          if (input.shouldSuspend(turn)) session.suspended = true;
-          return turn;
-        } finally {
-          release?.();
-        }
-      });
+  const promise =
+    session.suspended && session.unsettled === undefined
+      ? Promise.resolve(input.suspendedResult())
+      : session.tail.then(async () => {
+          if (session.unsettled && (await closeUnknownOutcome(journal, session.unsettled))) {
+            session.suspended = false;
+            session.unsettled = undefined;
+          }
+          if (session.suspended) return input.suspendedResult();
+          await input.prepare();
+          const release = input.surface
+            ? exposeToolSurface(admitted.execution.runId, input.surface())
+            : undefined;
+          try {
+            const turn = await input.execute(scope);
+            if (!input.shouldSuspend(turn)) return turn;
+            if (endedOnTool(turn)) {
+              if (await closeUnknownOutcome(journal, admitted))
+                return Object.freeze({ ...turn, closed: true as const });
+              session.unsettled = admitted;
+            }
+            session.suspended = true;
+            return turn;
+          } finally {
+            release?.();
+          }
+        });
   const tail = promise.then(
     () => {
       if (session.tail === tail && !session.suspended) sessions.delete(key);
@@ -302,6 +320,7 @@ export function runSharedFileTurn<Result>(input: {
     },
     () => {
       session.suspended = true;
+      session.unsettled = admitted;
       return undefined;
     },
   );

@@ -74,6 +74,8 @@ interface MessagesToolCall {
   readonly id: string;
   readonly name: string;
   readonly input: ControlObject;
+  /** The arguments were not a JSON object: the text was dropped and the call must never run. */
+  readonly unreadable?: true;
 }
 
 type MessagesError =
@@ -137,6 +139,7 @@ interface MutableBlock {
   name?: string;
   partialJson: string;
   partialJsonSeen: boolean;
+  unreadable?: true;
   signatureDeltaSeen: boolean;
   stopped: boolean;
 }
@@ -339,7 +342,7 @@ function failure(
     (left, right) => left.index - right.index,
   )) {
     if (payloadReflectsCredential(block.native, apiKey)) continue;
-    if (block.type === "tool_use" && !block.stopped) continue;
+    if (block.type === "tool_use" && (!block.stopped || block.unreadable)) continue;
     const native = { ...block.native };
     const field =
       block.type === "text" ? "text" : block.type === "thinking" ? "thinking" : undefined;
@@ -439,24 +442,24 @@ function setUsage(state: StreamState, usage: ControlValue | undefined): void {
   >;
 }
 
-function finalizeToolInput(block: MutableBlock, apiKey: string): ControlObject {
+function finalizeToolInput(block: MutableBlock, apiKey: string): void {
   const initial = block.native["input"];
   if (!isObject(initial)) protocolError("malformed-tool-use-input");
-  if (!block.partialJsonSeen) return initial;
+  if (!block.partialJsonSeen) return;
   if (Object.keys(initial).length !== 0) protocolError("conflicting-tool-use-input");
-  let parsed: ControlValue;
+  let parsed: ControlValue | undefined;
   try {
     // JSON whitespace may span lines; the bounded control parser accepts one LF-delimited value.
     parsed = parseControlFrame(
       new TextEncoder().encode(`${oneLineJson(block.partialJson)}\n`),
     ).value;
   } catch {
-    protocolError("malformed-tool-input-json");
+    // Answered below: the model gets the call back as not run.
   }
-  if (!isObject(parsed)) protocolError("tool-input-not-object");
-  if (payloadReflectsCredential(parsed, apiKey)) protocolError("credential-reflected-in-response");
-  block.native["input"] = parsed;
-  return parsed;
+  if (payloadReflectsCredential(parsed ?? block.partialJson, apiKey))
+    protocolError("credential-reflected-in-response");
+  if (isObject(parsed)) block.native["input"] = parsed;
+  else block.unreadable = true;
 }
 
 function completedToolCalls(state: StreamState): readonly MessagesToolCall[] {
@@ -474,6 +477,7 @@ function completedToolCalls(state: StreamState): readonly MessagesToolCall[] {
         id: block.id,
         name: block.name,
         input: block.native["input"],
+        ...(block.unreadable ? { unreadable: true as const } : {}),
       }),
     );
   }
@@ -675,6 +679,16 @@ function processEvent(
     }
     state.messageStopped = true;
     const calls = completedToolCalls(state);
+    const unreadable = new Set(calls.filter((call) => call.unreadable).map((call) => call.index));
+    if (unreadable.size > 0) {
+      // Broken text cannot be shown free of an encoded credential, so its events are not kept.
+      const kept = state.events.filter(
+        (item) =>
+          !item.type.startsWith("content_block_") ||
+          !unreadable.has(item.payload?.["index"] as number),
+      );
+      state.events.splice(0, state.events.length, ...kept);
+    }
     const finalText = partialText(state);
     if (!state.projectProgress(finalText, true)) {
       protocolError("credential-reflected-in-response");

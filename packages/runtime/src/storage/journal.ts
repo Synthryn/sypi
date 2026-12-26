@@ -471,7 +471,7 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
       });
       return decodeConversationRecord(record);
     },
-    completeSubmission: async (unverifiedScope, interruptedEffectId) => {
+    completeSubmission: async (unverifiedScope, interruptedEffectId, acceptUnknown) => {
       const scope = prepareConversationScope(unverifiedScope);
       if (interruptedEffectId !== undefined && !validIdentifier(interruptedEffectId))
         throw new TypeError("interrupted effect identity is invalid");
@@ -479,6 +479,7 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
         type: "conversation-complete",
         scope,
         ...(interruptedEffectId === undefined ? {} : { interruptedEffectId }),
+        ...(acceptUnknown === true ? { acceptUnknown } : {}),
       });
       return completion.completed;
     },

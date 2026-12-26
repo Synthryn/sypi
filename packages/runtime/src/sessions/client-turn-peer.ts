@@ -1,4 +1,5 @@
 import { appendAdmittedUserMessage } from "../context/request-conversation.ts";
+import type { SessionViewFailure } from "../storage/session-views.ts";
 import { ProviderRequestContextError } from "../context/request-records.ts";
 import type { PluginCommandDispatcher } from "../plugins/dispatch.ts";
 import { runPluginTurn } from "../agent/plugin-turn.ts";
@@ -31,7 +32,6 @@ import type { MessagesSelection } from "../providers/_dialects/messages.ts";
 import type { BedrockConverseSelection } from "../providers/amazon-bedrock/converse.ts";
 import type { GenerateContentSelection } from "../providers/_dialects/generate-content.ts";
 import type { AgentAccess, AgentSelection } from "../providers/antigravity/agent.ts";
-import type { AcpFailure } from "../agent/acp-turn.ts";
 import {
   type ChatCompletionsOptions,
   type ChatCompletionsSelection,
@@ -73,9 +73,9 @@ function turnOutcome(
 ): TurnOutcome {
   if (turn.status === "completed") return { status: "completed", text: turn.text };
   if (turn.status === "stopped") return { status: "stopped" };
-  if (signal?.aborted) return { status: "reconciliation-required" };
   if (turn.status === "reconciliation-required" && turn.closed)
-    return { status: "provider-failed" };
+    return { status: signal?.aborted ? "stopped" : "provider-failed" };
+  if (signal?.aborted) return { status: "reconciliation-required" };
   return { status: turn.status };
 }
 
@@ -170,8 +170,8 @@ export function createRuntimeClientPeer(
     readonly signal?: AbortSignal;
     /** Where a provider's own agent works; required for the `acp` provider. */
     readonly workspaceDirectory?: string;
-    /** Says why a turn of a provider's own agent could not run. */
-    readonly reportFailure?: (failure: AcpFailure, detail: string) => void;
+    /** Says why a turn could not run, or ended on an error here; `trace` is for the log only. */
+    readonly reportFailure?: (failure: SessionViewFailure, detail: string, trace?: string) => void;
   } & ClientTurnProvider,
 ): {
   readonly sendFrame: (frame: Uint8Array) => Promise<void | ClientAdmissionUncertainAcknowledgment>;
@@ -503,10 +503,17 @@ export function createRuntimeClientPeer(
         }
       }
     } catch (error) {
-      outcome =
-        error instanceof ProviderRequestContextError
-          ? { status: "context-unavailable" }
-          : { status: "reconciliation-required" };
+      const unbuildable = error instanceof ProviderRequestContextError;
+      outcome = { status: unbuildable ? "context-unavailable" : "reconciliation-required" };
+      // A stop throws too, and it is not a failure to explain.
+      if (!signal?.aborted) {
+        const failure = error instanceof Error ? error : new Error(String(error));
+        input.reportFailure?.(
+          unbuildable ? "context-unavailable" : "internal-error",
+          failure.message || failure.name,
+          unbuildable ? undefined : failure.stack,
+        );
+      }
     }
     if (disposed || publishedTurns.has(admitted.admission)) return;
 

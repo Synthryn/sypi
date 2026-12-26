@@ -181,6 +181,11 @@ export function captureConversationCut(
          WHERE prior.runtime_id = ? AND prior.history_id = ? AND prior.session_id = ?
            AND NOT (prior.client_id = ? AND prior.submission_id = ?)
            AND (conversation.submission_id IS NULL OR conversation.completed != 1)
+           AND NOT (conversation.submission_id IS NULL AND EXISTS (
+             SELECT 1 FROM journal_queue_v3 AS ended
+             WHERE ended.admission_sequence = prior.admission_sequence
+               AND ended.state IN ('failed', 'cancelled')
+           ))
            AND (
              (
                SELECT (boundary.sequence IS NULL OR

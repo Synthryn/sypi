@@ -1,4 +1,4 @@
-import { type EditOptions, type EditOutcome, payloadLines, refuse } from "./lines.ts";
+import { type EditOptions, type EditOutcome, payloadLines, quoteLine, refuse } from "./lines.ts";
 import { type Hunk, applyHunks } from "./patch.ts";
 
 /** One file of a patch set: created with its whole text, changed by hunks, or removed. */
@@ -46,7 +46,7 @@ export function parsePatchSet(
     } else if (op === "Add") {
       const bad = trimmed.find((line) => line !== "" && !line.startsWith("+"));
       if (bad !== undefined)
-        return `${path}: every line of an added file starts with "+": ${bad.slice(0, 60)}`;
+        return `${path}: every line of an added file starts with "+": ${quoteLine(bad)}`;
       const text = trimmed.map((line) => line.slice(1)).join("\n");
       sections.push({ op: "add", path, content: trimmed.length === 0 ? "" : `${text}\n` });
     } else {
@@ -57,7 +57,7 @@ export function parsePatchSet(
   };
   for (const line of lines.slice(1, -1)) {
     if (!line.startsWith("*** ")) {
-      if (!open) return { ok: false, reason: `text outside a file section: ${line.slice(0, 60)}` };
+      if (!open) return { ok: false, reason: `text outside a file section: ${quoteLine(line)}` };
       open.body.push(line);
       continue;
     }
@@ -65,10 +65,10 @@ export function parsePatchSet(
     const failed = close();
     if (failed) return { ok: false, reason: failed };
     const header = HEADER.exec(line);
-    if (!header) return { ok: false, reason: `unrecognised patch line: ${line.slice(0, 60)}` };
+    if (!header) return { ok: false, reason: `unrecognised patch line: ${quoteLine(line)}` };
     const path = (header[2] as string).trim();
     if (path === "" || path.startsWith("@"))
-      return { ok: false, reason: `not a file path in a patch: ${path.slice(0, 60)}` };
+      return { ok: false, reason: `not a file path in a patch: ${quoteLine(path)}` };
     if (seen.has(path))
       return { ok: false, reason: `${path} appears twice; put its changes in one section` };
     seen.add(path);
@@ -111,7 +111,7 @@ function parseBody(body: string): Hunk[] | string {
       open.before.push("");
       open.after.push("");
       open.ops.push(" ");
-    } else return `hunk line must start with ' ', '+' or '-': ${raw.slice(0, 60)}`;
+    } else return `hunk line must start with ' ', '+' or '-': ${quoteLine(raw)}`;
   }
   return hunks.filter((hunk) => hunk.before.length + hunk.after.length > 0);
 }
