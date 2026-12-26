@@ -30,8 +30,9 @@ function PressSegment({
       size={metrics.touch ? metrics.button : "sm"}
       onPress={() => void actions.run(action)}
       // A desktop segment drops the kit's column of padding: the separator alone spaces the bar.
+      // Its rounded corners go too: with no padding they cut the first and last letters on pixels.
       className={({ defaultClassName }) =>
-        `${metrics.touch ? defaultClassName : (defaultClassName ?? "").replace("px-2", "")} ${className} ${ROW_FOCUS}`
+        `${metrics.touch ? defaultClassName : (defaultClassName ?? "").replace("px-2", "").replace("rounded", "")} ${className} ${ROW_FOCUS}`
       }
     >
       {children}
