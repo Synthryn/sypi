@@ -8,12 +8,30 @@ import {
 import type { JournalScope } from "./journal/types.ts";
 
 const TIMING_BYTES = 256;
+const REFUSAL_BYTES = 32 * 1024;
+const REFUSAL_TEXT = 4000;
 
-/** How long each tool call ran, kept so a reloaded transcript still shows it. */
+/** A tool call that did not run, a plugin hook's refusal or a denial: the transcript shows it as a card with the words. */
+export interface RefusedCall {
+  readonly callId: string;
+  /** The package that refused it; absent when the person or a permission rule did. */
+  readonly packageId: string | undefined;
+  /** The tool the model called, so the card and headless output name what was refused. */
+  readonly tool: string;
+  /** What the card is headed with when no package refused it. */
+  readonly headline?: "Denied" | "Stopped" | "Refused";
+  /** What the call was, in words ("Edit README.md"). */
+  readonly what: string;
+  readonly message: string;
+}
+
+/** How long each tool call ran and why one did not, kept so a reloaded transcript still shows it. */
 export interface ToolTimingStore {
   record(scope: JournalScope, callId: string, durationMs: number): void;
   /** The saved duration, or undefined when none was kept (a call from before timings were saved). */
   read(scope: JournalScope, callId: string): number | undefined;
+  recordRefusal(scope: JournalScope, call: RefusedCall): void;
+  readRefusal(scope: JournalScope, callId: string): RefusedCall | undefined;
 }
 
 export function openToolTimingStore(options: {
@@ -25,7 +43,7 @@ export function openToolTimingStore(options: {
     options.workspaceDirectory,
     "tool-timings",
   );
-  const pathFor = (scope: JournalScope, callId: string) =>
+  const pathFor = (scope: JournalScope, callId: string, suffix = "") =>
     join(
       directory,
       `${createHash("sha256")
@@ -39,9 +57,39 @@ export function openToolTimingStore(options: {
             callId,
           ]),
         )
-        .digest("hex")}.json`,
+        .digest("hex")}${suffix}.json`,
     );
   return Object.freeze({
+    recordRefusal(scope: JournalScope, call: RefusedCall): void {
+      try {
+        writePrivateJsonAtomic(
+          pathFor(scope, call.callId, "-refused"),
+          {
+            ...call,
+            what: call.what.slice(0, REFUSAL_TEXT),
+            message: call.message.slice(0, REFUSAL_TEXT),
+          },
+          REFUSAL_BYTES,
+        );
+      } catch {
+        // The words are display only; losing them leaves the bare card.
+      }
+    },
+    readRefusal(scope: JournalScope, callId: string): RefusedCall | undefined {
+      try {
+        const value = readPrivateJson(pathFor(scope, callId, "-refused"), REFUSAL_BYTES) as
+          | Partial<RefusedCall>
+          | undefined;
+        return value?.callId === callId &&
+          typeof value.tool === "string" &&
+          typeof value.what === "string" &&
+          typeof value.message === "string"
+          ? (value as RefusedCall)
+          : undefined;
+      } catch {
+        return undefined;
+      }
+    },
     record(scope: JournalScope, callId: string, durationMs: number): void {
       try {
         writePrivateJsonAtomic(

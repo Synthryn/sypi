@@ -58,11 +58,13 @@ it("a denied edit leaves the client one card, which says it was denied", async (
     expect(cards[0]).toMatchObject({ status: "failed", refused: true });
     expect(cards[0]?.input).toContain("Denied");
 
-    // Reopened after a restart, the card is drawn from the journal alone.
+    // Reopened after a restart, only what was saved can draw the card.
     await run.restart();
     const reopened = await run.connect("tui-again");
     await reopened.peer.openWorkspace();
-    expect(await createView(reopened)()).toHaveLength(1);
+    const again = await createView(reopened)();
+    expect(again).toHaveLength(1);
+    expect(again[0]).toMatchObject({ status: "failed", refused: true, input: cards[0]?.input });
   } finally {
     await run.close();
   }

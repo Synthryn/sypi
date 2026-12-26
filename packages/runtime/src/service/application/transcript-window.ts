@@ -242,7 +242,18 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     }
     // A call that did not run (a hook's refusal, a denial) says who stopped it; a denial that was
     // journaled as a cancelled effect shows this card in place of that bare row.
-    for (const refused of runToolsFor(ctx.journal)?.refusedCalls(scope.submissionId) ?? []) {
+    const refusals = new Map(
+      runToolsFor(ctx.journal)
+        ?.refusedCalls(scope.submissionId)
+        .map((call) => [call.callId, call]),
+    );
+    // After a restart only the saved words are left.
+    for (const { effectId, outcome } of ran) {
+      if (outcome === "completed" || refusals.has(effectId)) continue;
+      const saved = ctx.toolTimings?.readRefusal(scope, effectId);
+      if (saved) refusals.set(effectId, saved);
+    }
+    for (const refused of refusals.values()) {
       // An edit that did not fit the file is a failed call the model can correct: nobody refused it.
       const title =
         refused.headline === "Refused"
