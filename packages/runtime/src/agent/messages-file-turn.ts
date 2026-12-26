@@ -617,11 +617,12 @@ async function executeMessagesFileLoop(
     }
 
     const batch = prepareFileToolBatch(
-      response.toolCalls.map(({ index, id, name, input: args }) => ({
+      response.toolCalls.map(({ index, id, name, input: args, unreadable }) => ({
         callId: id,
         itemId: String(index),
         name,
         arguments: args,
+        unreadable,
       })),
       completedCallIds,
       false,

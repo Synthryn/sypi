@@ -364,6 +364,7 @@ interface ProviderFileToolCall {
   readonly itemId: string;
   readonly name: string;
   readonly arguments: string | ControlObject;
+  readonly unreadable?: true | undefined;
 }
 
 type FileToolBatch =
@@ -452,7 +453,7 @@ export function prepareFileToolBatch(
     items.add(call.itemId);
 
     const argumentsValue = argumentsObject(call.arguments);
-    if (!argumentsValue) return { status: "invalid", reason: "malformed-call" };
+    if (!argumentsValue || call.unreadable) return { status: "invalid", reason: "malformed-call" };
     const selected = mcpTools.filter((tool) => tool.alias === call.name);
     if (selected.length > 1) return { status: "invalid", reason: "unsupported-tool" };
     if (selected[0]) {

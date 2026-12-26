@@ -45,6 +45,8 @@ export interface BedrockConverseToolCall {
   readonly id: string;
   readonly name: string;
   readonly input: ControlObject;
+  /** The arguments were not a JSON object: the text was dropped and the call must never run. */
+  readonly unreadable?: true;
 }
 
 export type BedrockConverseError =

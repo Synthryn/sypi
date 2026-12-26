@@ -138,6 +138,7 @@ export function success(state: StreamState): BedrockConverseResult {
   }
   const calls: BedrockConverseToolCall[] = [];
   const content: ControlValue[] = [];
+  const unreadable = new Set<number>();
   for (const block of [...state.blocks.values()].toSorted(
     (left, right) => left.index - right.index,
   )) {
@@ -159,10 +160,16 @@ export function success(state: StreamState): BedrockConverseResult {
         try {
           input = parseJsonObject(block.toolInput, "malformed-tool-input-json");
         } catch (error) {
-          if (error instanceof BedrockProtocolError) {
-            return failure(state, "unknown", { kind: "protocol", reason: error.reason });
+          if (!(error instanceof BedrockProtocolError)) throw error;
+          if (payloadReflectsCredential(block.toolInput, state.selection.apiKey)) {
+            return failure(state, "unknown", {
+              kind: "protocol",
+              reason: "credential-reflected-in-response",
+            });
           }
-          throw error;
+          // The model gets the call back as not run.
+          input = {};
+          unreadable.add(block.index);
         }
       } else if (isObject(initial)) {
         input = initial;
@@ -177,7 +184,13 @@ export function success(state: StreamState): BedrockConverseResult {
       }
       native["toolUse"] = Object.assign(Object.create(null), toolUse, { input }) as ControlObject;
       calls.push(
-        Object.freeze({ index: block.index, id: block.toolId, name: block.toolName, input }),
+        Object.freeze({
+          index: block.index,
+          id: block.toolId,
+          name: block.toolName,
+          input,
+          ...(unreadable.has(block.index) ? { unreadable: true as const } : {}),
+        }),
       );
     } else if (block.text.length > 0 || Object.hasOwn(native, "text")) {
       native["text"] = block.text;
@@ -197,7 +210,17 @@ export function success(state: StreamState): BedrockConverseResult {
     Object.assign(Object.create(null), state.messageStart, { content }),
   ) as ControlObject;
   return Object.freeze({
-    ...resultBase(state, { text: textValue, toolCalls: calls, message }),
+    ...resultBase(state, {
+      text: textValue,
+      toolCalls: calls,
+      message,
+      // Broken text cannot be shown free of an encoded credential, so its events are not kept.
+      events: state.events.filter(
+        (event) =>
+          event.type !== "contentBlockDelta" ||
+          !unreadable.has(event.payload["contentBlockIndex"] as number),
+      ),
+    }),
     status: "completed",
   });
 }

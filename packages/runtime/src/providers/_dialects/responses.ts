@@ -71,6 +71,8 @@ export interface ResponsesToolCall {
   readonly name: string;
   /** Final JSON object string, validated but never executed by this adapter. */
   readonly arguments: string;
+  /** The arguments were not a JSON object: the text was dropped and the call must never run. */
+  readonly unreadable?: true;
 }
 
 export type ResponsesError =

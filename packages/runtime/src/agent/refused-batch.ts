@@ -5,7 +5,7 @@ const refused = new WeakMap<object, number>();
 const MAX_REFUSED = 3;
 
 const WHY = {
-  "malformed-call": "its arguments do not match the tool's schema",
+  "malformed-call": "its arguments are not valid JSON or do not match the tool's schema",
   "unsupported-tool": "there is no tool with that name in this session",
 } as const;
 

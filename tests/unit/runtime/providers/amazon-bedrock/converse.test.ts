@@ -266,7 +266,11 @@ it("native bedrock stream binds region and preserves bounded tool events", async
     error: { kind: "provider", code: "ThrottlingException", message: "synthetic throttle" },
     toolCalls: [],
   });
-  expect(incompleteTool.result).toMatchObject({ status: "unknown", toolCalls: [] });
+  expect(incompleteTool.result).toMatchObject({
+    status: "completed",
+    toolCalls: [{ id: "tool-use-incomplete", input: {}, unreadable: true }],
+  });
+  expect(JSON.stringify(incompleteTool.result)).not.toContain("path");
   expect(duplicateToolId.result).toMatchObject({ status: "unknown", toolCalls: [] });
 
   const credential = selection().apiKey;

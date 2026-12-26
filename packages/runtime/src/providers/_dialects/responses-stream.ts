@@ -258,6 +258,7 @@ function validateCompletion(
   readonly text: string;
   readonly calls: readonly ResponsesToolCall[];
   readonly usage: ControlObject | null;
+  readonly unreadable: ReadonlySet<number>;
 } {
   const response = event["response"];
   if (!isObject(response) || response["status"] !== "completed")
@@ -282,6 +283,7 @@ function validateCompletion(
     }
   }
   const calls: ResponsesToolCall[] = [];
+  const unreadable = new Set<number>();
   for (const [index, rawItem] of output.entries()) {
     const actual = identity(rawItem);
     const added = state.items.get(index);
@@ -297,20 +299,27 @@ function validateCompletion(
     ) {
       protocolError("incomplete-tool-call");
     }
-    const parsed = parseControlFrame(new TextEncoder().encode(`${args}\n`)).value;
-    if (!isObject(parsed)) protocolError("tool-arguments-not-object");
+    let parsed: ControlValue | undefined;
+    try {
+      parsed = parseControlFrame(new TextEncoder().encode(`${args}\n`)).value;
+    } catch {
+      // Answered below: the model gets the call back as not run.
+    }
     if (
       reflectsSelectedCredential(args, state.selection.apiKey) ||
-      payloadReflectsCredential(parsed, state.selection.apiKey)
+      (parsed !== undefined && payloadReflectsCredential(parsed, state.selection.apiKey))
     ) {
       refuseCredential(state);
     }
+    const readable = isObject(parsed);
+    if (!readable) unreadable.add(index);
     calls.push(
       Object.freeze({
         itemId: actual.id,
         callId: actual.callId as string,
         name: actual.name as string,
-        arguments: args,
+        arguments: readable ? args : "{}",
+        ...(readable ? {} : { unreadable: true as const }),
       }),
     );
   }
@@ -325,7 +334,32 @@ function validateCompletion(
     text: completedText,
     calls: Object.freeze(calls),
     usage,
+    unreadable,
   };
+}
+
+/**
+ * Broken argument text cannot be shown free of an encoded credential: its events are dropped, and the
+ * completion the next request is built from carries an empty object in its place.
+ */
+function dropUnreadable(
+  state: StreamState,
+  raw: ResponsesRawEvent,
+  unreadable: ReadonlySet<number>,
+): ResponsesRawEvent {
+  if (unreadable.size === 0) return raw;
+  const kept = state.events.filter((event) => {
+    const index = event.payload["output_index"];
+    return typeof index !== "number" || !unreadable.has(index);
+  });
+  state.events.splice(0, state.events.length, ...kept);
+  const response = raw.payload["response"] as ControlObject;
+  const output = (response["output"] as readonly ControlValue[]).map((item, index) =>
+    unreadable.has(index) ? { ...(item as ControlObject), arguments: "{}" } : item,
+  );
+  const payload: ControlObject = { ...raw.payload, response: { ...response, output } };
+  const data = JSON.stringify(payload);
+  return { ...raw, payload, data, raw: `data: ${data}\n\n` };
 }
 
 export function processEvent(
@@ -482,7 +516,7 @@ export function processEvent(
     if (!state.projectProgress(completed.text, true)) {
       refuseCredential(state);
     }
-    retainEvent(state, raw);
+    retainEvent(state, dropUnreadable(state, raw, completed.unreadable));
     const base = resultBase(state.selection, state.events, completed.text, completed.usage);
     return Object.freeze({ ...base, toolCalls: completed.calls, status: "completed" });
   } else if (type === "response.failed" || type === "error") {

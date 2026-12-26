@@ -210,6 +210,13 @@ export function normalizedRequestBody(
   };
 }
 
+/** A plugin's model request has no turn to correct itself in, so unreadable arguments fail it. */
+function readable<T extends { readonly unreadable?: true }>(calls: readonly T[]): readonly T[] {
+  if (calls.some((call) => call.unreadable))
+    throw new Error("model returned tool arguments that are not valid JSON");
+  return calls;
+}
+
 export async function requestNormalized(input: {
   readonly provider:
     | "responses"
@@ -255,7 +262,7 @@ export async function requestNormalized(input: {
     );
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
-    calls = response.toolCalls.map((call) => ({
+    calls = readable(response.toolCalls).map((call) => ({
       id: call.callId,
       name: call.name,
       args: JSON.parse(call.arguments),
@@ -275,7 +282,7 @@ export async function requestNormalized(input: {
     );
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
-    calls = response.toolCalls.map((call) => ({
+    calls = readable(response.toolCalls).map((call) => ({
       id: call.callId,
       name: call.name,
       args: JSON.parse(call.arguments),
@@ -294,7 +301,11 @@ export async function requestNormalized(input: {
     );
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
-    calls = response.toolCalls.map((call) => ({ id: call.id, name: call.name, args: call.input }));
+    calls = readable(response.toolCalls).map((call) => ({
+      id: call.id,
+      name: call.name,
+      args: call.input,
+    }));
   } else if (input.provider === "generate-content") {
     const response = await requestGenerateContent(
       {
@@ -331,7 +342,11 @@ export async function requestNormalized(input: {
     );
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
-    calls = response.toolCalls.map((call) => ({ id: call.id, name: call.name, args: call.input }));
+    calls = readable(response.toolCalls).map((call) => ({
+      id: call.id,
+      name: call.name,
+      args: call.input,
+    }));
   }
   const output: TurnMessage[] = text ? [{ kind: "assistant", text }] : [];
   for (const call of calls) {

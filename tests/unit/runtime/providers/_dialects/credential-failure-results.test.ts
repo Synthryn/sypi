@@ -146,13 +146,6 @@ it.each(["id", "name", "arguments"] as const)(
 
 it.each([
   {
-    ending: "malformed terminal JSON",
-    finish: "tool_calls",
-    done: true,
-    error: { kind: "protocol", reason: "malformed-tool-arguments" },
-    status: "unknown",
-  },
-  {
     ending: "length",
     finish: "length",
     done: true,
@@ -215,6 +208,40 @@ it.each([
     }
   },
 );
+
+const brokenCall = (rest: string): Promise<Awaited<ReturnType<typeof request>>> =>
+  request([
+    chunk({
+      content: "Safe answer.",
+      tool_calls: [
+        {
+          index: 0,
+          id: "call",
+          type: "function",
+          function: { name: "read", arguments: '{"path":"' + prefix },
+        },
+      ],
+    }),
+    chunk({ tool_calls: [{ index: 0, function: { arguments: rest } }] }, "tool_calls"),
+  ]);
+
+it("Chat hands back a call with broken JSON without its text", async () => {
+  const result = await brokenCall("note.txt");
+  expect(result).toMatchObject({ status: "completed", text: "Safe answer.", events: [] });
+  expect(result.toolCalls).toEqual([
+    { itemId: "call", callId: "call", name: "read", arguments: "{}", unreadable: true },
+  ]);
+  expect(JSON.stringify(result)).not.toContain(prefix);
+});
+
+it("Chat refuses a call with broken JSON that holds the key", async () => {
+  const result = await brokenCall(suffix);
+  privateFailure(result);
+  expect(result).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "credential-reflected-in-response" },
+  });
+});
 
 it("Chat failures omit rejected unappended tool suffixes and their raw events", async () => {
   const result = await request([
