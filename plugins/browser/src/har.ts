@@ -1,3 +1,4 @@
+import { Redactor, SECRET_NAME } from "@synthryn/sypi/sdk/redaction";
 import type { Cdp } from "./cdp.ts";
 
 type Params = Record<string, unknown>;
@@ -18,17 +19,45 @@ interface Entry {
   size: number;
   failure?: string;
 }
-const SECRET = /^(authorization|cookie|set-cookie|proxy-authorization)$/iu;
+const MASK = "[redacted]";
+/** Parameter names that carry a secret only in an address: a sign-in code, a session, a signature. */
+const ADDRESS_SECRET = /^(?:code|key|sid|sig|ticket)$/iu;
+const USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)[^/?#\s]*@/iu;
+const PARAMETER = /((?:^|[?&#])([^=&#?\s]*)=)([^&#\s]+)/gu;
+const redactor = new Redactor();
+const secretParameter = (raw: string): boolean => {
+  const [name = ""] = new URLSearchParams(`${raw}=`).keys();
+  return SECRET_NAME.test(name) || ADDRESS_SECRET.test(name);
+};
+/** `value`, an address or any text that may hold one, without its secrets. */
+const clean = (value: string): string =>
+  redactor.forExport(
+    value
+      .replace(USERINFO, `$1${MASK}@`)
+      .replace(
+        PARAMETER,
+        (_match, prefix: string, name: string, inner: string) =>
+          prefix + (secretParameter(name) ? MASK : cleanInner(inner)),
+      ),
+  );
+/** A parameter's value, which may itself be an address, encoded once or more. */
+function cleanInner(value: string): string {
+  // Unlike decodeURIComponent, this never throws on a broken escape.
+  const decoded = new URLSearchParams(`v=${value.replaceAll("+", "%2B")}`).get("v") ?? "";
+  if (decoded === value) return clean(value);
+  const cleaned = cleanInner(decoded);
+  return cleaned === decoded ? value : encodeURIComponent(cleaned);
+}
 const MAX_ENTRIES = 2000;
 const headers = (value: unknown) =>
   Object.entries((value ?? {}) as Record<string, unknown>).map(([name, v]) => ({
     name,
-    value: SECRET.test(name) ? "[redacted]" : String(v),
+    value: SECRET_NAME.test(name) ? MASK : clean(String(v)),
   }));
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const record = (value: unknown) => (value && typeof value === "object" ? (value as Params) : {});
 
-/** Collects one visit's network events; bodies and credential headers never enter the archive. */
+/** Collects one visit's network events; bodies never enter the archive, and `build` hides secrets. */
 export class HarRecorder {
   private entries: Entry[] = [];
   private readonly open = new Map<string, Entry>();
@@ -118,21 +147,22 @@ export class HarRecorder {
           {
             startedDateTime: new Date((first?.wallTime ?? Date.now() / 1000) * 1000).toISOString(),
             id: "page_1",
-            title: page.title,
+            title: clean(page.title),
             pageTimings: {},
           },
         ],
         entries: this.entries.map((entry) => {
           const time =
             entry.ended === undefined ? 0 : Math.max(0, (entry.ended - entry.started) * 1000);
-          const url = new URL(entry.request.url, "http://invalid.local/");
+          const address = clean(entry.request.url);
+          const url = new URL(address, "http://invalid.local/");
           return {
             pageref: "page_1",
             startedDateTime: new Date(entry.wallTime * 1000).toISOString(),
             time,
             request: {
               method: entry.request.method,
-              url: entry.request.url,
+              url: address,
               httpVersion: entry.response?.protocol ?? "unknown",
               cookies: [],
               headers: headers(entry.request.headers),
@@ -147,7 +177,7 @@ export class HarRecorder {
               cookies: [],
               headers: headers(entry.response?.headers),
               content: { size: entry.size, mimeType: entry.response?.mimeType ?? "" },
-              redirectURL: entry.response?.redirect ?? "",
+              redirectURL: clean(entry.response?.redirect ?? ""),
               headersSize: -1,
               bodySize: entry.size,
             },

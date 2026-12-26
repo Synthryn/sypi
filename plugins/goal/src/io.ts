@@ -38,8 +38,11 @@ export interface Io {
   guided(occurrenceId: string): Promise<boolean>;
   /** The `continueUnattended` package setting: keep an active goal going in headless and scheduled runs. */
   continueUnattended(occurrenceId: string): Promise<boolean>;
+  /** The `tokenBudget` package setting for a goal started without `--budget`; null: none. */
+  defaultBudget(occurrenceId: string): Promise<number | null>;
 }
 
+const DEFAULT_BUDGET = 2_000_000;
 export const NOTICE = "goal-notice";
 export const VIEW = "goal-progress";
 const IDLE =
@@ -92,6 +95,14 @@ export class HostIo implements Io {
 
   async continueUnattended(occurrenceId: string): Promise<boolean> {
     return (await this.setting(occurrenceId, "continueUnattended")) === true;
+  }
+
+  async defaultBudget(occurrenceId: string): Promise<number | null> {
+    const value = await this.setting(occurrenceId, "defaultBudget");
+    if (value === 0) return null;
+    return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+      ? value
+      : DEFAULT_BUDGET;
   }
 
   private async setting(occurrenceId: string, id: string): Promise<unknown> {

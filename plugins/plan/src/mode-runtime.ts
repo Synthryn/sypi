@@ -30,6 +30,8 @@ export type Outcome =
 
 const UNCHANGED: Outcome = { status: "unchanged" };
 const IDLE = "Plan mode is off.";
+/** Later calls are refused all the same, only not listed. */
+const MAX_HELD_BELOW = 20;
 const HOLD_MESSAGE =
   "Plan mode holds edits until the plan is approved -- approve, revise or /plan off";
 
@@ -51,6 +53,8 @@ export class PlanMode {
   private readonly drafts = new Map<string, string>();
   /** The call refused in a session's run, explained on every later request of that run (a request's hook may run more than once). */
   private readonly held = new Map<string, { readonly runId: string; readonly call: string }>();
+  /** Calls refused in the subagents of a session while its mode is active, for the panel and the plan. */
+  private readonly heldBelow = new Map<string, readonly string[]>();
   /** Planning transitions already reminded to submit, per session: a reminder comes once per planning round. */
   private readonly reminded = new Map<string, number>();
   constructor(
@@ -83,6 +87,7 @@ export class PlanMode {
       mode,
       status,
       this.drafts.get(scope.sessionId) ?? "",
+      this.heldBelow.get(scope.sessionId) ?? [],
     );
     return { status, phase: mode.phase };
   }
@@ -92,7 +97,10 @@ export class PlanMode {
     try {
       const mode = await this.store.update(occurrenceId, scope.sessionId, change);
       this.drafts.delete(scope.sessionId);
-      if (!active(mode)) this.held.delete(scope.sessionId);
+      if (!active(mode)) {
+        this.held.delete(scope.sessionId);
+        this.heldBelow.delete(scope.sessionId);
+      }
       const shown = await this.show(occurrenceId, scope, mode, STATUS[mode.phase]);
       await this.autosave(occurrenceId, scope, mode);
       return shown;
@@ -195,17 +203,25 @@ export class PlanMode {
   async hook(occurrenceId: string, input: PluginTransformInput): Promise<Outcome> {
     try {
       if (input.phase === "message.before_request") return UNCHANGED;
-      const { sessionId } = input.scope;
+      // A child run has its own session; the mode is the one the person set on theirs.
+      const child = input.phase === "tool.before_effect" && input.run.kind === "child";
+      const sessionId = child ? input.run.rootSessionId : input.scope.sessionId;
       const mode = await this.store.load(occurrenceId, sessionId);
       if (input.phase === "tool.before_effect") {
         if (!holds(mode, input.tool)) return UNCHANGED;
-        this.held.set(sessionId, { runId: input.scope.runId, call: label(input.tool) });
+        const call = label(input.tool);
+        if (child) {
+          const known = this.heldBelow.get(sessionId) ?? [];
+          if (known.length < MAX_HELD_BELOW && !known.includes(call))
+            this.heldBelow.set(sessionId, [...known, call]);
+        } else this.held.set(sessionId, { runId: input.scope.runId, call });
         return { status: "refused", reason: "policy", message: HOLD_MESSAGE };
       }
       const refused = this.held.get(sessionId);
       const text = instruction(
         mode,
         refused?.runId === input.scope.runId ? refused.call : undefined,
+        this.heldBelow.get(sessionId),
       );
       return text === undefined || input.instructions.length >= 128
         ? UNCHANGED

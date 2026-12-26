@@ -123,6 +123,8 @@ export interface EffectBackendContext {
 }
 interface EffectBackendSlot {
   dispatch(): Promise<PluginHostJson>;
+  /** What a dispatch that did not complete has used so far; answered in place of its value. */
+  partial?(): PluginHostJson;
   release(): void;
 }
 export interface EffectBackend {
@@ -435,6 +437,7 @@ export class PluginEffectLedger {
     let dispatched = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let cleanupFailed = false;
+    const partial = () => (dispatched ? (slot?.partial?.() ?? null) : null);
     const work = async () => {
       try {
         this.allowed(record, action.effect, { ...binding, phase: "acquire" }, action.epoch);
@@ -469,7 +472,7 @@ export class PluginEffectLedger {
           return result(
             "completed",
             "known",
-            null,
+            partial(),
             this.now() >= action.deadline ? "deadline-exceeded" : "cancelled",
           );
         try {
@@ -500,14 +503,14 @@ export class PluginEffectLedger {
         if (error instanceof EffectRefusal && !dispatched && error.kind === "not-authorized")
           noteEffectRefusal(record.input.runId, action.effect);
         if (error instanceof EffectFailure)
-          return result("failed", error.effects, null, error.message);
+          return result("failed", error.effects, partial(), error.message);
         if (error instanceof EffectCancellation)
           return result("cancelled", "none", null, error.message);
         const none = !dispatched || error instanceof EffectRefusal;
         return result(
           none ? "refused" : "unknown",
           none ? "none" : "unknown",
-          null,
+          none ? null : partial(),
           error instanceof EffectRefusal ? error.message : "unavailable",
         );
       } finally {
@@ -534,7 +537,7 @@ export class PluginEffectLedger {
           result(
             dispatched ? "unknown" : "cancelled",
             dispatched ? "unknown" : "none",
-            null,
+            partial(),
             timedOut ?? null,
           ),
         );

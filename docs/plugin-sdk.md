@@ -850,7 +850,11 @@ const effect = {
 } as const;
 ```
 
-The completed effect returns `{text}` containing the final assistant response.
+The completed effect returns `{text, usage}`: the final assistant response and what the turn's model
+calls used, as `{tokens, costUsd, unpriced}` (`unpriced` when a call had no price, so `costUsd` is
+short). `addSpend`, `budgetOf`, `overBudget` and `spendText` from `@synthryn/sypi/sdk/host` keep a
+budget with it. A turn that fails or times out after it started answers `{usage}` alone: throw
+`new TurnError(answer)` and pass the caught error to `addSpend` to count it.
 The admission field is mandatory and cannot widen the host's read-only ceiling:
 reads retain their ordinary consent, while edits, writes, commands, MCP and
 package tools are excluded. Observer callbacks, view actions, initialization,
@@ -1402,6 +1406,8 @@ every package and view, and no timer at all while no view asks for one. When the
 spent: the package publishes again, with its next wake or with none, and that publication is the new request. A view
 with no `wake:` node cancels the one it had; each view of a package has its own wake. The client only hides the node.
 
+- Two runs of one view are at least 5 seconds apart, whatever time it asks for. After five wake runs of a view have
+  failed in a row, its wakes are held (with that reason) until the runtime restarts.
 - The runtime writes the wakes it holds to `<state>/wakes.json`, so a wake survives a restart.
 - It fires with no client attached: the runtime reads the registry through its own connection, which is not an attached
   client (it neither holds the runtime up nor counts as the controlling user). A model turn the command starts lands in

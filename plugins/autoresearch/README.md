@@ -50,6 +50,8 @@ worktree is reset to the last kept commit. Results (iteration, commit, metric, k
 are stored per experiment in the data directory (`experiments/<name>/results.jsonl`) and shown with the
 best so far in the session panel.
 
+Settings **Token budget** (default 2,000,000; 0: none) and **Cost budget in US dollars** (blank: none) stop an experiment session once its own model turns have used that much; the result line says what it used. Models without a price count tokens only.
+
 ## Limits
 
 One model reply per step (no tool loop), whole-file rewrites, metrics read from stdout only, one

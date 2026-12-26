@@ -34,7 +34,14 @@ export function fixture(
       },
       profile: { profile: { profileId: "profile", sections: {} } },
       receipt: role
-        ? { queue: { enqueue: { references: {}, child: { snapshot: { role } } } } }
+        ? {
+            queue: {
+              enqueue: {
+                references: {},
+                child: { snapshot: { role, parent: { identity: { sessionId: "root-session" } } } },
+              },
+            },
+          }
         : {},
     },
     customization: {

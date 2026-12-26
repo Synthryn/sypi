@@ -53,6 +53,23 @@
   ],
   "settings": [
     {
+      "id": "usageBudget",
+      "kind": "integer",
+      "label": "Token budget",
+      "help": "Check-ins pause once their own model turns have used this many tokens (0: no limit).",
+      "min": 0,
+      "max": 1000000000,
+      "default": 10000000
+    },
+    {
+      "id": "maxCostUsd",
+      "kind": "text",
+      "label": "Cost budget in US dollars",
+      "help": "Check-ins pause once their own model turns have cost this much, for example 2.50. Blank: no limit. Models without a price count tokens only.",
+      "maxLength": 20,
+      "default": ""
+    },
+    {
       "id": "intervalMinutes",
       "kind": "integer",
       "label": "Minutes between check-ins",

@@ -8,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { once } from "node:events";
@@ -363,6 +364,7 @@ it("installed browser tools disclose the engine, consent per host, drive a fake 
       status: "completed",
       output: { path: ".sypi/har/visit.har", entries: 1, sourceUrl: `http://${docsHost}/first` },
     });
+    expect(statSync(join(workspace, ".sypi/har/visit.har")).mode & 0o777).toBe(0o600);
     const archive = JSON.parse(readFileSync(join(workspace, ".sypi/har/visit.har"), "utf8"));
     expect(archive.log.entries).toHaveLength(1);
     expect(archive.log.entries[0].request.url).toBe(`http://${docsHost}/first`);

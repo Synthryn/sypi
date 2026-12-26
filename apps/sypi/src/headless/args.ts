@@ -45,6 +45,7 @@ const LIMIT_FLAGS = ["--max-time", "--max-cost", "--warn-cost"];
 const SHARED = new Set([
   "--print",
   "--mode",
+  "--max-cost",
   "--model",
   "--effort",
   "--profile",

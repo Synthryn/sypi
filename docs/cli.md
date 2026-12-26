@@ -88,7 +88,7 @@ for this run only; nothing is written to a file.
 | `--print-thoughts`                 |          | Headless: shows the model's reasoning (stderr, or `thinking` events).                                                  |
 | `--wait-async`                     |          | Headless: stays until background jobs and the runs they start are over.                                                |
 | `--max-time <seconds>`             | seconds  | Headless: stops a run that lasts longer.                                                                               |
-| `--max-cost <usd>`                 | usd      | Headless: stops once the session has spent this much.                                                                  |
+| `--max-cost <usd>`                 | usd      | Stops the run once the session has spent this much.                                                                    |
 | `--warn-cost <usd>`                | usd      | Headless: warns once when the session has spent this much.                                                             |
 
 See [headless](headless.md).

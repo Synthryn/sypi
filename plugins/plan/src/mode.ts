@@ -161,9 +161,21 @@ export const cancel = (mode: Mode): Mode =>
 
 /** Tool kinds plan mode refuses: everything that changes the workspace or runs a program. */
 const HELD: readonly PluginHookTool["kind"][] = ["edit", "write", "command"];
+/**
+ * Delegating runs no edit of its own: a child's edits and commands meet this same hold. An external
+ * agent (`backend`) works outside these hooks, so it stays held, as does a call too large to read.
+ */
+const delegatesInside = (tool: Extract<PluginHookTool, { kind: "mcp-tool" }>): boolean => {
+  const input = tool.arguments;
+  if (tool.source !== "plugin" || tool.owner !== "subagents" || !isRecord(input)) return false;
+  if (!tool.alias.endsWith("delegate-tool")) return false;
+  const tasks = Array.isArray(input["tasks"]) ? input["tasks"] : [];
+  return [input, ...tasks].every((task) => isRecord(task) && task["backend"] === undefined);
+};
 /** MCP and package tools are held unless they declare themselves read-only. */
 export const holds = (mode: Mode, tool: PluginHookTool): boolean =>
-  active(mode) && (tool.kind === "mcp-tool" ? !tool.readOnly : HELD.includes(tool.kind));
+  active(mode) &&
+  (tool.kind === "mcp-tool" ? !tool.readOnly && !delegatesInside(tool) : HELD.includes(tool.kind));
 
 /** A tool call as the agent is told about it: the kind and what it aims at. */
 export function label(tool: PluginHookTool): string {
@@ -175,7 +187,7 @@ export function label(tool: PluginHookTool): string {
         : "path" in tool
           ? tool.path
           : "";
-  return `${tool.kind} ${target}`.trim().slice(0, 160);
+  return `${tool.kind} ${target}`.replaceAll(/\s+/gu, " ").trim().slice(0, 160);
 }
 
 const listing = (plan: ModePlan): string =>
@@ -188,9 +200,14 @@ const listing = (plan: ModePlan): string =>
 
 /**
  * What the model is told on each request in this mode: the rules while planning and waiting, the
- * approved plan itself afterwards (so compaction cannot lose it). `held` explains a refused call once.
+ * approved plan itself afterwards (so compaction cannot lose it). `held` explains a refused call once;
+ * `below` are the calls refused in the agent's subagents, for the plan to cover.
  */
-export function instruction(mode: Mode, held?: string): string | undefined {
+export function instruction(
+  mode: Mode,
+  held?: string,
+  below: readonly string[] = [],
+): string | undefined {
   const parts: string[] = [];
   if (mode.phase === "planning") {
     parts.push(
@@ -204,6 +221,10 @@ export function instruction(mode: Mode, held?: string): string | undefined {
     if (mode.feedback)
       parts.push(
         `The user sent your plan back: ${mode.feedback}\nAddress it, then call plan__submit again.`,
+      );
+    if (below.length > 0)
+      parts.push(
+        `Plan mode held these calls of your subagents:\n${below.map((call) => `- ${call}`).join("\n")}\nPut the ones the task still needs into the plan as steps.`,
       );
   } else if (mode.phase === "review" && mode.plan) {
     parts.push(

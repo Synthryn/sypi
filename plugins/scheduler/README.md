@@ -87,6 +87,10 @@ No new code: four packages compose a morning briefing.
 The consent for the web tools is the profile's ordinary policy; save a grant for those two tools so the unattended run can
 use them (an "allow once" answer is spent on one call). A prompt is at most 1500 characters; keep the topics short and let memory hold the detail.
 
+## Budgets and expiry
+
+Settings **Token budget** (default 2,000,000; 0: none) and **Cost budget in US dollars** (blank: none) apply to each schedule's own model turns; a schedule that reaches one is paused and its result line shows the total. A schedule expires after 30 days and is paused, as it is after five failed runs in a row; `/schedule resume` renews it, and the expiry notice names the command that stops it expiring.
+
 ## Limits
 
 - Runs while the SyPi runtime lives. Closing the client ends the runtime after 30 s; start it with

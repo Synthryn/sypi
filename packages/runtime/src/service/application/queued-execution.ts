@@ -6,7 +6,6 @@ import {
 } from "../../context/request-conversation.ts";
 import { debitContinuationAllowance } from "../../plugins/continuation-allowance.ts";
 import { takeRequestRefusal } from "../../plugins/request-transforms.ts";
-import type { ModelRole } from "../../../../protocol/src/model-controls.ts";
 import { resolveChildWork } from "../../profiles/child-work.ts";
 import { bindingForRole, isModelRole, turnRoleFor } from "../../profiles/model-roles.ts";
 import { userImages } from "../../sessions/image-parts.ts";
@@ -27,6 +26,7 @@ import {
 import { watchUnattendedRun } from "../../sessions/unattended-refusals.ts";
 import type { ContributorObservation } from "../../usage/contributors.ts";
 import { neutralUsage, type UsageObservation } from "../../usage/reported.ts";
+import { addCall } from "./dispatch/command-invoke-callbacks.ts";
 import { toolDefinitionsWithDescriptions } from "../../agent/file-turn.ts";
 import type { ControlObject } from "../../../../protocol/src/session-contract.ts";
 import type { SessionViewFailure } from "../../storage/session-views.ts";
@@ -450,6 +450,8 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       recordUsage: (observation: UsageObservation) => {
         ctx.usageReceipts?.record(observation);
         ctx.contextControl.reported(current.identity.sessionId, observation.call);
+        const spent = packageSubmissions.get(admitted.admission.scope.submissionId)?.usage;
+        if (spent) addCall(spent, neutralUsage(observation.call));
         if (admitted.admission.receipt.queue?.enqueue.child) {
           ctx.childUsage.record(
             current.identity.sessionId,
@@ -461,8 +463,8 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         const owner = ctx.pluginOwners.get(JSON.stringify(observation.scope));
         if (owner) {
           const usage = neutralUsage(observation.call);
-          const spent = debitContinuationAllowance(admitted.admission.scope.identity, usage);
-          if (spent === "unreported")
+          const allowance = debitContinuationAllowance(admitted.admission.scope.identity, usage);
+          if (allowance === "unreported")
             ctx.noteAllowance(
               admitted.admission.scope.identity,
               admitted.admission.profileId,
@@ -983,16 +985,6 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       );
   }
 
-  const packageSubmissions = new Map<
-    string,
-    {
-      settle(): void;
-      role?: ModelRole;
-      owner: {
-        execution: { profileId: string; runId: string; generation: string; configRevision: string };
-        operationId: string;
-      };
-    }
-  >();
+  const packageSubmissions: RuntimeContext["packageSubmissions"] = new Map();
   ctx.packageSubmissions = packageSubmissions;
 }

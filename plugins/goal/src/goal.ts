@@ -9,6 +9,8 @@ export interface Goal {
   readonly status: Status;
   /** Token allowance (whole number), or null for none. */
   readonly budget: number | null;
+  /** What the model calls counted here have cost, where their models have a price. */
+  readonly costUsd?: number;
   /** Tokens spent while the goal was open: uncached input plus output. */
   readonly used: number;
   /** Time spent in `active`, folded in at every change. */
@@ -142,9 +144,14 @@ export function setBudget(goal: Goal, budget: number | null, now: number): Resul
 }
 
 /** Spend counts while the goal is open (the wrap-up turn after the limit included). */
-export function addUsage(goal: Goal, tokens: number, now: number): Goal {
+export function addUsage(goal: Goal, tokens: number, now: number, costUsd = 0): Goal {
   if (goal.status !== "active" && goal.status !== "limited") return goal;
-  const next = { ...fold(goal, now), used: goal.used + tokens, updated: now };
+  const next = {
+    ...fold(goal, now),
+    used: goal.used + tokens,
+    costUsd: (goal.costUsd ?? 0) + costUsd,
+    updated: now,
+  };
   return next.status === "active" && next.budget !== null && next.used >= next.budget
     ? { ...next, status: "limited", since: null, note: "Token budget reached" }
     : next;
@@ -253,6 +260,14 @@ function budgetPrompt(goal: Goal): string {
   ].join("\n");
 }
 
+/** Spend so far and, scaled by it, what the whole budget would cost. */
+function costLine({ costUsd = 0, used, budget }: Goal): string[] {
+  if (costUsd === 0 || used === 0) return [];
+  const whole =
+    budget === null ? "" : `, about $${((costUsd * budget) / used).toFixed(2)} for the budget`;
+  return [`Cost: $${costUsd.toFixed(4)}${whole}`];
+}
+
 /** The view's text lines; `label: value` per line, read back by the client. */
 export function panelText(goal: Goal, now: number): string {
   const note = oneLineHead(goal.note, MAX_NOTE);
@@ -262,6 +277,7 @@ export function panelText(goal: Goal, now: number): string {
     `Workflow: ${goal.status}`,
     `Step: ${goal.turns}`,
     `Tokens: ${goal.used}/${goal.budget ?? 0}`,
+    ...costLine(goal),
     `Elapsed: ${Math.floor(elapsed(goal, now) / 1000)}`,
     "",
     "/goal pause, resume, complete, drop or budget <tokens>.",
@@ -302,6 +318,7 @@ export function captureGoal(value: unknown): Goal | null {
     status: status as Status,
     budget,
     used: int("used"),
+    costUsd: typeof v["costUsd"] === "number" ? v["costUsd"] : 0,
     elapsedMs: int("elapsedMs"),
     since,
     turns: int("turns"),
