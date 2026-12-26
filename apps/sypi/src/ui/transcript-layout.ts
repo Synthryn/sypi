@@ -38,6 +38,16 @@ function transcriptLayout(
   };
 }
 
+/**
+ * The left edge of whatever holds messages: a bar that shows a focused feed, in the first column of
+ * the side margin. Messages leave that column out of their own margin, so every holder needs it.
+ */
+export function useFeedEdge(): string {
+  return useTranscriptLayout().gutter === 0
+    ? "border-l-0"
+    : "border-l-2 border-transparent data-[focus-visible]:border-ring";
+}
+
 export function useTranscriptLayout(): TranscriptLayout {
   const { config } = useEnvironment();
   return transcriptLayout(

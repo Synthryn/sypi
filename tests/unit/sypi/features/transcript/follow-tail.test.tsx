@@ -133,6 +133,29 @@ describe("follow tail", () => {
     expect(t.view.frame()).not.toContain("Jump to live");
   });
 
+  it("follows again when the reply arrives in the same update as the request", async () => {
+    const t = await mount(40);
+    await t.view.user.scroll(t.view.getByText("last line 39"), -60);
+    await t.settle();
+    await t.view.findByText(/Jump to live/u);
+    t.emit(...say(40, "user"), ...say(41, "assistant"));
+    await t.settle();
+    expect(t.view.frame()).toContain("last line 41");
+    expect(t.view.frame()).not.toContain("Jump to live");
+  });
+
+  it("stays where the person reads when older history brings the first request", async () => {
+    const t = await mount(0);
+    for (let i = 0; i < 40; i++) t.emit(...say(i, "assistant"));
+    await t.settle();
+    await t.view.user.scroll(t.view.getByText("last line 39"), -60);
+    await t.settle();
+    await t.view.findByText(/Jump to live/u);
+    t.client.setHistory("s1", [{ id: "user-old", role: "user", text: "an old request" }]);
+    await t.settle();
+    expect(t.view.frame()).toContain("Jump to live");
+  });
+
   it("one press on Jump to live returns to a reply that is still streaming", async () => {
     const t = await mount(40);
     t.emit(...say(40, "assistant"));

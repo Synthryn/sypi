@@ -9,6 +9,7 @@ import { PaletteSheet } from "../../features/palette/sheet.tsx";
 import { PANES_FULLSCREEN } from "../../features/panes/model.ts";
 import { createGrouper } from "../../features/transcript/groups.ts";
 import { MessageItem } from "../../features/transcript/message.tsx";
+import { useFeedEdge } from "../../ui/transcript-layout.ts";
 import { Badge, Button, formatChord, gap, px, useShortcut } from "../../ui/index.ts";
 import { chooserItems, paneColumns, shareOf, type Split } from "./model.ts";
 import { fill } from "../../text/template.ts";
@@ -83,6 +84,7 @@ function PaneFeed({
   const { config } = useEnvironment();
   const { groupReplies: merge, groupChunk } = config.transcript;
   const [grouper] = useState(createGrouper);
+  const edge = useFeedEdge();
   const groups = useStore(client, (state) =>
     grouper(state, viewId, selectMessageIds(state, viewId), merge, groupChunk),
   );
@@ -96,6 +98,7 @@ function PaneFeed({
         getKey={(id) => id}
         renderItem={(id, at) => <MessageItem client={client} messageId={id} group={groups[at]} />}
         initialPosition="tail"
+        className={edge}
         aria-label={config.split.dividerLabel}
       />
     </div>
