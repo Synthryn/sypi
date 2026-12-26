@@ -151,6 +151,7 @@ export function executeAdmission(
               selectedSkillIds: selection.selectedSkillIds,
               policy: ctx.policy,
               owner: ctx.owner,
+              requireAll: ctx.selectedSkillIds !== undefined,
             });
       const skillInstructions: RuntimeSkillInstructions = Object.freeze({
         ...capturedSkills,

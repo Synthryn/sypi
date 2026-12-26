@@ -52,6 +52,11 @@ const labels = labelSettings("skills", "Skills", {
   globalLabel: ["Global text", "global", "Names a skill found in your home folder."],
   projectLabel: ["Project text", "project", "Names a skill found in the project."],
   sourceLabel: ["Source text", "{path}", "How a skill's file is written; {path} is its path."],
+  refusedLabel: [
+    "Not loaded text",
+    "Not loaded: {reason}",
+    "Shown for a skill that is left out of a session; {reason} says why.",
+  ],
   noDescription: [
     "No description text",
     "No description.",
