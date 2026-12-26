@@ -39,6 +39,7 @@ import { reviewedHandlers, registerHandlers } from "./process-host-requests.ts";
 import type { PluginEventPublisher } from "./hooks.ts";
 import type { ContributionRegistry, ContributionRecord } from "./contribution-registry.ts";
 import type { OwnedCommandResult } from "../commands/process-runner.ts";
+import { lostReason } from "./lost-reason.ts";
 import {
   type HostPlacement,
   type PlacedSession,
@@ -181,6 +182,12 @@ export class ProcessPluginHost {
   private lastBusy = 0;
   get isParked(): boolean {
     return this.parked !== undefined;
+  }
+  /** Why the host gave up on its plugin, with the plugin's last error line; waits for its exit. */
+  async lostReason(): Promise<string | undefined> {
+    const failure = this.failure;
+    if (failure === undefined) return undefined;
+    return lostReason(failure, (await this.completed).stderr);
   }
   get pid(): number | undefined {
     return this.session.pid;

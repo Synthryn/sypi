@@ -90,6 +90,13 @@ export { trackEffects } from "./effects.ts";
 export type { KeepAliveHold } from "./keep-alive.ts";
 export { keepAlive } from "./keep-alive.ts";
 export { checkHostFrame, hostFrameId, hostSender } from "./send.ts";
+export {
+  definePlugin,
+  type PluginCall,
+  type PluginContext,
+  type PluginDefinition,
+  type PluginObservation,
+} from "./define.ts";
 export { hostJsonFault } from "../../protocol/src/plugin-host-codec.ts";
 export { confirmDialog, expectDialogValue, inputDialog, selectDialog } from "./dialogs.ts";
 export type {

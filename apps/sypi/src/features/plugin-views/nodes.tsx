@@ -323,30 +323,33 @@ function GuardedView({
     return <NoticeCard severity={shown.severity} maker={maker} text={shown.text} />;
   return (
     <PanelFrame>
-      <PanelHeader
-        maker={maker}
-        title={title}
-        collapsed={folded}
-        onToggle={docked ? undefined : () => setFolded((now) => !now)}
-        onClose={onClose}
-      />
-      {!folded && (
-        <div className={`flex flex-col ${gap}`}>
-          {shown.view.rich?.kind === "table" && (
-            <Grid header={shown.view.rich.columns} rows={shown.view.rich.rows} />
-          )}
-          <ImageRoots.Provider value={roots}>
-            <FreshView owner={model} view={shown.view}>
-              <MarkedRun.Provider value={marked}>
-                <Nodes node={shown.view.root} control={control} titles={[maker, title]} />
-              </MarkedRun.Provider>
-            </FreshView>
-          </ImageRoots.Provider>
-          {state.status[deliveryId] !== undefined && (
-            <span className={theme.typography.footnote}>{state.status[deliveryId]}</span>
-          )}
-        </div>
-      )}
+      {/* The panel's own row gap, so the title does not touch what it heads. */}
+      <div className={`flex flex-col ${gap}`}>
+        <PanelHeader
+          maker={maker}
+          title={title}
+          collapsed={folded}
+          onToggle={docked ? undefined : () => setFolded((now) => !now)}
+          onClose={onClose}
+        />
+        {!folded && (
+          <div className={`flex flex-col ${gap}`}>
+            {shown.view.rich?.kind === "table" && (
+              <Grid header={shown.view.rich.columns} rows={shown.view.rich.rows} />
+            )}
+            <ImageRoots.Provider value={roots}>
+              <FreshView owner={model} view={shown.view}>
+                <MarkedRun.Provider value={marked}>
+                  <Nodes node={shown.view.root} control={control} titles={[maker, title]} />
+                </MarkedRun.Provider>
+              </FreshView>
+            </ImageRoots.Provider>
+            {state.status[deliveryId] !== undefined && (
+              <span className={theme.typography.footnote}>{state.status[deliveryId]}</span>
+            )}
+          </div>
+        )}
+      </div>
     </PanelFrame>
   );
 }

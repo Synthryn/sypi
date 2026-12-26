@@ -95,19 +95,24 @@ export function Grid({
   const stacked = needed > available;
   const row = (cells: readonly string[], head: boolean): ReactElement => (
     <div className="flex flex-row gap-2">
-      {widths.map((width, at) => (
-        <div
-          key={at}
-          className={`flex flex-row ${JUSTIFY[align[at] ?? "left"]} ${at === last ? "flex-1 min-w-0" : "shrink-0"}`}
-          style={at === last ? undefined : { width: `${width}ch` }}
-        >
-          {head ? (
-            <span className="text-subtle">{cells[at] ?? ""}</span>
-          ) : (
-            <Line text={cells[at] ?? ""} />
-          )}
-        </div>
-      ))}
+      {widths.map((width, at) => {
+        // A last column set to the left takes the rest; aligned otherwise, it keeps its own width
+        // so a short table does not stretch to the panel's far edge.
+        const fills = at === last && (align[at] ?? "left") === "left";
+        return (
+          <div
+            key={at}
+            className={`flex flex-row ${JUSTIFY[align[at] ?? "left"]} ${fills ? "flex-1 min-w-0" : "shrink-0"}`}
+            style={fills ? undefined : { width: `${width}ch` }}
+          >
+            {head ? (
+              <span className="text-subtle">{cells[at] ?? ""}</span>
+            ) : (
+              <Line text={cells[at] ?? ""} />
+            )}
+          </div>
+        );
+      })}
     </div>
   );
   return (

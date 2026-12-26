@@ -129,7 +129,8 @@ function describePluginApproval(approval: PluginApproval): ApprovalDetail {
       ? effect["createsFolders"].filter((f): f is string => typeof f === "string")
       : [];
   return {
-    tool: `${selector.packageId}: ${selector.targetId}`,
+    // A tool has one spelling wherever a person reads it: the one results and `ops` use.
+    tool: `${selector.packageId}${selector.capability === "tool.invoke" ? "." : ": "}${selector.targetId}`,
     arguments: operationLines(approval.operation).join("\n"),
     scope: everyCall(approval)
       ? `${selector.capability} for ${selector.packageId}: every call asks`
