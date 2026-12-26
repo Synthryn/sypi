@@ -750,7 +750,7 @@
     "concurrentGenerationWrites": true
   },
   "requestedCapabilities": ["state.read", "state.write", "presentation.publish", "dialog.ask"],
-  "hostValues": ["sshAgentSocket", "homeDirectory"],
+  "hostValues": ["sshAgentSocket", "homeDirectory", "dataDirectory"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

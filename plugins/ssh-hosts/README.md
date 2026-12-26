@@ -25,8 +25,9 @@ every other option in your config apply. An added host with the same alias as a 
 ## Approval
 
 A host is unusable until you approve it in `/ssh` (the model cannot approve). Approval is remembered
-per host per profile and is bound to the host's target (`user@hostname:port`): if the config entry is
-re-pointed the host needs approval again. The first tool call on an unapproved host fails with
+per host per profile and is bound to what `ssh -G` resolves for it (host name, user, port, ProxyJump,
+ProxyCommand), so `Match` blocks and included files count: if any of these changes, the host needs
+approval again. The panel shows the proxy. The first tool call on an unapproved host fails with
 instructions and puts "<host> wants to run: ..." in the panel. Revoke any time; removing an added host
 forgets its approval.
 
@@ -76,7 +77,8 @@ the reason). No new host, destination or consent is involved; `address-write` as
 
 `ssh.upload` and `ssh.download` copy one regular file through the system `scp` (`BatchMode`, no
 forwarding, the host after `--`). Each transfer asks for approval, and only an approved host is used.
-Replacing an existing file, or a `..` in a path, makes SyPi show a confirmation dialog to you; the
+A local file outside the workspace and the plugin data folder, or under a hidden file or folder of your
+home (symlinks resolved), replacing an existing file, or a `..` in a path, makes SyPi show a confirmation dialog to you; the
 model cannot answer it, and declining refuses the transfer. A transfer is refused before anything
 moves when the remote path has spaces, shell or glob characters or control characters, when the
 local path is not absolute, when the source is missing or not a regular file, or when the file is larger than

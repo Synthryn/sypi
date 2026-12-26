@@ -156,6 +156,46 @@ export function sshArgs(host: Host, settings: Settings, remote: string, home = "
   ];
 }
 
+/**
+ * What ssh itself would connect to (`ssh -G`, so Host, Match and Include all count), as the digest an
+ * approval is bound to. No connection is made.
+ */
+export async function resolveHost(host: Host, settings: Settings, home = ""): Promise<Host> {
+  const result = await runProgram(
+    settings.sshPath,
+    [
+      ...configArgs(settings, home),
+      "-G",
+      ...(host.port === null ? [] : ["-p", String(host.port)]),
+      "--",
+      host.destination,
+    ],
+    settings,
+    { timeoutMs: 10_000, outputBytes: 65_536, home },
+  );
+  const values = new Map(
+    result.stdout.split("\n").map((line) => {
+      const space = line.indexOf(" ");
+      return [line.slice(0, space), line.slice(space + 1)];
+    }),
+  );
+  if (result.exitCode !== 0 || !values.has("hostname"))
+    throw new Error(`ssh cannot resolve ${host.alias}: ${result.stderr.trim().slice(0, 200)}`);
+  const keys = ["hostname", "user", "port", "proxyjump", "proxycommand"];
+  const approval = createHash("sha256")
+    .update(JSON.stringify([host.source, ...keys.map((key) => values.get(key) ?? "")]))
+    .digest("hex");
+  const jump = values.get("proxyjump");
+  const command = values.get("proxycommand");
+  const proxy =
+    jump && jump !== "none"
+      ? `via ${jump}`
+      : command && command !== "none"
+        ? `proxy command: ${command}`
+        : undefined;
+  return { ...host, approval, ...(proxy === undefined ? {} : { proxy }) };
+}
+
 /** scp between a local file and `remote` on the host; non-interactive like every ssh call here. */
 export function scpArgs(
   host: Host,

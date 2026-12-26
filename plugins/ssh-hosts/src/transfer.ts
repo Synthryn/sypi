@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { isAbsolute } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
 import type { Host } from "./hosts.ts";
 import { remotePath, scpArgs, script, type RunResult } from "./ssh.ts";
@@ -23,6 +23,10 @@ export interface TransferDeps {
   remove(path: string): void;
   /** Asks the user through the host; only an explicit yes is true. */
   confirm(title: string, message: string): Promise<boolean>;
+  /** The path with every symlink resolved; undefined when nothing is there. */
+  realpath(path: string): string | undefined;
+  /** Folders whose files move without a question: the workspace and the plugin's data folder. */
+  roots: readonly string[];
 }
 
 export interface TransferOutcome {
@@ -52,11 +56,37 @@ function text(value: unknown, name: string): string {
   return value;
 }
 
+/** Where `path` really is: symlinks resolved, also for a file that does not exist yet. */
+function real(path: string, deps: TransferDeps): string {
+  const found = deps.realpath(path);
+  if (found !== undefined) return found;
+  const parent = dirname(path);
+  return parent === path ? path : join(real(parent, deps), basename(path));
+}
+
+const below = (root: string, path: string) => {
+  const rest = relative(root, path);
+  return rest === "" || (rest.split("/")[0] !== ".." && !isAbsolute(rest));
+};
+
+/** Why the user has to allow this local path; undefined when it needs no question. */
+function localRisk(local: string, home: string, deps: TransferDeps): string | undefined {
+  const target = real(local, deps);
+  // The path as written and as resolved: a link out of or into a dot-folder both count.
+  const dotted = (base: string, path: string) =>
+    below(base, path) && relative(base, path)[0] === ".";
+  if (home !== "" && (dotted(home, local) || dotted(real(home, deps), target)))
+    return "It is a hidden file or folder in your home folder, where keys and tokens live.";
+  if (!deps.roots.some((root) => below(real(root, deps), target)))
+    return "It is outside the workspace.";
+  return undefined;
+}
+
 /**
  * Checks a transfer against its rules and runs scp. Refused before anything moves: a local path
  * that is not absolute, a remote path with whitespace, shell, glob or control characters, a missing
- * or non-regular source, a file over the size cap, and a `..` in a path or an existing target the
- * user does not confirm in a host dialog. A download lands in a temp file beside the target and is
+ * or non-regular source, a file over the size cap, and, unless the user confirms in a host dialog,
+ * a `..` in a path, a local path outside the workspace or in a home dot-folder, or an existing target. A download lands in a temp file beside the target and is
  * renamed into place only when the bytes received are within the cap.
  */
 export async function transfer(
@@ -83,6 +113,12 @@ export async function transfer(
     !(await ask('Allow ".." in a transfer path?', 'A path climbs out of its folder with "..".'))
   )
     return refuse('A path contains ".." and the user did not allow it.');
+  const risk = localRisk(local, home, deps);
+  if (
+    risk !== undefined &&
+    !(await ask("Use this local file?", `${risk} It is ${real(local, deps)}.`))
+  )
+    return refuse(`${local}: ${risk} The user did not allow it.`);
   const cap = settings.maxTransferMb * MIB;
   const tooBig = (size: number) =>
     refuse(`File is ${size} bytes; the transfer cap is ${cap} bytes (maxTransferMb).`);

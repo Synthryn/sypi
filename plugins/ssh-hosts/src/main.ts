@@ -195,6 +195,9 @@ initialized = (async () => {
     Date.now,
     process.env["SYPI_PLUGIN_SSH_AUTH_SOCK"] ?? "",
     process.env["SYPI_PLUGIN_HOME"] ?? "",
+    [process.env["SYPI_PLUGIN_WORKSPACE"], process.env["SYPI_PLUGIN_DATA_DIR"]].filter(
+      (path) => path !== undefined && path !== "",
+    ) as string[],
   );
 })();
 void initialized.catch((error) => {
