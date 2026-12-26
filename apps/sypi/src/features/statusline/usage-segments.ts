@@ -38,7 +38,7 @@ export const rateSegment: SegmentRender = ({ readings: { cost, timing } }) => {
   const tokens = cost.output - timing.baseline;
   const seconds = (timing.end - timing.start) / 1000;
   return tokens > 0 && seconds > 0
-    ? { text: `${Math.round(tokens / seconds)} tok/s`, tone: "neutral" }
+    ? { text: `turn ${Math.round(tokens / seconds)} tok/s`, tone: "neutral" }
     : null;
 };
 

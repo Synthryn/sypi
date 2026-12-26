@@ -13,6 +13,7 @@ import {
   type ModelSource,
 } from "../providers/_catalogs/index.ts";
 import type { ModelReasoning } from "../../../protocol/src/model-controls.ts";
+import type { Pricing } from "../usage/estimate-cost.ts";
 import { catalogued, listHostModels } from "./provider-model-catalogue.ts";
 import { ProviderProbeError, probeJson } from "../providers/_shared/probe.ts";
 import { transportFailure } from "./provider-transport-failure.ts";
@@ -506,6 +507,8 @@ export class ProviderAccounts {
   private readonly live = new Set<string>();
   /** What each listed model offers once merged and cut to its dialect, by provider and model id. */
   private readonly reasoning = new Map<string, ModelReasoning | null>();
+  /** The listed price of each listed model that has one. */
+  readonly prices = new Map<string, Pricing>();
   /** Where model lists beyond the provider's own come from; none by default. */
   modelSources: readonly ModelSource[] = DEFAULT_MODEL_SOURCES;
   /** Offline mode: catalogs answer from their cache and no request is made. */
@@ -575,9 +578,10 @@ export class ProviderAccounts {
     return models;
   }
   private remember(provider: string, models: readonly ProviderModelInfo[]): void {
-    for (const { id: model, contextWindow, vision, reasoning } of models) {
+    for (const { id: model, contextWindow, vision, reasoning, pricing } of models) {
       const key = `${provider}\0${model}`;
       this.reasoning.set(key, reasoning);
+      if (pricing !== null) this.prices.set(key, pricing);
       if (contextWindow !== null) this.windows.set(key, contextWindow);
       if (vision === true) this.imageModels.add(key);
     }
@@ -979,6 +983,7 @@ export class ProviderAccounts {
     return {
       ...provider,
       providerId: binding.provider,
+      ...(native?.cacheMarkers === true ? { cacheMarkers: true as const } : {}),
       modelReasoning: (model) => this.reasoning.get(`${binding.provider}\0${model}`),
       subscriptionUsage: () => subscriptionUsage,
     };

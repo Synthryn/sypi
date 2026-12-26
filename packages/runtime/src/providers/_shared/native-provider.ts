@@ -42,6 +42,8 @@ export interface NativeProviderDescriptor extends ModelListing {
   readonly id: string;
   readonly label: string;
   readonly wire: NativeWire;
+  /** Claude models here get the cache markers Anthropic's own account gets. */
+  readonly cacheMarkers?: true;
   /** Account kind (and so dialect adapter) an account of this provider is bound to. */
   readonly kind: NativeKind;
   /** The address requests finally reach; a `{name}` marks an account setting. */
@@ -65,6 +67,7 @@ type NativeInput = Pick<
   "id" | "label" | "wire" | "endpoint" | "defaultModel"
 > &
   Pick<NativeProviderDescriptor, "auth"> &
+  Pick<NativeProviderDescriptor, "cacheMarkers"> &
   Partial<
     Pick<
       NativeProviderDescriptor,

@@ -77,6 +77,8 @@ interface PrivateRuntimeProviderBase {
   readonly contextLimits?: ModelContextLimits;
   /** What the merged listing says `model` offers; undefined until the account has listed models. */
   readonly modelReasoning?: (model: string) => ModelReasoning | null | undefined;
+  /** A gateway the user marked as taking Anthropic cache markers for Claude models. */
+  readonly cacheMarkers?: true;
   readonly subscriptionUsage?: () => SubscriptionUsage | undefined;
 }
 

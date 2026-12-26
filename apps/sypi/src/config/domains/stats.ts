@@ -27,7 +27,7 @@ const STATS_TEXT = textTable("stats", VIEW, {
     "Name of a time range on a narrow window; {days}.",
   ],
   tokensHeading: ["Tokens per day", "Tokens heading", "Heading over the tokens chart."],
-  costHeading: ["Cost per day", "Cost heading", "Heading over the cost chart."],
+  costHeading: ["Cost per day, estimates included", "Cost heading", "Heading over the cost chart."],
   sessionsHeading: ["Sessions per day", "Sessions heading", "Heading over the sessions chart."],
   messagesHeading: ["Messages per day", "Messages heading", "Heading over the messages chart."],
   modelsHeading: ["By model and provider", "Models heading", "Heading over the models table."],

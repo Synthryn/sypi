@@ -106,7 +106,7 @@ export function tokenRateFeature(deps: TokenRateDeps = {}): Feature {
       };
       const segment: SegmentRender = ({ config: shown }) => {
         if (!running && shown.tokenRate.idle === "hidden") return null;
-        return figure === undefined ? null : `${figure} tok/s`;
+        return figure === undefined ? null : `live ~${figure} tok/s`;
       };
       slots.declare("statusline.segment.tokrate", segment);
       const stopConfig = config.subscribe(sync);

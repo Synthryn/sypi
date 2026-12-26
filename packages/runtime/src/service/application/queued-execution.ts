@@ -33,6 +33,7 @@ import {
 import { watchUnattendedRun } from "../../sessions/unattended-refusals.ts";
 import type { ContributorObservation } from "../../usage/contributors.ts";
 import { neutralUsage, type UsageObservation } from "../../usage/reported.ts";
+import { pricedUsage } from "../usage-price.ts";
 import { addCall } from "./dispatch/command-invoke-callbacks.ts";
 import { toolDefinitionsWithDescriptions } from "../../agent/file-turn.ts";
 import type { ControlObject } from "../../../../protocol/src/session-contract.ts";
@@ -345,8 +346,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       activeStop: ctx.activeStopSnapshot() ?? null,
     });
     let outcome: ClientTurnDisplayResult | undefined;
-    // Background agents that ended while the turn only waited for them: their results are for a turn of their own.
-    let backgroundWoken = false;
+    let backgroundWoken = false; // woken by agents that ended while the turn only waited for them
     let capturedText: string | undefined;
     const fallbackNote =
       standInProvider && resent
@@ -444,7 +444,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           }),
       recordContributors: (observation: ContributorObservation) =>
         ctx.contributorReceipts?.record(observation),
-      recordUsage: (observation: UsageObservation) => {
+      recordUsage: await pricedUsage(ctx, selectedProvider, (observation: UsageObservation) => {
         ctx.usageReceipts?.record(observation);
         ctx.contextControl.reported(current.identity.sessionId, observation.call);
         const spent = packageSubmissions.get(admitted.admission.scope.submissionId)?.usage;
@@ -476,7 +476,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
             { modelId: selection.selection.model, ...usage },
           );
         }
-      },
+      }),
       journal: ctx.journal,
       workspaceDirectory: folder.workspace.directory,
       reportFailure: (failure: SessionViewFailure, detail: string, trace?: string) => {

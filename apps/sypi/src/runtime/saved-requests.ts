@@ -2,7 +2,10 @@ import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import type { SubscriptionUsage } from "../../../../packages/protocol/src/subscription-usage.ts";
 import type { ContributorReadback } from "../../../../packages/runtime/src/usage/contributors.ts";
-import type { UsageReadback } from "../../../../packages/runtime/src/usage/reported.ts";
+import {
+  neutralCounts,
+  type UsageReadback,
+} from "../../../../packages/runtime/src/usage/reported.ts";
 
 /** One request the runtime saved, with how far it got. */
 export interface SavedRequest {
@@ -32,6 +35,8 @@ export interface ReceiptCall {
   readonly status: "available" | "unknown" | "unavailable";
   readonly sequence: string | null;
   readonly costUsd: number | null;
+  /** `costUsd` was worked out from listed prices, not reported. */
+  readonly costEstimated?: boolean;
   /** When the call finished, epoch ms; `null` for receipts saved before the runtime recorded it. */
   readonly finishedAt: number | null;
   /** When the request was sent and when its first answer text arrived, epoch ms; `null` when not timed. */
@@ -133,7 +138,9 @@ export function receiptOf(readback: UsageReadback): Receipt {
         outcome: entry.outcome,
         status: entry.usageStatus,
         sequence: entry.resultSequence,
-        costUsd: entry.call.costUsd ?? null,
+        costUsd: entry.call.costUsd ?? entry.call.estimatedCostUsd ?? null,
+        costEstimated:
+          typeof entry.call.costUsd !== "number" && entry.call.estimatedCostUsd !== undefined,
         finishedAt: entry.call.finishedAtMs ?? null,
         startedAt: entry.call.startedAtMs ?? null,
         firstTokenAt: entry.call.firstTokenAtMs ?? null,
@@ -255,3 +262,7 @@ export function savedRequestsControl(
         }),
   };
 }
+
+/** The one way the app counts a call's tokens: the same function the runtime uses. */
+export const countsOf = (call: ReceiptCall) =>
+  neutralCounts(Object.fromEntries(call.counts.map((count) => [count.field, count.value])));

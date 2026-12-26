@@ -75,3 +75,12 @@ describe("session usage totals", () => {
     expect(summarizeUsage([], false).cost).toMatchObject({ value: null, certainty: "unavailable" });
   });
 });
+
+describe("estimated cost", () => {
+  it("is added to the session total and marks it as an estimate", () => {
+    const call = { ...messages(10, 10), estimatedCostUsd: 0.117 };
+    const usage = summarizeUsage([readback("available", [call, messages(1, 1, 0.5)])], false);
+    expect(usage.cost.value).toBeCloseTo(0.617);
+    expect(usage.cost.certainty).toBe("estimated");
+  });
+});

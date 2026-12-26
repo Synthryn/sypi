@@ -3,9 +3,8 @@ import type { ApprovalChoice } from "../runtime/control.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { HeadlessOptions } from "./args.ts";
 import { createHostTools, type HostToolsGate } from "./host-tools.ts";
-import { createGuard } from "./limits.ts";
+import { createGuard, spendOf } from "./limits.ts";
 import { createMcpConsent } from "./mcp-consent.ts";
-import { usageOf } from "./print.ts";
 import { createRpc, PROTOCOL_VERSIONS } from "./rpc.ts";
 import { pushEvents } from "./push.ts";
 import { prepareSession } from "./session.ts";
@@ -77,7 +76,7 @@ export async function runNdjson(
     active ? new Promise((wake) => idleWaiters.push(wake)) : Promise.resolve();
 
   const guard = createGuard(options, {
-    cost: async () => usageOf(await control.usage?.())?.costUsd ?? null,
+    cost: async () => spendOf(await control.usage?.()),
     stop: () => control.stop(),
     breached: (limit, message) => send({ type: "limit_reached", limit, message }),
     warn: (message) => send({ type: "warning", message }),
@@ -99,7 +98,7 @@ export async function runNdjson(
   };
 
   const onDone = (event: Extract<HeadlessEvent, { type: "done" }>): void => {
-    guard.end();
+    void guard.end();
     const { runs, ...frame } = event;
     send({ ...frame, sessionId });
     if (!active) return; // a run a finished job started, not one of the caller's
@@ -211,7 +210,7 @@ export async function runNdjson(
       if (outstanding <= 0) {
         outstanding = 0;
         active = false;
-        guard.end();
+        void guard.end();
       }
       settleIdle();
       return refuse(reply, sent.reason);

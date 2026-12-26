@@ -42,11 +42,7 @@ export function parseModelsDev(json: unknown): CatalogData {
                   budgetMin: options.find((o) => o["type"] === "budget_tokens")?.["min"],
                 }
               : undefined,
-        pricing: {
-          input: cost?.["input"],
-          output: cost?.["output"],
-          cacheRead: cost?.["cache_read"],
-        },
+        pricing: listedPrices(cost),
         releaseDate: m["release_date"],
         deprecated: m["status"] === "deprecated" ? true : undefined,
       };
@@ -54,6 +50,24 @@ export function parseModelsDev(json: unknown): CatalogData {
     if (bucket !== undefined) data[key] = bucket;
   }
   return wholeCatalog(data);
+}
+
+function rates(raw: Record<string, unknown> | undefined) {
+  return {
+    input: raw?.["input"],
+    output: raw?.["output"],
+    cacheRead: raw?.["cache_read"] ?? raw?.["cacheRead"],
+    cacheWrite: raw?.["cache_write"] ?? raw?.["cacheWrite"],
+  };
+}
+
+/** The `cost` object of models.dev and pi.dev; `context_over_200k` is the price of long prompts. */
+function listedPrices(cost: Record<string, unknown> | undefined) {
+  const long = object(cost?.["context_over_200k"]);
+  return {
+    ...rates(cost),
+    ...(long === undefined ? {} : { above: { ...rates(long), tokens: 200_000 } }),
+  };
 }
 
 /** pi.dev: `{ provider: { id: model } }`; `thinkingLevelMap` keys are the levels, a `null` value marks one unsupported. */
@@ -86,11 +100,7 @@ export function parsePiDev(json: unknown): CatalogData {
                       : [],
                 }
               : undefined,
-        pricing: {
-          input: cost?.["input"],
-          output: cost?.["output"],
-          cacheRead: cost?.["cache_read"],
-        },
+        pricing: listedPrices(cost),
       };
     });
     if (bucket !== undefined) data[key] = bucket;
