@@ -72,3 +72,21 @@ it.each([
   expect(text).toContain("page=2");
   expect(text).toContain("a.test");
 });
+
+const encoded = encodeURIComponent;
+it.each([
+  ["after a harmless parameter", `?to=${encoded("https://a.test/cb?client_id=app&code=codeS1")}`],
+  ["after one, encoded twice", `?to=${encoded(encoded("/cb?x=1&access_token=tokenS1"))}`],
+  ["in a query that is one address", `?${encoded("https://a.test/cb?code=codeS1")}`],
+  ["in a path segment", `/${encoded("https://a.test/cb?x=1&code=codeS1")}`],
+  ["in a path segment before a parameter", `/${encoded("https://a.test/?code=codeS1")}/a=b`],
+  ["after a semicolon", "/cb;code=codeS1"],
+  ["with a slash in it", "?code=4/codeS1"],
+  ["behind many parameters", `?${"k=".repeat(5000)}&code=codeS1`],
+])("keeps no secret %s", (_name, rest) => {
+  const recorder = new HarRecorder();
+  const url = `https://id.example.test${rest}`;
+  const text = JSON.stringify(recorder.build({ url, title: url }, "0"));
+  expect(text).not.toContain("S1");
+  expect(text).toContain("id.example.test");
+});

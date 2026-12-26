@@ -132,6 +132,9 @@ it.each(["off", "approved"] as const)("%s holds nothing", (phase) => {
 it("names a held call by its kind and target", () => {
   expect(label(tool("command"))).toBe("command rm -rf x");
   expect(label(tool("edit"))).toBe("edit a.ts");
+  // Cut inside a two-unit character, the panel that lists the call could not be published.
+  const cut = label({ ...tool("edit"), path: `${"a".repeat(154)}\u{1F600}` } as PluginHookTool);
+  expect(cut.isWellFormed()).toBe(true);
 });
 
 it("holds an MCP or package call unless it is read-only, in the phases that hold anything", () => {
