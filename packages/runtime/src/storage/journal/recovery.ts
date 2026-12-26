@@ -31,16 +31,40 @@ export async function recoverJournal(file: string, open: Open): Promise<void> {
       (await open(building)).database.close();
       saved = NOTHING;
     }
+    await settle(building);
   } catch (error) {
     discard();
     throw error;
   }
   rmSync(repairBackupPath(building), { force: true });
-  let aside = `${file}.bad-${Date.now()}`;
-  for (let n = 1; existsSync(aside); n++) aside = `${file}.bad-${Date.now()}-${n}`;
+  const aside = unused(`${file}.bad-${Date.now()}`);
   // From this rename on the new journal is known to be complete; `finishRecovery` can do the rest.
   renameSync(building, `${aside}.new`);
   swap(file, aside, saved);
+}
+
+/**
+ * Moves everything from the new journal's WAL into its main file, the only one that is renamed into
+ * place. Closing tries the same but says nothing when the disk is full.
+ */
+async function settle(building: string): Promise<void> {
+  const { DatabaseSync } = await import("node:sqlite");
+  const database = new DatabaseSync(building, { timeout: 1000 });
+  try {
+    const row = database.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
+    if (row?.["busy"] !== 0)
+      throw Object.assign(new Error("the recovered session journal could not be completed"), {
+        code: "ERR_JOURNAL_BUSY",
+      });
+  } finally {
+    database.close();
+  }
+}
+
+function unused(path: string): string {
+  let free = path;
+  for (let n = 1; existsSync(free); n++) free = `${path}-${n}`;
+  return free;
 }
 
 /** Completes a replacement that was stopped halfway. */
@@ -82,16 +106,20 @@ async function fill(file: string, building: string, open: Open): Promise<string>
 
 /** Each step can be repeated, so a crash between any two is finished by the next start. */
 function swap(file: string, aside: string, saved: string): void {
+  let meanwhile = "";
   if (existsSync(file)) {
+    // The damaged journal is aside already when another SyPi made a new one after a crash here.
+    const kept = unused(aside);
+    if (kept !== aside) meanwhile = ` A journal made since then was set aside as ${kept}.`;
     // The WAL goes first: it must never be left beside the new journal.
-    if (existsSync(`${file}-wal`)) renameSync(`${file}-wal`, `${aside}-wal`);
+    if (existsSync(`${file}-wal`)) renameSync(`${file}-wal`, `${kept}-wal`);
     rmSync(`${file}-shm`, { force: true });
-    renameSync(file, aside);
+    renameSync(file, kept);
   }
   // Before the last step: a crash here repeats the notice instead of losing it.
   addStartupNotice(
     dirname(file),
-    `The session journal was damaged. It was set aside as ${aside}. ${saved} ${file}.`,
+    `The session journal was damaged. It was set aside as ${aside}. ${saved} ${file}.${meanwhile}`,
   );
   renameSync(`${aside}.new`, file);
 }

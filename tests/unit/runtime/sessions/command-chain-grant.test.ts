@@ -1,4 +1,12 @@
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -49,4 +57,35 @@ it("splits a plain && chain but never one that changes directory or environment 
     "build one && unset A",
   ])
     expect(matched(script)).toEqual([]);
+});
+
+it("does not let a grant for one program cover a workspace file the shell would run instead", () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-chain-"));
+  directories.push(root);
+  const [workspace, links, bin] = ["workspace", "links", "bin"].map((name) => join(root, name)) as [
+    string,
+    string,
+    string,
+  ];
+  for (const directory of [workspace, links, bin]) mkdirSync(directory);
+  for (const program of [join(workspace, "planted"), join(bin, "build")]) {
+    writeFileSync(program, "#!/bin/sh\n");
+    chmodSync(program, 0o755);
+  }
+  const granted = join(bin, "build");
+  const consent = {
+    match: (_profile: string, _authority: unknown, selector: { executable: string }) =>
+      selector.executable === granted ? { current: () => true } : undefined,
+  };
+  setCommandSafety({ splitAnd: true });
+  const claim = () =>
+    rememberedGrant(consent as never, {} as never, { profileId: "p" }, workspace, {
+      executable: "/bin/sh",
+      argv: ["-c", "build one && build two"],
+      cwd: workspace,
+      environment: { PATH: [links, bin].join(":") },
+    });
+  expect(claim()).toBeDefined();
+  symlinkSync(join(workspace, "planted"), join(links, "build"));
+  expect(claim()).toBeUndefined();
 });

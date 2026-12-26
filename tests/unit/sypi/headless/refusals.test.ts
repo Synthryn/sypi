@@ -1,10 +1,17 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runHeadless } from "../../../../apps/sypi/src/headless/index.ts";
 import { setCommandSafety } from "../../../../packages/runtime/src/sessions/command-policy.ts";
-import { asksToRun, caller, io, run, sse, start } from "./harness.ts";
+import { asksToRun, caller, io, run, sse, start, toolCall } from "./harness.ts";
 import { eventually } from "../../../helpers/eventually.ts";
+
+const createFile = (path: string) =>
+  toolCall(
+    "write",
+    { path, mode: "create", expectedRevision: "target-absent", content: "NEW" },
+    `call-${path}`,
+  );
 
 describe("sypi --print refusals", () => {
   it("journals a deny-pattern refusal and hands its reason to the model instead of failing the turn", async () => {
@@ -37,6 +44,34 @@ describe("sypi --print refusals", () => {
     } finally {
       setCommandSafety({ deny: [] });
     }
+  });
+
+  it("keeps exit 0 when the model corrects a write that did not fit the file", async () => {
+    let requests = 0;
+    const runtime = await start({
+      files: true,
+      fetcher: () => {
+        requests++;
+        return Promise.resolve(
+          requests === 1
+            ? createFile("taken.txt")
+            : requests === 2
+              ? createFile("free.txt")
+              : sse({ content: "All done." }, "stop"),
+        );
+      },
+    });
+    writeFileSync(join(runtime.workspace, "taken.txt"), "OLD");
+    const streams = io();
+    const rc = await run(runtime, ["--print", "go", "--json", "--allow", "create"], streams);
+    expect(streams.err).toBe("");
+    expect(rc).toBe(0);
+    const result = JSON.parse(streams.out) as { toolCalls: Record<string, unknown>[] };
+    expect(result.toolCalls).toHaveLength(2);
+    expect(result.toolCalls[0]).toMatchObject({ name: "write", status: "failed" });
+    expect(result.toolCalls[0]).not.toHaveProperty("refused");
+    expect(readFileSync(join(runtime.workspace, "taken.txt"), "utf8")).toBe("OLD");
+    expect(readFileSync(join(runtime.workspace, "free.txt"), "utf8")).toBe("NEW");
   });
 
   it("keeps exit 0 for a command that ran and exited non-zero: only a refused call fails the run", async () => {

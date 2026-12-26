@@ -19,6 +19,7 @@ import {
   BatchActivity,
   batchIntentsOf,
   executeTodo,
+  fileMisfit,
   runToolsFor,
   type TodoToolResult,
 } from "./run-tools.ts";
@@ -174,7 +175,12 @@ export async function executeFileToolBatch(
     const why = isReadOnlySubmission(admitted) ? "read-only run" : "not pre-approved";
     for (const { callId, result } of run.toolResults) {
       const call = calls.find((item) => item.callId === callId);
-      if (call && result.status === "denied" && result.reason !== "stopped")
+      if (
+        call &&
+        result.status === "denied" &&
+        result.reason !== "stopped" &&
+        fileMisfit(result) === undefined
+      )
         noteRefusal(admitted.admission.scope.submissionId, call, why);
     }
   }
