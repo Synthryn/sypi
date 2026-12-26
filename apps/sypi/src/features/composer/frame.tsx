@@ -72,6 +72,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   // The meter belongs to the conversation: the landing composer has no context to measure yet.
   const landing = useStore(props.app, (s) => s.stage !== undefined);
   const meter = !landing && !narrow && config.session.contextShow ? context?.percent : undefined;
+  const focused = useStore(props.app, (s) => s.focus === true);
   const vimNormal = useStore(props.app, (s) => s.vimNormal);
   const vimActive = vimNormal !== undefined || config.keyPresets.preset === "vim";
   const outline = props.shell !== undefined ? "border-warning" : OUTLINE[composer.border];
@@ -164,6 +165,17 @@ export function ComposerFrame(props: FrameProps): ReactElement {
             </Badge>
           )}
           <div className="flex-1" />
+          {focused && (
+            <Button
+              icon="close"
+              variant="quiet"
+              size="compact"
+              iconOnly={false}
+              label={config.focus.leaveLabel}
+              testId="composer-leave-focus"
+              onPress={() => void actions.run("focus.toggle")}
+            />
+          )}
           {meter === undefined || meter === null ? null : (
             <ContextGauge
               pct={meter}

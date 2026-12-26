@@ -4706,6 +4706,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Panel and dialog text: Focus mode
 
 - `focus.enterToast` (default `"Focus mode on. Press {key} to leave."`): Entered toast
+- `focus.leaveLabel` (default `"Leave focus mode"`): Leave button
 
 ### Panel and dialog text: Full-screen sheets
 
