@@ -249,6 +249,12 @@ const approvalsCreatesFolder = text(
   "Line shown when a file write would first create folders; {folders} lists them.",
   "Creates folder label",
 );
+const approvalsRemovesMost = consent(
+  "removesMost",
+  "Removes most of the file: {from} lines become {to}.",
+  "Warning when an edit or write leaves less than half of a file; {from} and {to} are the line counts before and after.",
+  "Large removal warning",
+);
 const approvalsCritical = consent(
   "criticalLabel",
   "Always asks, even with Approve all: it {reason}.",
@@ -299,6 +305,7 @@ export const APPROVALS_SETTINGS = [
   approvalsDenyNotePlaceholder,
   approvalsDiffCut,
   approvalsCreatesFolder,
+  approvalsRemovesMost,
   approvalsRunsTool,
   approvalsMore,
   ...APPROVAL_REVIEW_SETTINGS,
@@ -340,6 +347,7 @@ export interface ApprovalsConfig extends ApprovalReviewConfig {
   readonly waiting: string;
   readonly diffCut: string;
   readonly createsFolder: string;
+  readonly removesMost: string;
   readonly criticalLabel: string;
   readonly runsTool: string;
 }
@@ -382,6 +390,7 @@ export function approvalsConfig(get: ReadSetting): ApprovalsConfig {
     waiting: get(approvalsWaiting),
     diffCut: get(approvalsDiffCut),
     createsFolder: get(approvalsCreatesFolder),
+    removesMost: get(approvalsRemovesMost),
     criticalLabel: get(approvalsCritical),
     runsTool: get(approvalsRunsTool),
   };
