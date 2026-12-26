@@ -11,9 +11,17 @@ import { redactStructured } from "../redaction/structured.ts";
 export interface ExternalImportPreview {
   readonly document: PortableCoreProfile;
   readonly servers: readonly McpServerSetting[];
+  /** Skills the import adds as skills; their text never joins the instructions. */
+  readonly skills: readonly ImportedSkill[];
   readonly mapped: readonly string[];
   readonly unsupported: readonly string[];
   readonly secretReferences: readonly string[];
+}
+
+/** One chosen skill: its folder name and the whole SKILL.md. Scripts and assets are never carried. */
+export interface ImportedSkill {
+  readonly name: string;
+  readonly source: string;
 }
 const secretKey = /(?:key|token|secret|password|authorization|credential)/iu;
 const looksSecret = (text: string) => redactStructured(text).changed;
@@ -387,6 +395,7 @@ export async function previewExternalImport(path: string): Promise<ExternalImpor
     secretReferences: string[] = [];
   const servers: McpServerSetting[] = [];
   const texts: string[] = [];
+  const skills: ImportedSkill[] = [];
   const instructions = (text: string, field: string) => {
     if (looksSecret(text)) {
       secretReferences.push(
@@ -420,13 +429,16 @@ export async function previewExternalImport(path: string): Promise<ExternalImpor
         throw new TypeError(
           `skills/${entry.name}/SKILL.md: add valid YAML name (matching the directory) and description frontmatter before the instruction body.`,
         );
-      instructions(body, `skills/${entry.name}/SKILL.md`);
       if (looksSecret(source))
         secretReferences.push(
-          `skills/${entry.name}/SKILL.md: credential-like metadata is not imported`,
+          `skills/${entry.name}/SKILL.md: secret-like content omitted; configure credentials separately`,
         );
+      else {
+        skills.push({ name: entry.name, source });
+        mapped.push(`skills/${entry.name}/SKILL.md → skill $${entry.name}`);
+      }
       unsupported.push(
-        `skills/${entry.name}: scripts, assets and tool permissions are not imported; metadata is not imported; skill text becomes instructions`,
+        `skills/${entry.name}: scripts, assets and tool permissions are not imported`,
       );
     }
   } else if ([".json", ".jsonc", ".yml", ".yaml", ".toml"].includes(extname(path).toLowerCase())) {
@@ -443,7 +455,7 @@ export async function previewExternalImport(path: string): Promise<ExternalImpor
     instructions: { text: texts.join("\n\n") },
     skills: {},
   });
-  return { document, servers, mapped, unsupported, secretReferences };
+  return { document, servers, skills, mapped, unsupported, secretReferences };
 }
 
 /** Maps a settings object's MCP servers and reports the rest; servers arrive disabled, secrets scrubbed. */

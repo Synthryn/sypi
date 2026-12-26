@@ -58,9 +58,15 @@ the PATH of the process that opens the sheet. The preview shows the lookup
 path, disabled. A name found nowhere on that PATH stays listed as blocked; a relative
 path such as `./run.sh` is never resolved.
 
-Importing never runs anything: MCP servers arrive disabled, instructions and skill
-text become independent text copies, credentials are named and never carried, and
-the running profile stays the same until you choose **Use**.
+Importing never runs anything: MCP servers arrive disabled, instructions become
+independent text copies, credentials are named and never carried, and from
+Profiles the running profile stays the same until you choose **Use** (onboarding
+makes the imported profile active).
+
+A skill is imported as a skill: its `SKILL.md` alone is copied to
+`~/.sypi/skills/<name>/`, where `$name` finds it, and nothing reads it until you
+do. A skill you already have under that name is never replaced, and scripts,
+assets and tool permissions are left behind.
 
 | Tool           | Servers (home / project)                                                                                     | Instructions, rules and skills                                                                                   |
 | -------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |

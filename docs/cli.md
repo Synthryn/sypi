@@ -123,6 +123,7 @@ Each mode flag takes the rest of the command line as its own arguments; see [Mod
 | `--update [--check]` | Looks for a newer SyPi and shows the upgrade command; runs it only if you answer yes at the prompt. |
 | `--pack`             | Writes one session to a pack file.                                                                  |
 | `--unpack`           | Imports a session from a pack file.                                                                 |
+| `--import-history`   | Copies a session file of another tool into read-only history.                                       |
 
 ### Editor (ACP)
 
@@ -177,6 +178,7 @@ screen go before it, and prompt words cannot be combined with a mode. All modes 
 | `sypi --uninstall [--apply [--confirm uninstall]] [--include-workspaces]` | Lists everything SyPi stored on this machine. Nothing is deleted until you add `--apply`. See below.                   |
 | `sypi --pack <session-id> <file>`                                         | Writes a session, and the files it read or edited, to a tar file.                                                      |
 | `sypi --unpack <file> [--yes]`                                            | Shows what a pack holds, asks, then imports it as a new session.                                                       |
+| `sypi --import-history [--profile <id>] <product> <file>`                 | Copies one session of another tool into read-only history ([details](import-history.md)).                              |
 | `sypi --login [provider] [--account <name>] [--model <id>]`               | Signs in to a provider from the terminal, as the sign-in sheet does.                                                   |
 | `sypi --logout [provider [account]]`                                      | Signs out of a provider's accounts, or one of them.                                                                    |
 | `sypi --plugin install <source> \| list \| remove <id>`                   | Installs (a folder, an archive or a catalog id; running it is the approval), lists or removes plugins.                 |

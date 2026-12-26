@@ -7,6 +7,7 @@ import {
   type ReadSetting,
   commaList,
 } from "../registry.ts";
+import { importedSkillsDirectory } from "../home.ts";
 import { composerSkillRoots } from "./composer.ts";
 import { labelSettings } from "./label-table.ts";
 import { chosenFolders, switchSetting } from "./switches.ts";
@@ -98,7 +99,7 @@ const skillsSources = switchSetting({
   folders: SOURCE_FOLDERS,
   on: false,
   description:
-    "Extra skill folders the composer's $ list reads, switched on or off each: .claude/skills, .codex/skills, .opencode/skills (this workspace), ~/.claude/skills and ~/.agents/skills (your home folder). Chosen folders come after composer.skillRoots.",
+    "Extra skill folders the composer's $ list reads, switched on or off each: .claude/skills, .codex/skills, .opencode/skills (this workspace), ~/.claude/skills and ~/.agents/skills (your home folder). Chosen folders come after composer.skillRoots; skills you imported, kept in SyPi's own home, come last.",
   ui: { tab: "Skills", group: "Skills", label: "Skill sources" },
 });
 
@@ -107,7 +108,9 @@ export function allSkillRoots(get: ReadSetting): string {
   const chosen = chosenFolders(get(skillsSources), SOURCE_FOLDERS).map((folder) =>
     folder.startsWith("~/") ? join(homedir(), folder.slice(2)) : folder,
   );
-  return [...new Set([...commaList(get(composerSkillRoots)), ...chosen])].join(",");
+  return [
+    ...new Set([...commaList(get(composerSkillRoots)), ...chosen, importedSkillsDirectory()]),
+  ].join(",");
 }
 
 export const SKILLS_SETTINGS = [

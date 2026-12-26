@@ -72,6 +72,12 @@ export const MAINTENANCE_FLAGS: readonly FlagSpec[] = [
     mode: MODES["unpack"],
   },
   {
+    flag: "--import-history",
+    section: "maintenance",
+    summary: "Copy a session file of another tool into read-only history.",
+    mode: MODES["import-history"],
+  },
+  {
     flag: "--models",
     section: "maintenance",
     summary: "List the models you can use.",
