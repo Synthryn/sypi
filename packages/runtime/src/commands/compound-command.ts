@@ -24,6 +24,15 @@ const RESERVED_WORDS = new Set("if then elif else while until do ! coproc time".
 /** Programs that run code they are given, under any version suffix. */
 const INTERPRETER =
   /^(?:(?:ba|da|z|k|mk|c|tc)?sh|fish|python|pypy|node(?:js)?|deno|bun|ruby|perl|php|lua(?:jit)?|[gmn]?awk|osascript|pwsh|powershell|tclsh|Rscript|julia)(?:-?\d[\d.]*)?$/iu;
+/** Programs that take a heredoc as text or as code that is not shell. */
+const TEXT_READER =
+  /^(?:cat|tee|git|gh|glab|jq|grep|sed|sort|wc|patch|curl|psql|mysql|sqlite3|(?:python|pypy|node(?:js)?|deno|bun|ruby|perl|php)(?:-?\d[\d.]*)?)$/iu;
+/** A pipe, as opposed to `||`. */
+const PIPE = /(?<!\|)\|(?!\|)/u;
+/** The names a shell reads its standard input under. */
+const STDIN_FILE = /^(?:-|\/dev\/stdin|\/dev\/fd\/0|\/proc\/self\/fd\/0)$/u;
+/** Words that open a compound command, whose every command reads the same standard input. */
+const COMPOUND = new Set("if while until for select case".split(" "));
 /** Shell syntax that changes what a word means; an unquoted one makes a chain too opaque to match. */
 const UNSAFE_UNQUOTED = new Set("<>();`$*?[{~#!\\\n");
 const MAX_DEPTH = 3;
@@ -37,8 +46,10 @@ const ARRAY_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*\+?=$/u;
 export interface ParseBudget {
   work: number;
   depth: number;
-  /** Leaves out heredoc bodies no shell reads. */
+  /** Leaves out heredoc bodies that are plainly text. */
   readonly runsOnly?: boolean;
+  /** Collects each command as written, before its wrapper program is stripped. */
+  readonly wrapped?: string[][];
 }
 const SPENT = Symbol("parse budget spent");
 
@@ -172,6 +183,8 @@ function looseWords(
     stripTabs: boolean;
     literal: boolean;
     owner: readonly string[];
+    /** Where the rest of the operator's line starts. */
+    after: number;
   }[] = [];
   /** Records that the parser lost its place; a `strict` script must parse. */
   const lost = () => {
@@ -252,7 +265,8 @@ function looseWords(
 
   /** Reads the pending heredoc bodies, which start at `i`; returns where the script goes on. */
   const heredocBodies = (i: number, inSubstitution: boolean): number => {
-    for (const { delimiter: end, stripTabs, literal, owner } of heredocs.splice(0)) {
+    const start = i;
+    for (const { delimiter: end, stripTabs, literal, owner, after } of heredocs.splice(0)) {
       const lines: string[] = [];
       let closed = false;
       while (i < script.length) {
@@ -279,9 +293,12 @@ function looseWords(
       // shell reads on its stdin has to parse as a script.
       const body = lines.join("\n");
       spend(budget, owner.length);
-      const program = normalizePiece(owner)[0];
-      const fed = program !== undefined && SHELLS.has(foldCase(basename(program)));
-      if (fed || budget.runsOnly !== true) looseWords(body, dialect, pieces, strict && fed, budget);
+      const program = foldCase(basename(normalizePiece(owner)[0] ?? ""));
+      const fed = SHELLS.has(program);
+      // Who reads the body is only plain for a known program that does not pass it on.
+      const isText = TEXT_READER.test(program) && !PIPE.test(script.slice(after, start));
+      if (!isText || budget.runsOnly !== true)
+        looseWords(body, dialect, pieces, strict && fed, budget);
       if (!literal) looseWords(body, dialect, pieces, false, budget, true);
     }
     return i;
@@ -309,6 +326,8 @@ function looseWords(
     let inTest = false;
     // Whether a pipe feeds the next command.
     let piped = false;
+    // Whether it feeds a compound command, so also those after the first one in it.
+    let feeds = false;
     const add = (text: string, seen = "_") => {
       word = (word ?? "") + text;
       bare += seen;
@@ -316,6 +335,7 @@ function looseWords(
     const flush = () => {
       if (words.length > 0) {
         pieces.push(words);
+        feeds ||= piped && COMPOUND.has(words[0] ?? "");
         const [head, ...args] = normalizePiece(words);
         if (head !== undefined && SHELLS.has(foldCase(basename(head))))
           for (const text of input) {
@@ -330,7 +350,12 @@ function looseWords(
         )
           pieces.push([UNRECOGNISED_WRAPPER, ...words]);
         // What a shell reads from a pipe is a script nobody can see here.
-        else if (strict && piped && head !== undefined && readsScriptFromStdin(head, args))
+        else if (
+          strict &&
+          (piped || feeds) &&
+          head !== undefined &&
+          readsScriptFromStdin(head, args)
+        )
           pieces.push([UNRECOGNISED_WRAPPER, ...words]);
         piped = false;
       }
@@ -353,7 +378,10 @@ function looseWords(
       }
       let closes = false;
       if (plain) {
-        if (text === "{" || text === "}") return flush();
+        if (text === "{" || text === "}") {
+          feeds ||= piped && words.length === 0 && text === "{";
+          return flush();
+        }
         if (dialect.tightBraces) {
           if (words.length === 0 && text.startsWith("{")) text = text.slice(1);
           closes = text.endsWith("}") && !text.includes("{");
@@ -440,6 +468,7 @@ function looseWords(
             stripTabs: dash === "-",
             literal: /['"\\]/u.test(raw),
             owner: words,
+            after: i + all.length,
           });
           i += all.length - 1;
         } else {
@@ -450,6 +479,7 @@ function looseWords(
         endWord();
       } else if (char === "(") {
         const list = ARRAY_ASSIGNMENT.test(bare);
+        feeds ||= piped && words.length === 0 && word === undefined;
         endPiece();
         const outer = parens.at(-1);
         parens.push(
@@ -498,8 +528,18 @@ function expands(seen: string): boolean {
 /** Whether a shell started with `args` takes its script from standard input. */
 function readsScriptFromStdin(head: string, args: readonly string[]): boolean {
   const name = foldCase(basename(head));
+  if (name === "." || name === "source") return STDIN_FILE.test(args[0] ?? "");
   if (!SHELLS.has(name) || scriptsOf(name, args).scripts.length > 0) return false;
-  return args.every((arg) => /^[-+]/u.test(arg)) || args.some((arg) => /^-[a-z]*s/iu.test(arg));
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] as string;
+    if (STDIN_FILE.test(arg)) return true;
+    if (arg === "--") return STDIN_FILE.test(args[i + 1] ?? "-");
+    // The first operand is the script file; what follows is the script's own.
+    if (!/^[-+]/u.test(arg)) return false;
+    if (/^-[a-z]*s/iu.test(arg)) return true;
+    if (/^[-+][a-z]*o$/iu.test(arg) || /^--(?:rcfile|init-file)$/u.test(arg)) i++;
+  }
+  return true;
 }
 
 /** Whether an unexpanded word could be git's subcommand, a global option or one of its options. */
@@ -582,6 +622,9 @@ const WRAPPER_OPTIONS: Record<string, WrapperOptions> = {
   },
 };
 
+/** The option with which a wrapper only prints where a program is. */
+const LOOKUP_OPTION: Record<string, RegExp> = { command: /^-\w*v/iu, xcrun: /^(?:-f|--?find)$/u };
+
 /** Words after a wrapper's name up to its command, or undefined when an option is not one the wrapper is known to have. */
 function skipWrapperOptions(words: readonly string[], options: WrapperOptions): number | undefined {
   let i = 0;
@@ -618,7 +661,7 @@ function skipWrapperOptions(words: readonly string[], options: WrapperOptions): 
  * option values, from one piece. A wrapper option it does not know yields a piece headed
  * `UNRECOGNISED_WRAPPER`.
  */
-function normalizePiece(piece: readonly string[]): string[] {
+function normalizePiece(piece: readonly string[], wrapped?: string[][]): string[] {
   let words = [...piece];
   for (;;) {
     const head = words[0];
@@ -633,11 +676,12 @@ function normalizePiece(piece: readonly string[]): string[] {
     }
     const name = foldCase(basename(head));
     if (!Object.hasOwn(WRAPPER_OPTIONS, name)) break;
+    wrapped?.push(words);
     const skipped = skipWrapperOptions(words.slice(1), WRAPPER_OPTIONS[name] as WrapperOptions);
     if (skipped === undefined) return [UNRECOGNISED_WRAPPER, ...words];
-    // `command -v name` looks the name up and runs nothing.
-    if (name === "command" && words.slice(1, 1 + skipped).some((arg) => /^-\w*v/iu.test(arg)))
-      break;
+    // `command -v name` and `xcrun -f name` look the name up and run nothing.
+    const lookup = LOOKUP_OPTION[name];
+    if (lookup !== undefined && words.slice(1, 1 + skipped).some((arg) => lookup.test(arg))) break;
     // `timeout` takes a duration before the command.
     words = words.slice(1 + skipped + (name === "timeout" ? 1 : 0));
   }
@@ -698,9 +742,18 @@ export function commandPieces(
   }
 }
 
-/** `commandPieces` without the heredoc bodies that no shell reads: text such as a file or a message. */
+/** `commandPieces` without the heredoc bodies that are plainly text, such as a file or a message. */
 export function runPieces(executable: string, argv: readonly string[]): string[][] {
-  return commandPieces(executable, argv, { work: MAX_WORK, depth: 0, runsOnly: true });
+  // A process substitution can hand any text to a shell: `bash < <(cat <<EOF`, `tee >(sh) <<EOF`.
+  const runsOnly = !argv.some((arg) => /[<>]\(/u.test(arg));
+  return commandPieces(executable, argv, { work: MAX_WORK, depth: 0, runsOnly });
+}
+
+/** `commandPieces`, and each command that starts with a wrapper program as it is written. */
+export function rulePieces(executable: string, argv: readonly string[]): string[][] {
+  const wrapped: string[][] = [];
+  const pieces = commandPieces(executable, argv, { work: MAX_WORK, depth: 0, wrapped });
+  return [...pieces, ...wrapped];
 }
 
 /** `commandPieces` for a command started by the shell named `shell`, `depth` scripts down. */
@@ -711,7 +764,7 @@ function piecesOf(
   depth: number,
   budget: ParseBudget,
 ): string[][] {
-  const direct = normalizePiece([executable, ...argv]);
+  const direct = normalizePiece([executable, ...argv], budget.wrapped);
   const [head = executable, ...args] = direct;
   const name = foldCase(basename(head));
   const own = SHELLS.has(name) ? name : shell;
@@ -721,7 +774,7 @@ function piecesOf(
   const nested: string[][] = unread ? [[UNRECOGNISED_WRAPPER, ...direct]] : [];
   if (depth >= MAX_DEPTH) return [direct, ...nested];
   const look = (piece: readonly string[]) => {
-    const [program, ...rest] = normalizePiece(piece);
+    const [program, ...rest] = normalizePiece(piece, budget.wrapped);
     if (program !== undefined) nested.push(...piecesOf(program, rest, own, depth + 1, budget));
   };
   for (const script of scripts) {

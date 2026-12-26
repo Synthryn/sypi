@@ -44,6 +44,24 @@ describe("plan access tokens from the environment", () => {
       );
   });
 
+  it("come back after a restart on the model chosen last", () => {
+    const env = { ANTHROPIC_OAUTH_TOKEN: "sk-ant-oat-token-value-1234" };
+    const box = accounts(env);
+    const root = temporaryRoots.at(-1) ?? "";
+    const id = box.auth.store.identities()[0]?.id ?? "";
+    const first = box.auth.store.get(id).binding.model;
+    box.useModel(id, "claude-opus-4-6");
+    box.useModel(id, first);
+    const again = new ProviderAccounts(
+      join(root, "state"),
+      join(root, "workspace"),
+      fetch,
+      undefined,
+      env,
+    );
+    expect(again.auth.store.get(id).binding.model).toBe(first);
+  });
+
   it("leaves the store empty when no variable is set", () => {
     expect(accounts({}).auth.store.records()).toEqual([]);
   });

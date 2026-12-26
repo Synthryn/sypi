@@ -500,8 +500,12 @@ export class CredentialStore {
         JSON.stringify(previous.binding) === JSON.stringify(binding);
       if (!kept) {
         const identity = { id, binding };
-        if (!file.identities.some((entry) => JSON.stringify(entry) === JSON.stringify(identity)))
-          file.identities.push(identity);
+        // The latest choice goes last: the next start takes its model from there.
+        const known = file.identities.findIndex(
+          (entry) => JSON.stringify(entry) === JSON.stringify(identity),
+        );
+        if (known >= 0) file.identities.splice(known, 1);
+        file.identities.push(identity);
         assertNoLeak(JSON.stringify(file.identities), secret);
         const stored: StoredCredential = {
           ...identity,

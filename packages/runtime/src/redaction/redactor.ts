@@ -50,9 +50,12 @@ const KEY_TEXT =
 export const maskedLength = (secret: string, mask = DEFAULT_MASK): string =>
   `${mask}(${secret.length}-chars)`;
 
-/** `approvalMask` for a shell script: an unquoted value ends at the first operator, and the rest is shown. */
+/**
+ * `approvalMask` for a shell script: a value ends at the first operator, and the rest is shown. A
+ * quoted value too: its quotes may belong to a comment or to two strings with a command between.
+ */
 export function scriptMask(secret: string, mask = DEFAULT_MASK): string {
-  const end = /^(["'])[^"']*\1$/u.test(secret) ? -1 : secret.search(/[|;&<>\n]/u);
+  const end = secret.search(/[|;&<>\n]/u);
   if (end < 0 || SUBSTITUTION.test(secret) || KEY_TEXT.test(secret))
     return approvalMask(secret, mask);
   return end === 0 ? secret : `${approvalMask(secret.slice(0, end), mask)}${secret.slice(end)}`;

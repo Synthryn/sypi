@@ -307,6 +307,8 @@ function safeCommandArguments(
   const values: string[] = [];
   let redacted = false;
   let truncated = false;
+  /** Whether a shell could read `value` as commands, so only `scriptMask` may cover parts of it. */
+  const isScript = (value: string): boolean => shell && /[\s|;&<>]/u.test(value);
   /** Pushes `prefix` and the credential `secret`, masked unless it runs something. */
   const hide = (secret: string, index: number, prefix = ""): void => {
     if (SUBSTITUTION.test(secret)) {
@@ -351,7 +353,7 @@ function safeCommandArguments(
       hide(raw, index);
       continue;
     }
-    if (!sensitiveArgumentFlag(raw)) {
+    if (!sensitiveArgumentFlag(raw) || isScript(raw)) {
       values.push(current.value);
       redacted ||= current.redacted;
       continue;
@@ -363,7 +365,7 @@ function safeCommandArguments(
     }
     values.push(current.value);
     const next = argumentsList[index + 1];
-    if (next !== undefined) hide(next, ++index);
+    if (next !== undefined && !isScript(next)) hide(next, ++index);
   }
   return { values: Object.freeze(values), redacted, truncated };
 }

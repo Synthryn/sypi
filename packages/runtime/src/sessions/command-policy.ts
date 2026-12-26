@@ -5,6 +5,7 @@ import { basename, delimiter, isAbsolute, relative, resolve, sep } from "node:pa
 import { matchedDenyPattern } from "../commands/command-deny.ts";
 import {
   commandPieces,
+  rulePieces,
   resolveProgram,
   runPieces,
   shellScript,
@@ -307,7 +308,9 @@ export function commandSafety(action: {
   const hidden = run.filter(unreadable).map((piece) => [UNRECOGNISED_WRAPPER, ...piece]);
   const pieces = hidden.length === 0 ? read : [...read, ...hidden];
   if (isDeniedPath(action.cwd)) return { refusal: `The working directory ${DENIED_PATH_REASON}.` };
-  const denied = matchedDenyPattern(pieces, commandSafetySettings.deny);
+  // The person's own rules may name the wrapper or the program behind it.
+  const written = rulePieces(action.executable, action.argv);
+  const denied = matchedDenyPattern(written, commandSafetySettings.deny);
   if (denied !== undefined)
     return {
       refusal: `The command matches the standing deny pattern "${denied.pattern}".${denied.reason === undefined ? "" : ` ${denied.reason}`}`,
@@ -316,7 +319,7 @@ export function commandSafety(action: {
   if (refusal !== undefined) return { refusal };
   const critical = criticalCommandReason(pieces);
   if (critical !== undefined) return { critical };
-  const ask = matchedDenyPattern(pieces, commandSafetySettings.ask);
+  const ask = matchedDenyPattern(written, commandSafetySettings.ask);
   return ask === undefined ? {} : { critical: `matches the always-ask pattern "${ask.pattern}"` };
 }
 
