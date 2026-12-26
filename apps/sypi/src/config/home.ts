@@ -9,3 +9,8 @@ export function sypiHome(env: NodeJS.ProcessEnv = process.env): string {
   const override = env["SYPI_HOME"];
   return override !== undefined && isAbsolute(override) ? override : join(homedir(), ".sypi");
 }
+
+/** Where imported skills are kept; always one of the composer's skill folders. */
+export function importedSkillsDirectory(env: NodeJS.ProcessEnv = process.env): string {
+  return join(sypiHome(env), "skills");
+}

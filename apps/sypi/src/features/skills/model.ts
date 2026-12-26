@@ -1,4 +1,5 @@
-import { watch, type FSWatcher } from "node:fs";
+import { readdirSync, watch, type FSWatcher } from "node:fs";
+import { join } from "node:path";
 import type { SkillsConfig } from "../../config/domains/skills.ts";
 import type { SkillEntry, SkillsSource } from "../../runtime/skill-settings.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
@@ -37,6 +38,19 @@ interface SkillsFollow {
   readonly auto: () => boolean;
   /** Absolute skill folders to watch; a missing one is picked up by the next read. */
   readonly roots: () => readonly string[];
+}
+
+/**
+ * A skill root and the skill folders in it: `SKILL.md` sits one level down, so nothing deeper is
+ * watched (a recursive watch costs one per folder a skill ships).
+ */
+function skillFolders(root: string): string[] {
+  try {
+    const entries = readdirSync(root, { withFileTypes: true });
+    return [root, ...entries.filter((e) => e.isDirectory()).map((e) => join(root, e.name))];
+  } catch {
+    return [root];
+  }
 }
 
 /** Writes of one edit (several files, a rename) arrive together; one read follows them. */
@@ -81,7 +95,8 @@ export function createSkills(
   const watchers = new Map<string, FSWatcher>();
   let pending: ReturnType<typeof setTimeout> | undefined;
   const rewatch = (): void => {
-    const wanted = new Set(host.follow?.auto() === true ? host.follow.roots() : []);
+    const roots = host.follow?.auto() === true ? host.follow.roots() : [];
+    const wanted = new Set(roots.flatMap(skillFolders));
     for (const [path, watcher] of watchers) {
       if (wanted.has(path)) continue;
       watcher.close();
@@ -94,7 +109,13 @@ export function createSkills(
     for (const path of wanted) {
       if (watchers.has(path)) continue;
       try {
-        const watcher = watch(path, { persistent: false, recursive: true }, () => {
+        const watcher = watch(path, { persistent: false }, (_, name) => {
+          // A folder replaced under the same name needs a new watch.
+          const child = name === null ? path : join(path, name);
+          if (child !== path) {
+            watchers.get(child)?.close();
+            watchers.delete(child);
+          }
           // A list nobody has read yet is read when first shown, not before.
           if (state.get().status === "idle") return;
           pending ??= setTimeout(() => {

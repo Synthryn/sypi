@@ -129,12 +129,12 @@ describe("onboarding card", () => {
       rows: 40,
     });
     await toStep(m, 8);
-    expect(m.frame()).toContain("You are all set");
+    expect(m.frame()).toContain("Connect a provider to start");
     expect(m.frame()).toContain("Open SyPi");
     expect(m.frame()).toContain("Back");
     expect(m.frame()).not.toMatch(/\bSkip\b/u);
     await m.keys("s");
-    expect(m.frame()).toContain("You are all set");
+    expect(m.frame()).toContain("Connect a provider to start");
   });
 
   for (const [columns, rows] of [

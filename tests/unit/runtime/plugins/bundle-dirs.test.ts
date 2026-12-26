@@ -360,3 +360,15 @@ it("lists every command, skill, rule and MCP server of a bundle with more than 6
   expect(bundle?.rules.toSorted()).toEqual(names);
   expect(bundle?.mcpServers.map((server) => server.name)).toEqual(names);
 });
+
+it("replaces either spelling of the plugin-root variable with the bundle's folder", () => {
+  const root = temp();
+  const dir = join(root, "claude-style");
+  put(join(dir, ".claude-plugin", "plugin.json"), {
+    name: "claude-style",
+    mcpServers: { s: { command: "${CLAUDE_PLUGIN_ROOT}/run", args: ["${PLUGIN_ROOT}/a"] } },
+  });
+  const text = JSON.stringify(scanBundles([dir]).bundles[0]?.mcpServers);
+  expect(text).toContain(`${dir}/run`);
+  expect(text).not.toContain("PLUGIN_ROOT}");
+});

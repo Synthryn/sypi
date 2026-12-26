@@ -222,6 +222,7 @@ export function ImportPreview({
           onPress={() => page.cancelImport()}
         />
       </div>
+      <span className="text-subtle text-center">{text["importPreviewHints"]}</span>
     </>
   );
 }

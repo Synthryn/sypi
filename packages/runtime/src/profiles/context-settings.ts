@@ -81,6 +81,8 @@ export interface ContextSettings {
   readonly includeModel: "off" | "on";
   /** Whether the instructions carry a line with the date, working folder, platform and git branch. */
   readonly environmentLine: "off" | "on";
+  /** Whether the instructions name the workspace's skills, so the model can read one itself. */
+  readonly skillList: "off" | "on";
   /** The workspace file layout listed in the instructions: top level only, or a few levels. */
   readonly workspaceTree: "off" | "shallow" | "full";
   /** `on` drops tool results from before the current turn, beyond the newest `autoPruneKeepLast`, from each request; the stored conversation and originals stay. */
@@ -131,6 +133,7 @@ export const DEFAULT_CONTEXT_SETTINGS = Object.freeze({
   maxRequestBytes: 700_000,
   includeModel: "off",
   environmentLine: "on",
+  skillList: "on",
   workspaceTree: "off",
   autoPrune: "off",
   autoPruneKeepLast: 20,
@@ -175,6 +178,7 @@ export const CONTEXT_SCHEMA: FieldSchema = {
     maxRequestBytes: { kind: "number" },
     includeModel: { kind: "string" },
     environmentLine: { kind: "string" },
+    skillList: { kind: "string" },
     workspaceTree: { kind: "string" },
     autoPrune: { kind: "string" },
     autoPruneKeepLast: { kind: "number" },
@@ -280,6 +284,7 @@ export function contextSettings(values: ControlObject): ContextSettings {
     !isWhole(settings.maxRequestBytes, 0, 100_000_000) ||
     (settings.includeModel !== "off" && settings.includeModel !== "on") ||
     (settings.environmentLine !== "on" && settings.environmentLine !== "off") ||
+    (settings.skillList !== "on" && settings.skillList !== "off") ||
     (settings.workspaceTree !== "off" &&
       settings.workspaceTree !== "shallow" &&
       settings.workspaceTree !== "full") ||

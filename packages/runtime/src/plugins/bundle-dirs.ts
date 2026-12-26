@@ -113,7 +113,7 @@ function paths(value: unknown): string[] | undefined {
 }
 
 /** The plugin-root variable some bundles write in a command; it becomes the bundle's folder. */
-const ROOT_VARIABLE = /\$\{PLUGIN_ROOT\}/gu;
+const ROOT_VARIABLE = /\$\{(?:CLAUDE_)?PLUGIN_ROOT\}/gu;
 
 function textFile(path: string): string | undefined {
   try {

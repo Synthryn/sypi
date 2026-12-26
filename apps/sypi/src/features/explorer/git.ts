@@ -52,6 +52,8 @@ export interface Repo {
   readonly marks: ReadonlyMap<string, string>;
   /** Folders that hold a marked path. */
   readonly dirty: ReadonlySet<string>;
+  /** `git status` failed or took too long: still a repository, so ignore rules hold, without markers. */
+  readonly unknown: boolean;
 }
 
 /** The working tree's changes as the workspace sees them; `undefined` outside a git repository. */
@@ -64,7 +66,7 @@ export async function repoStatus(workspace: string): Promise<Repo | undefined> {
   const entries = split(
     await git(workspace, ["status", "--porcelain=v1", "-z", "--untracked-files=normal"]),
   );
-  if (entries === undefined) return undefined;
+  if (entries === undefined) return { marks: new Map(), dirty: new Set(), unknown: true };
   const marks = new Map<string, string>();
   for (let at = 0; at < entries.length; at++) {
     const entry = entries[at] as string;
@@ -76,7 +78,7 @@ export async function repoStatus(workspace: string): Promise<Repo | undefined> {
     const path = full.slice(prefix.length);
     if (path !== "") marks.set(path, letterOf(x, y));
   }
-  return { marks, dirty: foldersAbove(marks.keys()) };
+  return { marks, dirty: foldersAbove(marks.keys()), unknown: false };
 }
 
 /** Of `paths` (a folder ends in `/`), the ones git ignores; `undefined` when git cannot say. */

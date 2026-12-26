@@ -19,12 +19,11 @@ export type TreeOptions = Pick<
   "showHidden" | "respectGitignore" | "ignore" | "sort" | "foldersFirst" | "maxDepth" | "maxEntries"
 >;
 
-/** A folder bigger than this is cut before it is sorted: the tree must stay quick in a huge repo. */
-const READ_LIMIT = 20_000;
 /** Rows of one drawn tree; a deeper or wider tree stops here and says so. */
 const ROW_LIMIT = 2000;
-/** Files a filter looks through when git cannot list them. */
-const WALK_LIMIT = 20_000;
+/** Files and time a filter spends walking a folder git cannot list; past either it says it was cut. */
+const WALK_LIMIT = 200_000;
+const WALK_MS = 5000;
 
 const byName = (a: Entry, b: Entry) =>
   a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
@@ -58,7 +57,7 @@ export async function listDirectory(
   const path = (name: string) => (folder === "" ? name : `${folder}/${name}`);
   const key = (item: { name: string; dir: boolean }) =>
     item.dir ? `${path(item.name)}/` : path(item.name);
-  let kept = names.filter((item) => allowed(path(item.name), options)).slice(0, READ_LIMIT);
+  let kept = names.filter((item) => allowed(path(item.name), options));
   if (options.respectGitignore && inRepo) {
     const skip = await ignoredBy(workspace, kept.map(key));
     if (skip) kept = kept.filter((item) => !skip.has(key(item)));
@@ -134,35 +133,40 @@ export async function treeRows(
   return { rows, capped };
 }
 
+/** The files a filter searches, and whether the walk stopped before it had them all. */
+export interface Listing {
+  readonly files: readonly string[];
+  readonly cut: boolean;
+}
+
 /** Every file path under the workspace that passes the filters: git's list, else a bounded walk. */
-async function allFiles(
+export async function listFiles(
   workspace: string,
   options: TreeOptions,
   inRepo: boolean,
-): Promise<string[]> {
+): Promise<Listing> {
   const listed = options.respectGitignore && inRepo ? await listedFiles(workspace) : undefined;
-  if (listed) return listed;
-  const found: string[] = [];
+  if (listed) return { files: listed, cut: false };
+  const files: string[] = [];
   const stack = [""];
-  for (
-    let folder = stack.pop();
-    folder !== undefined && found.length < WALK_LIMIT;
-    folder = stack.pop()
-  ) {
+  const deadline = Date.now() + WALK_MS;
+  let cut = false;
+  for (let folder = stack.pop(); folder !== undefined; folder = stack.pop()) {
+    if (files.length >= WALK_LIMIT || Date.now() > deadline) return { files, cut: true };
     const depth = folder === "" ? 0 : folder.split("/").length;
     const { entries } = await listDirectory(
       workspace,
       folder,
-      { ...options, maxEntries: 5000, respectGitignore: false },
-      false,
+      { ...options, maxEntries: Infinity, sort: "name" },
+      inRepo,
     );
     for (const entry of entries) {
-      if (entry.dir) {
-        if (depth < options.maxDepth + 4) stack.push(entry.path);
-      } else found.push(entry.path);
+      if (!entry.dir) files.push(entry.path);
+      else if (depth < options.maxDepth + 4) stack.push(entry.path);
+      else cut = true;
     }
   }
-  return found;
+  return { files, cut };
 }
 
 const nameOf = (path: string) => (path.split("/").at(-1) ?? path).toLowerCase();
@@ -173,13 +177,16 @@ export async function searchRows(
   filter: string,
   options: TreeOptions,
   inRepo: boolean,
+  /** Kept by the caller while the filter box is in use; listed here when absent. */
+  listing?: Listing,
 ): Promise<Tree> {
+  const { files, cut } = listing ?? (await listFiles(workspace, options, inRepo));
   const words = filter
     .toLowerCase()
     .split(/\s+/u)
     .filter((word) => word !== "");
   const hits: string[] = [];
-  for (const path of await allFiles(workspace, options, inRepo)) {
+  for (const path of files) {
     const lower = path.toLowerCase();
     if (!words.every((word) => lower.includes(word))) continue;
     const parts = path.split("/");
@@ -203,6 +210,6 @@ export async function searchRows(
       open: false,
       left: 0,
     })),
-    capped: hits.length > shown.length,
+    capped: cut || hits.length > shown.length,
   };
 }

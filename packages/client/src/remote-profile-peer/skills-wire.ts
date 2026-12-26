@@ -25,6 +25,8 @@ export interface RemoteSkillSettings {
     >;
   };
   readonly availableSkillIds: readonly string[];
+  /** Enabled skills that were found but are not loaded, and why. */
+  readonly refused: readonly { readonly id: string; readonly reason: string }[];
 }
 export interface RemoteSkillSettingsLayer {
   readonly selectedSkillIds?: readonly string[];
@@ -141,6 +143,7 @@ export function skillSettings(
   const availableSkillIds = skillIds([
     ...new Set(skills.map((raw) => resultObject(resultObject(raw)["metadata"])["name"])),
   ]);
+  const refused = new Map<string, string>();
   for (const raw of diagnostics) {
     const diagnostic = resultObject(raw);
     if (
@@ -159,6 +162,20 @@ export function skillSettings(
       ].includes(String(diagnostic["reason"]))
     )
       throw new Error("private runtime returned invalid Skill diagnostics");
+    const id = diagnostic["skillId"],
+      reason = String(diagnostic["reason"]),
+      detail = diagnostic["detail"];
+    // A skill held by one folder is "missing" from every other; neither says it is broken.
+    if (
+      typeof id === "string" &&
+      !availableSkillIds.includes(id) &&
+      reason !== "missing-skill" &&
+      reason !== "unavailable-root"
+    )
+      refused.set(
+        id,
+        typeof detail === "string" ? detail.slice(0, 200) : reason.replaceAll("-", " "),
+      );
   }
   return Object.freeze({
     projectIdentity,
@@ -182,6 +199,7 @@ export function skillSettings(
       enablement: Object.freeze(enablement),
     }),
     availableSkillIds,
+    refused: Object.freeze([...refused].map(([id, reason]) => Object.freeze({ id, reason }))),
   });
 }
 export function skillMutation(

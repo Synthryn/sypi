@@ -67,8 +67,9 @@ it("offline format fixtures preview independent instructions skills and disabled
     const skill = "---\nname: review\ndescription: Review changes\n---\nRead changes carefully.";
     await writeFile(join(skills, "review", "SKILL.md"), skill);
     const skillPreview = await previewExternalImport(skills);
-    expect(skillPreview.document.instructions.text.trim()).toBe("Read changes carefully.");
-    expect(skillPreview.document.instructions.text).not.toContain("description:");
+    // A skill comes in as a skill: its text never joins the profile's instructions.
+    expect(skillPreview.document.instructions.text).toBe("");
+    expect(skillPreview.skills).toEqual([{ name: "review", source: skill }]);
     expect(skillPreview.unsupported[0]).toContain(
       "scripts, assets and tool permissions are not imported",
     );

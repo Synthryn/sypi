@@ -318,7 +318,7 @@ export function lateFeatures(deps: {
     recapFeature({ home }),
     projectsFeature({ home }),
     lazyOriginals({ control }),
-    instructionsFeature({ control }),
+    instructionsFeature({ control, admin: session.admin }),
     findBarFeature,
     tokenRateFeature(),
     dockPillsFeature(),

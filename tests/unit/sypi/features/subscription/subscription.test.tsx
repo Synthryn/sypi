@@ -158,4 +158,13 @@ describe("formatCountdown", () => {
     expect(formatCountdown(3_600_000, "long")).toBe("1 hour");
     expect(formatCountdown(-5000, "compact")).toBe("0s");
   });
+
+  it("names the commands after waiting and still answers to the old names", async () => {
+    const t = await mount();
+    const names = t.actions.list().flatMap((action) => action.slash ?? []);
+    expect(names.filter((name) => name.includes("-"))).toEqual(
+      expect.arrayContaining(["resume-waiting", "resume-subscription", "stop-waiting"]),
+    );
+    expect(names.indexOf("stop-waiting")).toBeLessThan(names.indexOf("cancel-subscription"));
+  });
 });

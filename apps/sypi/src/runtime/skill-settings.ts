@@ -12,6 +12,8 @@ export interface SkillEntry {
   readonly path: string | undefined;
   readonly scope: "global" | "project";
   readonly enabled: boolean;
+  /** Why the runtime does not load it. */
+  readonly refused?: string;
 }
 
 /** Finds the skill files the client can see: their descriptions, paths and scopes. */
@@ -117,7 +119,8 @@ export function peerSkills(
           peer.getSkillSettings(profileId, where.workspace()),
           found(),
         ]);
-        const skills = settings.availableSkillIds.map((id): SkillEntry => {
+        const refused = new Map(settings.refused?.map(({ id, reason }) => [id, reason]));
+        const skills = [...settings.availableSkillIds, ...refused.keys()].map((id): SkillEntry => {
           const info = files.find((file) => file.id === id || file.name === id);
           return {
             id,
@@ -128,6 +131,7 @@ export function peerSkills(
             enabled:
               settings.effective.enablement[id]?.enabled ??
               settings.effective.enabledSkillIds.includes(id),
+            ...(refused.has(id) ? { refused: refused.get(id) as string } : {}),
           };
         });
         return { ok: true, skills: skills.toSorted((a, b) => a.id.localeCompare(b.id)) };

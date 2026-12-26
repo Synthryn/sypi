@@ -33,7 +33,7 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("Ctrl+S");
     expect(m.frame()).not.toContain("Ctrl+,");
     await m.keys("{ArrowRight}");
-    expect(m.frame()).toContain("You are all set");
+    expect(m.frame()).toContain("Connect a provider to start");
     expect(m.written()).not.toContain("done = true");
     await m.keys("{Enter}");
     expect(m.frame()).toContain("TRANSCRIPT");

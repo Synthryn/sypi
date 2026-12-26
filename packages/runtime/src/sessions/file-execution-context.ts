@@ -10,7 +10,11 @@ import type {
   ManagedFileUserPolicy,
 } from "../tools/managed-files/types.ts";
 import type { ProfileAdmissionSnapshot } from "../profiles/drafts/types.ts";
-import { resolveEffectiveSkillSettings, type SkillSettingsStore } from "../skills/settings.ts";
+import {
+  projectIdentity,
+  resolveEffectiveSkillSettings,
+  type SkillSettingsStore,
+} from "../skills/settings.ts";
 import { type AcceptedRuntimeSubmission } from "./admission.ts";
 import { type RuntimeSkillInstruction } from "./file-execution-skills.ts";
 import type { RuntimeFileExecutionResult } from "./file-execution.ts";
@@ -102,6 +106,17 @@ export interface FileExecutionContext {
   >;
   // Admission reuses its result object for an identical reconnect, pinning one tool owner/run.
   readonly executions: WeakMap<AcceptedRuntimeSubmission, Promise<RuntimeFileExecutionResult>>;
+}
+
+/** Whether the admitted skill settings switch a skill off, selected or not. */
+export function switchedOffSkills(
+  ctx: FileExecutionContext,
+  admission: Pick<AcceptedRuntimeSubmission, "skillSettingsSnapshot">,
+): (skillId: string) => boolean {
+  const settings = admission.skillSettingsSnapshot;
+  if (!settings || !ctx.workspaceIdentity) return () => false;
+  const project = settings.projects[projectIdentity(ctx.workspaceIdentity)];
+  return (id) => (project?.enabled?.[id] ?? settings.global.enabled[id]) === false;
 }
 
 export function captureSelection(

@@ -13,11 +13,11 @@ export function useRemoteCandidates(
     readonly sources: ComposerSources;
     readonly sessionId: string;
   },
-): { kind: ProviderKind; items: Candidate[] } | undefined {
+): { kind: ProviderKind; items: Candidate[]; cut?: boolean } | undefined {
   const { workspace, config, sources, sessionId } = view;
-  const [remote, setRemote] = useState<{ kind: ProviderKind; items: Candidate[] } | undefined>(
-    undefined,
-  );
+  const [remote, setRemote] = useState<
+    { kind: ProviderKind; items: Candidate[]; cut?: boolean } | undefined
+  >(undefined);
   // The first `@` must not wait for a walk of the workspace: list it once the composer is idle.
   const { fileEnabled } = config;
   useEffect(() => {
@@ -55,7 +55,8 @@ export function useRemoteCandidates(
       } catch {
         // A failed or cancelled listing shows no rows; a cancelled one is also dropped below.
       }
-      if (!abort.signal.aborted) setRemote({ kind, items });
+      if (!abort.signal.aborted)
+        setRemote({ kind, items, cut: kind === "file" && sources.cut?.(workspace) === true });
     };
     void load();
     return () => abort.abort();

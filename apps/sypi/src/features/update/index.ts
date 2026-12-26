@@ -81,7 +81,10 @@ export function updateFeature(deps: {
           showToast(app, {
             tone: "info",
             title: "A new version is available",
-            text: `${newest} (you have ${installed}). ${checkout ? "In your SyPi checkout run" : "Run"}: ${command}\n${releaseUrl(newest)}`,
+            text: [
+              `${newest} (you have ${installed}).${command === undefined ? "" : ` ${checkout ? "In your SyPi checkout run" : "Run"}: ${command}`}`,
+              releaseUrl(newest),
+            ].join("\n"),
             durationMs: 0,
           });
         } catch {
