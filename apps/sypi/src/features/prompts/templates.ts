@@ -24,7 +24,8 @@ export const TEMPLATE_NAME = /^[\w][\w.-]*$/u;
 /** A file larger than this is not a prompt; it is never read into the composer. */
 const MAX_BYTES = 64 * 1024;
 
-const PLACEHOLDER = /\$(ARGUMENTS|@|[1-9]\d*)|\$\{@:([1-9]\d*)\}/gu;
+// `$ARGUMENTS[N]` counts from 0, as Claude Code writes it; `$N` and `${@:N}` count from 1.
+const PLACEHOLDER = /\$ARGUMENTS\[(\d+)\]|\$(ARGUMENTS|@|[1-9]\d*)|\$\{@:([1-9]\d*)\}/gu;
 
 const FRONT = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/u;
 
@@ -80,10 +81,11 @@ export const hasPlaceholders = (body: string): boolean => new RegExp(PLACEHOLDER
 export function argumentHint(template: Pick<PromptTemplate, "arguments" | "body">): string {
   if (template.arguments !== "") return template.arguments;
   const used = [...template.body.matchAll(new RegExp(PLACEHOLDER))];
-  const numbered = [...new Set(used.map((m) => m[1] ?? m[2] ?? "").filter((n) => /^\d+$/u.test(n)))]
-    .map(Number)
-    .toSorted((a, b) => a - b);
-  const rest = used.some((m) => m[1] === "ARGUMENTS" || m[1] === "@" || m[2] !== undefined);
+  const positions = used.map((m) => (m[1] === undefined ? Number(m[2] ?? m[3]) : Number(m[1]) + 1));
+  const numbered = [...new Set(positions.filter((n) => !Number.isNaN(n)))].toSorted(
+    (a, b) => a - b,
+  );
+  const rest = used.some((m) => m[2] === "ARGUMENTS" || m[2] === "@" || m[3] !== undefined);
   return [...numbered.map((n) => `$${n}`), ...(rest ? ["$ARGUMENTS"] : [])].join(" ");
 }
 
@@ -95,17 +97,43 @@ export function expandTemplate(body: string, args: readonly string[]): string {
   const all = args.join(" ");
   if (!hasPlaceholders(body)) return all === "" ? body.trimEnd() : `${body.trimEnd()}\n\n${all}`;
   return body
-    .replace(PLACEHOLDER, (_, name: string | undefined, from: string | undefined) =>
-      from !== undefined
-        ? args.slice(Number(from) - 1).join(" ")
-        : name === "ARGUMENTS" || name === "@"
-          ? all
-          : (args[Number(name) - 1] ?? ""),
+    .replace(
+      PLACEHOLDER,
+      (_, index: string | undefined, name: string | undefined, from: string | undefined) =>
+        index !== undefined
+          ? (args[Number(index)] ?? "")
+          : from !== undefined
+            ? args.slice(Number(from) - 1).join(" ")
+            : name === "ARGUMENTS" || name === "@"
+              ? all
+              : (args[Number(name) - 1] ?? ""),
     )
     .trimEnd();
 }
 
-/** Every regular `*.md` in the folders, sorted by name; a folder that does not exist holds none, a file that cannot be read is reported and left out. */
+/** Sub-folders this deep are read too; other tools group commands in them. */
+const FOLDER_DEPTH = 3;
+
+/** The `*.md` files under `dir`, shallowest first. Links are not followed. */
+async function templateFiles(dir: string, depth = 0): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  const below =
+    depth < FOLDER_DEPTH
+      ? entries.filter(
+          (e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules",
+        )
+      : [];
+  return [
+    ...entries
+      .filter(
+        (e) => e.isFile() && e.name.endsWith(".md") && TEMPLATE_NAME.test(basename(e.name, ".md")),
+      )
+      .map((e) => join(dir, e.name)),
+    ...(await Promise.all(below.map((e) => templateFiles(join(dir, e.name), depth + 1)))).flat(),
+  ];
+}
+
+/** Every regular `*.md` in the folders and their sub-folders, sorted by name; a folder that does not exist holds none, a file that cannot be read is reported and left out. */
 export async function loadTemplates(
   folders: readonly {
     readonly path: string;
@@ -116,16 +144,8 @@ export async function loadTemplates(
 ): Promise<PromptTemplate[]> {
   const found = await Promise.all(
     folders.map(async ({ path, source, foreign }) => {
-      const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
-      const files = entries.filter(
-        (entry) =>
-          entry.isFile() &&
-          entry.name.endsWith(".md") &&
-          TEMPLATE_NAME.test(basename(entry.name, ".md")),
-      );
       const read = await Promise.all(
-        files.map(async (file) => {
-          const full = join(path, file.name);
+        (await templateFiles(path)).map(async (full) => {
           const text = await readFile(full, "utf8").catch((error: NodeJS.ErrnoException) => {
             // Deleted since the folder was read: nothing to report.
             if (error.code !== "ENOENT") unreadable?.(full, error.message);
@@ -133,7 +153,7 @@ export async function loadTemplates(
           });
           if (text === undefined || text.length > MAX_BYTES) return undefined;
           return {
-            name: basename(file.name, ".md"),
+            name: basename(full, ".md"),
             ...parseTemplate(text),
             path: full,
             source,
