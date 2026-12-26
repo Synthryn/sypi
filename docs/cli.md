@@ -292,7 +292,9 @@ Storage):
 
 ## Checking storage
 
-`sypi --doctor` prints the size of each part of the state folder, the free disk space, any lock left
+`sypi --doctor` first prints the graphics route and colour depth of this terminal, with the variable
+each was read from. It then prints the size of each part of the state folder, the free disk space,
+any lock left
 behind and whether a runtime is running. With no runtime running it also checks a temporary copy of
 the journal: its integrity, its format version, turns left running by a crash and sessions this
 folder cannot open. It exits 0 when nothing is wrong and 1 otherwise. `sypi --doctor --fix` closes

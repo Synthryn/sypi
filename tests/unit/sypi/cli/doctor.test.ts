@@ -78,3 +78,19 @@ test("a home with a live runtime is neither checked nor changed", async () => {
   expect(report.code).toBe(1);
   expect(readFileSync(join(directory, "journal.sqlite"), "utf8")).toBe("not a database");
 });
+
+test("names the graphics route and the colour depth with what they were read from", async () => {
+  const directory = await newHome();
+  let text = "";
+  const io = {
+    cwd: directory,
+    env: { TERM: "xterm-kitty", COLORTERM: "truecolor", SSH_TTY: "/dev/pts/1" },
+    out: (part: string) => void (text += part),
+    err: (part: string) => void (text += part),
+  };
+  await run(["--state-directory", directory], io as never);
+
+  expect(text).toMatch(/graphics: \w+, route ssh \(\w+, from [^)]+\)/);
+  expect(text).toContain("colour depth: truecolor (from COLORTERM=truecolor");
+  expect((await doctor(directory)).text).toContain("colour depth: monochrome (from TERM=;");
+});

@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { detectEnvironment } from "@synthryn/sytui";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import { repairDamagedJournal } from "../../../../packages/runtime/src/storage/journal/open.ts";
 import { assertJournalSchemaVersion } from "../../../../packages/runtime/src/storage/journal/schema.ts";
@@ -39,6 +40,7 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
     );
     return 2;
   }
+  io.out(terminal(io.env));
   const given = resolve(
     io.cwd,
     parsed.values.get("--state-directory") ?? defaultStateDirectory(io.env),
@@ -77,6 +79,25 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
   io.out(found.lines.map((line) => `${line}\n`).join(""));
   if (found.fixable) io.out("Run `sypi --doctor --fix` to repair.\n");
   return found.healthy ? 0 : 1;
+}
+
+/** What SyPi would draw with here, and what that was read from. The running interface also probes. */
+function terminal(env: Readonly<Record<string, string | undefined>>): string {
+  const { renderer, route } = detectEnvironment({ environment: env }).graphics;
+  const [depth, why] = colorDepth(env);
+  return `graphics: ${renderer.value}, route ${route.value} (${route.confidence}, from ${route.source})\ncolour depth: ${depth} (from ${why}; the environment.colorDepth setting can lower it)\n`;
+}
+
+// shortcut: mirrors how SyTUI reads these variables; take its own value once SyTUI publishes one.
+function colorDepth(env: Readonly<Record<string, string | undefined>>): [string, string] {
+  const term = env["TERM"]?.trim().toLowerCase() ?? "";
+  const colorTerm = env["COLORTERM"]?.trim().toLowerCase() ?? "";
+  if (env["NO_COLOR"]) return ["monochrome", "NO_COLOR"];
+  if (["", "dumb", "truecolor", "24bit", "unknown"].includes(term))
+    return ["monochrome", `TERM=${term}`];
+  if (colorTerm === "truecolor" || colorTerm === "24bit")
+    return ["truecolor", `COLORTERM=${colorTerm}`];
+  return [term.includes("256color") ? "ansi256" : "ansi16", `TERM=${term}`];
 }
 
 /** Repairs under the launch lease, so no runtime starts on the journal meanwhile. */
