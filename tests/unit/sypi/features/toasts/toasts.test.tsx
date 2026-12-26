@@ -201,11 +201,13 @@ describe("toasts", () => {
   it("says so when text was copied, in the settings' words, and not when the text is empty", async () => {
     const t = await mountWith(copyProbe, { toasts: { copied: "Got it" } });
     await t.view.user.press(t.view.getByText("copy-me"));
+    await t.settle();
     expect(t.view.frame()).toContain("Got it");
     expect(t.view.frame()).toContain("\u2715");
     await t.view.unmount();
     const quiet = await mountWith(copyProbe, { toasts: { copied: "" } });
     await quiet.view.user.press(quiet.view.getByText("copy-me"));
+    await quiet.settle();
     expect(quiet.view.frame()).not.toContain("\u2715");
   });
 

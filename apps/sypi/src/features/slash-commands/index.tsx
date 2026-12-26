@@ -12,7 +12,7 @@ import { ModalSheet } from "../modal-sheet.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { messageMarkdown, plainText } from "../context-menu/text.ts";
 import type { Feature } from "../feature.ts";
-import { CopyBridge } from "../tool-cards/copy.ts";
+import { CopyBridge, type Copy } from "../tool-cards/copy.ts";
 import { codeBlocks } from "../transcript/code-blocks.ts";
 import { fill } from "../../text/template.ts";
 
@@ -150,7 +150,7 @@ export function slashCommandsFeature(deps: {
     install({ slots, actions, client, app, config }) {
       const text = () => config.get().slashCommands;
       const sheet = createStore<Sheet>({ kind: "none" });
-      const sink = { current: (_text: string): void => undefined };
+      const sink: { current: Copy } = { current: () => undefined };
       const none = (value: string | undefined): string =>
         value === undefined || value === "" ? text().statusNone : value;
 

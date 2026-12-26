@@ -2720,6 +2720,9 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Status and notification text: Toast text
 
 - `toasts.copied` (default `"Copied to the clipboard"`): Copied toast
+- `toasts.copiedTmux` (default `"Copied to the tmux buffer"`): Copied in tmux toast
+- `toasts.copySent` (default `"Sent to the terminal's clipboard"`): Copy sent toast
+- `toasts.copyFailed` (default `"Could not copy: {reason}"`): Copy failed toast
 - `toasts.jobFinished` (default `"Job finished: {label}"`): Job finished toast
 - `toasts.jobFailed` (default `"Job failed: {label}"`): Job failed toast
 - `toasts.pluginFailed` (default `"{message}"`): Plugin notice toast
@@ -4230,6 +4233,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `pluginViews.clipboardSentText` (default `"Sent to {package}"`): Clipboard shared text
 - `pluginViews.openAskText` (default `"{package} asks to open {origin} in your browser. Press the button again to allow it; this site stays allowed for the package until you close SyPi."`): Open address consent text
 - `pluginViews.openStartedText` (default `"Opening {origin} in your browser"`): Address opened text
+- `pluginViews.openAddressText` (default `"No browser to open here. The address: {url}"`): Address shown text
 - `pluginViews.openCopiedText` (default `"No browser to open here. Copied the address: {url}"`): Address copied text
 
 ### Plugin, MCP and skill text: Package text areas

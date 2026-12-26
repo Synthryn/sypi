@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import type { ActionSpec } from "../../actions/registry.ts";
-import { copyObservers } from "../tool-cards/copy.ts";
+import { copyMessage, copyObservers } from "../tool-cards/copy.ts";
 import type { Feature } from "../feature.ts";
 import { createToastHub } from "./hub.ts";
 import { parseToast } from "./parse.ts";
@@ -29,9 +29,10 @@ export const toastsFeature: Feature = {
       return undefined;
     };
     const undoAction = actions.provide({ id: TOAST_SHOW, run: show });
-    const undoCopy = copyObservers.add(() => {
-      const text = config.get().toasts.copied;
-      if (text !== "") hub.show({ tone: "success", text });
+    const undoCopy = copyObservers.add((_text, outcome) => {
+      const text = copyMessage(outcome, config.get().toasts);
+      const tone = { copied: "success", tmux: "success", sent: "info", failed: "danger" } as const;
+      if (text !== "") hub.show({ tone: tone[outcome.kind], text });
     });
     const stopJobs = watchJobs({ client, app, config });
     return () => {
