@@ -62,6 +62,7 @@ export function describeCustomProvider(entry: CustomProviderEntry): CustomDescri
       defaultModel: entry.models[0]?.id ?? "",
       declared: entry.models,
       quirks: QUIRKS,
+      ...(entry.cacheMarkers === true ? { cacheMarkers: true as const } : {}),
     }),
   };
 }

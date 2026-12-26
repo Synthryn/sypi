@@ -1,3 +1,4 @@
+import type { RuntimeTuning } from "../../tuning.ts";
 import type { JobLimits } from "../../commands/jobs.ts";
 import type { SessionModel } from "../../sessions/session-state.ts";
 import { type PluginPresentationBackend } from "../../plugins/dispatch-presentation.ts";
@@ -76,6 +77,8 @@ interface PrivateRuntimeProviderBase {
   readonly contextLimits?: ModelContextLimits;
   /** What the merged listing says `model` offers; undefined until the account has listed models. */
   readonly modelReasoning?: (model: string) => ModelReasoning | null | undefined;
+  /** A gateway the user marked as taking Anthropic cache markers for Claude models. */
+  readonly cacheMarkers?: true;
   readonly subscriptionUsage?: () => SubscriptionUsage | undefined;
 }
 
@@ -158,6 +161,8 @@ export interface PrivateRuntimeApplicationOptions {
   readonly additionalProviders?: readonly PrivateRuntimeProvider[];
   /** Answers the provider accounts' own requests (key checks, model lists); the scripted fixtures only. */
   readonly accountFetcher?: typeof fetch;
+  /** Startup settings; a run with no interface reads the providers file from here. */
+  readonly tuning?: RuntimeTuning;
   readonly grants?: ManagedFileUserPolicy["grants"];
   /** Trusted, process-local Skill selection supplied by the headless CLI only. */
   readonly selectedSkillIds?: readonly string[];
@@ -255,6 +260,8 @@ export interface PrivateRuntimeSnapshot {
     readonly status: "completed" | "failed" | "cancelled" | "unknown" | "running";
     readonly title: string;
     readonly content: string;
+    /** Why a failed reply ended, when `content` is the text that had arrived before it did. */
+    readonly reason?: string;
     readonly original?: { readonly submissionId: string; readonly effectId: string };
     readonly canonicalMessage?: true;
     /** The tool's name, when the runtime could read the call back. */

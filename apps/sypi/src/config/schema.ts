@@ -240,6 +240,7 @@ export const configFrom = (settings: Settings, home: string): SypiConfig =>
 /** The same configuration from any source of values, such as the Settings page's staged choices. */
 export function configFromGetter(get: ReadSetting, home: string): SypiConfig {
   const directory = get(themeDirectory);
+  const domains = domainConfigFrom(get, home);
   return {
     theme: {
       id: get(themeId),
@@ -286,7 +287,7 @@ export function configFromGetter(get: ReadSetting, home: string): SypiConfig {
       contextMenuAlt: get(keyContextMenuAlt),
       ...keyActionChords(get),
     },
-    ...domainConfigFrom(get, home),
+    ...domains,
     composer: {
       autoFocus: get(composer.composerAutoFocus),
       minRows: get(composer.composerMinRows),
@@ -378,6 +379,9 @@ export function configFromGetter(get: ReadSetting, home: string): SypiConfig {
         tuning: {
           ...runtimeTuning(get),
           ...backgroundModelTuning(get),
+          ...(domains.transport.customProviders.enabled && {
+            providersFile: domains.transport.customProviders.path,
+          }),
         },
         reviewer: commandReviewer(get),
       },

@@ -103,6 +103,8 @@ export interface ManualCompaction {
 export type CompactionChoice = "once" | "decline" | "send-unchanged" | "settings";
 interface CompactionHost {
   limits(providerId: string, model: string, admitted: Admitted): ModelContextLimits;
+  /** Fetches what `limits` and `readsImages` need and do not know yet. */
+  prepare?(model: string, admitted: Admitted): Promise<void>;
   /** Whether `model` is known to read images; snapcompact needs it. */
   readsImages?(model: string, admitted: Admitted): boolean;
   publish(state: ContextReadback): void;
@@ -281,6 +283,7 @@ export async function preflightCompaction(input: {
     settings.compaction === "auto" &&
     lastMs !== undefined &&
     nowMs - lastMs >= settings.coldResumeMinutes * 60_000;
+  await host?.prepare?.(model, admitted);
   const limits = host?.limits(cut.providerId, model, admitted) ?? UNKNOWN_MODEL_LIMITS;
   const conversation = {
     records: cut.records.length,

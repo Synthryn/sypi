@@ -71,6 +71,18 @@ function cleanReasoning(raw: unknown): CatalogReasoning | undefined {
   };
 }
 
+function tokenPrices(raw: Record<string, unknown> | undefined) {
+  const input = price(raw?.["input"]);
+  const output = price(raw?.["output"]);
+  if (input === undefined || output === undefined) return undefined;
+  const optional: { cacheRead?: number; cacheWrite?: number; cacheWrite1h?: number } = {};
+  for (const key of ["cacheRead", "cacheWrite", "cacheWrite1h"] as const) {
+    const value = price(raw?.[key]);
+    if (value !== undefined) optional[key] = value;
+  }
+  return { input, output, ...optional };
+}
+
 /**
  * The one place a catalog entry (fresh from a parser or read back from the cache) is held to the
  * limits; a field that fails is dropped, the entry stays.
@@ -78,9 +90,10 @@ function cleanReasoning(raw: unknown): CatalogReasoning | undefined {
 export function cleanModel(raw: Record<string, unknown>): CatalogModel {
   const name = typeof raw["name"] === "string" ? raw["name"].trim() : "";
   const pricing = object(raw["pricing"]);
-  const input = price(pricing?.["input"]);
-  const output = price(pricing?.["output"]);
-  const cacheRead = price(pricing?.["cacheRead"]);
+  const prices = tokenPrices(pricing);
+  const above = object(pricing?.["above"]);
+  const step = tokens(above?.["tokens"]);
+  const stepPrices = tokenPrices(above);
   const date = typeof raw["releaseDate"] === "string" ? DATE.exec(raw["releaseDate"]) : null;
   const releaseDate = date === null ? undefined : `${date[1]}${date[2] ?? "-01"}`;
   const contextWindow = tokens(raw["contextWindow"]);
@@ -96,9 +109,16 @@ export function cleanModel(raw: Record<string, unknown>): CatalogModel {
     ...(raw["reasoningParameter"] === "levels" || raw["reasoningParameter"] === "toggle"
       ? { reasoningParameter: raw["reasoningParameter"] }
       : {}),
-    ...(input === undefined || output === undefined
+    ...(prices === undefined
       ? {}
-      : { pricing: { input, output, ...(cacheRead === undefined ? {} : { cacheRead }) } }),
+      : {
+          pricing: {
+            ...prices,
+            ...(step === undefined || stepPrices === undefined
+              ? {}
+              : { above: { ...stepPrices, tokens: step } }),
+          },
+        }),
     ...(releaseDate === undefined || !Number.isFinite(Date.parse(releaseDate))
       ? {}
       : { releaseDate }),

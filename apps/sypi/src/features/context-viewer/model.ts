@@ -1,3 +1,4 @@
+import { estimateRequestTokensFromBytes } from "../../../../../packages/runtime/src/context/capacity.ts";
 import type { ContextBlock } from "../../../../../packages/protocol/src/session-catalog.ts";
 import type { ContextViewConfig } from "../../config/domains/context-view.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
@@ -26,9 +27,9 @@ const CLOSED: ContextViewerState = {
   error: undefined,
 };
 
-/** The sizes are estimates: about four characters to a token, as the runtime counts them. */
+/** The sizes are estimates: the runtime's own bytes-per-token rule. */
 export const tokensOfText = (text: string): number =>
-  Math.ceil(new TextEncoder().encode(text).length / 4);
+  estimateRequestTokensFromBytes(new TextEncoder().encode(text).length).tokens;
 
 export interface ContextViewer {
   readonly state: Store<ContextViewerState>;

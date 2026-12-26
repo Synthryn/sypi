@@ -39,6 +39,8 @@ export interface MessageEntity {
     readonly unknown?: true;
     /** A crash cut the turn off: the card offers to continue it, only when the person chooses. */
     readonly interrupted?: true;
+    /** The text is the reply that had arrived before the failure. */
+    readonly partial?: true;
   };
 }
 
@@ -73,6 +75,8 @@ export interface ApprovalDiff {
   readonly truncated: boolean;
   /** Changes (zero-based) that hide a secret: they can be kept or dropped but not rewritten. */
   readonly masked?: readonly number[];
+  /** The file's lines before and after, when the change removes most of it. */
+  readonly shrinks?: { readonly from: number; readonly to: number };
 }
 
 /** What the runtime says it is being asked to allow; absent until the runtime reports it. */

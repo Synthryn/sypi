@@ -72,7 +72,7 @@ import {
   chatCompletionsHistory,
 } from "./request-native-history.ts";
 import { derivedContextItem, projectsSnapSource } from "./compaction.ts";
-import { dropOldImages, timeNote, withSmuggledNote } from "./request-notes.ts";
+import { dropOldImages, stopNote, timeNote, withSmuggledNote } from "./request-notes.ts";
 import { checkpointSource, derivedFramesItem } from "./snapcompact.ts";
 import { prunedRecords } from "./prune.ts";
 import { runToolsFor } from "../agent/run-tools.ts";
@@ -850,6 +850,8 @@ export async function captureProviderRequestContext(input: {
   if (messages !== undefined) history.push(derivedContextItem(input.provider, messages));
   const note = await timeNote(input.journal, cut.identity, settings, Date.now());
   if (note !== undefined) history.push(derivedContextItem(input.provider, note));
+  const stopped = cut.records.at(-1)?.kind === "user-message" && stopNote(input.admitted);
+  if (stopped) history.push(derivedContextItem(input.provider, stopped));
   const sent = withTrailingContext(input.provider, history, trailing);
   checkCredential({ instructions, history: sent }, input.apiKey);
   const fields = composeNativeRequestFields({

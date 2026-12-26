@@ -120,6 +120,9 @@ project file cannot, because the file decides which hosts receive your prompts a
 environment variables are read as keys. Turning the setting off removes the providers and their
 accounts and keeps the file.
 
+The file is read when SyPi starts, so `sypi --models` and `sypi --print` know its providers too, and
+`sypi --debug auth` lists every entry it had to skip and why.
+
 A small hosted gateway needs only `{ "preset": "helmcode" }`: the preset fills in the id, label,
 kind, address, key variable and a starting model, and any field you write beside it wins. Presets:
 `abliteration`, `arkanecloud`, `bifrost` (a local gateway on `127.0.0.1:8080`, no key),
@@ -160,18 +163,25 @@ another gateway is an `anthropic-compatible` entry with your own `url` and
 }
 ```
 
-| Field    | Meaning                                                                                                                                                                 |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`     | Lowercase letters, digits and dashes. Never a built-in provider id (that is refused, not shadowed) and unique in the file                                               |
-| `label`  | Name shown in the pickers; defaults to the id                                                                                                                           |
-| `kind`   | `openai-compatible` (Chat Completions), `anthropic-compatible` (Messages) or `responses-compatible` (Responses)                                                         |
-| `url`    | The full route, e.g. `.../v1/chat/completions`, `.../v1/messages` or `.../v1/responses`                                                                                 |
-| `key`    | A reference, never the key: `{"env": "NAME"}` or `{"credential": "<provider>/<account>"}`. Omit it for a keyless local server                                           |
-| `models` | 1 to 256 models: `id`, and optionally `name`, `contextWindow`, `maxOutputTokens`, `vision`, `pricing` (USD per million tokens: `input`, `output`, optional `cacheRead`) |
+| Field    | Meaning                                                                                                                                                                                                                                                                    |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`     | Lowercase letters, digits and dashes. Never a built-in provider id (that is refused, not shadowed) and unique in the file                                                                                                                                                  |
+| `label`  | Name shown in the pickers; defaults to the id                                                                                                                                                                                                                              |
+| `kind`   | `openai-compatible` (Chat Completions), `anthropic-compatible` (Messages) or `responses-compatible` (Responses)                                                                                                                                                            |
+| `url`    | The full route, e.g. `.../v1/chat/completions`, `.../v1/messages` or `.../v1/responses`                                                                                                                                                                                    |
+| `key`    | A reference, never the key: `{"env": "NAME"}` or `{"credential": "<provider>/<account>"}`. Omit it for a keyless local server                                                                                                                                              |
+| `models` | 1 to 256 models: `id`, and optionally `name`, `contextWindow`, `maxOutputTokens`, `vision`, `pricing` (USD per million tokens: `input`, `output`, optional `cacheRead`, `cacheWrite`, `cacheWrite1h` and `above`: `{"tokens", "input", "output", ...}` for longer prompts) |
 
 The models are the ones the file lists; SyPi does not ask the host for a list. The address follows
 the same rule as every other provider: `https`, or plain `http` only on loopback with a port. The
 file is yours, so naming a host in it is the confirmation the sign-in sheet would otherwise ask for.
+
+`cacheMarkers: true` (`anthropic-compatible` only) is for a gateway that takes Anthropic cache
+markers: Claude models listed there then get the same markers as Anthropic's own account, so the
+prompt is cached. Leave it off if the gateway refuses them.
+
+Where a provider states no cost, one billed per token is shown a cost estimated from these or the
+model catalogue's prices, marked as estimated. Plan and sign-in accounts show none.
 Requests go only to that exact address, a redirect is an error, and the key goes nowhere else.
 `anthropic-compatible` and `responses-compatible` endpoints need a key reference.
 
@@ -349,7 +359,7 @@ client mirrors the wait:
 
 - the status line `subscription` segment shows `paused {window} · {countdown}`
   (`subscription.segment`), then `resuming…` once the reset time passed;
-- a banner above the composer says `{provider} {window} limit reached. Resuming in {countdown}.`
+- a banner above the composer says `{provider} account {account}: {window} limit reached. Resuming in {countdown}.`
   (`subscription.bannerText`, `subscription.banner`);
 - `/resume-subscription` resumes now and `/cancel-subscription` cancels the waiting requests.
 
@@ -382,6 +392,8 @@ is sent again once a reply has started, so text and tool effects are never repla
 request body larger than `context.maxRequestBytes` (0 sets no limit) is not sent again after a
 dropped connection, because the size, not the network, is the likely cause; a 5xx, 529 or 429 is
 still retried at any size, and so is any other format.
+Replies arrive piece by piece, except on SiliconFlow (China), Venice, CoreWeave and Novita, which show
+the whole reply when it is finished.
 `providers.streamFirstEventTimeoutSeconds` cancels a reply that has not started within that many
 seconds of being sent (time queued for a slot does not count), and the request is retried like
 any other that failed before a reply.
@@ -391,7 +403,7 @@ reported as an error and is never sent again. The first-event wait defaults to 0
 `providers.openaiResponsesWebsockets` (off) sends OpenAI API-key Responses turns over one reused
 WebSocket per session, chaining each turn from the last when the history only grew; the conversation
 is not stored at OpenAI. A second request in the session, plan sign-in and other providers use the
-usual way. Like every request, it ignores `HTTPS_PROXY`.
+usual way. Unlike other requests, this connection does not go through the network proxy.
 `providers.maxInFlight` (2) limits model requests in flight at once; it never drops below
 `subagents.parallel`.
 

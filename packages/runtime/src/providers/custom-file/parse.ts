@@ -20,6 +20,7 @@ export interface CustomProviderEntry {
   readonly kind: CustomKind;
   readonly url: string;
   readonly key: CustomKeyRef | undefined;
+  readonly cacheMarkers?: true;
   readonly models: readonly ProviderModelInfo[];
 }
 
@@ -80,6 +81,22 @@ function number(value: unknown, name: string, positive: boolean): number | undef
   return value;
 }
 
+function prices(raw: Record<string, unknown>, where: string, more: string[]) {
+  const optional = ["cacheRead", "cacheWrite", "cacheWrite1h"] as const;
+  only(raw, ["input", "output", ...optional, ...more], where);
+  const read = (key: string) => number(raw[key], `${where.slice(0, -1)}.${key}"`, false);
+  const input = read("input");
+  const output = read("output");
+  if (input === undefined || output === undefined)
+    throw new Error(`${where} needs "input" and "output" (USD per million tokens)`);
+  const cache: { cacheRead?: number; cacheWrite?: number; cacheWrite1h?: number } = {};
+  for (const key of optional) {
+    const rate = read(key);
+    if (rate !== undefined) cache[key] = rate;
+  }
+  return { input, output, ...cache };
+}
+
 function model(value: unknown, at: number): ProviderModelInfo {
   const where = `model ${at}`;
   if (!isRecord(value)) throw new Error(`${where} must be an object`);
@@ -96,15 +113,15 @@ function model(value: unknown, at: number): ProviderModelInfo {
   let price: ProviderModelInfo["pricing"] = null;
   if (pricing !== undefined) {
     if (!isRecord(pricing)) throw new Error(`model "${id}": "pricing" must be an object`);
-    only(pricing, ["input", "output", "cacheRead"], `model "${id}": "pricing"`);
-    const input = number(pricing["input"], `model "${id}": "pricing.input"`, false);
-    const out = number(pricing["output"], `model "${id}": "pricing.output"`, false);
-    if (input === undefined || out === undefined)
-      throw new Error(
-        `model "${id}": "pricing" needs "input" and "output" (USD per million tokens)`,
-      );
-    const cacheRead = number(pricing["cacheRead"], `model "${id}": "pricing.cacheRead"`, false);
-    price = { input, output: out, ...(cacheRead === undefined ? {} : { cacheRead }) };
+    const { above, ...base } = pricing;
+    price = prices(base, `model "${id}": "pricing"`, []);
+    if (above !== undefined) {
+      if (!isRecord(above)) throw new Error(`model "${id}": "pricing.above" must be an object`);
+      const step = `model "${id}": "pricing.above"`;
+      const size = number(above["tokens"], `${step}.tokens`, true);
+      if (size === undefined) throw new Error(`${step} needs "tokens"`);
+      price = { ...price, above: { ...prices(above, step, ["tokens"]), tokens: size } };
+    }
   }
   return {
     id,
@@ -121,7 +138,7 @@ function model(value: unknown, at: number): ProviderModelInfo {
 
 function entry(value: unknown, reserved: ReadonlySet<string>): CustomProviderEntry {
   if (!isRecord(value)) throw new Error("must be an object");
-  only(value, ["id", "preset", "label", "kind", "url", "key", "models"], "entry");
+  only(value, ["id", "preset", "label", "kind", "url", "key", "models", "cacheMarkers"], "entry");
   const named = value["preset"];
   if (named !== undefined && (typeof named !== "string" || !Object.hasOwn(CUSTOM_PRESETS, named)))
     throw new Error(`"preset" must be one of ${Object.keys(CUSTOM_PRESETS).join(", ")}`);
@@ -152,6 +169,11 @@ function entry(value: unknown, reserved: ReadonlySet<string>): CustomProviderEnt
     throw new Error(`${wire} endpoints need a key reference: ${KEY_HELP}`);
   if (!Array.isArray(models) || models.length === 0 || models.length > MAX_MODELS)
     throw new Error(`"models" must list 1 to ${MAX_MODELS} models`);
+  const markers = value["cacheMarkers"];
+  if (markers !== undefined && typeof markers !== "boolean")
+    throw new Error('"cacheMarkers" must be true or false');
+  if (markers === true && wire !== "anthropic-compatible")
+    throw new Error('"cacheMarkers" is for anthropic-compatible endpoints only');
   const listed = models.map((item: unknown, at) => model(item, at));
   const seen = new Set<string>();
   for (const { id: modelId } of listed) {
@@ -165,6 +187,7 @@ function entry(value: unknown, reserved: ReadonlySet<string>): CustomProviderEnt
     url: address,
     key,
     models: listed,
+    ...(markers === true ? { cacheMarkers: true as const } : {}),
   };
 }
 

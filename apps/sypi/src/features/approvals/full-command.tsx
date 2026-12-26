@@ -83,6 +83,13 @@ export function ApprovalNotes({
           {settings.criticalLabel.replace("{reason}", detail.critical)}
         </span>
       )}
+      {detail?.diff?.shrinks !== undefined && (
+        <span className="text-warning shrink-0">
+          {settings.removesMost
+            .replace("{from}", String(detail.diff.shrinks.from))
+            .replace("{to}", String(detail.diff.shrinks.to))}
+        </span>
+      )}
       {detail?.createsFolders !== undefined && (
         <span className="text-warning shrink-0">
           {settings.createsFolder.replace("{folders}", detail.createsFolders.join(", "))}
@@ -169,7 +176,7 @@ export function DetailToggle({
 }): ReactElement {
   const { config } = useEnvironment();
   return (
-    <div className="flex flex-row">
+    <div className="flex flex-row shrink-0">
       <Button
         testId="approval-detail-toggle"
         label={open ? config.approvals.collapse : config.approvals.expand}

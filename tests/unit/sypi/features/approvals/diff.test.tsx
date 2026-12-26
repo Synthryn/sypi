@@ -121,6 +121,18 @@ describe("how much of the dock the diff gets", () => {
     }
   });
 
+  it("warns when the change removes most of the file", async () => {
+    const t = await mount({ approvals: { removesMost: "{from} lines cut to {to}" } });
+    try {
+      const diff = changePreview("src/app.ts", BEFORE, "x\n");
+      if (!diff) throw new Error("no change");
+      await t.ask("a1", { ...EDIT, diff: { ...diff, shrinks: { from: 40, to: 2 } } });
+      expect(t.view.frame()).toContain("40 lines cut to 2");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
   it("says which folders a write creates, in the user's words, beside the diff", async () => {
     const t = await mount({ approvals: { createsFolder: "Makes {folders}" } });
     try {

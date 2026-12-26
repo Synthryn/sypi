@@ -10,7 +10,9 @@ import {
   reasoningFieldsFor,
   MAX_TOOL_CALLS,
   type CerebrasChatCompletionsSettings,
+  type ChatCompletionsService,
 } from "./chat-completions-request.ts";
+import { supportedOpenRouterReasoningDetails } from "./chat-completions-body.ts";
 import {
   cerebrasDefaultReasoning,
   moonshotReasoningRequired,
@@ -47,6 +49,49 @@ function cerebrasReasoningExpected(
     : settings.reasoningEffort !== "none";
 }
 
+/** Delta fields read as reasoning. A router and a custom endpoint send fields that are not replayed. */
+function streamedReasoningFields(service: ChatCompletionsService): readonly string[] {
+  if (service === "openrouter") return ["reasoning"];
+  if (service === "local") return ["reasoning", "reasoning_content"];
+  return reasoningFieldsFor(service);
+}
+
+/** Some gateways repeat the last choice beside the usage; nothing new may follow the finish. */
+function repeatsFinish(state: StreamState, value: ControlValue | undefined): boolean {
+  if (state.options.service !== "local" && state.options.service !== "openrouter") return false;
+  const choice = object(value);
+  if (!choice || choice["index"] !== 0 || choice["finish_reason"] !== state.finishReason)
+    return false;
+  return Object.entries(object(choice["delta"]) ?? {}).every(
+    ([key, item]) => key === "role" || item === "" || item === null,
+  );
+}
+
+/** A block arrives in fragments that share its type and index; their text is joined. */
+function appendReasoningDetails(state: StreamState, value: unknown): void {
+  if (value === undefined || value === null) return;
+  if (!Array.isArray(value)) protocolError("unsupported-reasoning-details");
+  const blocks = (state.streamedDetails ??= []);
+  for (const fragment of value) {
+    if (!isObject(fragment)) protocolError("unsupported-reasoning-details");
+    state.reasoningBytes += bytes(JSON.stringify(fragment));
+    if (state.reasoningBytes > MAX_TEXT_BYTES) protocolError("reasoning-content-limit-exceeded");
+    const last = blocks.at(-1);
+    if (!last || last["type"] !== fragment["type"] || last["index"] !== fragment["index"]) {
+      blocks.push({ ...fragment });
+      continue;
+    }
+    for (const [key, item] of Object.entries(fragment)) {
+      const held = last[key];
+      if (key === "text" || key === "summary" || key === "data") {
+        if (typeof item !== "string" || typeof held !== "string")
+          protocolError("unsupported-reasoning-details");
+        last[key] = held + item;
+      } else if (item !== null) last[key] = item;
+    }
+  }
+}
+
 export function appendReasoningDelta(state: StreamState, value: unknown): void {
   if (value === undefined) return;
   if (value === null) {
@@ -57,7 +102,7 @@ export function appendReasoningDelta(state: StreamState, value: unknown): void {
     return;
   }
   if (
-    reasoningFieldsFor(state.options.service).length === 0 ||
+    streamedReasoningFields(state.options.service).length === 0 ||
     (state.options.service === "deepseek" && !state.options.thinking.enabled) ||
     (isAlibabaService(state.options.service) &&
       "thinking" in state.options &&
@@ -276,6 +321,11 @@ export function finish(state: StreamState): ChatCompletionsResult {
     });
   }
   const calls = finalizedCalls(state);
+  if (state.streamedDetails !== undefined) {
+    if (!supportedOpenRouterReasoningDetails(state.streamedDetails))
+      protocolError("unsupported-reasoning-details");
+    state.reasoningDetails = freezeTree(state.streamedDetails);
+  }
   if ((reason === "tool_calls") !== calls.length > 0) {
     protocolError("finish-reason-tool-call-mismatch");
   }
@@ -298,6 +348,15 @@ export function finish(state: StreamState): ChatCompletionsResult {
     protocolError("credential-reflected-in-response");
   if (!state.projectProgress(result.text, true)) protocolError("credential-reflected-in-response");
   return Object.freeze({ ...result, status: "completed" });
+}
+
+function recordRouterFields(state: StreamState, chunk: ControlObject): void {
+  const model = chunk["model"];
+  if (typeof model === "string" && model !== "") state.reportedModel = model;
+  const tier = chunk["service_tier"];
+  if (tier === null || (typeof tier === "string" && tier.length <= 256)) state.serviceTier = tier;
+  const metadata = chunk["openrouter_metadata"];
+  if (isObject(metadata)) state.openrouterMetadata = freezeTree(metadata);
 }
 
 export function processEvent(
@@ -353,6 +412,7 @@ export function processEvent(
     protocolError("completion-id-mismatch");
   }
   state.completionId = id;
+  if (state.options.service === "openrouter") recordRouterFields(state, chunk);
   updateUsage(state, chunk["usage"], groqMetadata?.["usage"]);
   const rawChoices = chunk["choices"];
   if (state.options.service === "cerebras" && (rawChoices === undefined || rawChoices === null)) {
@@ -366,7 +426,10 @@ export function processEvent(
     return undefined;
   }
   if (choices.length !== 1) protocolError("unsupported-choice-count");
-  if (state.finishReason !== undefined) protocolError("choice-after-finish");
+  if (state.finishReason !== undefined) {
+    if (repeatsFinish(state, choices[0])) return undefined;
+    protocolError("choice-after-finish");
+  }
   const choice = object(choices[0]);
   if (!choice || choice["index"] !== 0) protocolError("unsupported-choice-index");
   if (
@@ -411,7 +474,14 @@ export function processEvent(
         key !== "role" &&
         key !== "content" &&
         key !== "tool_calls" &&
-        !(typeof key === "string" && reasoningFieldsFor(state.options.service).includes(key)) &&
+        !(
+          typeof key === "string" && streamedReasoningFields(state.options.service).includes(key)
+        ) &&
+        !(
+          key === "reasoning_details" &&
+          (state.options.service === "openrouter" || state.options.service === "local")
+        ) &&
+        !(state.options.service === "openrouter" && (key === "refusal" || key === "annotations")) &&
         !(
           state.options.service === "mistral" &&
           typeof key === "string" &&
@@ -445,8 +515,20 @@ export function processEvent(
   if (state.options.service === "moonshot" && content === null) {
     protocolError("unsupported-message-content");
   }
-  for (const field of reasoningFieldsFor(state.options.service)) {
-    appendReasoningDelta(state, acceptedDelta[field]);
+  const reasoningFields = streamedReasoningFields(state.options.service);
+  if (state.options.service === "local") {
+    // Gateways that send both names send the same text twice.
+    appendReasoningDelta(
+      state,
+      reasoningFields.map((field) => delta?.[field]).find((item) => item),
+    );
+  } else {
+    for (const field of reasoningFields) appendReasoningDelta(state, acceptedDelta[field]);
+  }
+  if (state.options.service === "openrouter") {
+    if (acceptedDelta["refusal"] !== undefined && acceptedDelta["refusal"] !== null)
+      protocolError("unsupported-completion-message");
+    appendReasoningDetails(state, delta?.["reasoning_details"]);
   }
   const toolCalls = acceptedDelta["tool_calls"];
   if (

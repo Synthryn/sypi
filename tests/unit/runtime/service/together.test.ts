@@ -387,7 +387,7 @@ it("a Together turn keeps its starting selection, refuses the ungranted edit and
       transcript: expect.arrayContaining([
         expect.objectContaining({
           status: "failed",
-          content: "Operation outcome unknown. No automatic replay was attempted.",
+          reason: "The reply broke off before it finished.\nReason: connection lost",
         }),
       ]),
     });

@@ -156,7 +156,7 @@ describe("session grant", () => {
       for (const label of ["Allow once", "Allow for session", "Always allow", "Deny"]) {
         expect(t.view.frame()).toContain(label);
       }
-      expect(t.view.frame()).toContain("Alt+O");
+      expect(t.view.frame()).toContain("Alt+W");
       expect(t.view.frame()).toContain("Alt+Y");
       expect(t.view.frame()).toContain("Ctrl+G");
       expect(t.view.frame()).toContain("Ctrl+X");

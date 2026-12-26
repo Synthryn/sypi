@@ -23,6 +23,7 @@ import { captureChatCompletionsOptions } from "../_dialects/chat-completions-opt
 import { hostedWebSearch, useHostedSearch } from "./native-search.ts";
 import { warmSink } from "../anthropic/cache-warmer.ts";
 import { sharingUploadScope, uploadScopes } from "../anthropic/image-files.ts";
+import { TRAILING_CONTEXT_MARK } from "../../context/trailing-context.ts";
 import { validateChatCompletionsOptionsForModel } from "../_dialects/chat-completions-models.ts";
 
 export function providerFamily(provider: PrivateRuntimeProvider): string {
@@ -313,7 +314,12 @@ export function withRequestTuning(
         body: JSON.stringify(body),
       };
       const sink = warmSink.getStore();
-      if (sink && cacheEdit(provider, tuning?.cacheRetention) !== undefined)
+      if (
+        sink &&
+        // Warming is for Anthropic's own account only, not a marked gateway.
+        (provider.cacheMarkers !== true || anthropicAccount(provider)) &&
+        cacheEdit(provider, tuning?.cacheRetention) !== undefined
+      )
         sink({
           fetcher: send,
           input,
@@ -365,18 +371,32 @@ const MAX_BREAKPOINTS = 4;
 const EXTENDED_RETENTION =
   /^(?:gpt-5(?:\.\d+)?(?:-codex(?:-mini)?)?|gpt-5\.1-chat-latest|gpt-4\.1)$/u;
 
-/** Anthropic's own account caches the system prompt, the tool list and the newest message. */
+const isTail = (value: unknown): boolean =>
+  typeof value === "string" && value.startsWith(TRAILING_CONTEXT_MARK);
+
+/** Anthropic's own account, and a marked gateway's Claude models, cache the system prompt, the tool list and the newest message. */
 function cacheEdit(
   provider: PrivateRuntimeProvider,
   retention: RequestTuning["cacheRetention"],
 ): BodyEdit | undefined {
   if (retention === undefined) return undefined;
-  if (anthropicAccount(provider)) {
+  if (
+    anthropicAccount(provider) ||
+    (provider.cacheMarkers === true && /claude/iu.test(provider.selection.model))
+  ) {
     const mark = { type: "ephemeral", ttl: retention === "long" ? "1h" : "5m" };
     return (body) => {
       const blocks = (value: unknown): Block[] => (Array.isArray(value) ? (value as Block[]) : []);
       const messages = blocks(body["messages"]);
-      const last = messages.at(-1);
+      const tailOnly = (message: Block | undefined): boolean => {
+        const content = message?.["content"];
+        const parts = blocks(content);
+        return isTail(content) || (parts.length === 1 && isTail(parts[0]?.["text"]));
+      };
+      // The tail differs in every request, so an entry written there is never read again: the
+      // breakpoint goes on the last block before it.
+      const last =
+        messages.length > 1 && tailOnly(messages.at(-1)) ? messages.at(-2) : messages.at(-1);
       // A string turns into one text block, the form that can carry a breakpoint.
       if (typeof body["system"] === "string" && body["system"] !== "")
         body["system"] = [{ type: "text", text: body["system"] }];
@@ -385,7 +405,8 @@ function cacheEdit(
       const sections = [blocks(body["system"]), blocks(body["tools"]), blocks(last?.["content"])];
       let room = MAX_BREAKPOINTS - JSON.stringify(body).split('"cache_control"').length + 1;
       for (const section of sections) {
-        const block = section.at(-1);
+        const block =
+          section.length > 1 && isTail(section.at(-1)?.["text"]) ? section.at(-2) : section.at(-1);
         if (
           room > 0 &&
           block &&

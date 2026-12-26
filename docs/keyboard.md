@@ -48,10 +48,12 @@ Approvals (while a request waits above the composer):
 
 | Key    | Answer                 |
 | ------ | ---------------------- |
-| Alt+O  | Allow once             |
+| Alt+W  | Allow once             |
 | Alt+Y  | Allow for this session |
 | Ctrl+G | Always allow           |
 | Ctrl+X | Deny                   |
+
+Alt+O also allows once; Konsole takes that chord for its own menu, so use Alt+W there.
 
 An edit with several separate changes opens a change-by-change review (`approvals.reviewEnabled`)
 that takes the keys while it is open; every key is a setting (`approvals.reviewKey*`):
@@ -62,7 +64,7 @@ that takes the keys while it is open; every key is a setting (`approvals.reviewK
 | Space          | Keep or drop the change under the cursor                         |
 | A, R           | Keep all, drop all                                               |
 | E              | Rewrite the new text of a kept change (Esc stops, Ctrl+U undoes) |
-| Enter          | Apply the kept changes (Alt+O does the same)                     |
+| Enter          | Apply the kept changes (Alt+W does the same)                     |
 | Esc            | Back to the whole diff and the usual answers                     |
 
 The composer also recalls sent prompts with Up and Down (`composer.historySize`). After one edit

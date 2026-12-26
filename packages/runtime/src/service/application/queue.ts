@@ -353,6 +353,15 @@ export function installQueue(ctx: RuntimeContext): void {
         state: "running",
       });
       ctx.indexQueue(head.receipt);
+      // A message sent after a stop runs through the hold; with nothing else held the hold is over.
+      const key = pauseKey(head.receipt.scope.identity);
+      const stillHeld = [...ctx.queue.values()].some(
+        (entry) =>
+          entry.receipt.state === "queued" &&
+          pauseKey(entry.receipt.scope.identity) === key &&
+          heldByPause(entry),
+      );
+      if (!stillHeld) ctx.queuePauses.delete(key);
       ctx.queueBusy = true;
       publishQueue();
       let work: Promise<void>;

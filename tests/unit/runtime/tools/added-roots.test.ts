@@ -149,9 +149,33 @@ it("keeps relative paths on the workspace root and marks nothing as an added roo
   expect(edits[0]?.workspaceRoot).toBe(workspace);
 });
 
+it("takes an absolute path inside the workspace as that file, also through a link to the root", async () => {
+  symlinkSync(workspace, join(base, "workspace-link"));
+  symlinkSync(join(outside, "secret.txt"), join(workspace, "escape.txt"));
+  const rooted = await tools([]);
+  for (const [callId, path] of [
+    ["abs", join(workspace, "own.txt")],
+    ["linked", join(base, "workspace-link", "own.txt")],
+  ] as const)
+    await expect(rooted.read({ callId, path })).resolves.toMatchObject({
+      status: "completed",
+      text: "workspace text\n",
+    });
+  // A link out of the workspace is refused by either name.
+  for (const [callId, path] of [
+    ["escape-abs", join(workspace, "escape.txt")],
+    ["escape-rel", "escape.txt"],
+  ] as const)
+    await expect(rooted.read({ callId, path })).rejects.toThrow(/symlinks/);
+});
+
 it("denies absolute paths outside every root, including parent segments, and relative ones stay in the workspace", async () => {
   const rooted = await tools([added]);
-  const denied = { status: "denied", reason: "policy" };
+  const denied = {
+    status: "denied",
+    reason: "policy",
+    detail: expect.stringContaining("outside the workspace") as string,
+  };
   await expect(
     rooted.read({ callId: "read-outside", path: join(outside, "secret.txt") }),
   ).resolves.toEqual(denied);

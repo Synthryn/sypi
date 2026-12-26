@@ -48,7 +48,7 @@ export class StreamStallError extends Error {
     super(
       started
         ? `${who} stopped replying for ${seconds} seconds; the reply was cancelled and the request was not sent again (providers.streamIdleTimeoutSeconds).`
-        : `${who} sent no reply within ${seconds} seconds; the request was cancelled before its first event and is sent again while retries remain (providers.streamFirstEventTimeoutSeconds).`,
+        : `${who} sent no reply within ${seconds} seconds; the request was cancelled before its first event and no retries are left (providers.streamFirstEventTimeoutSeconds).`,
     );
     this.name = "StreamStallError";
     this.started = started;

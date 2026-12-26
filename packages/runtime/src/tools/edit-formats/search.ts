@@ -1,6 +1,7 @@
 import { type EditOptions, type EditOutcome, refuse, similarWindows, squash } from "./lines.ts";
 
-const BLOCK = /<{7} SEARCH\r?\n([\s\S]*?)\r?\n={7}\r?\n([\s\S]*?)\r?\n?>{7} REPLACE/gu;
+// Blanks after a marker are forgiven; the search text itself still says which place is meant.
+const BLOCK = /<{7} SEARCH[ \t]*\r?\n([\s\S]*?)\r?\n={7}[ \t]*\r?\n([\s\S]*?)\r?\n?>{7} REPLACE/gu;
 
 /** Applies search/replace blocks in order; each search text must occur exactly once. */
 export function applySearchReplace(
@@ -9,7 +10,10 @@ export function applySearchReplace(
   options: EditOptions = {},
 ): EditOutcome {
   const blocks = [...payload.matchAll(BLOCK)];
-  if (blocks.length === 0) return refuse("no SEARCH/REPLACE blocks found");
+  if (blocks.length === 0)
+    return refuse(
+      "no SEARCH/REPLACE blocks found: send `<<<<<<< SEARCH`, the existing lines, `=======`, the new lines, `>>>>>>> REPLACE`, each marker on its own line",
+    );
   const crlf = text.includes("\r\n");
   let current = crlf ? text.replaceAll("\r\n", "\n") : text;
   for (const [index, block] of blocks.entries()) {

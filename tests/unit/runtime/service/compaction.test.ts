@@ -451,7 +451,7 @@ for (const [asked, method] of [
   ["together", "snapcompact"],
   ["mistral", "summary"],
 ] as const) {
-  it(`a ${asked} turn takes image support from its own listing of a shared model id`, async () => {
+  it(`a ${asked} turn takes the window and image support from its own listing of a shared model id`, async () => {
     const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-context-shared-"));
     const state = join(root, "state");
     const workspace = join(root, "workspace");
@@ -501,8 +501,6 @@ for (const [asked, method] of [
           ),
         );
       const profileId = (await peer.openWorkspace()).runtime.profile.id;
-      for (const account of saved)
-        await rpc("client.provider.auth", { action: "models", credentialId: account.id });
       const bindings = await peer.listProviderBindings();
       const chosen = bindings.find(
         (binding) => binding.credentialReference === saved[asked === "together" ? 0 : 1]?.id,
@@ -540,6 +538,8 @@ for (const [asked, method] of [
       const terminal = object(await submit("Newest stays verbatim."));
       expect(terminal).toMatchObject({ status: "completed" });
       expect((await peer.getContextState(sessionId))?.offer?.plan.method).toBe(method);
+      // No picker was opened: the turn itself learned the window from the account's list.
+      expect((await peer.getContextState(sessionId))?.capacity?.limits.contextWindow).toBe(200_000);
     } finally {
       await client.close();
       await application.close();

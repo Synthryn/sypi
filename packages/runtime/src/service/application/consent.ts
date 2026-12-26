@@ -359,6 +359,10 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
       chosenContextWindow(provider, ctx.requestTuning, (model) =>
         ctx.accounts.supportedWindow(provider.providerId, model),
       ).window,
+    listedWindow: (provider) =>
+      ctx.accounts.supportedWindow(provider.providerId, provider.selection.model),
+    learnWindow: (provider) =>
+      ctx.accounts.learnWindow(provider.credentialReference, provider.selection.model),
   });
   ctx.contextControl = contextControl;
   ctx.options.pluginRoute?.dispatcher.bindToolConsent(

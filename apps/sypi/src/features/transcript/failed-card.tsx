@@ -5,6 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { Button } from "../../ui/button.tsx";
+import { LongText } from "../../ui/long-text-view.tsx";
 import {
   interruptedPrompt,
   isLastMessage,
@@ -38,6 +39,7 @@ export function FailedCard({
   const { gap } = theme.spacing[config.density];
   const copy = useCopy();
   const reason = useStore(client, (s) => selectMessage(s, messageId)?.failure?.reason);
+  const partial = useStore(client, (s) => selectMessage(s, messageId)?.failure?.partial === true);
   const blocked = useStore(client, (s) => selectMessage(s, messageId)?.failure?.blocked === true);
   const refused = useStore(client, (s) => selectMessage(s, messageId)?.failure?.refused === true);
   const limit = useStore(client, (s) => selectMessage(s, messageId)?.failure?.limit === true);
@@ -81,6 +83,7 @@ export function FailedCard({
                   : t.failedTitle}
         </span>
       </div>
+      {partial && text !== "" && <LongText className="text-ink" text={text} />}
       {details !== "" && <p className="break-words text-ink">{details}</p>}
       <div className={`flex flex-row flex-wrap ${gap}`}>
         {stuck && t.newSessionLabel !== "" && (

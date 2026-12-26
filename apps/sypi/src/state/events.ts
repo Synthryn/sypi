@@ -60,9 +60,7 @@ export type UiEvent =
       readonly exitCode?: number;
       /** The call's arguments as the runtime now reads them back; the ones seen while it ran may have been a stub. */
       readonly input?: string;
-      /** Where the runtime stored the call's full output, known once the call ended. */
-      readonly original?: { readonly submissionId: string; readonly effectId: string };
-    })
+    } & Pick<ToolCallEntity, "refused" | "original">)
   | (Base & {
       readonly type: "approval.requested";
       readonly approvalId: string;
@@ -87,6 +85,8 @@ export type UiEvent =
   | (Base & { readonly type: "job.updated"; readonly job: Omit<JobEntity, "sessionId"> })
   | (Base & {
       readonly type: "message.failed";
+      /** The message's text is what had arrived before it failed, not a failure message. */
+      readonly partial?: boolean;
       readonly messageId: string;
       readonly reason?: string;
       /** The session cannot continue: retrying the same request cannot work. */
@@ -190,7 +190,6 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
     if (at < 0) append(owner, "messageIds", messageId, false);
     else owner.messageIds = owner.messageIds.toSpliced(at, 0, messageId);
   };
-
   for (const event of events) {
     let session = tables.sessions[event.sessionId];
     if (session !== undefined && event.seq <= session.cursor) continue;
@@ -220,6 +219,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
             ...(event.unknown === true ? { unknown: true } : {}),
             ...(event.limit === true ? { limit: true } : {}),
             ...(event.interrupted === true ? { interrupted: true } : {}),
+            ...(event.partial === true ? { partial: true } : {}),
           };
         }
         break;
@@ -270,6 +270,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
           if (event.name !== undefined) call.name = event.name;
           if (event.input !== undefined) call.input = event.input;
           if (event.original !== undefined) call.original = event.original;
+          if (event.refused === true) call.refused = true;
         }
         break;
       }

@@ -37,9 +37,14 @@ function firstExchange(state: ClientState, sessionId: string) {
   return { user, reply };
 }
 
-/** A model's answer cut to one plain title; `undefined` when nothing readable is left. */
-const modelTitle = (answer: string, length: number): string | undefined =>
-  deriveTitle(answer.replace(/^["'`“”‘’\s]+|["'`“”‘’.\s]+$/g, ""), length);
+/** The request asks for six words; a longer answer ignored it and is a reply, not a title. */
+const MAX_TITLE_WORDS = 12;
+
+/** A model's answer as one plain title; `undefined` when it is empty or not a title at all. */
+const modelTitle = (answer: string, length: number): string | undefined => {
+  const title = answer.replace(/^["'`“”‘’\s]+|["'`“”‘’.\s]+$/g, "");
+  return title.split(/\s+/u).length > MAX_TITLE_WORDS ? undefined : deriveTitle(title, length);
+};
 
 /**
  * Puts one exchange, after `heading`, to the fast role; `undefined` when it cannot be asked, or

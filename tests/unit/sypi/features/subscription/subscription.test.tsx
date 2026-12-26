@@ -72,7 +72,9 @@ describe("subscription pause surface", () => {
 
     await t.pause(PAUSE);
     expect(t.view.frame()).toContain("paused 5h \u00b7 1h 05m");
-    expect(t.view.frame()).toContain("anthropic 5h limit reached. Resuming in 1h 05m.");
+    expect(t.view.frame()).toContain(
+      "anthropic account acct: 5h limit reached. Resuming in 1h 05m.",
+    );
     expect(t.view.frame()).toContain("Resume now");
 
     await t.elapse(5 * 60_000);

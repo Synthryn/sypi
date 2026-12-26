@@ -148,7 +148,9 @@ export class SubscriptionPause {
         Date.parse(item.resetsAt) === until,
     );
     if (current) this.#clock.clearTimeout(current.timer);
-    const resumeAt = until + Math.floor(this.#random() * this.#jitterMs);
+    // An API key's rate limit ends when the provider says: jitter would only delay the retry.
+    const jitter = limits.billing === "API billing" && window?.id === "retry" ? 0 : this.#jitterMs;
+    const resumeAt = until + Math.floor(this.#random() * jitter);
     const pause: Pause = {
       view: {
         key,

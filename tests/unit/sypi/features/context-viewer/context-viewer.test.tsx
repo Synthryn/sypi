@@ -143,13 +143,13 @@ describe("context viewer", () => {
     const t = await mount(new FakeBlocks());
     const frame = t.view.frame();
     expect(frame).toContain("System and instructions");
-    expect(frame).toContain("100 tok");
+    expect(frame).toContain("134 tok");
     expect(frame).toContain("run_command");
     expect(frame).toContain("Attachments");
     expect(frame).toContain("Tool result");
     expect(frame).toContain("estimates");
-    // 100 (instructions) + 10 + 30 + 5 + 100 + 10 = 255 over 6 blocks.
-    expect(frame).toContain("6 blocks, about 255 tokens");
+    // 134 (instructions) + 10 + 30 + 5 + 100 + 10 = 289 over 6 blocks.
+    expect(frame).toContain("6 blocks, about 289 tokens");
   });
 
   it("drops a turn only after the confirm, and the dropped blocks stay listed but stop counting", async () => {
@@ -167,7 +167,7 @@ describe("context viewer", () => {
     expect(frame).toContain("Dropped. It will not be sent again");
     expect(frame).toContain("text 1");
     expect(frame).toContain("dropped");
-    expect(frame).toContain("4 blocks, about 215 tokens");
+    expect(frame).toContain("4 blocks, about 249 tokens");
   });
 
   it("offers no drop for an unfinished turn and refuses while a run is active", async () => {
