@@ -15,7 +15,7 @@ import {
 } from "./instructions.ts";
 import { prepareModernHttpGeneration } from "./modern-http-generation.ts";
 import { ModernToolCatalogue } from "./modern-tool-catalogue.ts";
-import { DEFAULT_MCP_PROTOCOL_VERSION } from "./current-lifecycle.ts";
+import { DEFAULT_MCP_PROTOCOL_VERSION, MAX_CONNECT_TIMEOUT_MS } from "./current-lifecycle.ts";
 import { randomUUID } from "node:crypto";
 import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
 import type { McpContextEntry, McpContextPage } from "../../../protocol/src/mcp-context.ts";
@@ -91,11 +91,13 @@ export class McpConnectionRuntime {
     this.#input = input;
   }
 
-  /** The global budget, with the server's own timeout in place of the connect/request limit. */
+  /** The global budget with the server's timeout for connecting and listing, which cap at 30 s. */
   #budget(profileId: string, serverId: string): McpBudget {
     const base = this.#input.budget?.() ?? DEFAULT_MCP_BUDGET;
     const seconds = this.#input.settings(profileId).servers[serverId]?.definition.timeoutSeconds;
-    return seconds === undefined ? base : { ...base, connectMs: seconds * 1000 };
+    return seconds === undefined
+      ? base
+      : { ...base, connectMs: Math.min(seconds * 1000, MAX_CONNECT_TIMEOUT_MS) };
   }
 
   /** Everything a running process was started with, apart from the request credential. */
@@ -914,6 +916,7 @@ export class McpConnectionRuntime {
             entry,
             catalogue,
             execution,
+            serverName: setting.name,
             ...(connection.env ? { envEcho: { server: serverId, env: connection.env } } : {}),
             authorizeInvocation: authorize,
           }));
