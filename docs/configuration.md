@@ -376,9 +376,10 @@ SyPi never updates itself. Two quiet toasts appear a few seconds after the app s
   requests the dist-tags of `@synthryn/sypi` from `registry.npmjs.org`. That is the only request,
   it sends nothing about you or your work, and a failed request is silent. When `latest` (`next`
   on a nightly build) is newer than your version, the toast names it, the release page, and the
-  command that upgrades your install: `brew upgrade sypi` for Homebrew,
-  `npm i -g @synthryn/sypi@latest` for npm, and in a source checkout
-  `git pull && pnpm install --frozen-lockfile && pnpm run build`. Switch `update.check` off to
+  command that upgrades your install: `brew upgrade sypi` for Homebrew, the matching
+  `npm`, `pnpm`, `bun`, `yarn` or `volta` command for a global install, and in a source checkout
+  `git pull && pnpm install --frozen-lockfile && pnpm run build`. When the install method is
+  unclear (an `npx` run, a project dependency), only the release page is shown. Switch `update.check` off to
   make no request. Offline mode (`privacy.offline`) skips the check too.
 - **Release notes after an update** (`startup.changelog`, `once` by default). The first start
   after the installed version changed shows one toast with the release page for that version.

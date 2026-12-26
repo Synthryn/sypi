@@ -66,6 +66,8 @@ export async function run(
   }
   io.out(`${newest} is available (you have ${installed}). ${releaseUrl(newest)}\n`);
   const { command, checkout } = upgradeCommand(tag);
+  // How this copy was installed is not clear: the release page above says what to do.
+  if (command === undefined) return 0;
   io.out(`Upgrade command${checkout ? `, run in ${CHECKOUT}` : ""}:\n  ${command}\n`);
   if (check || !io.interactive) return 0;
   const answer = await io.ask("Run it now? [y/N] ");
