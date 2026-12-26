@@ -87,6 +87,29 @@ void test("a local build replaces the installed SyTUI until the next plain insta
   });
 });
 
+void test("a local build with its own binary is not shadowed by the published platform package", () => {
+  withCheckout("exit 0", (root, installed) => {
+    const native = join(
+      root,
+      "node_modules/.pnpm/@synthryn+sytui-darwin-arm64@1.0.0/node_modules/@synthryn/sytui-darwin-arm64",
+    );
+    mkdirSync(native, { recursive: true });
+    writeFileSync(join(native, "package.json"), "{}");
+
+    useLocalSytui(localBundle(root), root);
+    assert.equal(
+      existsSync(native),
+      true,
+      "a build without a binary still needs the published one",
+    );
+
+    mkdirSync(join(root, "source", "package", "dist", "native"), { recursive: true });
+    useLocalSytui(localBundle(root), root);
+    assert.equal(existsSync(native), false);
+    assert.equal(existsSync(join(installed, "dist", "native")), true);
+  });
+});
+
 void test("a SyTUI linked from outside the pnpm store is never deleted", () => {
   withCheckout("exit 0", (root) => {
     const checkout = join(root, "checkout");

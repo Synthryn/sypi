@@ -117,6 +117,18 @@ function installedSytui(root) {
   return path;
 }
 
+// The published `@synthryn/sytui-<platform>` packages inside the pnpm store.
+function installedNatives(root) {
+  const store = join(root, "node_modules", ".pnpm");
+  return readdirSync(store)
+    .filter((entry) => entry.startsWith("@synthryn+sytui-"))
+    .flatMap((entry) => {
+      const scope = join(store, entry, "node_modules", "@synthryn");
+      if (!existsSync(scope)) return [];
+      return readdirSync(scope).map((name) => join(scope, name));
+    });
+}
+
 // Leaves node_modules on the lockfile, replacing a local SyTUI build an earlier run unpacked.
 export function installWorkspace(root = ROOT) {
   const args = ["install", "--frozen-lockfile", "--ignore-scripts"];
@@ -145,6 +157,10 @@ export function useLocalSytui(bundle, root = ROOT) {
   // Written first, so a failed unpack is still restored by the next run.
   writeFileSync(join(target, LOCAL_MARKER), "");
   execFileSync("tar", ["-xzf", join(packages, archives[0]), "-C", target, "--strip-components=1"]);
+  // The loader prefers the published platform package, whose binary does not match this build.
+  if (existsSync(join(target, "dist", "native"))) {
+    for (const path of installedNatives(root)) rmSync(path, { recursive: true });
+  }
 }
 
 if (isSetupMain()) {
