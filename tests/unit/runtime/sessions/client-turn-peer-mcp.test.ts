@@ -182,8 +182,8 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
         requests: 1,
         calls: 1,
         outcome: "completed",
-        // Closed without projecting the reflected output; the session stays usable.
-        status: "provider-failed",
+        // A turn whose result echoed the credential stays closed to everything after it.
+        status: "reconciliation-required",
         advertised: true,
       },
       {
@@ -562,7 +562,13 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
     ]);
     expect(unknownFollowups).toEqual([
       { status: "completed", providerCalls: 2, invocations: 1, selectorCalls: 2, leaked: false },
-      { status: "completed", providerCalls: 2, invocations: 1, selectorCalls: 2, leaked: false },
+      {
+        status: "reconciliation-required",
+        providerCalls: 1,
+        invocations: 1,
+        selectorCalls: 2,
+        leaked: false,
+      },
     ]);
 
     const { promise: entered, resolve: providerEntered } = deferred<void>();
