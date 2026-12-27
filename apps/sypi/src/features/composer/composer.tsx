@@ -39,6 +39,7 @@ import { useToastedNotice } from "./use-notice.ts";
 import { applyDropped, useAttachMenu } from "./use-attach-menu.ts";
 import { useRemoteCandidates } from "./use-remote-candidates.ts";
 import { usePasteMenu } from "./use-paste-menu.ts";
+import { useWholePaste } from "./whole-paste.ts";
 import type { ComposerSources } from "./sources.ts";
 import { toggleHelperModel } from "./helper-models.ts";
 import { PLUGIN_PANEL_CLOSE } from "../plugin-views/commands.ts";
@@ -179,6 +180,17 @@ export function Composer(props: ComposerProps): ReactElement {
     setDraft,
     setNotice,
   });
+  /** Puts typed or pasted text into the draft: large pastes become chips, pasted files attachments. */
+  const place = (value: string, inserted: string): void => {
+    // A stale stand-in render pastes into the session that replaced it, and the result lands there too.
+    const pastedInto = shownSession(client, sessionId);
+    const dropped =
+      intake?.paste(pastedInto, workspace, inserted, receive) ??
+      hars?.paste(pastedInto, workspace, inserted);
+    pasteMenu.edit(value, inserted, wholePaste.cut(value, inserted));
+    if (dropped !== undefined) void dropped.then(attachDropped);
+  };
+  const wholePaste = useWholePaste({ client, sessionId, place });
   const boxProps = useComposerBox({ input, interrupt, pasteMenu, attach });
   const shell = editing === undefined ? shellCommand(draft, config) : undefined;
   const shellMode = shell === undefined ? undefined : shell.addToContext ? "share" : "local";
@@ -352,18 +364,13 @@ export function Composer(props: ComposerProps): ReactElement {
                 void actions.run(CHEATSHEET_OPEN);
                 return;
               }
-              const inserted = diffEdit(draft, value).inserted;
-              // A stale stand-in render pastes into the session that replaced it, and the result lands there too.
-              const pastedInto = shownSession(client, sessionId);
-              const dropped =
-                intake?.paste(pastedInto, workspace, inserted, receive) ??
-                hars?.paste(pastedInto, workspace, inserted);
-              setDraft(pasteMenu.edit(value, inserted));
-              if (dropped !== undefined) void dropped.then(attachDropped);
+              place(value, diffEdit(draft, value).inserted);
             }}
             onSelectionChange={(event) => {
               cursor.current = event.cursor;
+              wholePaste.selected(event);
             }}
+            {...wholePaste.fieldProps}
             onKeyDown={onKeyDown}
           />
           {argumentHint === undefined ? null : (

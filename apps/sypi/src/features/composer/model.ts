@@ -5,6 +5,7 @@ import { cells } from "../../text/graphemes.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import { pressed } from "../settings/panels/chords.ts";
 import { slashDescription, slashPosition } from "./slash-menu.ts";
+import { fitsField } from "./whole-paste.ts";
 
 type ComposerConfig = SypiConfig["composer"];
 
@@ -16,6 +17,8 @@ export interface Paste {
   readonly token: string;
   readonly text: string;
   readonly label: string;
+  /** The field kept only the beginning of what was pasted. */
+  readonly cut?: boolean;
 }
 
 /** What stands in the input line for a chip; the chip above it carries the words. */
@@ -107,34 +110,42 @@ export function bigPaste(before: string, after: string, config: ComposerConfig):
   return big ? edit : undefined;
 }
 
-/** The chip's words for a paste of `text`. */
-export const pasteLabel = (text: string, config: ComposerConfig): string =>
+/** The chip's words for a paste of `text`; a `cut` one says that its end is missing. */
+export const pasteLabel = (text: string, config: ComposerConfig, cut = false): string =>
   config.pasteLabel
     .replaceAll("{lines}", String(countLines(text)))
-    .replaceAll("{chars}", text.length.toLocaleString("en-US"));
+    .replaceAll("{chars}", text.length.toLocaleString("en-US")) + (cut ? " (cut at 16 KB)" : "");
 
 /** Remembers `text` as a chip and returns the mark that stands for it in `draft`. */
-export function addChip(draft: string, pastes: Paste[], text: string, label: string): string {
+export function addChip(
+  draft: string,
+  pastes: Paste[],
+  text: string,
+  label: string,
+  cut = false,
+): string {
   let n = 1;
   while (draft.includes(pasteMark(n)) || pastes.some((p) => p.token === pasteMark(n))) n += 1;
   const token = pasteMark(n);
-  pastes.push({ token, text, label });
+  pastes.push({ token, text, label, cut });
   return token;
 }
 
 /**
- * Applies a user edit to the draft: a single insertion that reaches the paste thresholds becomes a
- * chip mark and its text is remembered in `pastes`.
+ * Applies a user edit to the draft: a single insertion that reaches the paste thresholds, or that
+ * the field cannot hold, becomes a chip mark and its text is remembered in `pastes`.
  */
 export function collapsePaste(
   before: string,
   after: string,
   pastes: Paste[],
   config: ComposerConfig,
+  cut = false,
 ): string {
-  const edit = bigPaste(before, after, config);
+  const edit =
+    bigPaste(before, after, config) ?? (fitsField(after) ? undefined : diffEdit(before, after));
   if (edit === undefined) return after;
-  const token = addChip(before, pastes, edit.inserted, pasteLabel(edit.inserted, config));
+  const token = addChip(before, pastes, edit.inserted, pasteLabel(edit.inserted, config, cut), cut);
   return before.slice(0, edit.start) + token + after.slice(edit.start + edit.inserted.length);
 }
 
