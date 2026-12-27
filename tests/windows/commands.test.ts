@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { commandShell } from "../../packages/runtime/src/commands/command-platform.ts";
+import { jobHelper, setProcessJobs } from "../../packages/runtime/src/commands/windows-job.ts";
 import { commandPieces } from "../../packages/runtime/src/commands/compound-command.ts";
 import { runOwnedCommand } from "../../packages/runtime/src/commands/process-runner.ts";
 import { passedCommandEnvironment } from "../../packages/runtime/src/sessions/command-policy.ts";
@@ -61,6 +62,12 @@ describe.skipIf(process.platform !== "win32")(
   () => {
     let root = "";
     beforeAll(() => {
+      // The first command below starts the helper cold: the log says where that time goes.
+      setProcessJobs(
+        jobHelper(undefined, {
+          onStep: (step, ms) => process.stdout.write(`job helper: ${step} after ${ms} ms\n`),
+        }),
+      );
       root = realpathSync.native(mkdtempSync(join(tmpdir(), "sypi-commands-")));
       writeFileSync(join(root, "processes.cjs"), PROCESSES);
     });
