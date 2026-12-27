@@ -3,6 +3,7 @@ import { Header, Menu, MenuItem, MenuSection, Popover, useRenderContext } from "
 import { Icon, IconSlot } from "../../ui/icon.tsx";
 import { Appear } from "../../ui/appear.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
+import { useRevealSelf } from "../../ui/reveal-on-select.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -35,6 +36,33 @@ function sections(items: readonly ResolvedItem[]): readonly (readonly ResolvedIt
     else out.push([item]);
   }
   return out;
+}
+
+/** One item's icon and label. The arrow keys can reach an item the window's height hides. */
+function ItemRow({
+  item,
+  danger,
+  icons,
+  focused,
+}: {
+  readonly item: ResolvedItem;
+  readonly danger: boolean;
+  readonly icons: boolean;
+  readonly focused: boolean;
+}): ReactElement {
+  const row = useRevealSelf(focused);
+  return (
+    <div ref={row} className="flex flex-row items-center min-w-0 gap-2">
+      {icons && (
+        <IconSlot>
+          {item.icon === undefined ? null : (
+            <Icon name={item.icon} {...(danger ? { className: "text-danger" } : {})} />
+          )}
+        </IconSlot>
+      )}
+      <span className={`truncate ${danger ? "text-danger" : ""}`}>{item.label}</span>
+    </div>
+  );
 }
 
 /**
@@ -124,21 +152,9 @@ export function ContextMenuView({
                         `${danger ? DANGER_ITEM : ITEM} ${tall} rounded-control gap-2`
                       }
                     >
-                      <>
-                        {icons && (
-                          <IconSlot>
-                            {item.icon === undefined ? null : (
-                              <Icon
-                                name={item.icon}
-                                {...(danger ? { className: "text-danger" } : {})}
-                              />
-                            )}
-                          </IconSlot>
-                        )}
-                        <span className={`truncate ${danger ? "text-danger" : ""}`}>
-                          {item.label}
-                        </span>
-                      </>
+                      {({ isFocused }) => (
+                        <ItemRow item={item} danger={danger} icons={icons} focused={isFocused} />
+                      )}
                     </MenuItem>
                   );
                 })}

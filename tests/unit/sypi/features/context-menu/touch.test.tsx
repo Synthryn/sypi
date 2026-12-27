@@ -29,6 +29,12 @@ function onSecondCard(m: Menu, mark: string): { row: number; column: number } {
   return { row, column };
 }
 
+/** Whether the item is drawn inside the 20-row window. */
+function onScreen(m: Menu, name: string): boolean {
+  const row = m.view.queryByRole("menuitem", { name })?.row;
+  return typeof row === "number" && row >= 0 && row < 20 && m.view.frame().includes(name);
+}
+
 async function tap(m: Menu, at: { row: number; column: number }): Promise<void> {
   await m.view.user.pointer({ ...at, action: "click" });
   await m.settle();
@@ -94,6 +100,35 @@ describe("touch", () => {
       await m.settle();
     }
     expect([...reached].toSorted()).toEqual(ITEMS.toSorted());
+  });
+
+  it("brings each item on screen as the arrow keys reach it at 40x20", async () => {
+    const m = await conversation({ columns: 40, rows: 20 });
+    await tap(m, onSecondCard(m, MORE_MARK));
+    expect(onScreen(m, "Copy path src/two.ts")).toBe(false);
+    for (const name of ITEMS.slice(1)) {
+      await m.view.user.keyboard("{ArrowDown}");
+      await m.settle();
+      expect([name, onScreen(m, name)]).toEqual([name, true]);
+    }
+    await m.view.user.keyboard("{ArrowUp}");
+    await m.settle();
+    expect(onScreen(m, "Copy path src/two.ts")).toBe(true);
+    await m.view.user.keyboard("{Enter}");
+    await m.settle();
+    expect(m.copied).toEqual(["src/two.ts"]);
+  });
+
+  it("runs the item under the finger after the menu was scrolled at 40x20", async () => {
+    const m = await conversation({ columns: 40, rows: 20 });
+    await tap(m, onSecondCard(m, MORE_MARK));
+    await m.view.user.scroll(m.view.getByRole("menuitem", { name: "Copy output" }), 40);
+    await m.settle();
+    const lines = m.view.frame().split("\n");
+    const row = lines.findIndex((line) => line.includes("Copy path"));
+    expect(row).toBeGreaterThanOrEqual(0);
+    await tap(m, { row, column: lines[row]?.indexOf("Copy path") ?? -1 });
+    expect(m.copied).toEqual(["src/two.ts"]);
   });
 
   // A tap one row above or below the text must do what a tap on it does.
