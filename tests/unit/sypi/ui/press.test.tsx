@@ -1,3 +1,4 @@
+import { showFocus } from "../../../helpers/sytui-version.ts";
 import { describe, expect, it } from "vitest";
 import { contrast, flatten } from "../../../../apps/sypi/src/theme/color.ts";
 import { MINIMUM_LAYER_STEP } from "../../../../apps/sypi/src/theme/derive.ts";
@@ -58,6 +59,7 @@ describe("a row that is itself the click surface", () => {
     try {
       // The first button holds focus from the start; Tab moves it, by keyboard, to the second.
       expect(indented(t.view.frame(), "Beta")).toBe(false);
+      await showFocus(t.view.user);
       await t.view.user.keyboard("{Tab}");
       await eventually(() => expect(indented(t.view.frame(), "Beta")).toBe(true));
       expect(indented(t.view.frame(), "Alpha")).toBe(false);

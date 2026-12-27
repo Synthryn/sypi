@@ -1,3 +1,4 @@
+import { showFocus } from "../../../../helpers/sytui-version.ts";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SlotRegistry } from "../../../../../apps/sypi/src/slots/registry.ts";
@@ -167,6 +168,7 @@ describe("toasts", () => {
       buttons: [{ label: "Open it", actionId: "jobs.open", argument: "job-9" }],
     });
     await t.settle();
+    await showFocus(t.view.user);
     await t.view.user.keyboard("{Tab}{Tab}{Enter}");
     await t.settle();
     expect(ran).toEqual(["job-9"]);

@@ -1,3 +1,4 @@
+import { showFocus } from "../../../../helpers/sytui-version.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   inMemoryExtensions,
@@ -153,6 +154,7 @@ describe("plugins manager in its three states", () => {
     expect(m.view.getByRole("button", { name: /^Install and enable$/u })).toBeTruthy();
 
     // Shift+Tab goes from the focused "Install and enable" to "Install", which leaves it off.
+    await showFocus(m.view.user);
     await m.view.user.keyboard("{Shift>}{Tab}{/Shift}{Enter}");
     await m.settle();
     const afterInstallOff = m.view.frame();

@@ -1,3 +1,4 @@
+import { showFocus } from "../../../../helpers/sytui-version.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 import { mountMenu, unmountMenu } from "../context-menu/harness.tsx";
@@ -68,6 +69,7 @@ describe("message action bar", () => {
     const m = await mountMenu({ settings: { contextMenu: { focusMessages: false } } });
     await conversation(m);
     expect(showsBar(m)).toBe(false);
+    await showFocus(m.view.user);
     await m.view.user.keyboard("{Tab}");
     await m.settle();
     expect(showsBar(m)).toBe(true);
@@ -83,6 +85,7 @@ describe("message action bar", () => {
     await conversation(focusOnly);
     await hover(focusOnly, "a monad is a burrito");
     expect(showsBar(focusOnly)).toBe(false);
+    await showFocus(focusOnly.view.user);
     await focusOnly.view.user.keyboard("{Tab}");
     await focusOnly.settle();
     expect(showsBar(focusOnly)).toBe(true);

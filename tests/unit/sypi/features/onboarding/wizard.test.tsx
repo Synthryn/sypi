@@ -7,7 +7,6 @@ import {
   type ExtensionDetails,
 } from "../../../../../apps/sypi/src/runtime/extensions.ts";
 import { freshRoot, mountOnboarding } from "./harness.tsx";
-import { eventually } from "../../../../helpers/eventually.ts";
 
 const SUBAGENTS_BUNDLE: readonly ExtensionBundle[] = [
   {
@@ -121,11 +120,12 @@ describe("onboarding wizard", () => {
     // Enter, not ArrowRight: on the theme step ArrowRight picks the other column once that step has been
     // drawn, so how many it takes to get through depends on when the screen redraws.
     const finishSteps = async (): Promise<void> => {
-      await m.keys("{Enter}".repeat(8));
-      await eventually(async () => {
+      // One at a time: on the renamed build an Enter sent in the same burst as the theme step's can be lost.
+      for (let i = 0; i < 8; i += 1) {
+        await m.keys("{Enter}");
         await m.settle();
-        expect(m.frame()).toContain("Connect a provider to start");
-      });
+      }
+      expect(m.frame()).toContain("Connect a provider to start");
     };
     await finishSteps();
 

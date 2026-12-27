@@ -128,7 +128,9 @@ describe("onboarding card", () => {
       columns: 120,
       rows: 40,
     });
-    await toStep(m, 8);
+    // How many arrows the theme step takes depends on when it is drawn, so walk until the last step shows.
+    for (let i = 0; i < 12 && !m.frame().includes("Connect a provider to start"); i += 1)
+      await toStep(m, 1);
     expect(m.frame()).toContain("Connect a provider to start");
     expect(m.frame()).toContain("Open SyPi");
     expect(m.frame()).toContain("Back");

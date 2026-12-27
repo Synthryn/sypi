@@ -1,3 +1,4 @@
+import { showFocus } from "../../../../helpers/sytui-version.ts";
 import { Fragment, type ReactNode } from "react";
 import { render } from "@synthryn/sytui/testing";
 import { describe, expect, it } from "vitest";
@@ -102,6 +103,7 @@ describe("a long plugin panel", () => {
     expect(rowsShown).toBeGreaterThan(12);
     expect(visible(m.view.frame(), "Last action")).toBe(false);
     await m.view.user.press(m.view.getByRole("textbox"));
+    await showFocus(m.view.user);
     await m.view.user.keyboard("{Tab}");
     await m.settle();
     // The first control is the one reached first, and the panel stays at its top.
@@ -115,6 +117,7 @@ describe("a long plugin panel", () => {
   it("Tab walks down to the bottom button and brings it into view; Shift+Tab walks back up", async () => {
     const m = await mountLong(40);
     await m.view.user.press(m.view.getByRole("textbox"));
+    await showFocus(m.view.user);
     await m.view.user.keyboard("{Tab}{Tab}");
     await m.settle();
     expect(visible(m.view.frame(), "Last action")).toBe(true);
@@ -137,6 +140,7 @@ describe("a long plugin panel", () => {
   it("walking back up to a control near the top shows the rows above it", async () => {
     const m = await mountLong(40, {}, true);
     await m.view.user.press(m.view.getByRole("textbox"));
+    await showFocus(m.view.user);
     await m.view.user.keyboard("{Tab}{Tab}{Tab}");
     await m.settle();
     expect(visible(m.view.frame(), "Last action")).toBe(true);
@@ -164,6 +168,7 @@ describe("the more-below cue", () => {
   it.each([24, 30, 36, 40])("shows while the keyboard is in the panel (%i rows)", async (rows) => {
     const m = await mountLong(rows);
     await m.view.user.press(m.view.getByRole("textbox"));
+    await showFocus(m.view.user);
     await m.view.user.keyboard("{Tab}");
     await m.settle();
     expect(visible(m.view.frame(), "More below")).toBe(true);
@@ -174,6 +179,7 @@ describe("the more-below cue", () => {
     const m = await mountLong(40);
     expect(visible(m.view.frame(), "More below")).toBe(true);
     await m.view.user.press(m.view.getByRole("textbox"));
+    await showFocus(m.view.user);
     await m.view.user.keyboard("{Tab}{Tab}");
     await m.settle();
     expect(visible(m.view.frame(), "Last action")).toBe(true);

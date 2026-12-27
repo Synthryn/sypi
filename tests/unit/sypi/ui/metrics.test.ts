@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { metricsFor } from "../../../../apps/sypi/src/ui/metrics.ts";
+import { SMALL_CONTROL } from "../../../../apps/sypi/src/ui/control-size.ts";
 
 const at = (columns: number, rows: number, ui: Record<string, unknown> = {}) =>
   metricsFor(testConfig({ ui }), columns, rows);
@@ -9,7 +10,7 @@ describe("metrics", () => {
   it("makes regular buttons three rows and compact ones one", () => {
     expect(at(120, 40).buttonRows).toBe(3);
     expect(at(120, 40, { buttonSize: "compact" }).buttonRows).toBe(1);
-    expect(at(120, 40, { buttonSize: "compact" }).button).toBe("sm");
+    expect(at(120, 40, { buttonSize: "compact" }).button).toBe(SMALL_CONTROL);
   });
 
   it("raises the targets to the minimum on a narrow window, whatever the button size", () => {

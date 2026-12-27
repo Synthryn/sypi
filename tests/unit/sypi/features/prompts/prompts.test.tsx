@@ -1,3 +1,4 @@
+import { showFocus } from "../../../../helpers/sytui-version.ts";
 import {
   existsSync,
   mkdirSync,
@@ -28,7 +29,6 @@ import {
   serializeTemplate,
 } from "../../../../../apps/sypi/src/features/prompts/templates.ts";
 import { eventually } from "../../../../helpers/eventually.ts";
-
 /** Only `folder` of the other setups' prompt folders switched on. */
 const only = (folder: string) => ({
   foreignDirs: Object.fromEntries(
@@ -38,7 +38,6 @@ const only = (folder: string) => ({
     ]),
   ),
 });
-
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const undo of cleanups.splice(0)) await undo();
@@ -197,6 +196,7 @@ describe("saved prompts", () => {
     expect(readFileSync(path, "utf8")).toBe("$ARGUMENTS\n");
     await m.keys("standup");
     await m.press("Edit");
+    await showFocus(m.view.user);
     await m.keys("{Tab}Daily notes");
     await m.press("Save");
     await eventually(() => m.press("Duplicate"));
