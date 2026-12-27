@@ -902,7 +902,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Plugins: Package text areas
 
-- `pluginViews.submitKey` (enum, default `"ctrl+enter"`; one of `"ctrl+enter"`, `"alt+enter"`, `"shift+enter"`, `"ctrl+s"`, `"never"`): The key that sends a package's multi-line text field (Enter always starts a new line); The Enter chords need a terminal that reports modified Enter (Kitty, Ghostty, WezTerm); Ctrl+S works in every terminal. Never leaves only the Apply button.
+- `pluginViews.submitKey` (enum, default `"ctrl+enter"`; one of `"ctrl+enter"`, `"alt+enter"`, `"shift+enter"`, `"ctrl+s"`, `"never"`): The key that sends a package's multi-line text field (Enter always starts a new line); The Enter chords need a terminal that reports modified Enter (Kitty, Ghostty, WezTerm); Ctrl+S works in every terminal. With ctrl+enter, Alt+Enter sends too. Never leaves only the Apply button.
 - `pluginViews.textAreaMaxRows` (integer, default `12`; 2 to 16): Most lines a package's multi-line text field shows at once; longer text scrolls.
 
 ### Plugins: Plugin panel
@@ -1970,7 +1970,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `editors.keyStatusline` (string, default `"alt+s"`): Opens the status line editor.
 - `editors.keyThemes` (string, default `"alt+t"`): Opens the themes and appearance editor.
-- `editors.keyKeymap` (string, default `"alt+k"`): Opens the key binding editor.
+- `editors.keyKeymap` (string, default `"alt+shift+k"`): Opens the key binding editor.
 - `editors.titleKeymap` (string, default `"Key bindings"`): Heading of the key binding editor.
 - `editors.priority` (string, default `"priority"`): Names a segment's truncation priority.
 - `editors.keyMoveLeft` (string, default `"shift+left"`): Moves a segment toward Left.

@@ -4,7 +4,7 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 const TEXTS = {
   keyStatusline: ["alt+s", "Status line editor key", "Opens the status line editor."],
   keyThemes: ["alt+t", "Themes editor key", "Opens the themes and appearance editor."],
-  keyKeymap: ["alt+k", "Key binding editor key", "Opens the key binding editor."],
+  keyKeymap: ["alt+shift+k", "Key binding editor key", "Opens the key binding editor."],
   titleStatusline: ["Status line", "Status line title", "Heading of the status line editor."],
   titleThemes: ["Themes and appearance", "Themes title", "Heading of the themes editor."],
   titleKeymap: ["Key bindings", "Key bindings title", "Heading of the key binding editor."],

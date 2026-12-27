@@ -15,7 +15,7 @@ const pluginViewsSubmitKey = choiceSetting({
   default: "ctrl+enter",
   options: ["ctrl+enter", "alt+enter", "shift+enter", "ctrl+s", "never"] as const,
   description:
-    "The key that sends a package's multi-line text field (Enter always starts a new line); The Enter chords need a terminal that reports modified Enter (Kitty, Ghostty, WezTerm); Ctrl+S works in every terminal. Never leaves only the Apply button.",
+    "The key that sends a package's multi-line text field (Enter always starts a new line); The Enter chords need a terminal that reports modified Enter (Kitty, Ghostty, WezTerm); Ctrl+S works in every terminal. With ctrl+enter, Alt+Enter sends too. Never leaves only the Apply button.",
   ui: { tab: "Plugins", group, label: "Send text area with" },
 });
 const pluginViewsTextAreaMaxRows = intSetting({

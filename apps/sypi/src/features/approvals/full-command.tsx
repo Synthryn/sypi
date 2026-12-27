@@ -1,3 +1,4 @@
+import { hintKey } from "../../actions/hint-keys.ts";
 import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import { maskPatchForDisplay } from "../../redaction.ts";
 import type { SypiConfig } from "../../config/schema.ts";
@@ -143,7 +144,7 @@ export function FullAnswers({
   return (
     <>
       {choices.map((choice) => {
-        const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
+        const chord = hintKey(chords.get(APPROVAL_ACTIONS[choice]) ?? []);
         return (
           <Button
             key={choice}
