@@ -36,8 +36,12 @@ function systemDirectory(physical: string, env: NodeJS.ProcessEnv): boolean {
   const trees = windows
     ? [env["SystemRoot"], env["ProgramFiles"], env["ProgramFiles(x86)"], env["ProgramData"]]
     : SYSTEM_TREES;
-  const folders = windows ? [dirname(homedir())] : SYSTEM_FOLDERS;
-  return folders.includes(physical) || trees.some((tree) => tree && inside(tree, physical));
+  // Windows compares names without case, which `relative` does and `===` does not.
+  const folders = windows ? [dirname(real(homedir()))] : SYSTEM_FOLDERS;
+  return (
+    folders.some((folder) => relative(folder, physical) === "") ||
+    trees.some((tree) => tree && inside(windows ? real(tree) : tree, physical))
+  );
 }
 
 export const real = (path: string): string => {
