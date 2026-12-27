@@ -1048,7 +1048,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `contextMenu.enabled` (boolean, default `true`): Right-click (or the context menu key) on a message, tool card or file path opens a menu of actions. Off removes the menu and its key.
 - `contextMenu.focusMessages` (boolean, default `false`): Let Tab stop on each message so the context menu key can open its menu without the pointer. Off keeps Tab for the composer and cards.
 - `contextMenu.rightClick` (boolean, default `true`): Open the menu with the secondary mouse button. Off leaves only the key, for terminals where the secondary button is taken by the terminal itself.
-- `contextMenu.hiddenItems` (string, default `""`): Menu items to leave out, as a comma-separated list of item ids (message.copyText, message.copyMarkdown, message.quote, message.edit, message.fork, message.retry, message.pin, tool.copyInput, tool.copyOutput, tool.original, tool.rerun, code.copy, code.save, code.open, path.open, path.copy, path.attach, link.open, link.copy). Items added by plugins are listed by their own ids.
+- `contextMenu.hiddenItems` (string, default `""`): Menu items to leave out, as a comma-separated list of item ids (message.copyText, message.copyMarkdown, message.quote, message.edit, message.fork, message.retry, message.pin, tool.copyInput, tool.copyOutput, tool.original, tool.rerun, code.copy, code.save, code.open, path.open, path.copy, path.attach, link.open, link.copy, composer.cut, composer.copy, composer.paste, composer.clear, composer.newline). Items added by plugins are listed by their own ids.
 - `contextMenu.width` (integer, default `34`; 16 to 80): Width of the menu in columns.
 - `contextMenu.maxLinks` (integer, default `4`; 0 to 20): How many links found in a message get their own open and copy items. 0 leaves link items out.
 - `contextMenu.maxPaths` (integer, default `4`; 0 to 20): How many file paths found in a message that exist in the workspace get their own open, copy and attach items. 0 leaves path items out.
@@ -2554,6 +2554,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `images.chipRemove` (default `"x"`): Chip remove
 - `images.notFound` (default `"{path} does not exist on this machine."`): Missing path
 - `images.clipboardEmpty` (default `"No image on the clipboard, or your terminal did not send it (that needs the Kitty clipboard protocol)."`): Empty clipboard
+- `images.clipboardRefused` (default `"The clipboard read was refused. Allow it at your terminal's prompt and paste again."`): Clipboard refused
+- `images.clipboardTimedOut` (default `"The terminal did not answer the clipboard read in time. Answer its prompt and paste again."`): Clipboard timed out
 - `images.clipboardTooLarge` (default `"The image from your terminal is over the {limit} limit."`): Terminal image too large
 - `images.remoteMissing` (default `"{path} is not on {host}, and your terminal did not send the file (that needs the Kitty clipboard protocol). Copy it over first (scp {path} {host}:) and paste the remote path."`): Missing over SSH
 - `images.tooLarge` (default `"{name} is {size}; the limit is {limit}."`): Too large
@@ -4538,6 +4540,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `composer.sendLabel` (default `"Send"`): Send label
 - `composer.stopLabel` (default `"Stop"`): Stop label
 - `composer.noFilesLabel` (default `"No matching files"`): No files label
+- `composer.quitArmedLabel` (default `"Turn stopped. Press Ctrl+C again to quit"`): Quit armed label
 - `composer.noSkillsLabel` (default `"No matching skills"`): No skills label
 - `composer.cutFilesLabel` (default `"File list cut: not every file is offered"`): Cut file list label
 
@@ -4546,6 +4549,11 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `contextMenu.ariaLabel` (default `"Actions"`): Menu name
 - `contextMenu.empty` (default `"Nothing to do here"`): Empty menu
 - `contextMenu.disabled` (default `"Context menus are turned off in the settings"`): Disabled notice
+- `contextMenu.cutDraft` (default `"Cut draft"`): Cut draft item
+- `contextMenu.copyDraft` (default `"Copy draft"`): Copy draft item
+- `contextMenu.pasteDraft` (default `"Paste"`): Paste item
+- `contextMenu.clearDraft` (default `"Clear draft"`): Clear draft item
+- `contextMenu.newLine` (default `"New line"`): New line item
 - `contextMenu.nothingHere` (default `"Point at a message or focus a card, then open the menu"`): Nothing to open on
 - `contextMenu.messageCopyText` (default `"Copy text"`): Copy text item
 - `contextMenu.messageCopyMarkdown` (default `"Copy as Markdown"`): Copy Markdown item

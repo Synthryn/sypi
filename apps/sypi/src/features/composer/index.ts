@@ -3,7 +3,13 @@ import type { Feature } from "../feature.ts";
 import type { HarIntake } from "../har/intake.ts";
 import type { ImageIntake } from "../images/intake.ts";
 import { Composer, RUN_STOP } from "./composer.tsx";
-import { COMPOSER_EOF, COMPOSER_INTERRUPT, eofKey, interruptKey } from "./exit-keys.ts";
+import {
+  COMPOSER_EOF,
+  COMPOSER_INTERRUPT,
+  eofKey,
+  interruptKey,
+  type InterruptState,
+} from "./exit-keys.ts";
 import type { ComposerMemory } from "./model.ts";
 import { localSources, type ComposerSources } from "./sources.ts";
 import { COMPOSER_SEND } from "./submit-draft.ts";
@@ -25,6 +31,7 @@ export const createComposerFeature = (
   install(context) {
     const memory: ComposerMemory = new Map();
     const undo: (() => void)[] = [];
+    const interrupt: InterruptState = { closeMenu: () => false, armedUntil: 0 };
     // Placeholders until the runtime adapter registers the real handlers; they refuse, so no draft is lost.
     const fallback = (id: string, title: string): void => {
       if (context.actions.get(id) !== undefined) return;
@@ -61,7 +68,13 @@ export const createComposerFeature = (
     undo.push(
       context.actions.provide({
         id: COMPOSER_INTERRUPT,
-        run: () => interruptKey(exit),
+        run: () =>
+          interruptKey({
+            ...exit,
+            state: interrupt,
+            stopId: RUN_STOP,
+            armedLabel: () => context.config.get().composer.quitArmedLabel,
+          }),
       }),
       context.actions.provide({
         id: COMPOSER_EOF,
@@ -69,11 +82,12 @@ export const createComposerFeature = (
       }),
     );
     context.slots.declare("composer", () =>
-      createElement(Composer, { context, memory, sources, intake, hars }),
+      createElement(Composer, { context, memory, sources, intake, hars, interrupt }),
     );
     context.slots.declare(
       "composer",
-      () => createElement(Composer, { context, memory, sources, intake, hars, cli: true }),
+      () =>
+        createElement(Composer, { context, memory, sources, intake, hars, interrupt, cli: true }),
       "minimal",
     );
     return () => {

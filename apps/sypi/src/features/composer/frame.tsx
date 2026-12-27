@@ -1,6 +1,7 @@
 import { useState, type ReactElement, type ReactNode } from "react";
 import { useRenderContext, type DirectLayoutEvent } from "@synthryn/sytui";
 import { Slot } from "../../slots/slot.tsx";
+import type { ContextTargetProps } from "../context-menu/target.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -15,6 +16,8 @@ import { gap, px, py } from "../../ui/space.ts";
 import { useHintText } from "./hint.ts";
 
 export interface FrameProps {
+  /** The box's own handlers: its menu target, and focus on a press anywhere in it. */
+  readonly boxProps: ContextTargetProps;
   /** The completion popover, floating over what is above the card. */
   readonly list: ReactNode;
   /** The app state: the model button, mode badges, and context gauge read from it. */
@@ -25,6 +28,8 @@ export interface FrameProps {
   readonly pastes: readonly {
     readonly token: string;
     readonly label: string;
+    /** Its end is missing. */
+    readonly cut: boolean;
     readonly expand: () => void;
   }[];
   readonly notice: string | undefined;
@@ -100,6 +105,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
         )}
       </div>
       <div
+        {...props.boxProps}
         className={`flex flex-col bg-surface rounded-card ${outline === undefined ? "" : `border ${outline}`} ${px(2)} ${py(metrics.tight ? 0 : 1)}`}
       >
         <Slot id="composer.banner" />
@@ -192,7 +198,11 @@ export function ComposerFrame(props: FrameProps): ReactElement {
           )}
           {showInlineHint && (
             <span className="min-w-0 truncate text-subtle text-sm">
-              {props.pastes.length > 0 ? "chips are sent in full" : hint}
+              {props.pastes.length === 0
+                ? hint
+                : props.pastes.some((paste) => paste.cut)
+                  ? "a cut paste is not sent in full"
+                  : "chips are sent in full"}
             </span>
           )}
           {props.running ? (

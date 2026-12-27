@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { createStore } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { contextMenus } from "./controller.ts";
+import { composerEntries } from "./items-composer.ts";
 import { diffEntries } from "./items-diff.ts";
 import { messageEntries, requestOf } from "./items-message.ts";
 import { deriveRefs, refEntries } from "./items-refs.ts";
@@ -61,6 +62,7 @@ export function createContextMenuFeature(
       syncPackages();
       const stopPackages = pluginMenus.subscribe(syncPackages);
       const undo = [
+        ...composerEntries(client, actions).map((entry) => menus.registry.register(entry)),
         ...messageEntries({ client, actions, pins }).map((entry) => menus.registry.register(entry)),
         ...diffEntries(actions).map((entry) => menus.registry.register(entry)),
         ...toolEntries(client, actions).map((entry) => menus.registry.register(entry)),

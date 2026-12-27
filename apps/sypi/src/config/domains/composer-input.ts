@@ -1,6 +1,6 @@
 import { boolSetting, intSetting, textSetting, type ReadSetting } from "../registry.ts";
 import { composerGhostText } from "./plugin-ghost.ts";
-import { composerCutFilesLabel } from "./composer.ts";
+import { composerCutFilesLabel, composerQuitArmedLabel } from "./composer.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Composer", group, label });
 const prefixPattern = /^\S$/u;
@@ -112,6 +112,7 @@ export interface ComposerInputConfig {
   /** Whether a package may offer a dimmed suggested message in the empty box. */
   readonly ghostText: boolean;
   readonly cutFilesLabel: string;
+  readonly quitArmedLabel: string;
 }
 
 export function composerInputConfig(get: ReadSetting): ComposerInputConfig {
@@ -128,5 +129,6 @@ export function composerInputConfig(get: ReadSetting): ComposerInputConfig {
     modelPrefix: get(modelPrefix),
     ghostText: get(composerGhostText),
     cutFilesLabel: get(composerCutFilesLabel),
+    quitArmedLabel: get(composerQuitArmedLabel),
   };
 }
