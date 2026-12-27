@@ -15,6 +15,13 @@ interface OwnedMcpStdioTransport extends CurrentMcpTransport {
 /** The trusted launcher performs command approval before acquiring the session. */
 const MAX_SKIPPED_LINES = 100;
 
+/** Throws unless no process remains: cleanup confirmed, or a cancel before anything started. */
+export function requireCleanup({ status, cleanup }: OwnedCommandResult): undefined {
+  const unstarted = status === "cancelled" && cleanup.status === "not_started";
+  if (!unstarted && cleanup.status !== "complete")
+    throw new Error("MCP process cleanup is incomplete");
+}
+
 export function openMcpStdioTransport(input: {
   readonly launch: (
     onStdout: (chunk: Buffer) => void,

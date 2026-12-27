@@ -39,7 +39,7 @@ import {
 import { createLegacySseTransport } from "./legacy-sse-transport.ts";
 import { createStatelessHttpTransport } from "./streamable-http-transport.ts";
 import { httpLimits } from "./http-transport-shared.ts";
-import { openMcpStdioTransport } from "./stdio-transport.ts";
+import { openMcpStdioTransport, requireCleanup } from "./stdio-transport.ts";
 import { preparePinnedMcpFetch } from "./pinned-http.ts";
 
 const key = (profileId: string, serverId: string): string => JSON.stringify([profileId, serverId]);
@@ -403,11 +403,7 @@ export class McpConnectionRuntime {
                     connection.commandOutcome = "running";
                     if (owned.env) connection.env = owned.env;
                     connection.cleanup = Promise.all([
-                      owned.session.completed.then((result) => {
-                        if (result.cleanup.status !== "complete")
-                          throw new Error("MCP process cleanup is incomplete");
-                        return undefined;
-                      }),
+                      owned.session.completed.then(requireCleanup),
                       owned.settled.then((outcome) => {
                         connection.commandOutcome = outcome;
                         return undefined;
