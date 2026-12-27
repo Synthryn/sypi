@@ -132,6 +132,9 @@ export function PaletteSheet({
   const short = viewportRows < 30;
   const topRows =
     spotlight === undefined || short ? 0 : Math.round((viewportRows * spotlight.top) / 100);
+  // The spotlight title shares its row with the close button, three rows when tapped or drawn large.
+  const titleExtra =
+    spotlight !== undefined && (metrics.touch || config.ui.iconSize === "large") ? 2 : 0;
   const bodyRows = airy
     ? Math.max(
         10,
@@ -139,7 +142,7 @@ export function PaletteSheet({
           (narrowWindow ? config.palette.rowsNarrow : (airyRows ?? 0)) - (spotlight ? 3 : 0), // the card's title and padding are `rows` too
           // The card hangs below the spotlight offset, so it only has the window left under it, less its title rows.
           viewportRows - Math.max(6, topRows + 5),
-        ),
+        ) - titleExtra,
       )
     : Math.min(bodyRowsCap ?? Infinity, paletteBodyRows(viewportRows));
   const innerCols = Math.max(16, (fullscreen ? columns : Math.min(width, columns - 2)) - 4);
