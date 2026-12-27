@@ -1,4 +1,5 @@
-import { buildKeymap } from "./actions/keymap.ts";
+import { buildKeymap, keyProblems } from "./actions/keymap.ts";
+import { diagnostics } from "./diagnostics.ts";
 import { keyBindings } from "./actions/defaults.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { setPollFocus } from "./state/frame.ts";
@@ -35,6 +36,7 @@ export const terminalOptions = ({ environment: e }: SypiConfig) => ({
 export function compiles(c: SypiConfig): boolean {
   try {
     buildKeymap(c);
+    for (const problem of keyProblems(c)) diagnostics.report(problem);
     return true;
   } catch {
     return false;

@@ -9,7 +9,7 @@ import { redraw } from "./redraw.ts";
 import { CLOSE_GRACE_MS, closeOnSignals, endProcess, terminalReleased } from "./close-signals.ts";
 import { compiles, keysKey, mountKey, terminalOptions } from "./bindings-key.ts";
 import { NO_OVERRIDES } from "./actions/catalog.ts";
-import { buildKeymap } from "./actions/keymap.ts";
+import { buildKeymap, keyProblems } from "./actions/keymap.ts";
 import { createActionRegistry } from "./actions/registry.ts";
 import { App } from "./app.tsx";
 import { createSlotRegistry } from "./slots/registry.ts";
@@ -97,7 +97,7 @@ async function main(): Promise<void> {
   const initial = buildCatalog(builtinThemes(), user.specs, user.problems);
   const active = initial.get(config.theme.id) ?? initial.themes[0];
   if (active === undefined) throw new Error("no theme loads");
-  const startProblems = settings.problems.map(formatProblem);
+  const startProblems = [...settings.problems.map(formatProblem), ...keyProblems(config)];
   const why = initial.problems.join("; ") || "no theme has this name";
   if (initial.get(config.theme.id) === undefined)
     startProblems.push(`theme "${config.theme.id}" did not load: ${why}`);

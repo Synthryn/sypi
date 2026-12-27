@@ -1,6 +1,6 @@
 import { textSetting, type SettingDefinition, type ReadSetting } from "../registry.ts";
 
-const CHORD = /^((ctrl|alt|shift|super)\+)*[a-z0-9,.]+$/iu;
+const CHORD = /^((ctrl|alt|shift|super|cmd)\+)*[a-z0-9,.]+$/iu;
 
 const key = (
   id: string,
