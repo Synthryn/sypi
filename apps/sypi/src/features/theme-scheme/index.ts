@@ -3,10 +3,12 @@ import type { ColorScheme } from "../../theme/tokens.ts";
 import type { ThemeCatalog } from "../../theme/registry.ts";
 import { TERMINAL_THEME_ID, terminalTheme } from "../../theme/terminal.ts";
 import { diagnostics } from "../../diagnostics.ts";
+import { pollShared } from "../../state/frame.ts";
 import type { Feature } from "../feature.ts";
 import { systemScheme, type SchemeSource } from "./detect.ts";
 import { TerminalSchemeBridge, type AskColors } from "./terminal-bridge.tsx";
 
+/** Each look starts a system program, so it is rarer than the looks at files. */
 const POLL_MS = 5000;
 
 /**
@@ -29,7 +31,7 @@ export function themeSchemeFeature(deps: {
       let scheme: ColorScheme | undefined;
       let answered = false;
       let following = false;
-      let timer: ReturnType<typeof setInterval> | undefined;
+      let stopPoll: (() => void) | undefined;
       let stopped = false;
       const show = (id: string): void =>
         app.set((state) => (state.themeId === id ? state : { ...state, themeId: id }));
@@ -38,15 +40,13 @@ export function themeSchemeFeature(deps: {
         if (!auto) {
           if (following) show(config.get().theme.id);
           following = false;
-          clearInterval(timer);
-          timer = undefined;
+          stopPoll?.();
+          stopPoll = undefined;
           return;
         }
         following = true;
-        if (polls && !answered && timer === undefined) {
-          timer = setInterval(() => void read(), deps.pollMs ?? POLL_MS);
-          timer.unref();
-        }
+        if (polls && !answered && stopPoll === undefined)
+          stopPoll = pollShared(() => void read(), deps.pollMs ?? POLL_MS);
         if (scheme === undefined) return;
         const id = scheme === "dark" ? dark : light;
         if (deps.catalog.get(id) === undefined) {
@@ -86,8 +86,8 @@ export function themeSchemeFeature(deps: {
       const onScheme = (next: ColorScheme | undefined): void => {
         if (stopped || next === undefined) return;
         answered = true;
-        clearInterval(timer);
-        timer = undefined;
+        stopPoll?.();
+        stopPoll = undefined;
         if (next === scheme) return;
         scheme = next;
         apply();
@@ -114,7 +114,7 @@ export function themeSchemeFeature(deps: {
         if (bridge.ok) bridge.registration.dispose();
         stopApp();
         stopConfig();
-        clearInterval(timer);
+        stopPoll?.();
       };
     },
   };

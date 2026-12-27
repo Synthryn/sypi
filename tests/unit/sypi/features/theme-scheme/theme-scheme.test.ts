@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
+import { setPollFocus } from "../../../../../apps/sypi/src/state/frame.ts";
 import type { FeatureContext } from "../../../../../apps/sypi/src/features/feature.ts";
 import {
   schemeFromColorFgBg,
@@ -85,6 +86,22 @@ describe("theme follows light/dark", () => {
     expect(live.app.get().themeId).toBe("daylight");
     live.set("dark");
     await vi.advanceTimersByTimeAsync(1100);
+    expect(live.app.get().themeId).toBe("nord");
+  });
+
+  it("rests while the terminal is unfocused, and looks once when focus returns", async () => {
+    vi.useFakeTimers();
+    const live = open({ auto: true, dark: "nord", light: "daylight" }, "light", true);
+    await vi.advanceTimersByTimeAsync(10);
+    try {
+      setPollFocus(false);
+      live.set("dark");
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(live.app.get().themeId).toBe("daylight");
+    } finally {
+      setPollFocus(true);
+    }
+    await vi.advanceTimersByTimeAsync(10);
     expect(live.app.get().themeId).toBe("nord");
   });
 
