@@ -19,7 +19,6 @@ function arrives(chord: string, env: SytuiEnvironment): boolean {
   if (terminal === "vscode" && VSCODE_KEEPS.has(first)) return false;
   if (terminal === "ghostty" && process.platform === "linux" && GHOSTTY_LINUX_KEEPS.has(first))
     return false;
-  // SyTUI infers the protocol from the terminal's name; no probe reply reaches it.
   return first !== "shift+enter" || env.keyboardProtocol.value === "kitty";
 }
 

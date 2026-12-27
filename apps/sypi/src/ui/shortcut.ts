@@ -1,3 +1,8 @@
+import {
+  detectEnvironment,
+  useEnvironment as useTerminalEnvironment,
+  type SytuiEnvironment,
+} from "@synthryn/sytui";
 import { useMemo } from "react";
 import { buildCatalog, type ActionCatalog } from "../actions/catalog.ts";
 import { hintKey } from "../actions/hint-keys.ts";
@@ -33,16 +38,26 @@ function catalogOf(actions: ActionRegistry, overrides: SypiConfig["actions"]): A
   return catalog;
 }
 
+/** The terminal as its own replies describe it; its name decides until they arrive. */
+function useTerminal(): SytuiEnvironment {
+  try {
+    return useTerminalEnvironment();
+  } catch {
+    return detectEnvironment(); // no running SyTUI app (unit tests)
+  }
+}
+
 /**
  * The key to show for an action, ready to print: the first bound one that arrives in this terminal.
  * `builtIn` are keys that also work while the user has not rebound it. `undefined` when unbound.
  */
 export function useShortcut(id: string, builtIn: readonly string[] = []): string | undefined {
   const { actions, config } = useEnvironment();
+  const terminal = useTerminal();
   const catalog = useMemo(() => catalogOf(actions, config.actions), [actions, config.actions]);
   const action = catalog.actions.find((candidate) => candidate.id === id);
   if (action === undefined) return undefined;
   const extra = action.keySource === "default" ? builtIn.filter((chord) => chord !== "") : [];
-  const key = hintKey([...action.keys, ...extra]);
+  const key = hintKey([...action.keys, ...extra], terminal);
   return key === undefined ? undefined : formatChord(key);
 }
