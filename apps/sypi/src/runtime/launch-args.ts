@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { allOf, has, parse, textOf } from "../cli/parse.ts";
 import { UsageError } from "../cli/usage.ts";
 import { realPath } from "../../../../packages/protocol/src/real-path.ts";
@@ -190,7 +190,12 @@ export function runtimeArguments(
   fixtureScenario?: "subagents" | "ask" | "tools" | "jobs" | "chain",
 ): string[] {
   // Windows has no `/bin/sh`: the runtime reads the name as Git for Windows' bash.
-  const commands = access?.commands.filter((path) => path === "/bin/sh" || existsSync(path)) ?? [];
+  const commands =
+    access?.commands.filter(
+      (path) =>
+        (process.platform === "win32" && path === "/bin/sh") ||
+        (isAbsolute(path) && existsSync(path)),
+    ) ?? [];
   return [
     "--state-directory",
     stateDirectory,
