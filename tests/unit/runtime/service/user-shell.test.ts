@@ -485,3 +485,43 @@ it("masks a key a command prints, on the card and in what the model gets", async
   expect(shellEntry(shown)?.content).toContain("id ");
   expect(shellEntry(shown)?.content).not.toContain(VENDOR_KEY);
 });
+
+it("a running command's card gets its last lines, then the whole output with stderr named", async () => {
+  const run = await start({
+    executable: "/bin/sh",
+    argv: ["-c", "echo early; echo oops >&2; sleep 4; echo late"],
+    cwd: ".",
+    why: "print in steps",
+  });
+  await submit(run, "tail-1", { text: "run it" });
+  const entry = async () =>
+    (await run.until(() => true)).transcript.find((item) => item.tool === "command");
+  await expect
+    .poll(async () => (await entry())?.content, { timeout: 3500, interval: 100 })
+    .toContain("early\noops");
+  expect(await entry()).not.toMatchObject({ status: "completed" });
+  const done = await run.until((snapshot) =>
+    snapshot.transcript.some((item) => item.tool === "command" && item.status === "completed"),
+  );
+  const output = done.transcript.find((item) => item.tool === "command");
+  expect(JSON.stringify(output)).toContain("early\\nlate\\n[stderr]\\noops");
+});
+
+it("a command with a huge output keeps its start and its end, and the session still opens", async () => {
+  const run = await start({
+    executable: process.execPath,
+    argv: ["-e", 'for (let i = 0; i < 40000; i++) console.log(`row ${i} ${"x".repeat(54)}`)'],
+    cwd: ".",
+    why: "print a lot",
+  });
+  await submit(run, "big-1", { text: "run it" });
+  await expect.poll(() => run.requests.length, { timeout: 7000 }).toBe(2);
+  const done = await run.until((snapshot) =>
+    snapshot.transcript.some((item) => item.tool === "command" && item.status === "completed"),
+  );
+  const card = JSON.stringify(done.transcript.find((item) => item.tool === "command"));
+  expect(card).toContain("row 0 ");
+  expect(card).toContain("row 39999 ");
+  expect(card).toContain("bytes not shown");
+  expect(card.length).toBeLessThan(100_000);
+});

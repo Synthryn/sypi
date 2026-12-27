@@ -384,11 +384,17 @@ function activityEvent(
       tail,
     };
   }
-  if (kind === "tool.elapsed" && exactKeys(fields, [...ids, "elapsedMs"])) {
+  if (
+    kind === "tool.elapsed" &&
+    exactKeys(fields, [...ids, "elapsedMs", ...("tail" in fields ? ["tail"] : [])])
+  ) {
     const elapsedMs = millis(fields["elapsedMs"]);
-    return elapsedMs === undefined
-      ? undefined
-      : { kind, clientId, submissionId, callId, elapsedMs };
+    const tail = fields["tail"];
+    if (elapsedMs === undefined) return undefined;
+    if (tail === undefined) return { kind, clientId, submissionId, callId, elapsedMs };
+    return typeof tail === "string" && tail.length <= MAX_ACTIVITY_TEXT
+      ? { kind, clientId, submissionId, callId, elapsedMs, tail }
+      : undefined;
   }
   if (kind === "tool.finished" && exactKeys(fields, [...ids, "elapsedMs", "outcome"])) {
     const elapsedMs = millis(fields["elapsedMs"]);

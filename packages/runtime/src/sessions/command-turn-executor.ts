@@ -27,6 +27,7 @@ import {
 import type { JobManager } from "../commands/jobs.ts";
 import { SandboxRefused, sandboxed, sandboxedEnvironment } from "../commands/sandbox.ts";
 import { createHandover } from "./command-handover.ts";
+import { KEPT_STREAM_BYTES, watchTail } from "./command-tail.ts";
 import { todoSessionKey } from "../tools/todo.ts";
 import { AGENT_REQUEST_ID } from "../acp/frames.ts";
 import { createOriginalStore } from "../artifacts/originals.ts";
@@ -469,8 +470,15 @@ export function createCommandTurnExecutor(
         ...(handover === undefined
           ? {}
           : { onStdout: handover.observe("stdout"), onStderr: handover.observe("stderr") }),
-        maxStdoutBytes: owner.limits.maxStdoutBytes,
-        maxStderrBytes: owner.limits.maxStderrBytes,
+        ...watchTail(
+          handover,
+          input.journal,
+          scope.submissionId,
+          inputCommand.callId,
+          owner.redact,
+        ),
+        maxStdoutBytes: Math.min(owner.limits.maxStdoutBytes, KEPT_STREAM_BYTES),
+        maxStderrBytes: Math.min(owner.limits.maxStderrBytes, KEPT_STREAM_BYTES),
         cleanupBudgetMs: owner.limits.cleanupBudgetMs,
         terminationGraceMs: owner.limits.terminationGraceMs,
         ...(owner.registry === undefined ? {} : { registry: owner.registry }),

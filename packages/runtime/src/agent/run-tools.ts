@@ -60,6 +60,8 @@ interface InFlightCall {
   readonly kind: string;
   readonly plugin?: { readonly packageId: string; readonly contributionId: string };
   readonly arguments?: Readonly<Record<string, unknown>>;
+  /** Set by a running command: the last lines it has printed, control characters escaped. */
+  tail?: () => string;
 }
 
 /** A plugin asked the agent to carry on instead of settling the turn. */
@@ -441,10 +443,14 @@ export class BatchActivity {
         ? setInterval(() => {
             const running = this.#running.get(callId);
             if (running === undefined) return;
+            const tail = this.#inFlight
+              .get(inFlightKey(this.#scope.submissionId, callId))
+              ?.tail?.();
             this.#sink({
               kind: "tool.elapsed",
               ...this.#ids(callId),
               elapsedMs: this.#elapsed(running),
+              ...(tail ? { tail } : {}),
             });
           }, this.#heartbeatMs)
         : undefined;

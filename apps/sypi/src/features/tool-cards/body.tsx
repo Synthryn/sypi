@@ -13,6 +13,8 @@ import {
 import type { ClientStore } from "../../state/client-store.ts";
 import { Rows, type RowsProps } from "./rows.tsx";
 import { useStore } from "../../state/store.ts";
+import { ansiSpans } from "./ansi-spans.ts";
+import { terminalText } from "./terminal-text.ts";
 import { AddressLink } from "./address-link.tsx";
 import { Arguments } from "./arguments.tsx";
 import { PluginBody } from "./plugin-body.tsx";
@@ -140,6 +142,33 @@ export function Body(props: BodyProps): ReactElement | null {
   const mono = (text: string): ReactElement => (
     <LongText className={`text-ink break-words ${theme.typography.mono}`} text={text} />
   );
+  // Printed text with colour codes is a row per line and a run per colour.
+  const printed =
+    (tone: string) =>
+    (text: string): ReactElement => {
+      const face = `break-words ${theme.typography.mono}`;
+      if (!text.includes("\u001b")) return <LongText className={`${tone} ${face}`} text={text} />;
+      const lines: { text: string; className: string }[][] = [[]];
+      for (const piece of ansiSpans(text, config.tools.shellColors))
+        piece.text.split("\n").forEach((part, at) => {
+          if (at > 0) lines.push([]);
+          if (part !== "") lines.at(-1)?.push({ text: part, className: piece.className || tone });
+        });
+      return (
+        <div className="flex flex-col">
+          {lines.map((line, row) => (
+            <div key={row} className="flex flex-row flex-wrap">
+              {(line.length === 0 ? [{ text: " ", className: tone }] : line).map((piece, at) => (
+                // Pieces have no identity but their position in the text.
+                <span key={at} className={`${piece.className} ${face}`}>
+                  {piece.text}
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+      );
+    };
   // Secrets in a call's text are masked as drawn; the call the runtime ran is untouched.
   const mask = (text: string): string => showSmuggled(maskForDisplay(text, config));
   const output = showSmuggled(maskResultForDisplay(props.output, config));
@@ -276,15 +305,8 @@ export function Body(props: BodyProps): ReactElement | null {
             <JobLink client={client} toolCallId={cardId} output={output} />
           )}
           {rows(
-            linesOf(output),
-            status !== undefined && status !== 0
-              ? (text) => (
-                  <LongText
-                    className={`text-danger break-words ${theme.typography.mono}`}
-                    text={text}
-                  />
-                )
-              : mono,
+            linesOf(terminalText(output)),
+            printed(status !== undefined && status !== 0 ? "text-danger" : "text-ink"),
             true,
           )}
         </div>
