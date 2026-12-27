@@ -17,6 +17,8 @@ import {
   type BundleMcpSink,
 } from "../../../../packages/runtime/src/plugins/bundle-host.ts";
 
+/** Windows finds a bare name only by a program ending. */
+const SERVER_FILE = process.platform === "win32" ? "server-bin.exe" : "server-bin";
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -58,8 +60,8 @@ function fixture(root: string, name = "demo", marker = join(root, "hook-ran")) {
 
 function host(root: string, directories: string[]) {
   const bin = join(root, "bin");
-  put(join(bin, "server-bin"), "#!/bin/sh\n");
-  chmodSync(join(bin, "server-bin"), 0o755);
+  put(join(bin, SERVER_FILE), "#!/bin/sh\n");
+  chmodSync(join(bin, SERVER_FILE), 0o755);
   let stored: Record<string, string> = {};
   const saved: string[] = [];
   const mcp: BundleMcpSink = {
@@ -185,8 +187,8 @@ it("keeps a bundle's server only while its folder is loaded and unchanged", asyn
   const root = temp();
   const { dir } = fixture(root);
   const bin = join(root, "bin");
-  put(join(bin, "server-bin"), "#!/bin/sh\n");
-  chmodSync(join(bin, "server-bin"), 0o755);
+  put(join(bin, SERVER_FILE), "#!/bin/sh\n");
+  chmodSync(join(bin, SERVER_FILE), 0o755);
   let stored: Record<string, string> = {};
   const saved: string[] = [];
   const mcp: BundleMcpSink = {
