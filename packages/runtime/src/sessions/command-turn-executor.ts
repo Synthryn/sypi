@@ -537,7 +537,12 @@ export function createCommandTurnExecutor(
       if (active.size === 0) owner.active.delete(grantId);
     }
 
-    const completed = runResultValue(processResult, inputCommand.decision, limitMs, owner.redact);
+    const completed = await runResultValue(
+      processResult,
+      inputCommand.decision,
+      limitMs,
+      owner.redact,
+    );
     if (completed) {
       try {
         await originalStore.capture(
@@ -609,7 +614,7 @@ export function createCommandTurnExecutor(
         };
       }
     }
-    const { captured, full } = capturedStreams(processResult, owner.redact);
+    const { captured, full } = await capturedStreams(processResult, owner.redact);
     try {
       await originalStore.capture(
         intent.effect,

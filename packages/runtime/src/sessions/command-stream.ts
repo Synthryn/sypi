@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { sanitizeCommandOutput } from "../commands/command-review.ts";
 import { openKeyAt } from "../commands/job-output.ts";
 import { outputLimits } from "../artifacts/output-limits.ts";
@@ -24,23 +25,22 @@ function* pieces(raw: Buffer, mask: (text: string) => string): Generator<string>
   let start = 0;
   while (start < raw.length) {
     let end = lineAfter(raw, start + SEGMENT_BYTES);
-    while (end < raw.length) {
+    // Each refused cut moves on twice as far, so output that refuses every cut is not rescanned
+    // once per line.
+    for (let step = BOUNDARY_BYTES; end < raw.length; step *= 2) {
       // latin1 keeps one character per byte, so indexes are offsets.
       const piece = raw.toString("latin1", start, end);
-      if (openKeyAt(piece) < piece.length) {
-        const closed = raw.indexOf("PRIVATE KEY", end);
-        end = closed < 0 ? raw.length : lineAfter(raw, closed);
-        continue;
+      if (openKeyAt(piece) === piece.length) {
+        const from = Math.max(
+          start,
+          raw.lastIndexOf(LINE_FEED, Math.max(0, end - BOUNDARY_BYTES)) + 1,
+        );
+        const to = lineAfter(raw, end + BOUNDARY_BYTES);
+        const left = raw.toString("utf8", from, end);
+        const right = raw.toString("utf8", end, to);
+        if (mask(left + right) === mask(left) + mask(right)) break;
       }
-      const from = Math.max(
-        start,
-        raw.lastIndexOf(LINE_FEED, Math.max(0, end - BOUNDARY_BYTES)) + 1,
-      );
-      const to = lineAfter(raw, end + BOUNDARY_BYTES);
-      const left = raw.toString("utf8", from, end);
-      const right = raw.toString("utf8", end, to);
-      if (mask(left + right) === mask(left) + mask(right)) break;
-      end = lineAfter(raw, end + 1);
+      end = lineAfter(raw, end + step);
     }
     yield raw.toString("utf8", start, end);
     start = end;
@@ -59,10 +59,10 @@ export interface CommandStream {
   readonly full: FullStream | undefined;
 }
 
-export function commandStream(
+export async function commandStream(
   raw: Buffer,
   redact: ((text: string) => string) | undefined,
-): CommandStream {
+): Promise<CommandStream> {
   let redacted = false;
   let transformed = false;
   let truncated = false;
@@ -78,8 +78,8 @@ export function commandStream(
   };
   // The redactor also masks a secret where it appears bare, so it has to have seen every piece
   // before the first one is kept.
-  if (redact && raw.length > SEGMENT_BYTES) for (const text of full()) void text;
-  const { text, whole, bytes } = outputPreview(full);
+  if (redact && raw.length > SEGMENT_BYTES) for (const _ of full()) await nextTurn();
+  const { text, whole, bytes } = await outputPreview(full);
   truncated ||= bytes > outputLimits().maxBytes;
   return {
     text,
@@ -91,7 +91,7 @@ export function commandStream(
 }
 
 /** Both streams of a finished run as a stored result records them, and those to keep in full. */
-export function capturedStreams(
+export async function capturedStreams(
   output: {
     readonly stdout: Buffer;
     readonly stderr: Buffer;
@@ -100,8 +100,8 @@ export function capturedStreams(
   },
   redact: ((text: string) => string) | undefined,
 ) {
-  const stdout = commandStream(output.stdout, redact);
-  const stderr = commandStream(output.stderr, redact);
+  const stdout = await commandStream(output.stdout, redact);
+  const stderr = await commandStream(output.stderr, redact);
   return {
     captured: {
       stdout: stdout.text,

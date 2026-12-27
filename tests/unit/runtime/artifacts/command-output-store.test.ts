@@ -38,18 +38,43 @@ const filler = (bytes: number) => `${"x".repeat(63)}\n`.repeat(Math.ceil(bytes /
 const whole = (stream: CommandStream) =>
   stream.full ? [...stream.full.segments()].join("") : stream.text;
 
-it("masks a secret and a private key that straddle the pieces a long stream is masked in", () => {
+it("masks a secret and a private key that straddle the pieces a long stream is masked in", async () => {
   const key = `-----BEGIN PRIVATE KEY-----\n${"synthetic-pem-canary\n".repeat(400)}-----END PRIVATE KEY-----\n`;
   for (let shift = -4; shift <= 4; shift += 1) {
     const before = filler(PIECE).slice(0, PIECE - 3000 + shift);
     const raw = Buffer.from(
       `${before}\n${key}${filler(PIECE - 40)}password=synthetic-split-canary\n${filler(3 * PIECE)}`,
     );
-    const stored = whole(commandStream(raw, undefined));
+    const stored = whole(await commandStream(raw, undefined));
     expect(stored).not.toContain("synthetic-pem-canary");
     expect(stored).not.toContain("synthetic-split-canary");
     expect(stored).toContain("password=[redacted]");
   }
+});
+
+it("masks output that can be cut nowhere without masking it again for every line", async () => {
+  const raw = Buffer.from("secret\n".repeat(60_000));
+  let masked = 0;
+  // One match over every line, so the two sides of a cut never mask as the whole does.
+  const stream = await commandStream(raw, (text) => {
+    masked += text.length;
+    return text.replace(/secret[\s\S]*secret/u, "[hidden]");
+  });
+  expect(whole(stream)).not.toContain("secret");
+  expect(masked).toBeLessThan(raw.length * 20);
+});
+
+it("gives other sessions a turn between the pieces of a long stream", async () => {
+  let turns = 0;
+  let done = false;
+  const other = () => {
+    turns += 1;
+    if (!done) setImmediate(other);
+  };
+  setImmediate(other);
+  await commandStream(Buffer.from(filler(8 * PIECE)), undefined);
+  done = true;
+  expect(turns).toBeGreaterThan(4);
 });
 
 async function run(script: string, stop?: AbortController) {

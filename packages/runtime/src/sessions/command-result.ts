@@ -374,7 +374,7 @@ function endNote(output: OwnedCommandResult, limitMs: number): string | null | u
   return left === "" ? null : left.trim();
 }
 
-export function runResultValue(
+export async function runResultValue(
   output: OwnedCommandResult,
   decision: CommandDecisionReceipt,
   limitMs: number,
@@ -382,7 +382,7 @@ export function runResultValue(
 ) {
   const note = endNote(output, limitMs);
   if (note === undefined || output.cleanup.status === "not_started") return undefined;
-  const { captured, full } = capturedStreams(output, redact);
+  const { captured, full } = await capturedStreams(output, redact);
   const result: Extract<CommandToolResult, { status: "completed" }> = Object.freeze({
     status: "completed",
     operation: "command",

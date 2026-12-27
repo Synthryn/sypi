@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { open, rename, rm, type FileHandle } from "node:fs/promises";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { cutMiddle, headBytes, outputLimits, tailBytes } from "./output-limits.ts";
 
 /**
@@ -41,13 +42,14 @@ const countLines = (text: string): number => {
 
 /**
  * The start and end of a stream, or all of it when it is small. `whole` is false when the middle
- * was left out, so the stream has to be stored in full beside the record.
+ * was left out, so the stream has to be stored in full beside the record. Making a segment is slow
+ * work, so other sessions get a turn after each.
  */
-export function outputPreview(segments: OutputSegments): {
+export async function outputPreview(segments: OutputSegments): Promise<{
   readonly text: string;
   readonly whole: boolean;
   readonly bytes: number;
-} {
+}> {
   const limit = Math.min(PREVIEW_BYTES, outputLimits().maxBytes);
   let head = "";
   let startSize = 0;
@@ -56,6 +58,7 @@ export function outputPreview(segments: OutputSegments): {
   let droppedBytes = 0;
   let droppedLines = 0;
   for (const text of segments()) {
+    await nextTurn();
     const bytes = Buffer.byteLength(text);
     if (startSize < limit / 2) {
       head += text;
