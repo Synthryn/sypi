@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { isQuiet } from "../src/heartbeat.ts";
-import { Store } from "../src/store.ts";
+import { MAX_FAILURES, Store } from "../src/store.ts";
 import { inWindow, parseHours, settingsOf } from "../src/settings.ts";
 import { app, at, cleanup } from "./helpers.ts";
 
@@ -251,4 +251,37 @@ it("gives a heartbeat saved before check-ins could expire its full 30 days", asy
   t.at(NOW + 31 * 24 * 60 * MIN);
   expect(await t.run("beat")).toContain("expired after 30 days");
   expect(t.prompts).toHaveLength(1);
+});
+
+it("has a check-in on disk before anyone is told of it", async () => {
+  let saved: string[] | undefined;
+  const t = app(NOW, {
+    answers: ["Disk is full."],
+    onPublish: (delivery) => {
+      if ((delivery as { kind: string }).kind === "notification")
+        saved = new Store(t.store.dir, t.workspace).read().history.map((entry) => entry.text);
+    },
+  });
+  await t.run("now");
+  expect(saved).toEqual(["Disk is full."]);
+});
+
+it("pauses after check-ins that never got to finish", async () => {
+  const counts: number[] = [];
+  const t = app(NOW, {
+    onSubmit: () => counts.push(new Store(t.store.dir, t.workspace).read().failures),
+  });
+  await t.run("start");
+  t.at(NOW + 30 * MIN);
+  await t.run("beat");
+  // Counted while it runs, and cleared by the answer.
+  expect(counts).toEqual([1]);
+  expect(t.store.read().failures).toBe(0);
+  // What that many stops in the middle of a check-in leave behind.
+  await t.store.update((data) => void (data.failures = MAX_FAILURES));
+  t.at(NOW + 60 * MIN);
+  await t.run("beat");
+  expect(t.prompts).toHaveLength(1);
+  expect(t.store.read().paused).toBe(true);
+  expect(t.wake()).toBeUndefined();
 });

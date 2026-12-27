@@ -49,6 +49,9 @@ interface Behaviour {
   answer?: string | Error;
   /** What the submitted turn used, also when it fails. */
   usage?: { tokens: number; costUsd: number; unpriced: boolean };
+  /** The model never answers, as when the process stops in the middle of a run. */
+  hangs?: boolean;
+  settings?: Record<string, unknown>;
   /** Whether the Jobs tray takes the registration. */
   tray?: boolean;
 }
@@ -66,7 +69,7 @@ export function app(dir: string, start: number, behaviour: Behaviour = {}) {
       last = params["effect"] as Record<string, unknown>;
       return { actionId: "a", actionRevision: "r", remainingMs: params["remainingMs"] };
     }
-    if (method === "host.configuration.read") return { configuration: {} };
+    if (method === "host.configuration.read") return { configuration: behaviour.settings ?? {} };
     if (method !== "host.effect.execute") throw new Error(`Unexpected host call ${method}`);
     effects.push(last);
     if (last["kind"] === "presentation.publish") {
@@ -88,6 +91,7 @@ export function app(dir: string, start: number, behaviour: Behaviour = {}) {
         ? { status: "refused", effects: "none", reason: "no tray" }
         : { status: "completed", value: { status: "registered" } };
     if (last["kind"] === "model.submit") {
+      if (behaviour.hangs) return new Promise(() => {});
       if (behaviour.answer instanceof Error)
         return {
           status: "failed",

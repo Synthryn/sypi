@@ -62,6 +62,8 @@ export function budgetOf(config: Record<string, unknown>): Budget {
 export function overBudget(spend: Spend, budget: Budget): string | undefined {
   if (budget.maxCostUsd > 0 && spend.costUsd >= budget.maxCostUsd)
     return `reached the cost budget of $${budget.maxCostUsd}`;
+  if (budget.maxCostUsd > 0 && spend.unpriced)
+    return `cannot check the cost budget of $${budget.maxCostUsd} (a model it used has no price)`;
   if (budget.usageBudget > 0 && spend.tokens >= budget.usageBudget)
     return `reached the budget of ${budget.usageBudget} tokens`;
   return undefined;
