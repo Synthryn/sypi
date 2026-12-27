@@ -40,6 +40,7 @@ F1 lists the hotkeys, F6 moves to the next region and Shift+F10 opens the contex
 ## Tapping
 
 Turn on **Touch** in Settings (`ui.touch`) where taps do reach SyPi. It makes tap targets large,
-keeps the newest reply's action bar in view, and puts a button on each tool card that opens its
+keeps the newest reply's action bar in view, and puts a button on each tool card (each tool line in
+Minimal mode) that opens its
 context menu. The command palette and the attachment menu have a close button. See
 [small screens](responsive.md) for the rest.

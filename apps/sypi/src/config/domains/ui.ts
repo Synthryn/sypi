@@ -231,6 +231,8 @@ export interface UiConfig {
   readonly iconSize: "compact" | "regular" | "large";
   readonly headerSize: "auto" | "regular" | "compact";
   readonly minTarget: "auto" | "always" | "never";
+  /** The Touch switch itself: what only it turns on (Minimal's More button and reply bar). */
+  readonly touch: boolean;
   readonly minTargetRows: number;
   readonly minTargetColumns: number;
   readonly labels: "primary" | "all" | "none";
@@ -262,6 +264,7 @@ export function uiConfig(get: ReadSetting): UiConfig {
     iconSize: get(iconSize),
     headerSize: get(headerSize),
     minTarget: get(touch) ? "always" : get(minTarget),
+    touch: get(touch),
     minTargetRows: get(minTargetRows),
     minTargetColumns: get(minTargetColumns),
     labels: get(labels),

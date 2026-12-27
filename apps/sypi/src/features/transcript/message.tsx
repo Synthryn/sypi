@@ -327,10 +327,12 @@ export const MessageItem = memo(function MessageItem({
   const slot = role === "user" || role === "assistant" ? `message.${role}` : undefined;
   const { barShown, visible, props } = useBarState(
     config.messageActions,
-    slot !== undefined && group?.continues !== true && !live && !minimal,
+    slot !== undefined && group?.continues !== true && !live && (!minimal || config.ui.touch),
     target,
     client,
     group?.at(-1) ?? messageId,
+    // Minimal has no bars; the Touch switch brings the newest reply's alone.
+    minimal,
   );
   if (hidden) return <></>;
   // The action bar's row is empty room under the message too, so it counts toward the spacing.

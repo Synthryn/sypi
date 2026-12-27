@@ -10,16 +10,16 @@ import {
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { IconId } from "../../theme/tokens.ts";
-import { Button, IconButton } from "../../ui/button.tsx";
+import { Button } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Chevron, Collapse } from "../../ui/collapse.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
 import { Icon } from "../../ui/icon.tsx";
 import { hasPicture } from "../images/results.tsx";
 import { formatElapsed } from "../intent/model.ts";
-import { contextMenus } from "../context-menu/controller.ts";
 import { useContextTarget } from "../context-menu/target.ts";
 import { useTicker } from "../ticker.ts";
+import { ToolMore } from "./tool-more.tsx";
 import { OriginalButton } from "../originals/card-button.tsx";
 import { Body } from "./body.tsx";
 import { callHeader } from "./header.ts";
@@ -169,6 +169,8 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const { heading, summary, ranBy, batch, labels, tasks, packaged, failedPackage, stats } =
     callHeader(call, kind, parsed, names, config);
   const flat = kind === "edit" && !waiting;
+  // A tap target is as tall as the row, not only as its one line of text.
+  const tap = metrics.touch ? "self-stretch justify-center" : "";
   const editorLabel = config.panes.openInEditorLabel;
   const editable =
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
@@ -184,7 +186,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
             <button
               data-testid={`tool-card-${toolCallId}`}
               aria-expanded={open}
-              className={`flex flex-col flex-1 min-w-0 ${PRESSED_ON_CARD}`}
+              className={`flex flex-col flex-1 min-w-0 ${tap} ${PRESSED_ON_CARD}`}
               onClick={() => client.toggleExpanded(sessionId, toolCallId)}
             >
               <div className={`flex flex-row flex-nowrap items-center w-full ${gap}`}>
@@ -218,7 +220,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
               <OriginalButton original={call.original} tool={call.name} />
             )}
             <button
-              className={`flex flex-col shrink-0 ${PRESSED_ON_CARD}`}
+              className={`flex flex-col shrink-0 ${tap} ${PRESSED_ON_CARD}`}
               onClick={() => client.toggleExpanded(sessionId, toolCallId)}
             >
               <div className={`flex flex-row flex-nowrap items-center ${gap}`}>
@@ -253,19 +255,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
                 <span className={`shrink-0 ${status.color}`}>{status.glyph}</span>
               </div>
             </button>
-            {metrics.touch && target.ref !== undefined && (
-              <IconButton
-                icon="more"
-                variant="quiet"
-                label={config.contextMenu.ariaLabel}
-                testId={`tool-more-${toolCallId}`}
-                onPress={() => {
-                  const element = target.ref;
-                  if (element === undefined) return;
-                  contextMenus.openOn({ ref: { kind: "tool", payload: { toolCallId } }, element });
-                }}
-              />
-            )}
+            {metrics.touch && <ToolMore target={target} toolCallId={toolCallId} />}
           </div>
           {(kind === "plugin" || packaged) && batch !== undefined && (
             <div className={padX}>
