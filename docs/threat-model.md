@@ -3,6 +3,8 @@
 What SyPi defends, against whom, and what is left. How each control works is in
 [Security](security.md) and [Permissions](permissions.md); report a hole privately as
 [SECURITY.md](https://github.com/Synthryn/sypi/blob/master/SECURITY.md) says.
+Reaching SyPi from another device, which is not built, has
+[its own page](remote-access-threat-model.md).
 
 ## What is protected, and from whom
 

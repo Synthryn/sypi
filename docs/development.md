@@ -98,6 +98,7 @@ one tape. It needs vhs, ffmpeg, git, and the JetBrainsMono Nerd Font.
 - [Providers](providers.md), [provider coverage](provider-coverage.md),
   [private provider selection](private-provider-selection.md)
 - [Agents and work](agent-work.md), [extensions](extensions.md), [security](security.md),
+  [threat model for another device](remote-access-threat-model.md),
   [permissions](permissions.md), [headless](headless.md)
 - [Plugin SDK](plugin-sdk.md), [embedding](embedding.md), [lifecycle](plugin-lifecycle.md),
   [installation](plugin-installation.md),
