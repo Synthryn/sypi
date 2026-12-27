@@ -46,7 +46,7 @@ export function CliCompletionList({
             excludeFromTabOrder
             onPress={() => onPick(top + offset)}
             className={({ defaultClassName }) =>
-              `${defaultClassName} flex flex-row items-center w-full px-0 ${
+              `${defaultClassName} flex flex-row items-center w-full ${
                 chosen ? "bg-selected text-ink" : "text-ink"
               }`
             }
