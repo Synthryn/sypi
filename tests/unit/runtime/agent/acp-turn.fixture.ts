@@ -1,4 +1,12 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -78,9 +86,13 @@ function profiles(): ProfileDraftCatalog {
 
 const roots: string[] = [];
 const journals: OpenJournal[] = [];
+const agents: AgentRuntime[] = [];
 afterEach(async () => {
+  for (const agent of agents.splice(0)) agent.closeAll();
   for (const journal of journals.splice(0)) await journal.close?.();
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  // Windows keeps a running program's file until the process has gone.
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 /** A run with a real journal, a workspace and a fake agent installed the way the managed install would be. */
@@ -95,17 +107,20 @@ export async function setup(
   writeFileSync(join(workspace, "notes.txt"), "one\ntwo\n");
   const install = join(root, "agent");
   const agent = new AgentRuntime(install, "Google Antigravity", { fetcher: fetch });
+  agents.push(agent);
   if (config !== undefined) {
     mkdirSync(join(install, "1.0.0"), { recursive: true });
-    const program = join(install, "1.0.0", "agent.sh");
-    writeFileSync(program, `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$1"\n`);
-    chmodSync(program, 0o755);
+    // Node itself under the agent's name: Windows runs no `#!` script.
+    const name = process.platform === "win32" ? "agent.exe" : "agent";
+    const program = join(install, "1.0.0", name);
+    if (process.platform === "win32") copyFileSync(process.execPath, program);
+    else symlinkSync(process.execPath, program);
     writeFileSync(
       join(install, "install.json"),
       JSON.stringify({
         version: "1.0.0",
-        cmd: "./agent.sh",
-        args: [JSON.stringify(config)],
+        cmd: `./${name}`,
+        args: [FAKE, JSON.stringify(config)],
         sha256: "0".repeat(64),
         sourceUrl: "https://dl.google.com/agent.zip",
       }),
