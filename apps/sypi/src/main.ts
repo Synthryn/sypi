@@ -1,4 +1,4 @@
-#!/usr/bin/env -S node --no-memory-reducer --max-semi-space-size=1
+#!/usr/bin/env -S node --no-memory-reducer --max-semi-space-size=4
 // The published entry. It sets up the process before the client's module graph loads (a static
 // import would load the graph first): React and its reconciler load their production builds (a
 // development build checks every render and is several times slower) unless the environment
@@ -7,6 +7,7 @@
 // thousands of functions a few times each; measured about 10 ms off the start to the composer).
 // The young-generation cap must be on the command line (the heap exists before any code runs):
 // without it the start-up allocation burst leaves 32 MB of new space committed for the session.
+// At 4 MB a streamed answer costs about 10% less main-thread CPU than at 1 MB, for some 5 MB more memory.
 import { join } from "node:path";
 import { setFlagsFromString } from "node:v8";
 import { sypiHome } from "./config/home.ts";

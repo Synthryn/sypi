@@ -104,7 +104,8 @@ for (let i = 0; i < 400000; i++) {
 const space = getHeapSpaceStatistics().find((entry) => entry.space_name === "new_space");
 process.stdout.write(String(space.space_size));
 `;
-const YOUNG_GENERATION_LIMIT = 4 * 1024 * 1024;
+// Two halves of 4 MB each.
+const YOUNG_GENERATION_LIMIT = 8 * 1024 * 1024;
 
 void test("the published entry's shebang caps the client's young generation", () =>
   sandbox((root) => {

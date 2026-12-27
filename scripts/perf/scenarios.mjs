@@ -19,7 +19,7 @@ const NODE = process.execPath;
 // What the launcher (the `bin` shebang and `pnpm run start`) passes to node.
 const NODE_FLAGS = [
   "--no-memory-reducer",
-  "--max-semi-space-size=1",
+  "--max-semi-space-size=4",
   ...(process.env.PERF_NODE_FLAGS?.split(" ").filter(Boolean) ?? []),
 ];
 
