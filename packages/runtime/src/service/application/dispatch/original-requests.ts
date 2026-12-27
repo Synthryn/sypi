@@ -165,7 +165,7 @@ export async function handleOriginalRequest(
         return response(call, { status: "expired", ...captureFields(original) });
       if (offset > original.bytes.length) return unavailable();
       const end = Math.min(offset + length, original.bytes.length);
-      const bytes = original.bytes.subarray(offset, end);
+      const bytes = await original.bytes.read(offset, end);
       if (ctx.windows.get(connectionId)?.session !== original.selected || !original.isCurrent())
         return unavailable();
       return response(call, {
@@ -201,17 +201,19 @@ export async function handleOriginalRequest(
         return unavailable();
       if (original.expired)
         return response(call, { status: "expired", ...captureFields(original) });
-      const { bytes } = original;
-      let end = Math.min(bytes.length, 8192);
-      while (end > 0 && end < bytes.length && (bytes.readUInt8(end) & 0xc0) === 0x80) end--;
+      const { length } = original.bytes;
+      // One byte more than is sent, to see whether the cut splits a character.
+      const bytes = await original.bytes.read(0, Math.min(length, 8193));
+      let end = Math.min(length, 8192);
+      while (end > 0 && end < length && (bytes.readUInt8(end) & 0xc0) === 0x80) end--;
       const text = bytes.subarray(0, end).toString("utf8");
       if (ctx.windows.get(connectionId)?.session !== original.selected || !original.isCurrent())
         return unavailable();
       return response(call, {
         status: "available",
         text,
-        truncated: end < bytes.length,
-        totalBytes: bytes.length,
+        truncated: end < length,
+        totalBytes: length,
         ...captureFields(original),
         reference: original.reference,
         origin: original.origin,

@@ -1,3 +1,4 @@
+import type { StoredBytes } from "../../artifacts/output-spool.ts";
 import type { TurnRows } from "./history-tools.ts";
 import type { UsageObservation } from "../../usage/reported.ts";
 import type { UsagePoller } from "../usage-poller.ts";
@@ -696,7 +697,7 @@ export interface RuntimeContext {
     from: string | { readonly identity: SessionContext["identity"]; readonly profileId: string },
   ) => Promise<
     | {
-        bytes: Buffer<ArrayBuffer>;
+        bytes: StoredBytes;
         origin: ControlObject;
         reference: { submissionId: string; effectId: string };
         selected: SessionContext;
