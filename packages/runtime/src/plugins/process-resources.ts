@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { powershellLaunch } from "../commands/windows-job.ts";
 import type { PlacementUsage } from "./placement.ts";
 
 const run = promisify(execFile);
@@ -33,11 +34,83 @@ export function cpuSeconds(text: string): number {
   );
 }
 
+// One line per process: pid, parent, working set, CPU time and creation time (both in 100 ns).
+const WINDOWS_PROCESSES = `$ProgressPreference = 'SilentlyContinue'
+Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,WorkingSetSize,KernelModeTime,UserModeTime,CreationDate | ForEach-Object {
+  "$($_.ProcessId) $($_.ParentProcessId) $($_.WorkingSetSize) $($_.KernelModeTime + $_.UserModeTime) $([long]$_.CreationDate.Ticks)"
+}`;
+
+async function listProcesses(platform: NodeJS.Platform): Promise<string> {
+  const limits = { maxBuffer: 8_388_608 };
+  if (platform !== "win32")
+    return (await run("ps", ["-axo", "pgid=,rss=,time="], { ...limits, timeout: 2000 })).stdout;
+  const { file, args, options } = powershellLaunch(WINDOWS_PROCESSES);
+  // PowerShell alone can take seconds to start.
+  return (await run(file, args, { ...options, ...limits, timeout: 10_000 })).stdout;
+}
+
+interface GroupTotal {
+  rss: number;
+  cpu: number;
+}
+
+/** `ps` rows added up by process group; `rss` in KiB. */
+function posixGroups(table: string): ReadonlyMap<number, GroupTotal> {
+  const byGroup = new Map<number, GroupTotal>();
+  for (const line of table.split("\n")) {
+    const [pgid, rss, time] = line.trim().split(/\s+/u);
+    if (pgid === undefined || rss === undefined || time === undefined) continue;
+    const entry = byGroup.get(Number(pgid)) ?? { rss: 0, cpu: 0 };
+    entry.rss += Number(rss);
+    entry.cpu += cpuSeconds(time);
+    byGroup.set(Number(pgid), entry);
+  }
+  return byGroup;
+}
+
 /**
- * One `ps` call per sample, run only when asked, plus what plugin threads report of themselves.
+ * Windows has no process groups: a group is its first process and everything descended from it.
+ * shortcut: a process whose parent already ended is not counted; ask its job object if that matters.
+ */
+function windowsGroups(table: string, roots: Iterable<number>): ReadonlyMap<number, GroupTotal> {
+  const processes = new Map<number, GroupTotal & { readonly born: number }>();
+  const children = new Map<number, number[]>();
+  for (const line of table.split("\n")) {
+    const [pid, parent, bytes, ticks, born] = line.trim().split(/\s+/u).map(Number);
+    if (pid === undefined || parent === undefined || born === undefined) continue;
+    processes.set(pid, { rss: Number(bytes) / 1024, cpu: Number(ticks) / 10_000_000, born });
+    const siblings = children.get(parent);
+    if (siblings) siblings.push(pid);
+    else children.set(parent, [pid]);
+  }
+  const groups = new Map<number, GroupTotal>();
+  for (const root of roots) {
+    if (!processes.has(root)) continue;
+    const total = { rss: 0, cpu: 0 };
+    const members = new Set([root]);
+    for (const pid of members) {
+      const found = processes.get(pid);
+      if (!found) continue;
+      total.rss += found.rss;
+      total.cpu += found.cpu;
+      // Windows reuses pids: a "child" older than its parent belongs to an earlier owner.
+      for (const child of children.get(pid) ?? [])
+        if ((processes.get(child)?.born ?? 0) >= found.born) members.add(child);
+    }
+    groups.set(root, total);
+  }
+  return groups;
+}
+
+/**
+ * One process listing per sample (`ps`, or PowerShell on Windows), run only when asked, plus what plugin threads report of themselves.
  * shortcut: Linux `ps` reports whole CPU seconds, so short samples read coarse; read /proc if that matters.
  */
-export function createResourceSampler(now: () => number = () => performance.now()) {
+export function createResourceSampler(
+  now: () => number = () => performance.now(),
+  platform: NodeJS.Platform = process.platform,
+  list: (platform: NodeJS.Platform) => Promise<string> = listProcesses,
+) {
   let previous = new Map<string, { readonly cpu: number; readonly at: number }>();
   return async (
     /** Package key to what each of its running hosts holds. */
@@ -48,25 +121,18 @@ export function createResourceSampler(now: () => number = () => performance.now(
       return new Map();
     }
     let table = "";
-    // A thread without children needs no `ps`.
-    if ([...groups.values()].some((usages) => usages.some(({ groups: ids }) => ids.length > 0)))
+    // A thread without children needs no listing.
+    const roots = [...groups.values()].flatMap((usages) =>
+      usages.flatMap(({ groups: ids }) => ids),
+    );
+    if (roots.length > 0)
       try {
-        table = (
-          await run("ps", ["-axo", "pgid=,rss=,time="], { timeout: 2000, maxBuffer: 8_388_608 })
-        ).stdout;
+        table = await list(platform);
       } catch {
-        // No `ps` (or it timed out): the numbers are unavailable, not zero.
+        // No listing (or it timed out): the numbers are unavailable, not zero.
         return new Map();
       }
-    const byGroup = new Map<number, { rss: number; cpu: number }>();
-    for (const line of table.split("\n")) {
-      const [pgid, rss, time] = line.trim().split(/\s+/u);
-      if (pgid === undefined || rss === undefined || time === undefined) continue;
-      const entry = byGroup.get(Number(pgid)) ?? { rss: 0, cpu: 0 };
-      entry.rss += Number(rss);
-      entry.cpu += cpuSeconds(time);
-      byGroup.set(Number(pgid), entry);
-    }
+    const byGroup = platform === "win32" ? windowsGroups(table, roots) : posixGroups(table);
     const at = now();
     const next = new Map<string, { readonly cpu: number; readonly at: number }>();
     const result = new Map<string, ProcessResources>();

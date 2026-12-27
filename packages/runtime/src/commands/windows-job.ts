@@ -116,34 +116,38 @@ interface Waiting {
   readonly reject: (error: Error) => void;
 }
 
-function startHelper(): ChildProcess {
+/** Windows PowerShell running `script`, with modules loaded from the Windows folder only. */
+export function powershellLaunch(script: string) {
   const root = systemRoot();
   if (root === undefined) throw new Error("SystemRoot is not set");
   const system = win32.join(root, "System32");
   const powershell = win32.join(system, "WindowsPowerShell", "v1.0");
   const { env } = commandHost();
-  return spawn(
-    win32.join(powershell, "powershell.exe"),
-    [
+  return {
+    file: win32.join(powershell, "powershell.exe"),
+    args: [
       "-NoLogo",
       "-NoProfile",
       "-NonInteractive",
       "-EncodedCommand",
-      Buffer.from(HELPER, "utf16le").toString("base64"),
+      Buffer.from(script, "utf16le").toString("base64"),
     ],
-    {
+    options: {
       cwd: system,
-      // Modules load from the Windows folder only.
       env: {
         SystemRoot: root,
         TEMP: env["TEMP"],
         TMP: env["TMP"],
         PSModulePath: win32.join(powershell, "Modules"),
       },
-      stdio: ["pipe", "pipe", "ignore"],
       windowsHide: true,
     },
-  );
+  };
+}
+
+function startHelper(): ChildProcess {
+  const { file, args, options } = powershellLaunch(HELPER);
+  return spawn(file, args, { ...options, stdio: ["pipe", "pipe", "ignore"] });
 }
 
 /** The client of one helper process; a helper that dies is replaced at the next `ready`. */
@@ -247,4 +251,35 @@ export function processJobs(): ProcessJobs {
 
 export function setProcessJobs(next?: ProcessJobs): void {
   shared = next;
+}
+
+type StdinTaker = (write: (text: string) => void, end: () => void) => void;
+
+/** Gives the caller a stdin now; what it writes reaches the process when there is one. */
+export function heldStdin<T extends { readonly onStdin?: StdinTaker | undefined }>(
+  input: T,
+  give: StdinTaker,
+): T {
+  const queued: string[] = [];
+  let closed = false;
+  let to: { write(text: string): void; end(): void } | undefined;
+  give(
+    (text) => {
+      if (closed) return;
+      if (to) to.write(text);
+      else queued.push(text);
+    },
+    () => {
+      closed = true;
+      to?.end();
+    },
+  );
+  return {
+    ...input,
+    onStdin(write, end) {
+      to = { write, end };
+      for (const text of queued.splice(0)) write(text);
+      if (closed) end();
+    },
+  };
 }

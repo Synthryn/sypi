@@ -603,6 +603,9 @@ it("saturated child cancels an overflowing observation without closing a healthy
     events.publish(event(scope, "held", "hold"));
     await effect();
     await host.invoke("before-saturation", scope, control, "inspect");
+    // The frame below fills the pipe allowance, and a Windows pipe confirms a write later than
+    // the child answers it.
+    await vi.waitFor(() => expect(host["pendingNormalBytes"]).toBe(0));
     const pending = host.invoke("large-normal", scope, control, {
       saturate: [...Array.from({ length: 63 }, () => "x".repeat(1024)), "x".repeat(200)],
     });

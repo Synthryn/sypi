@@ -8,7 +8,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { gitBashArguments, runsWindows, startsWsl } from "./command-platform.ts";
 import { registerSession } from "./session-registry.ts";
-import { processJobs, type ProcessJob, type ProcessJobs } from "./windows-job.ts";
+import { heldStdin, processJobs, type ProcessJob, type ProcessJobs } from "./windows-job.ts";
+import { SESSION_ANCHOR } from "./session-anchor.ts";
 
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 const DEFAULT_TERM_GRACE_MS = 150;
@@ -20,34 +21,6 @@ const MAX_BOOTSTRAP_ENV_ENTRIES = 1_024;
 const MAX_BOOTSTRAP_BYTES = 65_536;
 const listProcesses = promisify(execFile);
 const NOT_STARTED = "The command was not started, because it could not be tied to a Windows job:";
-
-// POSIX reserves a live session leader's PID/PGID. Keep this anchor alive after the
-// plugin exits; only the final group KILL releases it. Never signal after it exits.
-const SESSION_ANCHOR = `
-const {spawn} = require("node:child_process");
-process.on("SIGTERM", () => {});
-// The runtime closing the channel means it died: take the whole group down with the anchor.
-process.on("disconnect", () => {
-  try { process.kill(-process.pid, "SIGKILL"); } catch {}
-  process.exit(1);
-});
-process.once("message", message => {
-  if (!message || message.type !== "sypi.anchor.bootstrap" ||
-      !message.env || typeof message.env !== "object" || Array.isArray(message.env) ||
-      !Object.values(message.env).every(value => typeof value === "string")) {
-    process.exit(1);
-  }
-  const env = message.env;
-  const child = spawn(process.argv[1], process.argv.slice(2), {
-    stdio: [0, 1, 2], env,
-    ...(message.quoted && {
-      windowsVerbatimArguments: true, argv0: '"' + process.argv[1] + '"'
-    })
-  });
-  child.on("error", error => process.send({error: error.message}));
-  child.on("exit", (code, signal) => process.send({code, signal}));
-});
-`;
 
 export interface OwnedCommandInput {
   readonly executable: string;
@@ -506,6 +479,8 @@ export async function runOwnedCommand(input: OwnedCommandInput): Promise<OwnedCo
 
 interface SessionControl {
   attach(child: ChildProcess, stop: () => void): void;
+  /** Stopped before there was a child to stop. */
+  stopped(): boolean;
   exited(exit: ExitRecord): void;
 }
 
@@ -533,6 +508,8 @@ async function runTree(
   if (!runsWindows()) return runProcess(input, session, spawned);
   if (startsWsl(input.executable))
     return refusedResult("WSL does not run here: its processes could not be ended. Use Git bash.");
+  // The process starts only once the job helper is up, but its stdin is handed over at once.
+  const held = typeof input.onStdin === "function" ? heldStdin(input, input.onStdin) : input;
   const jobs = processJobs();
   try {
     await jobs.ready();
@@ -541,7 +518,7 @@ async function runTree(
   }
   const owned: { job?: ProcessJob } = {};
   try {
-    return await runProcess(input, session, spawned, { jobs, owned });
+    return await runProcess(held, session, spawned, { jobs, owned });
   } finally {
     owned.job?.close();
   }
@@ -602,7 +579,7 @@ async function runProcess(
   if (session && Buffer.byteLength(JSON.stringify(bootstrap)) > MAX_BOOTSTRAP_BYTES)
     return notStartedResult("rejected", { reason: "bootstrap exceeds 65536 bytes" });
   const { signal: abortSignal, maxStdoutBytes, maxStderrBytes, onStdout, onStderr } = input;
-  if (abortSignal?.aborted) return notStartedResult("cancelled");
+  if (abortSignal?.aborted || session?.stopped()) return notStartedResult("cancelled");
   const { env, cleanupBudgetMs, terminationGraceMs } = validation;
 
   const deadlineAt = startedAt + input.deadlineMs;
@@ -938,6 +915,13 @@ export function startOwnedSession(input: OwnedSessionInput): OwnedSession {
   let requestStop: (() => void) | undefined;
   let pendingBytes = 0;
   let inputClosed = false;
+  let stopped = false;
+  let ended = false;
+  // Writes made before the process exists, which on Windows waits for the job helper.
+  const queued: (() => void)[] = [];
+  const flush = (): void => {
+    for (const send of queued.splice(0)) send();
+  };
   let resolveExit!: (exit: ExitRecord) => void;
   const exited = new Promise<ExitRecord>((accept) => {
     resolveExit = accept;
@@ -952,10 +936,15 @@ export function startOwnedSession(input: OwnedSessionInput): OwnedSession {
       });
       if (input.registry !== undefined && process.pid !== undefined)
         unregister = registerSession(input.registry, process.pid);
+      flush();
+      if (inputClosed) process.stdin?.end();
     },
+    stopped: () => stopped,
     exited: resolveExit,
   });
   void completed.then((value) => {
+    ended = true;
+    flush();
     unregister?.();
     return resolveExit({ code: value.exitCode, signal: value.signal });
   });
@@ -966,21 +955,23 @@ export function startOwnedSession(input: OwnedSessionInput): OwnedSession {
     exited,
     completed,
     write(bytes) {
-      const stdin = child?.stdin;
-      if (
-        inputClosed ||
-        !stdin ||
-        stdin.destroyed ||
-        bytes.length + pendingBytes > input.maxPendingStdinBytes
-      )
+      const gone = child ? !child.stdin || child.stdin.destroyed : ended || stopped;
+      if (inputClosed || gone || bytes.length + pendingBytes > input.maxPendingStdinBytes)
         return Promise.reject(new Error("stdin closed or capacity exceeded"));
       pendingBytes += bytes.length;
       return new Promise<void>((accept, reject) => {
-        stdin.write(bytes, (error) => {
+        const done = (error?: Error | null): void => {
           pendingBytes -= bytes.length;
           if (error) reject(error);
           else accept();
-        });
+        };
+        const send = (): void => {
+          const stdin = child?.stdin;
+          if (!stdin || stdin.destroyed) done(new Error("stdin closed or capacity exceeded"));
+          else stdin.write(bytes, done);
+        };
+        if (child) send();
+        else queued.push(send);
       });
     },
     closeInput() {
@@ -989,6 +980,7 @@ export function startOwnedSession(input: OwnedSessionInput): OwnedSession {
     },
     stop() {
       inputClosed = true;
+      stopped = true;
       child?.stdin?.destroy();
       requestStop?.();
       return completed;

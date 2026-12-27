@@ -83,7 +83,7 @@ it("starts commands behind the prefix, and refuses a prefix program that is miss
   expect(() => setCommandWrap({ prefix: ["no-such-program-sypi"] })).toThrow(/not found/u);
   setCommandWrap({ idleSeconds: 7, prefix: ["env", "A=1"] });
   const wrapped = prefixed({ executable: "/bin/echo", argv: ["x"] });
-  expect(wrapped.executable).toMatch(/env$/u);
+  expect(wrapped.executable).toMatch(/env(?:\.exe)?$/iu);
   expect(wrapped.argv).toEqual(["A=1", "/bin/echo", "x"]);
   expect(idleOption(false)).toEqual({ idleMs: 7000 });
   expect(idleOption(true)).toEqual({});

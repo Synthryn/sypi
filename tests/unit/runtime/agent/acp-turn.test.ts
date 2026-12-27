@@ -68,7 +68,7 @@ describe("a turn on the provider's own agent", () => {
     expect(progress[0]).toBe("Changing it. ");
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({ argv: ["edit", "notes.txt"], cwd: "." });
-    expect(asked[0]?.executable).toMatch(/agent\.sh$/u);
+    expect(asked[0]?.executable).toMatch(/1\.0\.0[\\/]agent(\.exe)?$/u);
     expect(turn.text).toContain('"optionId":"yes"');
 
     const submission = await box.journal.readSubmission(box.admitted.admission.scope);
