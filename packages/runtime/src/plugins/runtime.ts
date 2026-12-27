@@ -661,11 +661,15 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
     close() {
       closing ??= (async () => {
         ctx.state.closed = true;
-        // An activation in flight may be running a migration child; it finishes before hosts go.
-        await generations.close();
-        await Promise.all([...hosts.values()].map((target) => target.host.shutdown("drained")));
-        await Promise.all(retirements.values());
-        closeAuthority();
+        try {
+          // An activation in flight may be running a migration child; it finishes before hosts go.
+          await generations.close();
+          await Promise.all([...hosts.values()].map((target) => target.host.shutdown("drained")));
+          await Promise.all(retirements.values());
+        } finally {
+          // Uncertain host cleanup must not leave the journal open: Windows then cannot remove it.
+          closeAuthority();
+        }
       })();
       return closing;
     },
