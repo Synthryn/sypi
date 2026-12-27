@@ -16,7 +16,7 @@ export function CliFrame(props: FrameProps): ReactElement {
   const { columns } = useRenderContext().viewport;
   const marker = promptMarker(config.composer.marker, config.appearance.ascii);
   return (
-    <div className={`flex flex-col ${theme.typography.body}`}>
+    <div {...props.boxProps} className={`flex flex-col ${theme.typography.body}`}>
       <Slot id="composer.banner" />
       {props.pastes.length > 0 && (
         <div className="flex flex-row flex-wrap gap-1 text-accent">

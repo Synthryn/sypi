@@ -35,7 +35,7 @@ const hiddenItems = textSetting({
   default: "",
   empty: true,
   description:
-    "Menu items to leave out, as a comma-separated list of item ids (message.copyText, message.copyMarkdown, message.quote, message.edit, message.fork, message.retry, message.pin, tool.copyInput, tool.copyOutput, tool.original, tool.rerun, code.copy, code.save, code.open, path.open, path.copy, path.attach, link.open, link.copy). Items added by plugins are listed by their own ids.",
+    "Menu items to leave out, as a comma-separated list of item ids (message.copyText, message.copyMarkdown, message.quote, message.edit, message.fork, message.retry, message.pin, tool.copyInput, tool.copyOutput, tool.original, tool.rerun, code.copy, code.save, code.open, path.open, path.copy, path.attach, link.open, link.copy, composer.cut, composer.copy, composer.paste, composer.clear, composer.newline). Items added by plugins are listed by their own ids.",
   ui: { ...UI, label: "Hidden items" },
 });
 const width = intSetting({
@@ -111,6 +111,11 @@ const TEXT = textTable("contextMenu", UI, {
     "Disabled notice",
     "Why the menu key does nothing while context menus are off.",
   ],
+  cutDraft: ["Cut draft", "Cut draft item", "Message box menu: copy the draft, then clear it."],
+  copyDraft: ["Copy draft", "Copy draft item", "Message box menu: copy the whole draft."],
+  pasteDraft: ["Paste", "Paste item", "Message box menu: add the clipboard's text to the draft."],
+  clearDraft: ["Clear draft", "Clear draft item", "Message box menu: empty the draft."],
+  newLine: ["New line", "New line item", "Message box menu: start a new line."],
   nothingHere: [
     "Point at a message or focus a card, then open the menu",
     "Nothing to open on",

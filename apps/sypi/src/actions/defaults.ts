@@ -62,7 +62,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: KEYED_ACTIONS.exit, title: "Exit now", palette: false },
     {
       id: "composer.interrupt",
-      title: "Clear draft, or quit when empty",
+      title: "Stop the turn, clear the draft, or quit",
       keys: ["ctrl+c"],
       palette: false,
     },

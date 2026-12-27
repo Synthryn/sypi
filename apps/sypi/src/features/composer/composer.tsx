@@ -36,17 +36,17 @@ import { walkPrompt } from "./recall.ts";
 import { useDraftRows } from "./draft-rows.ts";
 import { fieldFocus, useFocusAction } from "./use-focus-action.ts";
 import { useToastedNotice } from "./use-notice.ts";
-import { AttachMenu } from "./attach-menu.tsx";
 import { applyDropped, useAttachMenu } from "./use-attach-menu.ts";
 import { useRemoteCandidates } from "./use-remote-candidates.ts";
-import { PasteMenu } from "./paste-menu-view.tsx";
 import { usePasteMenu } from "./use-paste-menu.ts";
 import type { ComposerSources } from "./sources.ts";
 import { toggleHelperModel } from "./helper-models.ts";
 import { PLUGIN_PANEL_CLOSE } from "../plugin-views/commands.ts";
 import { fieldInk } from "../../ui/text-box.tsx";
 import { argumentGhost, useGhost } from "./ghost.ts";
+import { ComposerMenus, useComposerBox } from "./composer-menus.tsx";
 import { usePasteImage } from "./use-paste-image.ts";
+import type { InterruptState } from "./exit-keys.ts";
 
 /** Action id the composer stops a run with; the runtime adapter registers the real handler. */
 export const RUN_STOP = "run.stop";
@@ -59,13 +59,15 @@ export interface ComposerProps {
   readonly intake?: ImageIntake | undefined;
   /** Where pasted `.har` paths are attached; without it a pasted path is text. */
   readonly hars?: HarIntake | undefined;
+  /** Where Ctrl+C learns of this composer's open menu. */
+  readonly interrupt?: InterruptState | undefined;
   /** The minimal interface: a CLI prompt, the completion list under it. */
   readonly cli?: boolean;
 }
 
 /** The default of the `composer` slot: a growing multi-line input with paste chips, history and slash completion. */
 export function Composer(props: ComposerProps): ReactElement {
-  const { context, memory, sources, intake, hars, cli = false } = props;
+  const { context, memory, sources, intake, hars, interrupt, cli = false } = props;
   const Frame = cli ? CliFrame : ComposerFrame;
   const { theme, config: app, actions } = useEnvironment();
   const receive = useReceiveFiles();
@@ -177,6 +179,7 @@ export function Composer(props: ComposerProps): ReactElement {
     setDraft,
     setNotice,
   });
+  const boxProps = useComposerBox({ input, interrupt, pasteMenu, attach });
   const shell = editing === undefined ? shellCommand(draft, config) : undefined;
   const shellMode = shell === undefined ? undefined : shell.addToContext ? "share" : "local";
 
@@ -284,44 +287,32 @@ export function Composer(props: ComposerProps): ReactElement {
   return (
     <Frame
       app={context.app}
+      boxProps={boxProps}
       list={
-        pasteMenu.open ? (
-          <PasteMenu
-            selected={pasteMenu.picked}
-            onPick={(choice) => {
-              input.current?.focus();
-              void pasteMenu.pick(choice);
-            }}
-          />
-        ) : attach.open !== undefined ? (
-          <AttachMenu
-            options={attach.options}
-            selected={attach.open}
-            onPick={attach.pick}
-            onHover={attach.hover}
-          />
-        ) : open ? (
-          <>
-            <CompletionList
-              matches={matches}
-              first={first}
-              selected={selected}
-              rows={completionRows}
-              onPick={(index) => {
-                // A tap moved the focus to the row; the keys belong in the composer.
-                input.current?.focus();
-                accept(index);
-              }}
+        <ComposerMenus input={input} pasteMenu={pasteMenu} attach={attach}>
+          {open ? (
+            <>
+              <CompletionList
+                matches={matches}
+                first={first}
+                selected={selected}
+                rows={completionRows}
+                onPick={(index) => {
+                  // A tap moved the focus to the row; the keys belong in the composer.
+                  input.current?.focus();
+                  accept(index);
+                }}
+              />
+              {trigger?.kind === "file" && remote?.cut === true && (
+                <CompletionEmpty text={config.cutFilesLabel} />
+              )}
+            </>
+          ) : empty ? (
+            <CompletionEmpty
+              text={trigger?.kind === "file" ? config.noFilesLabel : config.noSkillsLabel}
             />
-            {trigger?.kind === "file" && remote?.cut === true && (
-              <CompletionEmpty text={config.cutFilesLabel} />
-            )}
-          </>
-        ) : empty ? (
-          <CompletionEmpty
-            text={trigger?.kind === "file" ? config.noFilesLabel : config.noSkillsLabel}
-          />
-        ) : null
+          ) : null}
+        </ComposerMenus>
       }
       pastes={pasteMenu.chips}
       notice={notice}

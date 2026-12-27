@@ -1,5 +1,6 @@
-import { homedir, hostname } from "node:os";
+import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
+import { parsePastedPaths } from "@synthryn/sytui";
 
 /** A picture ready to attach or draw: the bytes as base64 and what was read from their header. */
 export interface ImageData {
@@ -105,72 +106,35 @@ export function isImagePath(path: string, extensions: ReadonlySet<string>): bool
   return dot > 0 && extensions.has(path.slice(dot + 1).toLowerCase());
 }
 
-/** Splits shell-style words: quotes group, a backslash escapes the next character. */
-function words(text: string): string[] {
-  const out: string[] = [];
-  let word = "";
-  let quote = "";
-  let open = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const char = text[i] ?? "";
-    if (char === "\\" && quote !== "'" && i + 1 < text.length) {
-      i += 1;
-      word += text[i];
-      open = true;
-    } else if (quote !== "") {
-      if (char === quote) quote = "";
-      else word += char;
-    } else if (char === "'" || char === '"') {
-      quote = char;
-      open = true;
-    } else if (/\s/u.test(char)) {
-      if (open) out.push(word);
-      word = "";
-      open = false;
-    } else {
-      word += char;
-      open = true;
-    }
-  }
-  if (open) out.push(word);
-  return out;
-}
-
-function fromUrl(word: string): string {
-  if (!word.startsWith("file://")) return word;
-  try {
-    const url = new URL(word);
-    // Only this machine's files: another host's path must not be read as a local one.
-    if (url.host !== "" && url.host !== "localhost" && url.host !== hostname().toLowerCase())
-      return word;
-    return decodeURIComponent(url.pathname);
-  } catch {
-    return word;
-  }
-}
+/** No `//host` (opening one contacts the host on Windows) and no direction character. */
+const unsafe = (path: string): boolean =>
+  path.startsWith("//") || /[\p{Cc}\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u.test(path);
 
 /**
- * The image files a paste names: what a terminal sends for a dropped file (a path, quoted or with
- * escaped spaces, or a `file://` address), one or several. `undefined` when the paste is anything
- * else, so ordinary text that merely mentions a picture stays text.
+ * The files a paste names, as a terminal pastes a drag and drop: what SyTUI's `parsePastedPaths`
+ * reads, or a whole paste that is one path copied with its spaces unescaped. Empty when the paste
+ * is anything else.
  */
+export function pastedPaths(pasted: string): readonly string[] {
+  const trimmed = pasted.trim();
+  let paths = parsePastedPaths(trimmed);
+  if (paths.length === 0 && !/['\n]/u.test(trimmed)) paths = parsePastedPaths(`'${trimmed}'`);
+  return paths.some(unsafe) ? [] : paths;
+}
+
+/** `pastedPaths` when every one of them has one of the `extensions`, otherwise `undefined`. */
 export function droppedImagePaths(
   pasted: string,
   extensions: ReadonlySet<string>,
-): string[] | undefined {
-  // No `//host` (opening one contacts the host on Windows) and no control or direction character.
-  const pathLike = (path: string): boolean =>
-    /^(\/|~\/|\.\/|\.\.\/)/u.test(path) &&
-    !path.startsWith("//") &&
-    !/[\p{Cc}\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u.test(path) &&
-    isImagePath(path, extensions);
-  const trimmed = pasted.trim();
-  const paths = words(trimmed).map(fromUrl);
-  if (paths.length > 0 && paths.every(pathLike)) return paths;
-  // A path copied from a file manager keeps its spaces unescaped: the whole paste is one path.
-  const whole = fromUrl(trimmed);
-  return !whole.includes("\n") && pathLike(whole) ? [whole] : undefined;
+): readonly string[] | undefined {
+  const paths = pastedPaths(pasted);
+  return paths.length > 0 && paths.every((path) => isImagePath(path, extensions))
+    ? paths
+    : undefined;
 }
+
+/** A path as text to paste or insert: quoted when a space would split it. */
+export const quotedPath = (path: string): string => (/\s/u.test(path) ? `'${path}'` : path);
 
 /** The absolute path of `path` for a session working in `workspace`; `~` is the home folder. */
 export function absolutePath(path: string, workspace: string): string {
