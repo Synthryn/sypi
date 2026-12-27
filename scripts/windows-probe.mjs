@@ -31,9 +31,13 @@ const run = (command, args, options = {}) => {
     out: `${done.stdout ?? ""}${done.stderr ?? ""}`.trim(),
   };
 };
+// PowerShell 7, which runs the job, passes on a module path that Windows PowerShell cannot load from.
+const plainEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"),
+);
 const powershell = (script, env = {}) =>
   run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-    env: { ...process.env, ...env },
+    env: { ...plainEnv, ...env },
   });
 
 const attempt = (work) => {
@@ -47,7 +51,8 @@ const attempt = (work) => {
 const shared = "C:\\Users\\Public\\sypi-probe";
 mkdirSync(shared, { recursive: true });
 const user = "sypiprobe";
-const password = `Aa1!${randomBytes(9).toString("hex")}`;
+// `net user` stops to ask about anything longer than 14 characters.
+const password = `Aa1!${randomBytes(5).toString("hex")}`;
 
 /** Runs a Node script as the second user and returns what it printed. */
 function asOtherUser(name, source) {
@@ -67,7 +72,7 @@ function asOtherUser(name, source) {
 
 console.log("## Setup");
 say("node", process.version);
-say("add user", run("net", ["user", user, password, "/add"]).code);
+say("add user", run("net", ["user", user, password, "/add"]));
 // Without this control a refusal below could just mean that nothing runs as the second user.
 say(
   "control, other user runs",
