@@ -1,6 +1,8 @@
 import { constants } from "node:fs";
 import { access, lstat, readdir, realpath, stat } from "node:fs/promises";
 import { basename, delimiter, extname, isAbsolute, join, resolve } from "node:path";
+import { runsWindows } from "../commands/command-platform.ts";
+import { onPath } from "../mcp/project-file.ts";
 import type { McpServerSetting } from "../mcp/settings.ts";
 import { redactStructured } from "../redaction/structured.ts";
 import { parseSkillInstructions } from "../skills/discovery.ts";
@@ -254,6 +256,10 @@ async function findOnPath(
   command: string,
   path: string,
 ): Promise<{ found: string; canonical: string } | undefined> {
+  if (runsWindows()) {
+    const program = onPath(command, path);
+    return program === undefined ? undefined : { found: program, canonical: program };
+  }
   for (const folder of path.split(delimiter)) {
     if (!isAbsolute(folder)) continue;
     const found = join(folder, command);

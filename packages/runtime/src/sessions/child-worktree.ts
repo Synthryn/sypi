@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { mkdir, readFile, realpath, rm, writeFile, lstat } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { changedPaths, CowError, ovnfs } from "./child-cow.ts";
 import { safeGit } from "../commands/safe-git.ts";
 
@@ -62,7 +62,7 @@ async function git(cwd: string, args: readonly string[], input?: string): Promis
   // A repository whose settings cannot be read fails like any other git command.
   if (safe instanceof Error) return { code: 1, out: "", err: safe.message };
   // Executor form: this package's lib target predates Promise.withResolvers.
-  return new Promise((resolve, reject) => {
+  return new Promise((done, reject) => {
     const child = spawn("git", safe.args, { cwd, env: safe.env, stdio: ["pipe", "pipe", "pipe"] });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
@@ -78,7 +78,7 @@ async function git(cwd: string, args: readonly string[], input?: string): Promis
       if (size > MAX_OUTPUT)
         reject(new WorktreeError("the child's changes are too large to apply"));
       else
-        resolve({
+        done({
           code: code ?? 1,
           out: Buffer.concat(out).toString("utf8"),
           err: Buffer.concat(err).toString("utf8"),
@@ -190,11 +190,24 @@ export class ChildWorktrees {
     await checked(worktree.path, ["add", "-A"]);
     const flags = ["--cached", "--no-ext-diff", "--no-textconv", "--no-color"];
     const [names, stat, patch] = await Promise.all([
-      checked(worktree.path, ["diff", ...flags, "--name-only", base]),
+      checked(worktree.path, ["diff", ...flags, "--name-only", "-z", base]),
       checked(worktree.path, ["diff", ...flags, "--stat", base]),
       checked(worktree.path, ["diff", ...flags, "--binary", base]),
     ]);
-    return { files: names.split("\n").filter(Boolean), stat: stat.trim(), patch };
+    return { files: names.split("\0").filter(Boolean), stat: stat.trim(), patch };
+  }
+  /** The text files among `files` whose lines all end without a carriage return. */
+  private async unixEnded(repository: string, files: readonly string[]): Promise<string[]> {
+    const top = (await checked(repository, ["rev-parse", "--show-toplevel"])).trim();
+    const found: string[] = [];
+    for (const name of files) {
+      const file = join(top, name);
+      // A link's target is not the child's to rewrite, and a deleted or new file has nothing to keep.
+      if (!(await lstat(file).catch(() => undefined))?.isFile()) continue;
+      const bytes = await readFile(file);
+      if (!bytes.includes(0) && !bytes.includes("\r\n")) found.push(file);
+    }
+    return found;
   }
   /** Applies the child's changes to the workspace's files, leaving them uncommitted; refuses on a conflict. */
   async apply(worktree: ChildWorktree, base = "HEAD"): Promise<ChildWorktreeDiff> {
@@ -225,7 +238,16 @@ export class ChildWorktrees {
         );
       },
     );
+    // Git's line-ending conversion (core.autocrlf, the Windows default) rewrites a whole file.
+    // A binary part hides its carriage returns, and none of its bytes may change.
+    const unixEnded = /\r|^GIT binary patch$/mu.test(diff.patch)
+      ? []
+      : await this.unixEnded(worktree.repository, diff.files);
     await checked(worktree.repository, flags, diff.patch);
+    for (const file of unixEnded) {
+      const text = await readFile(file, "latin1").catch(() => undefined);
+      if (text?.includes("\r\n")) await writeFile(file, text.replaceAll("\r\n", "\n"), "latin1");
+    }
     return diff;
   }
   async remove(worktree: ChildWorktree): Promise<void> {
@@ -257,13 +279,18 @@ export class ChildWorktrees {
     const listed = await git(workspace, ["worktree", "list", "--porcelain"]);
     if (listed.code !== 0) return [];
     const blocks = listed.out.split("\n\n");
-    const checkouts = blocks.flatMap((block) => /^worktree (.+)$/mu.exec(block)?.[1] ?? []);
+    // Git for Windows writes `/`: paths are compared in this platform's spelling.
+    const checkouts = blocks.flatMap((block) => {
+      const listedPath = /^worktree (.+)$/mu.exec(block)?.[1];
+      return listedPath === undefined ? [] : [resolve(listedPath)];
+    });
     const leftovers: ChildWorktreeLeftover[] = [];
     for (const block of blocks) {
       const lines = block.split("\n");
       const field = (name: string) =>
         lines.find((line) => line.startsWith(`${name} `))?.slice(name.length + 1);
-      const path = field("worktree");
+      const listedPath = field("worktree");
+      const path = listedPath === undefined ? undefined : resolve(listedPath);
       const branch = field("branch")?.replace(/^refs\/heads\//u, "");
       if (
         path === undefined ||
@@ -313,10 +340,11 @@ export class ChildWorktrees {
     workspace: string,
     checkouts: readonly string[],
   ): Promise<{ readonly repository: string; readonly blocked?: string }> {
-    const record = (await readFile(checkoutRecord(path), "utf8").catch(() => "")).replace(
+    const written = (await readFile(checkoutRecord(path), "utf8").catch(() => "")).replace(
       /\n$/u,
       "",
     );
+    const record = written === "" ? "" : resolve(written);
     const refused = (why: string) => ({
       repository: workspace,
       blocked: `${why}, so the child's changes are not applied; the worktree is kept at ${path}`,
@@ -332,7 +360,9 @@ export class ChildWorktrees {
       if (checkouts.includes(record)) return { repository: record };
       // A submodule's or separate git directory's main checkout is listed as the git directory.
       const own = await git(record, ["rev-parse", "--absolute-git-dir"]);
-      if (checkouts[0] === common && own.out.trim() === common) return { repository: record };
+      const shared = resolve(common);
+      if (checkouts[0] === shared && resolve(own.out.trim()) === shared)
+        return { repository: record };
     }
     return refused(`the checkout the child worked for (${record}) is gone`);
   }

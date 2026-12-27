@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, afterAll } from "vitest";
@@ -17,8 +18,7 @@ afterAll(() => {
 // Fake `security` / `secret-tool` that keep {secret, label} per account in $FAKE_VAULT and print
 // the real tools' listing formats: `security dump-keychain` attribute blocks (with another
 // service's item beside SyPi's) and `secret-tool search --all` blocks, secret line included.
-const SECURITY = `#!${process.execPath}
-const fs = require("node:fs"), path = require("node:path");
+const SECURITY = `const fs = require("node:fs"), path = require("node:path");
 const vault = process.env.FAKE_VAULT;
 const file = (a) => path.join(vault, Buffer.from(a).toString("hex"));
 function run(args, out) {
@@ -59,8 +59,7 @@ const status = run(process.argv.slice(2), out);
 process.stdout.write(out.join(""));
 process.exit(status);
 `;
-const SECRET_TOOL = `#!${process.execPath}
-const fs = require("node:fs"), path = require("node:path");
+const SECRET_TOOL = `const fs = require("node:fs"), path = require("node:path");
 const vault = process.env.FAKE_VAULT;
 const args = process.argv.slice(2);
 const at = (name) => args.indexOf(name, 1) < 0 ? undefined : args[args.indexOf(name, 1) + 1];
@@ -97,10 +96,12 @@ function machine(tool: "security" | "secret-tool") {
   const workspace = join(root, "workspace");
   for (const directory of [bin, vault, workspace]) mkdirSync(directory, { mode: 0o700 });
   writeFileSync(join(bin, tool), tool === "security" ? SECURITY : SECRET_TOOL);
-  chmodSync(join(bin, tool), 0o755);
   const storage = resolveSecretStorage({
     platform: tool === "security" ? "darwin" : "linux",
     env: { PATH: bin, FAKE_VAULT: vault },
+    // Named to node, not started by their `#!` line, which Windows does not read.
+    spawn: (command, args, options) =>
+      spawnSync(process.execPath, [join(bin, command), ...args], options),
   });
   const backend = storage.backend;
   if (backend === undefined) throw new Error("the fake store was not usable");

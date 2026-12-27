@@ -177,9 +177,13 @@ describe("plain file selectors through the read tool", () => {
     expect(await text("@./lines.txt:2")).toBe("l2");
   });
 
-  it("does not split a file whose own name has a colon", async () => {
-    expect(await text("v:2.txt")).toBe("colon one\ncolon two\n");
-  });
+  // Windows file names cannot hold a colon; `tools/windows-paths.test.ts` covers what it refuses.
+  it.skipIf(process.platform === "win32")(
+    "does not split a file whose own name has a colon",
+    async () => {
+      expect(await text("v:2.txt")).toBe("colon one\ncolon two\n");
+    },
+  );
 
   /** The JSON a read of `data.json?q=...` shows, with a paging footer dropped. */
   const json = async (query: string): Promise<unknown> => {

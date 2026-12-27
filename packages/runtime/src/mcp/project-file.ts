@@ -12,6 +12,8 @@ import { delimiter, isAbsolute, join } from "node:path";
 import { isCustomMcpHeaderName } from "./header-names.ts";
 import { parseMcpServerSetting, type McpServerSetting } from "./settings.ts";
 import { isRecord } from "../../../protocol/src/value-guards.ts";
+import { runsWindows } from "../commands/command-platform.ts";
+import { resolveProgram } from "../commands/compound-command.ts";
 
 export const MCP_PROJECT_FILE = ".mcp.json";
 const MAX_FILE_BYTES = 64 * 1024;
@@ -94,8 +96,12 @@ function readSmallFile(path: string): string | undefined | Error {
   }
 }
 
-/** The first executable named `command` in the PATH directories; relative PATH entries are ignored. */
+/**
+ * The first program an MCP server can start as `command` in the PATH directories; relative PATH
+ * entries are ignored. On Windows that includes the `.cmd` shims npm installs.
+ */
 export function onPath(command: string, path: string): string | undefined {
+  if (runsWindows()) return resolveProgram(command, { PATH: path }, undefined, true);
   for (const directory of path.split(delimiter)) {
     if (!isAbsolute(directory)) continue;
     const candidate = join(directory, command);

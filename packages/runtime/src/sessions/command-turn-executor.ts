@@ -497,6 +497,7 @@ export function createCommandTurnExecutor(
       if (input.session) {
         streaming = startOwnedSession({
           ...runnerInput,
+          batchFiles: true,
           ...(input.session.longLived ? { deadlineMs: 2_147_483_647 } : {}),
           maxPendingStdinBytes: input.session.maxPendingStdinBytes,
           onStdout: input.session.onStdout,

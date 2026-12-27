@@ -150,9 +150,47 @@ const GIT_BASH_ARGUMENT_BYTES = 8_000;
 const WINDOWS_VARIABLE_LENGTH = 32_000;
 const LONG_SCRIPT = "SYPI_COMMAND_SCRIPT";
 
-export type GitBashArguments =
-  | { readonly argv: readonly string[]; readonly env?: Readonly<Record<string, string>> }
+/** Arguments already quoted for the program that reads them, and that program when it changes. */
+export type QuotedArguments =
+  | {
+      readonly executable?: string;
+      readonly argv: readonly string[];
+      readonly env?: Readonly<Record<string, string>>;
+    }
   | { readonly why: string };
+
+export const isBatchFile = (path: string): boolean => /\.(?:cmd|bat)[. ]*$/iu.test(path);
+
+/** cmd expands `%` and `!` even inside quotes, and a `"` or a line break ends the quoted text. */
+const BATCH_UNSAFE = /["%!\p{Cc}]/u;
+/** cmd reads at most 8,191 characters of a line; the batch file's own words need the rest. */
+const BATCH_LINE_LENGTH = 8_000;
+
+/**
+ * A batch file (`npx.cmd`) starts only through `cmd.exe`, which reads the line again, and once more
+ * where the file passes `%*` on. Every word is quoted, so `& | < > ^ ( )` stay text both times;
+ * what quotes cannot hold is refused. A file that unquotes its arguments (`%~1`) reads them itself.
+ */
+export function batchArguments(file: string, argv: readonly string[]): QuotedArguments {
+  const root = systemRoot();
+  if (root === undefined)
+    return { why: "A batch file needs cmd.exe, and SystemRoot does not say where Windows is." };
+  const words = [file, ...argv];
+  const bad = words.findIndex((word) => BATCH_UNSAFE.test(word));
+  if (bad >= 0)
+    return {
+      why: `${bad === 0 ? "The path of this batch file" : `Argument ${bad} of this batch file`} holds %, !, a double quote or a control character, which cmd.exe cannot be given safely. Start the program it runs (for example node.exe) instead.`,
+    };
+  // The program at the end reads `\"` as a quote, so trailing backslashes are doubled.
+  const line = `"${words.map((word) => `"${word.replace(/\\+$/u, "$&$&")}"`).join(" ")}"`;
+  if (line.length > BATCH_LINE_LENGTH)
+    return { why: "These arguments are too long for cmd.exe, which runs this batch file." };
+  return {
+    executable: win32.join(root, "System32", "cmd.exe"),
+    // /d: no AutoRun. /v:off: `!` stays text. /s: only the outer quotes are removed.
+    argv: ["/d", "/e:on", "/v:off", "/s", "/c", line],
+  };
+}
 
 /**
  * The arguments quoted for a program of Git for Windows' own runtime, which splits its command line
@@ -163,7 +201,7 @@ export type GitBashArguments =
 export function gitBashArguments(
   executable: string,
   argv: readonly string[],
-): GitBashArguments | undefined {
+): QuotedArguments | undefined {
   if (!runsWindows()) return undefined;
   const path = executable.replaceAll("/", "\\");
   const shell = /(?:^|\\)(?:ba)?sh(?:\.exe)?$/iu.test(path);

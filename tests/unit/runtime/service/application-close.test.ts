@@ -68,13 +68,18 @@ async function start() {
 /** A worker that has exited reports threadId -1; a live one would hold the process open. */
 const liveWorkers = () => workers.filter((worker) => worker.threadId !== -1);
 
-it("closes cleanly and stops its journal worker when its state folder was removed", async () => {
-  const { application, stateDirectory } = await start();
-  expect(liveWorkers().length).toBeGreaterThan(0);
-  rmSync(stateDirectory, { recursive: true, force: true });
-  await expect(application.close()).resolves.toBeUndefined();
-  expect(liveWorkers()).toEqual([]);
-});
+// Windows does not let an open database be removed, so this cannot happen there; the test below
+// shows close() stopping the worker on Windows.
+it.skipIf(process.platform === "win32")(
+  "closes cleanly and stops its journal worker when its state folder was removed",
+  async () => {
+    const { application, stateDirectory } = await start();
+    expect(liveWorkers().length).toBeGreaterThan(0);
+    rmSync(stateDirectory, { recursive: true, force: true });
+    await expect(application.close()).resolves.toBeUndefined();
+    expect(liveWorkers()).toEqual([]);
+  },
+);
 
 it("still stops its journal worker when a teardown step fails, and reports that failure", async () => {
   const { application } = await start();
