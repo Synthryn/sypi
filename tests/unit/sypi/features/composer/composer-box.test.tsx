@@ -167,6 +167,10 @@ describe("the composer box and its menu", () => {
       await mounted.view.user.press(close);
       await mounted.settle();
       expect(mounted.view.frame()).not.toContain("File or folder");
+      // Focus is back in the message box: typing lands there.
+      await mounted.view.user.keyboard("hello");
+      await mounted.settle();
+      expect(mounted.view.frame()).toContain("hello");
     } finally {
       await mounted.view.unmount();
     }
