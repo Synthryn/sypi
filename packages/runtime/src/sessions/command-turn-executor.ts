@@ -152,7 +152,6 @@ export function createCommandTurnExecutor(
     if (!sameExecution(execution, call.execution) || input.isCurrentOperation?.() === false) {
       return { status: "denied", reason: "hard-policy" };
     }
-    if (process.platform === "win32") return { status: "denied", reason: "hard-policy" };
     if (PRIVILEGE_ELEVATION_EXECUTABLES.has(basename(call.action.executable).toLowerCase())) {
       return { status: "denied", reason: "hard-policy" };
     }
