@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -10,10 +10,13 @@ import {
 } from "../../../../packages/runtime/src/commands/command-platform.ts";
 import {
   commandPieces,
+  resolveProgram,
   shellScript,
 } from "../../../../packages/runtime/src/commands/compound-command.ts";
+import { matchesArgvPrefix } from "../../../../packages/runtime/src/commands/command-deny.ts";
 import { criticalCommandReason } from "../../../../packages/runtime/src/commands/critical-command.ts";
 import { runOwnedCommand } from "../../../../packages/runtime/src/commands/process-runner.ts";
+import { actionForCall } from "../../../../packages/runtime/src/sessions/command-result.ts";
 import {
   jobHelper,
   setProcessJobs,
@@ -72,6 +75,7 @@ describe("the Windows shell", () => {
       MSYS_NO_PATHCONV: "1",
       MSYS2_ARG_CONV_EXCL: "*",
       MSYS: "noglob",
+      NoDefaultCurrentDirectoryInExePath: "1",
     });
     expect(passedCommandEnvironment(undefined, {})["MSYS_NO_PATHCONV"]).toBe("1");
     setCommandHost({ platform: "linux" });
@@ -117,6 +121,61 @@ describe("what the approval reads", () => {
     "cmd /c runas /user:admin x",
   ])("refuses the higher rights of %s", (line) => {
     expect(safety(line).refusal).toContain("more privileges");
+  });
+
+  it.each(["winpty git push --force", "WINPTY.EXE gsudo whoami", "mintty -e git push"])(
+    "asks every time for %s, which starts another program",
+    (line) => expect(safety(line).critical).toContain("cannot follow"),
+  );
+
+  it.each([
+    "/c/./Windows",
+    "/c//Windows",
+    "/c/Users/me/../..",
+    "/cygdrive/c/Windows",
+    "'C:\\Windows\\.\\'",
+    "'//?/C:/Windows'",
+    "/c/PROGRA~1",
+    "/c/Windows.",
+  ])("asks every time before rm -rf %s", (target) => {
+    expect(safety(`rm -rf ${target}`).critical).toContain("recursively deletes");
+  });
+
+  it("does not ask every time for an ordinary folder", () => {
+    expect(safety("rm -rf /c/work/app/dist").critical).toBeUndefined();
+  });
+
+  it.each(["format d:", "FORMAT.COM d: /q", "diskpart /s x.txt"])(
+    "asks every time for %s",
+    (line) => expect(safety(line).critical).toContain("disk"),
+  );
+
+  it("applies a deny path however the path is written", () => {
+    const piece = ["C:\\Tools\\X.exe", "go"];
+    for (const pattern of ["C:/tools/x.exe go", "c:\\tools\\x go", "/c/tools/x.exe"])
+      expect(matchesArgvPrefix(piece, pattern)).toBe(true);
+    expect(matchesArgvPrefix(piece, "C:/other/x.exe")).toBe(false);
+  });
+
+  it.each([
+    ["\\\\host\\share\\x.exe", folder],
+    ["//host/share/x.exe", folder],
+    ["\\\\?\\UNC\\host\\share\\x.exe", folder],
+    ["git", "\\\\host\\share"],
+  ])("refuses %s in %s without looking at the network", (executable, cwd) => {
+    const call = { executable, argv: [], cwd } as unknown as Parameters<typeof actionForCall>[0];
+    expect(actionForCall(call, folder)).toMatchObject({
+      status: "refused",
+      detail: expect.stringContaining("Network"),
+    });
+  });
+
+  it("skips a network folder on PATH", () => {
+    const file = join(folder, "tool.exe");
+    writeFileSync(file, "", { mode: 0o755 });
+    expect(resolveProgram("tool.exe", { PATH: folder })).toBe(realpathSync(file));
+    // With a second slash it is a network path on Windows, and still the same folder here.
+    expect(resolveProgram("tool.exe", { PATH: `/${folder}` })).toBeUndefined();
   });
 
   it("leaves these names alone elsewhere", () => {

@@ -1,6 +1,6 @@
 import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
 import { delimiter, dirname, extname, isAbsolute, join, relative, sep } from "node:path";
-import { commandShell, programName, runsWindows } from "./command-platform.ts";
+import { commandShell, networkPath, programName, runsWindows } from "./command-platform.ts";
 
 export const SHELLS: ReadonlySet<string> = new Set([
   "sh",
@@ -871,12 +871,13 @@ export function resolveProgram(
   }
   // Windows calls every file executable; only these start without a shell.
   const files = windows && extname(name) === "" ? [`${name}.exe`, `${name}.com`] : [name];
+  if (networkPath(name)) return undefined;
   const candidates = isAbsolute(name)
     ? [name]
     : bare
       ? (env["PATH"] ?? "")
           .split(delimiter)
-          .filter((dir) => isAbsolute(dir))
+          .filter((dir) => isAbsolute(dir) && !networkPath(dir))
           .flatMap((dir) => files.map((file) => join(dir, file)))
       : [];
   for (const candidate of candidates) {

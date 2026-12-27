@@ -16,6 +16,7 @@ import { sandboxNotice, setSandboxStateDirectory } from "./commands/sandbox.ts";
 import { installNetworkProxy } from "./network-proxy.ts";
 import { addStartupNotice } from "./storage/startup-notices.ts";
 import { makePrivateDirectory } from "../../protocol/src/private-access.ts";
+import { findProgramsOnPathOnly } from "../../protocol/src/program-lookup.ts";
 import { receiveCredentials } from "./service/credential-handover.ts";
 import { Redactor } from "./redaction/redactor.ts";
 import type { CommandApprovalMode, RuntimeCommandPolicy } from "./sessions/command-execution.ts";
@@ -583,6 +584,7 @@ function isMainModule(): boolean {
 
 if (isMainModule()) {
   silenceSqliteExperimentalWarning();
+  findProgramsOnPathOnly();
   void receiveCredentials()
     .then(main)
     .catch((error: unknown) => {

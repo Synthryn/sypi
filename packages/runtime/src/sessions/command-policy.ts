@@ -23,6 +23,7 @@ import { criticalCommandReason } from "../commands/critical-command.ts";
 import { sandboxRefusal } from "../commands/sandbox.ts";
 import {
   commandShell,
+  networkPath,
   NO_GIT_BASH,
   programName,
   runsWindows,
@@ -170,6 +171,7 @@ function grantsStayingInFolder(
   { argv, cwd }: CommandAction,
 ): ReadonlySet<string> {
   const plain = (path: string): boolean => {
+    if (networkPath(path)) return false;
     try {
       return realpathSync(resolve(cwd, path)) === resolve(realpathSync(cwd), path);
     } catch {
@@ -229,6 +231,8 @@ function chainedGrant(
   workspaceRoot: string,
   matchOf: (candidate: CommandAction) => GrantClaim | undefined,
 ): GrantClaim | undefined {
+  // Git bash puts its own folders ahead of PATH, so which program a name runs is not known here.
+  if (runsWindows()) return undefined;
   const script = commandSplitAnd() ? shellScript(action.executable, action.argv) : undefined;
   const pieces = script === undefined ? undefined : splitAndChain(script);
   const env = { ...passedCommandEnvironment(workspaceRoot), ...action.environment };
@@ -270,7 +274,9 @@ const ELEVATION_WORD = /(?:^|[\s;&|({"'`:\\/])(?:runas|gsudo|sudo)(?:\.exe)?(?=$
  * a person reads these.
  */
 const WINDOWS_STARTERS = new Set(
-  "wscript cscript mshta schtasks wmic sc forfiles start explorer rundll32 conhost".split(" "),
+  "wscript cscript mshta schtasks wmic sc forfiles start explorer rundll32 conhost winpty mintty git-bash git-cmd".split(
+    " ",
+  ),
 );
 
 /** The privilege program a piece starts, if it starts one. */

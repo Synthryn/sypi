@@ -1,4 +1,18 @@
+import { runsWindows } from "./command-platform.ts";
 import { commandName, foldCase, withoutGitGlobals } from "./compound-command.ts";
+
+const isPath = (program: string): boolean =>
+  program.includes("/") || (runsWindows() && program.includes("\\"));
+
+/** One spelling per program path. On Windows `C:\\x.exe`, `c:/x` and Git bash's `/c/x` are one file. */
+const samePath = (path: string): string =>
+  runsWindows()
+    ? path
+        .replaceAll("\\", "/")
+        .replace(/^([a-z]):/iu, "/$1")
+        .toLowerCase()
+        .replace(/\.(?:exe|com)$/u, "")
+    : foldCase(path);
 
 /**
  * Whether `piece` starts with the words of `pattern` (one argv prefix, program first). A program
@@ -10,8 +24,8 @@ export function matchesArgvPrefix(piece: readonly string[], pattern: string): bo
   const [program, ...rest] = words;
   const [head, ...args] = piece;
   if (program === undefined || program === "" || head === undefined) return false;
-  const sameProgram = program.includes("/")
-    ? foldCase(program) === foldCase(head)
+  const sameProgram = isPath(program)
+    ? samePath(program) === samePath(head)
     : commandName(program) === commandName(head);
   return sameProgram && rest.length <= args.length && rest.every((word, i) => args[i] === word);
 }

@@ -29,15 +29,29 @@ const SYSTEM_DIRECTORIES = new Set([
 const HOME_WORD = /^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/u;
 const POWER = new Set(["shutdown", "reboot", "halt", "poweroff"]);
 
-/** A drive, a system folder or a profile folder, written for bash (`/c/..`) or Windows (`C:\..`). */
+/** One spelling per Windows folder: `C:\\a\\.\\b\\*`, `/cygdrive/c/a/b` and `/c//a/b.` are all `/c/a/b`. */
+const bashPath = (path: string): string =>
+  posix
+    .normalize(
+      path
+        .replaceAll("\\", "/")
+        .replace(/^\/\/[?.]\//u, "")
+        .replace(/^([a-z]):/iu, "/$1"),
+    )
+    .toLowerCase()
+    .replace(/^(?:\/proc)?\/cygdrive(?=\/)/u, "")
+    .replace(/(?<=[^/])[. ]+(?=\/|$)/gu, "")
+    .replace(/\/\*?$/u, "");
+
+/** A drive, a system folder, a home folder or a profile folder, written for bash (`/c/..`) or Windows (`C:\..`). */
 function windowsRootish(target: string): boolean {
-  const path = target
-    .replaceAll("\\", "/")
-    .replace(/^([a-z]):/iu, "/$1")
-    .replace(/\/+\*?$/u, "")
-    .toLowerCase();
-  return /^\/[a-z](?:\/(?:windows|program files(?: \(x86\))?|programdata|users(?:\/[^/]+)?))?$/u.test(
-    path,
+  const path = bashPath(target);
+  // A short (8.3) name directly on a drive hides which folder it is.
+  return (
+    path === bashPath(homedir()) ||
+    /^\/[a-z](?:\/(?:windows|program files(?: \(x86\))?|programdata|users(?:\/[^/]+)?|[^/]*~\d+[^/]*))?$/u.test(
+      path,
+    )
   );
 }
 
@@ -106,6 +120,8 @@ function criticalPiece(piece: readonly string[]): string | undefined {
     name === "diskutil" &&
     /^(?:erase|zero|secureErase|partitionDisk|reformat)/iu.test(args[0] ?? "")
   )
+    return "erases or repartitions a disk";
+  if (runsWindows() && (name === "format" || name === "diskpart"))
     return "erases or repartitions a disk";
   if (POWER.has(name)) return "stops or restarts the machine";
   return undefined;

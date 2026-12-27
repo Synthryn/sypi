@@ -1,5 +1,6 @@
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { networkPath } from "../commands/command-platform.ts";
 import { resolveProgram } from "../commands/compound-command.ts";
 import {
   actionWithinLimit,
@@ -57,6 +58,13 @@ const REFUSED: CallAction = Object.freeze({ status: "refused" });
 export function actionForCall(call: CommandToolCall, workspaceRoot: string): CallAction {
   try {
     if (call.executable.includes("\0")) return REFUSED;
+    // Before anything looks at the disk: looking is already contact with the other machine.
+    if ([call.executable, call.cwd].some(networkPath))
+      return {
+        status: "refused",
+        detail:
+          "Network (UNC) and device paths are refused; use a program and folder on this machine.",
+      };
     // A bare program name is found the way a shell would, on the PATH the command will run with.
     const named = isAbsolute(call.executable)
       ? call.executable

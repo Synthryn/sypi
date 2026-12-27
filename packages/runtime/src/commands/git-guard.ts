@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { matchesArgvPrefix } from "./command-deny.ts";
+import { networkPath } from "./command-platform.ts";
 import { commandName, gitArguments } from "./compound-command.ts";
 import { safeGitSync } from "./safe-git.ts";
 
@@ -17,6 +18,7 @@ const PROBE_MS = 5000;
 
 /** Git's answer; undefined when it says no, null when it could not be asked. */
 function git(cwd: string, args: readonly string[]): string | undefined | null {
+  if (networkPath(cwd)) return null;
   try {
     const safe = safeGitSync(cwd, args);
     const run = spawnSync("git", safe.args, {

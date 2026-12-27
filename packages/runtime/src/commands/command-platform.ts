@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
 import { basename, win32 } from "node:path";
+import { PATH_ONLY_LOOKUP } from "../../../protocol/src/program-lookup.ts";
 
 /** What command execution reads from the machine it runs on. */
 export interface CommandHost {
@@ -62,6 +63,13 @@ export function windowsProgramName(path: string): string {
 export function programName(path: string): string {
   return runsWindows() ? windowsProgramName(path) : basename(path);
 }
+
+/**
+ * Whether Windows would contact another machine (or open a device) just to look at `path`. Doing so
+ * can send the user's login response there, so it must not happen before the user agrees.
+ */
+export const networkPath = (path: string): boolean =>
+  runsWindows() && /^[\\/](?:[\\/]|\?\?)/u.test(path);
 
 /** The Windows folder, from the runtime's own environment. */
 export function systemRoot(): string | undefined {
@@ -140,7 +148,7 @@ export function windowsEnvironment(
   values: Readonly<Record<string, string | undefined>> = host.env,
 ): Record<string, string> {
   if (!runsWindows()) return {};
-  const env: Record<string, string> = { ...AS_WRITTEN };
+  const env: Record<string, string> = { ...AS_WRITTEN, ...PATH_ONLY_LOOKUP };
   for (const name of WINDOWS_VARIABLES) {
     const value = values[name];
     if (value !== undefined) env[name] = value;

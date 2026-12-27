@@ -1,3 +1,5 @@
+import { PATH_ONLY_LOOKUP } from "../../../protocol/src/program-lookup.ts";
+import { runsWindows } from "../commands/command-platform.ts";
 import { type OwnedSession, startOwnedSession } from "../commands/process-runner.ts";
 import { sessionRegistryDirectory } from "../commands/session-registry.ts";
 
@@ -32,7 +34,7 @@ export const processPlacement: HostPlacement = {
       executable: launch.executable,
       argv: launch.argv,
       cwd: launch.cwd,
-      env: launch.env,
+      env: runsWindows() ? { ...launch.env, ...PATH_ONLY_LOOKUP } : launch.env,
       deadlineMs: 2_147_483_647,
       cleanupBudgetMs: 1000,
       terminationGraceMs: 150,

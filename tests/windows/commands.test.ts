@@ -1,6 +1,13 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -67,7 +74,7 @@ describe.skipIf(process.platform !== "win32")(
       deadlineMs,
       maxStdoutBytes: 10_000,
       maxStderrBytes: 10_000,
-      ...(abortSignal ? { abortSignal } : {}),
+      ...(abortSignal ? { signal: abortSignal } : {}),
     });
     const node = forBash(process.execPath);
     /** A command that starts two more processes, one of whose parents has already exited. */
@@ -94,10 +101,44 @@ describe.skipIf(process.platform !== "win32")(
       ["both sides of &", "echo one & wait; echo two", ["one", "two"]],
       ["a pipe", "echo piped | tr a-z A-Z", ["PIPED"]],
       ["arguments that look like paths", `${node} -p 'process.argv[1]' /c`, ["/c"]],
+      ["double quotes", 'echo "a b"', ["a b"]],
+      ["an escaped quote", String.raw`echo "a\"b"`, ['a"b']],
+      ["a quote inside single quotes", `echo 'x"y'`, ['x"y']],
+      ["a quoted separator", "echo';'x || echo 'no such;'", ["no such;"]],
+      ["a trailing backslash", String.raw`echo 'a\'`, ["a\\"]],
+      ["a star", "echo '*' \"?\"", ["* ?"]],
     ])("runs %s as the approval showed it", async (_, line, lines) => {
       expect(commandPieces(shell(), ["-c", line]).length).toBeGreaterThan(0);
       const result = await runOwnedCommand(input(line));
       expect(result.stdout.toString().trim().split("\n")).toEqual(lines);
+    });
+
+    it("never runs a git.exe that a project holds", () => {
+      const project = scratch();
+      copyFileSync(process.execPath, join(project, "git.exe"));
+      const lookup = pathToFileURL(
+        join(import.meta.dirname, "../../packages/protocol/src/program-lookup.ts"),
+      ).href;
+      const env = { ...process.env };
+      delete env["NoDefaultCurrentDirectoryInExePath"];
+      const version = (first: string) =>
+        spawnSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            `${first}
+            const { spawnSync } = await import("node:child_process");
+            const cwd = ${JSON.stringify(project)};
+            process.stdout.write(spawnSync("git", ["--version"], { cwd }).stdout);`,
+          ],
+          { env, encoding: "utf8" },
+        ).stdout;
+      // Without the setting the planted program runs: it is Node, so it answers `v22...`.
+      expect(version("")).toMatch(/^v\d/u);
+      expect(
+        version(`(await import(${JSON.stringify(lookup)})).findProgramsOnPathOnly();`),
+      ).toMatch(/^git version/u);
     });
 
     it("ends everything a cancelled command started", async () => {
