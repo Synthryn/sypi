@@ -13,7 +13,7 @@ import {
   type Edit,
   type SessionMemory,
 } from "./model.ts";
-import { fitsField } from "./whole-paste.ts";
+import { fitsField } from "./field-limit.ts";
 import { PASTE_OPTIONS, pasteReplacement, type PasteChoice } from "./paste-menu.ts";
 import { CONNECTING_SESSION, liveSessionId } from "../../runtime/pending.ts";
 

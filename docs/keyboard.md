@@ -17,7 +17,7 @@ its own meaning for the key.
 
 - Ctrl+T: Next theme (`theme.next`)
 - Ctrl+Q: Quit (`app.quit`)
-- Ctrl+C: Clear draft, or quit when empty (`composer.interrupt`)
+- Ctrl+C: Stop the turn, clear the draft, or quit (`composer.interrupt`)
 - Ctrl+V: Paste image from clipboard (`composer.pasteImage`)
 - Ctrl+D: Quit when the draft is empty (`composer.eof`)
 - Ctrl+K, Alt+K: Command palette (`palette.open`)

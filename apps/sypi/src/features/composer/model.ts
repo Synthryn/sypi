@@ -5,7 +5,7 @@ import { cells } from "../../text/graphemes.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import { pressed } from "../settings/panels/chords.ts";
 import { slashDescription, slashPosition } from "./slash-menu.ts";
-import { fitsField } from "./whole-paste.ts";
+import { fitsField } from "./field-limit.ts";
 
 type ComposerConfig = SypiConfig["composer"];
 

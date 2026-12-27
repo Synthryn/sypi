@@ -1,13 +1,10 @@
 import { useRef } from "react";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectDraft } from "../../state/selectors.ts";
+import { FIELD_BYTES, fitsField } from "./field-limit.ts";
 
-/** The most text SyTUI's field holds, in bytes of UTF-8; it keeps only the beginning of a longer paste. */
-const FIELD_BYTES = 16_384;
 /** A cut falls on a whole character, so a cut field may end up to three bytes short. */
 const CUT_SLACK = 3;
-
-export const fitsField = (text: string): boolean => Buffer.byteLength(text) <= FIELD_BYTES;
 
 interface Selection {
   readonly cursor: number;
