@@ -2,6 +2,7 @@ import { memo, useEffect, useState, type ReactElement, type ReactNode } from "re
 import { isStreaming } from "./streaming.ts";
 import { Slot, useUiMode } from "../../slots/slot.tsx";
 import type { ClientStore } from "../../state/client-store.ts";
+import { gapY } from "../../ui/space.ts";
 import { selectMessage, selectMessageWaiting } from "../../state/selectors.ts";
 import { useGraphics } from "../../shell/graphics.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -261,7 +262,6 @@ export function assistantMessage(
   metas: Store<TurnMetas> = NO_METAS,
 ): (props: MessageProps) => ReactElement {
   return function AssistantMessage({ messageId, followers = [], continued = false }) {
-    const { theme } = useEnvironment();
     const ids = [messageId, ...followers];
     const hasTools = useStore(client, (s) =>
       ids.some((id) => (selectMessage(s, id)?.toolCallIds.length ?? 0) > 0),
@@ -289,7 +289,7 @@ export function assistantMessage(
             <ToolCalls client={client} messageId={messageId} />
           </>
         ) : (
-          <div className={`flex flex-col ${theme.spacing.compact.gap}`}>
+          <div className={`flex flex-col ${gapY(1)}`}>
             {ids.map((id) => (
               <Body key={id} client={client} messageId={id} group={ids} />
             ))}
