@@ -154,8 +154,10 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
       onFocus={() => void (inSheet.current = true)}
     />
   );
+  const copyAndSay = (value: string): void =>
+    copy(value, ({ kind }) => setCopied(kind === "copied"));
   const copyButton = (testId: string, label: string, value: string): ReactElement =>
-    button(testId, label, () => (copy(value), setCopied(true)));
+    button(testId, label, () => copyAndSay(value));
   const flow = provider?.flow;
   const takesKey = flow === "api-key" || flow === "cloud";
   // A key or local host lists its models once it answers; one of them is chosen after, not before.
@@ -329,8 +331,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                   variant="secondary"
                   iconOnly
                   onPress={() => {
-                    copy(challenge.url);
-                    setCopied(true);
+                    copyAndSay(challenge.url);
                   }}
                 />
               }

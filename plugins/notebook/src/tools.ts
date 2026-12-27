@@ -100,7 +100,7 @@ function run(
   const { kernel, next } = kernelNote(installed);
   const magics = code.split("\n").some((line) => /^\s*[%!]/u.test(line));
   return {
-    type: "notebook-run",
+    type: "notebook-cell-code",
     ok: true,
     refused: false,
     path: nb.path,
@@ -133,10 +133,13 @@ export function runTool(
   try {
     if (tool === "notebook.read") return read(workspace, input, config);
     if (tool === "notebook.edit") return editNotebook(workspace, checkedEdit(input), config);
-    if (tool === "notebook.run") return run(workspace, input, config, installedTools);
+    if (tool === "notebook.cell_code") return run(workspace, input, config, installedTools);
     throw new Error(`Unknown tool ${tool}`);
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
-    return refused(tool === "notebook.read" ? "notebook" : tool.replace(".", "-"), error.message);
+    return refused(
+      tool === "notebook.read" ? "notebook" : tool.replace(/[._]/g, "-"),
+      error.message,
+    );
   }
 }

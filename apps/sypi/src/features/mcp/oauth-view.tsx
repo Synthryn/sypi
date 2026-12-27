@@ -90,8 +90,9 @@ export function SignInPanel({
               variant="secondary"
               label={labels.copyAddress}
               onPress={() => {
-                copy(signIn.url);
-                mcp.signIn.markCopied();
+                copy(signIn.url, ({ kind }) => {
+                  if (kind === "copied") mcp.signIn.markCopied();
+                });
               }}
             />
             {state.copied && <Badge tone="success">{labels.copied}</Badge>}

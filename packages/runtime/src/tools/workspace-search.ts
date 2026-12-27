@@ -27,9 +27,22 @@ export type WorkspaceSearchInput = {
   readonly gitignore?: true;
   /** Matches to skip, for paging through a long result. */
   readonly skip?: number;
+  /** Search only this folder, relative to the workspace. */
+  readonly path?: string;
+  /** Continue after this file, in name order: the `resumeAfter` of a cut result. */
+  readonly resumeAfter?: string;
 };
 
-const OPTIONAL_KEYS = ["after", "before", "caseInsensitive", "gitignore", "regex", "skip"];
+const OPTIONAL_KEYS = [
+  "after",
+  "before",
+  "caseInsensitive",
+  "gitignore",
+  "path",
+  "regex",
+  "resumeAfter",
+  "skip",
+];
 const REQUIRED_KEYS = ["callId", "excludes", "maxBytes", "maxFiles", "maxResults", "query"];
 const MAX_CONTEXT_LINES = 20;
 const MAX_SKIP = 10_000;
@@ -99,6 +112,8 @@ export function validateWorkspaceSearch(
   }
   validateFileSearchQuery(input.query);
   searchExclusions(input.excludes);
+  // The same shape as an exclusion: relative, with no `..`, so neither can point outside.
+  searchExclusions([input.path, input.resumeAfter].filter((value) => value !== undefined));
   validateFileSearchResultLimit(input.maxResults);
   for (const [value, maximum] of [
     [input.maxFiles, 1000],
@@ -119,8 +134,10 @@ export type WorkspaceSearchResult = {
   readonly matches: readonly SearchMatch[];
   readonly diagnostics: readonly { readonly path: string; readonly reason: string }[];
   readonly truncated: boolean;
-  /** Pass as `offset` to continue after the last match returned, when there are more. */
+  /** Pass as `offset` to continue after the last match returned, when the page is full. */
   readonly nextOffset?: number;
+  /** Pass as `resumeAfter` to continue, when the file or byte limit cut the search short. */
+  readonly resumeAfter?: string;
 };
 
 type SearchMatch = {
@@ -178,7 +195,15 @@ export async function searchWorkspace(
   let filesScanned = 0;
   let bytesRead = 0;
   let truncated = false;
-  async function visit(directory: string): Promise<void> {
+  // Files (and anything else that is not a folder) taken up, which is what maxFiles bounds.
+  let filesTried = 0;
+  let done: string | undefined;
+  // The folder is reached by walking to it, so exclusions, ignore rules and link refusals apply to
+  // it as to any other, under the names the disk has.
+  const scope = input.path?.split("/") ?? [];
+  let reachedScope = scope.length === 0;
+  const resume = input.resumeAfter?.split("/") ?? [];
+  async function visit(directory: string, depth: number, resuming: boolean): Promise<void> {
     const absolute = join(root, directory);
     signal?.throwIfAborted();
     await checkDirectory(directory);
@@ -199,14 +224,13 @@ export async function searchWorkspace(
       signal?.throwIfAborted();
       await checkDirectory(directory);
       signal?.throwIfAborted();
+      if (depth < scope.length && (entry.name !== scope[depth] || !entry.isDirectory())) continue;
+      const mark = resuming ? resume[depth] : undefined;
       if (
-        entriesVisited >= input.maxFiles ||
-        bytesRead >= input.maxBytes ||
-        matches.length >= limit
-      ) {
-        truncated = true;
-        break;
-      }
+        mark !== undefined &&
+        (entry.name < mark || (entry.name === mark && depth === resume.length - 1))
+      )
+        continue;
       if (isDeniedPath(join(root, directory, entry.name))) continue;
       entriesVisited += 1;
       const path = directory ? `${directory}/${entry.name}` : entry.name;
@@ -228,11 +252,24 @@ export async function searchWorkspace(
         !(entry.isDirectory() ? visible.folders : visible.files).has(path)
       )
         continue;
+      if (!entry.isDirectory()) {
+        if (
+          filesTried >= input.maxFiles ||
+          bytesRead >= input.maxBytes ||
+          matches.length >= limit
+        ) {
+          truncated = true;
+          break;
+        }
+        filesTried += 1;
+      }
       if (entry.isSymbolicLink()) {
+        done = path;
         diagnostics.push({ path, reason: "denied:symlink" });
       } else if (entry.isDirectory()) {
         try {
-          await visit(path);
+          if (depth + 1 === scope.length) reachedScope = true;
+          await visit(path, depth + 1, entry.name === mark);
         } catch (error) {
           signal?.throwIfAborted();
           diagnostics.push({
@@ -243,6 +280,7 @@ export async function searchWorkspace(
         if (truncated) break;
       } else if (entry.isFile()) {
         const length = input.maxBytes - bytesRead;
+        const found = matches.length;
         let result: ManagedFileToolResult;
         try {
           result = await search({
@@ -260,6 +298,8 @@ export async function searchWorkspace(
             reason: `denied:${error instanceof Error ? error.message : String(error)}`,
           });
           truncated = true;
+          // Continuing goes past a file that cannot be searched, or it would stop there again.
+          done = path;
           break;
         }
         if (result.status === "completed" && result.operation === "search") {
@@ -269,21 +309,35 @@ export async function searchWorkspace(
           else if (result.lines) for (const line of result.lines) matches.push({ path, ...line });
           else for (const offset of result.matches) matches.push({ path, offset });
           if (result.truncated || result.bytesRead === length) truncated = true;
+          if (!result.truncated && !result.diagnostic && result.bytesRead === length) {
+            // Cut by what was left of the byte budget: the next call takes this file whole.
+            if (length < input.maxBytes) {
+              matches.length = found;
+              break;
+            }
+            diagnostics.push({ path, reason: "partly-searched:byte-limit" });
+          }
+          done = path;
         } else {
           diagnostics.push({
             path,
             reason: result.status === "denied" ? `denied:${result.reason}` : result.status,
           });
-          if (result.status !== "denied") {
-            truncated = true;
-          }
+          if (result.status !== "denied") truncated = true;
+          else done = path;
         }
         if (truncated) break;
-      } else diagnostics.push({ path, reason: "denied:unsupported-file" });
+      } else {
+        done = path;
+        diagnostics.push({ path, reason: "denied:unsupported-file" });
+      }
     }
   }
-  await visit("");
+  await visit("", 0, resume.length > 0);
+  if (!reachedScope && !truncated)
+    diagnostics.push({ path: scope.join("/"), reason: "not-searched:no-such-folder-or-excluded" });
   const page = matches.slice(skip, limit);
+  const pageFull = page.length === input.maxResults;
   return {
     status: "completed",
     operation: "workspace-search",
@@ -294,7 +348,8 @@ export async function searchWorkspace(
     matches: page,
     diagnostics,
     truncated,
-    ...(truncated && page.length === input.maxResults ? { nextOffset: limit } : {}),
+    ...(truncated && pageFull ? { nextOffset: limit } : {}),
+    ...(truncated && !pageFull && done !== undefined ? { resumeAfter: done } : {}),
   };
 }
 
@@ -302,7 +357,7 @@ export const WORKSPACE_SEARCH_DEFINITION = {
   type: "function",
   name: "workspace_search",
   description:
-    "Search UTF-8 text across authorized workspace files, in name order. The query is literal unless regex is true (JavaScript regular expression syntax). Optional: caseInsensitive, contextBefore/contextAfter lines around each matching line (matches then carry line, text and context), gitignore (default on: skip files git ignores), offset (matches to skip; use a previous result's nextOffset to page). Excludes are relative paths (bare names exclude at any depth), combined with trusted configured exclusions and disclosed defaults. Reports denied paths, binary/encoding diagnostics and truncation. maxFiles also bounds directory entries visited; maxBytes bounds all scanned bytes. Never follows symlinks. Very long lines are shortened.",
+    "Search UTF-8 text across authorized workspace files, in name order. The query is literal unless regex is true (JavaScript regular expression syntax). Optional: caseInsensitive, contextBefore/contextAfter lines around each matching line (matches then carry line, text and context), gitignore (default on: skip files git ignores), path (a relative folder to search instead of the whole workspace). A cut result gives nextOffset when the page is full (repeat the call with it as offset), or resumeAfter when the file or byte limit was reached (repeat the call with it as resumeAfter and no offset). Excludes are relative paths (bare names exclude at any depth), combined with trusted configured exclusions and disclosed defaults. Reports denied paths, binary/encoding diagnostics and truncation. maxFiles bounds files searched (folders and skipped files do not count); maxBytes bounds all scanned bytes, of which a binary file takes at most 8 KiB. Never follows symlinks. Very long lines are shortened.",
   parameters: {
     type: "object",
     properties: {
@@ -321,6 +376,8 @@ export const WORKSPACE_SEARCH_DEFINITION = {
       contextAfter: { type: ["integer", "null"], minimum: 0, maximum: MAX_CONTEXT_LINES },
       gitignore: { type: ["boolean", "null"] },
       offset: { type: ["integer", "null"], minimum: 0, maximum: MAX_SKIP },
+      path: { type: ["string", "null"], maxLength: 1024 },
+      resumeAfter: { type: ["string", "null"], maxLength: 1024 },
     },
     required: [
       "query",
@@ -334,6 +391,8 @@ export const WORKSPACE_SEARCH_DEFINITION = {
       "contextAfter",
       "gitignore",
       "offset",
+      "path",
+      "resumeAfter",
     ],
     additionalProperties: false,
   },

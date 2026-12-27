@@ -14,10 +14,15 @@ const TEXT = textTable("slashCommands", UI, {
     "Copy prompt refusal",
     "Said when Copy last prompt finds no message from you in the session.",
   ],
+  copyNoCode: [
+    "The last reply has no code block.",
+    "Copy code refusal: no code",
+    "Said when /copy code finds no code block in the last assistant reply.",
+  ],
   copyNoBlock: [
-    "The last reply has no code block {n}.",
+    "There is no code block {n}; the last reply has {count}.",
     "Copy code refusal",
-    "Said when /copy names a code block the last assistant reply does not have. {n} is the number asked for.",
+    "Said when /copy names a code block the last assistant reply does not have. {n} is the number asked for, {count} how many blocks there are.",
   ],
   copyNoReply: [
     "There is no reply {n}; this session has {count}.",

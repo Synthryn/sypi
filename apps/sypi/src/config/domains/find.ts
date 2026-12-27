@@ -135,6 +135,11 @@ const TEXT = textTable(
     capped: ["{at} of {total}+", "Count when capped", "Count once the match limit was reached."],
     none: ["No results", "No results", "Shown when nothing matches."],
     invalid: ["Invalid pattern", "Invalid pattern", "Shown when the regular expression is wrong."],
+    slow: [
+      "Pattern too slow",
+      "Pattern too slow",
+      "Shown when the regular expression takes too long.",
+    ],
     caseLabel: ["Aa", "Match case button", "Label of the match-case toggle."],
     regexLabel: [".*", "Regex button", "Label of the regular-expression toggle."],
     wordLabel: ["ab", "Whole word button", "Label of the whole-word toggle."],

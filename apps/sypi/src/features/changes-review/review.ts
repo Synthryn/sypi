@@ -6,6 +6,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { addNote, annotate, canAnnotate, type Target } from "../annotate/index.tsx";
 import type { LedgerStorage } from "../ledger/book.ts";
 import { replaceDraft } from "../context-menu/draft.ts";
+import type { Copy } from "../tool-cards/copy.ts";
 import { PANES_NVIM } from "../panes/model.ts";
 import { selectReview, type ReviewFile, type ReviewHunk } from "./model.ts";
 import { planRevert, writeRevert } from "./revert.ts";
@@ -74,7 +75,7 @@ export interface Review {
   keep(): void;
   /** Press once to be asked, again on the same change to write the file. */
   revert(): void;
-  copy(write: (text: string) => void): void;
+  copy(write: Copy): void;
   openEditor(): Promise<void>;
   rework(): void;
   annotate(): Promise<void>;
@@ -227,8 +228,10 @@ export function createReview(deps: {
       asked = undefined;
       const at = guarded(ui().allowCopy, ui().copyLabel);
       if (at === undefined) return;
-      write(diffText(at.hunk));
-      patch({ notice: ui().copied });
+      // Anything but a sure copy is named by the toast every copy shows.
+      write(diffText(at.hunk), ({ kind }) =>
+        patch({ notice: kind === "copied" ? ui().copied : "" }),
+      );
     },
     async openEditor() {
       asked = undefined;

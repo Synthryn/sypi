@@ -126,7 +126,16 @@ async function runOverlapping(
 const imageExtension = /\.(?:png|jpe?g|webp)$/iu;
 
 // The hook contract names the legacy fields; what a search gained since is merged back after the hooks.
-const SEARCH_EXTRAS = ["regex", "caseInsensitive", "before", "after", "gitignore", "skip"] as const;
+const SEARCH_EXTRAS = [
+  "regex",
+  "caseInsensitive",
+  "before",
+  "after",
+  "gitignore",
+  "skip",
+  "path",
+  "resumeAfter",
+] as const;
 
 function hookTool(call: TransformableCall): PluginHookTool {
   if (call.kind === "read")

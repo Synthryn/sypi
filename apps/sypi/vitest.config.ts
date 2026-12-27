@@ -17,6 +17,7 @@ export default defineConfig({
     // A test must not drive the tmux or rex it happens to run in.
     setupFiles: [
       "tests/unit/sypi/testing/no-multiplexer.ts",
+      "tests/unit/sypi/testing/no-clipboard.ts",
       // A React development warning fails the test that caused it.
       "tests/unit/sypi/testing/fail-on-console.ts",
     ],

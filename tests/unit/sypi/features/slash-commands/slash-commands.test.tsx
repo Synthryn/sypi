@@ -155,6 +155,35 @@ describe("familiar slash commands", () => {
     stop();
   });
 
+  it("/copy code copies the last reply's code as written and says which blocks there are", async () => {
+    const m = await mounted();
+    const copied: string[] = [];
+    copySink.current = (text) => copied.push(text);
+    const stop = copyObservers.add(() => undefined);
+    m.emit(
+      { type: "session.opened", sessionId: "s1", seq: 1, title: "S" },
+      message(2, "a1", "assistant"),
+      block(3, "a1", "Clean:\n\n```sh\nrm -rf **/dist **/build\n```\n\nThen:\n\n```sh\nmake\n```"),
+    );
+    m.client.switchSession("s1");
+    await m.settle();
+    expect(await m.actions.run("clipboard.copyLast", "code 1")).toEqual({ ok: true });
+    expect(await m.actions.run("clipboard.copyLast", "code")).toEqual({ ok: true });
+    expect(await m.actions.run("clipboard.copyCode")).toEqual({ ok: true });
+    expect(copied).toEqual(["rm -rf **/dist **/build", "make", "make"]);
+    expect(await m.actions.run("clipboard.copyLast", "code 3")).toEqual({
+      ok: false,
+      reason: "There is no code block 3; the last reply has 2.",
+    });
+    m.emit(message(4, "a2", "assistant"), block(5, "a2", "no code here"));
+    await m.settle();
+    expect(await m.actions.run("clipboard.copyCode")).toEqual({
+      ok: false,
+      reason: "The last reply has no code block.",
+    });
+    stop();
+  });
+
   it("clipboard.copyPrompt copies the last message of the user's, not the reply after it", async () => {
     const m = await mounted();
     const copied: string[] = [];

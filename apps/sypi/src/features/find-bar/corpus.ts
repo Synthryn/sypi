@@ -1,4 +1,5 @@
 import type { ClientState } from "../../state/client-store.ts";
+import { visibleText, type View } from "../transcript/visible.ts";
 import type { BlockEntity, MessageEntity, ToolCallEntity } from "../../state/entities.ts";
 
 /** One searchable piece of text: a message's text block or one side of a tool call. */
@@ -30,11 +31,15 @@ function segmentsOf(
   calls: readonly (ToolCallEntity | undefined)[],
   includeTools: boolean,
   order: number,
+  view: View | undefined,
 ): Segment[] {
   const found: Segment[] = [];
+  // A request is drawn as typed; everything else is Markdown, searched as it looks.
+  const read = (text: string): string =>
+    view === undefined || message.role === "user" ? text : visibleText(text, view);
   for (const block of blocks) {
     if (block?.kind === "text" && block.text !== "") {
-      found.push({ id: block.id, messageId: message.id, order, text: block.text });
+      found.push({ id: block.id, messageId: message.id, order, text: read(block.text) });
     }
   }
   if (!includeTools) return found;
@@ -64,6 +69,7 @@ function segmentsOf(
  */
 export function createCorpus() {
   const held = new Map<string, Held>();
+  let read: View | undefined;
   let memo:
     | {
         readonly state: ClientState["entities"];
@@ -73,7 +79,12 @@ export function createCorpus() {
       }
     | undefined;
   return {
-    segments(state: ClientState, includeTools: boolean): readonly Segment[] {
+    segments(state: ClientState, includeTools: boolean, view?: View): readonly Segment[] {
+      if (view !== read) {
+        read = view;
+        held.clear();
+        memo = undefined;
+      }
       const sessionId = state.activeSessionId;
       if (sessionId === undefined) return [];
       const { entities } = state;
@@ -109,7 +120,7 @@ export function createCorpus() {
                 calls,
                 includeTools,
                 order,
-                segments: segmentsOf(message, blocks, calls, includeTools, order),
+                segments: segmentsOf(message, blocks, calls, includeTools, order, view),
               };
         held.set(id, entry);
         for (const segment of entry.segments) all.push(segment);

@@ -134,7 +134,7 @@ it("installs through review, reads under consent, edits only after approval and 
       );
     expect(
       tools.map((entry) => entry.plugin.key.contributionId).toSorted((a, b) => a.localeCompare(b)),
-    ).toEqual(["notebook.edit", "notebook.read", "notebook.run"]);
+    ).toEqual(["notebook.cell_code", "notebook.edit", "notebook.read"]);
     const read = await cell({ path: "nb.ipynb", limit: 2 });
     expect(read).toMatchObject({ type: "notebook", count: 4, truncated: true, language: "python" });
     expect(read.cells.map((c) => c.index)).toEqual([0, 1]);
@@ -167,7 +167,7 @@ it("installs through review, reads under consent, edits only after approval and 
     expect(await ok("notebook.edit", edit)).toMatchObject({ ok: false, refused: true });
     expect(approvals.filter((id) => id === "notebook.edit")).toHaveLength(3);
 
-    expect(await ok("notebook.run", { path: "nb.ipynb", index: 1 })).toMatchObject({
+    expect(await ok("notebook.cell_code", { path: "nb.ipynb", index: 1 })).toMatchObject({
       delegate: "eval.run",
       language: "python",
       // The host lists the tools of the active packages; the code kernels package is not among them.
@@ -176,7 +176,7 @@ it("installs through review, reads under consent, edits only after approval and 
     expect(await ok("notebook.read", { path: "../outside.ipynb" })).toMatchObject({
       refused: true,
     });
-    expect(approvals).toEqual(expect.arrayContaining(["notebook.read", "notebook.run"]));
+    expect(approvals).toEqual(expect.arrayContaining(["notebook.read", "notebook.cell_code"]));
   } finally {
     // Open hosts and journal files would outlive the test and can block removing the folder.
     await runtime.close();

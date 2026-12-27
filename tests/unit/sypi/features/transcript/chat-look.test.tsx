@@ -180,7 +180,7 @@ describe("chat.markdownColors and chat.showLinkUrl", () => {
   it("writes a named web link's address after it, but not for code, bare addresses or auto with hyperlinks", () => {
     const text =
       "see [docs](https://a.dev/x) and `[no](https://b.dev)` and [https://c.dev](https://c.dev)";
-    expect(showLinkUrls(text, chat({}), "auto")).toBe(text);
+    expect(showLinkUrls(text, chat({}), true)).toBe(text);
     expect(showLinkUrls(text, chat({ showLinkUrl: "never" }), false)).toBe(text);
     expect(showLinkUrls(text, chat({}), false)).toBe(
       "see [docs](https://a.dev/x) (https://a.dev/x) and `[no](https://b.dev)` and [https://c.dev](https://c.dev)",

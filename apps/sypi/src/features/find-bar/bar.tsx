@@ -6,6 +6,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { useBarRule } from "../../ui/bar-rule.tsx";
 import { matchesChord } from "../composer/model.ts";
+import { useReplyView } from "../transcript/prose-look.ts";
 import type { Finder, FindState, Toggle } from "./finder.ts";
 import { fill } from "../../text/template.ts";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
@@ -14,7 +15,7 @@ import { useSearchHeight } from "../../ui/list.tsx";
 /** The text beside the field: where the current match sits, or why there is none. */
 function countText(
   state: FindState,
-  words: { counter: string; capped: string; none: string; invalid: string },
+  words: { counter: string; capped: string; none: string; invalid: string; slow: string },
 ): string {
   if (state.status === "found") {
     return fill(state.capped ? words.capped : words.counter, {
@@ -22,7 +23,14 @@ function countText(
       total: state.total,
     });
   }
-  return state.status === "none" ? words.none : state.status === "invalid" ? words.invalid : "";
+  return state.status === "idle" ? "" : words[state.status];
+}
+
+/** Tells the finder how replies are drawn, while the bar is open. */
+function ReplyView({ finder }: { readonly finder: Finder }): null {
+  const view = useReplyView();
+  useEffect(() => finder.setView(view), [finder, view]);
+  return null;
 }
 
 export function FindBar({ finder }: { readonly finder: Finder }): ReactElement | null {
@@ -35,7 +43,7 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
   useEffect(() => field.current?.focus(), [state.focus, state.open]);
   if (!state.open) return null;
   const words = config.find;
-  const bad = state.status === "none" || state.status === "invalid";
+  const bad = state.status !== "idle" && state.status !== "found";
   const flip = (which: Toggle): void => {
     finder.toggle(which);
     field.current?.focus();
@@ -115,6 +123,7 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
   );
   const options = (
     <>
+      <ReplyView finder={finder} />
       <span className={`shrink-0 ${bad ? "text-danger" : "text-subtle"}`}>
         {countText(state, words)}
       </span>

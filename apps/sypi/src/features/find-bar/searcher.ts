@@ -33,8 +33,8 @@ export function createSearcher() {
   let limit = 0;
   const seen = new Map<string, Seen>();
   return {
-    /** `undefined` when the query is not a valid expression. */
-    run(segments: readonly Segment[], query: Query, most: number): Result | undefined {
+    /** `undefined` when the query is not a valid expression, `"slow"` when it takes too long. */
+    run(segments: readonly Segment[], query: Query, most: number): Result | "slow" | undefined {
       const matcher = compile(query, most);
       if (matcher === undefined) return undefined;
       const narrow = last !== undefined && most === limit && narrows(last, query);
@@ -47,22 +47,29 @@ export function createSearcher() {
       const hits: Hit[] = [];
       let total = 0;
       let capped = false;
-      for (const segment of segments) {
-        if (total >= most) {
-          capped = true;
-          break;
+      const done = matcher.guard(() => {
+        for (const segment of segments) {
+          if (total >= most) {
+            capped = true;
+            break;
+          }
+          const before = seen.get(segment.id);
+          const known = before !== undefined && before.text === segment.text;
+          let count: number;
+          if (known && reuse) count = before.count;
+          else if (known && narrow && before.count === 0) count = 0;
+          else count = matcher.ranges(segment.text).length;
+          next.set(segment.id, { text: segment.text, count });
+          if (count > 0) {
+            hits.push({ segment, count, first: total });
+            total += count;
+          }
         }
-        const before = seen.get(segment.id);
-        const known = before !== undefined && before.text === segment.text;
-        let count: number;
-        if (known && reuse) count = before.count;
-        else if (known && narrow && before.count === 0) count = 0;
-        else count = matcher.ranges(segment.text).length;
-        next.set(segment.id, { text: segment.text, count });
-        if (count > 0) {
-          hits.push({ segment, count, first: total });
-          total += count;
-        }
+      });
+      if (!done) {
+        last = undefined;
+        seen.clear();
+        return "slow";
       }
       seen.clear();
       for (const [id, entry] of next) seen.set(id, entry);

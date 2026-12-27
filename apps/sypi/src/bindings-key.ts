@@ -1,6 +1,7 @@
 import { buildKeymap } from "./actions/keymap.ts";
 import { keyBindings } from "./actions/defaults.ts";
 import type { SypiConfig } from "./config/schema.ts";
+import { setPollFocus } from "./state/frame.ts";
 
 /** What is fixed for one mount: the terminal options and the presentation; a change remounts. */
 export const mountKey = (c: SypiConfig): string => JSON.stringify([terminalOptions(c), c.ui.mode]);
@@ -16,6 +17,10 @@ export const terminalOptions = ({ environment: e }: SypiConfig) => ({
   },
   copyOnSelect: e.copyOnSelect,
   mouse: e.mouse,
+  // File polls rest while the terminal is unfocused.
+  interactionOptions: {
+    onFocus: ({ focused }: { readonly focused: boolean }) => setPollFocus(focused),
+  },
   hyperlinks: e.hyperlinks,
   textSizing: e.textSizing,
   frameBudgetMs: e.frameBudgetMs,

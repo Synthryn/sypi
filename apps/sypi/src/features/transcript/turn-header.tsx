@@ -5,7 +5,6 @@ import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { formatElapsed } from "../intent/model.ts";
-import { useTicker } from "../ticker.ts";
 import type { TurnMeta, TurnMetas } from "./turn-meta.ts";
 import { fill } from "../../text/template.ts";
 import { clockText } from "../../text/clock.ts";
@@ -37,13 +36,15 @@ export const tokenText = (tokens: number, config: SypiConfig["turns"]): string =
     n: tokens < 1000 ? String(tokens) : `${(tokens / 1000).toFixed(tokens < 10_000 ? 1 : 0)}k`,
   });
 
-/** A header's facts in order (a user's name, or a reply's model, duration and tokens) and its time of day, which sits last. A reply still running counts its time live (`ticking`). */
+/**
+ * A header's facts in order (a user's name, or a reply's model, duration and tokens) and its time of
+ * day, which sits last. A duration shows once the reply ended: a live clock belongs below the text.
+ */
 export function headerParts(
   meta: TurnMeta,
   role: "user" | "assistant",
   config: SypiConfig,
   now: number,
-  ticking: boolean,
   narrow = false,
   /** Leave the time out (`chat.timestampWhen` hover, pointer away). */
   hideTime = false,
@@ -61,7 +62,7 @@ export function headerParts(
   // The model name is the first to go when the line would wrap on a narrow window.
   if (t.model && !narrow && meta.model !== undefined) parts.push(meta.model);
   if (t.duration) {
-    const end = meta.endedAt ?? (ticking ? now : undefined);
+    const end = meta.endedAt;
     if (end !== undefined && meta.startedAt !== undefined) {
       parts.push(formatElapsed(Math.max(0, end - meta.startedAt), config.intent));
     }
@@ -75,8 +76,6 @@ export function TurnHeader({
   metas,
   id,
   role,
-  live,
-  waiting = false,
   lead = true,
   hideTime = false,
   collapse = false,
@@ -86,9 +85,6 @@ export function TurnHeader({
   readonly metas: Store<TurnMetas>;
   readonly id: string;
   readonly role: "user" | "assistant";
-  readonly live: boolean;
-  /** The turn waits on the user (an approval or a question): its clock steps at the slow waiting tick. */
-  readonly waiting?: boolean;
   /** Beside a name: a separator leads. Alone, as a footnote under a bubble: it does not. */
   readonly lead?: boolean;
   /** The time is left out (`chat.timestampWhen` hover, pointer away). */
@@ -103,13 +99,8 @@ export function TurnHeader({
   const { theme, config } = useEnvironment();
   const narrow = useNarrow();
   const meta = useStore(metas, (all) => all[id]);
-  const ticking = live && meta?.endedAt === undefined && !config.progress.reduceMotion;
-  useTicker(
-    ticking && config.turns.duration,
-    waiting ? config.progress.waitingTickMs : config.progress.tickMs,
-  );
   if (meta === undefined) return null;
-  const { facts, time } = headerParts(meta, role, config, Date.now(), ticking, narrow, hideTime);
+  const { facts, time } = headerParts(meta, role, config, Date.now(), narrow, hideTime);
   // Beside a role name (`lead`) the user's own name is already drawn.
   const squash = (text: string): string => (collapse ? text.replace(/\s+/gu, " ") : text);
   const separator = squash(config.turns.separator);

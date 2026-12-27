@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { type ReactElement, type ReactNode } from "react";
+import { useTicker } from "../features/ticker.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { Icon } from "./icon.tsx";
@@ -56,20 +57,7 @@ export function StatusDot({
 }: StatusDotProps): ReactElement {
   const { config } = useEnvironment();
   const animate = pulse && !config.progress.reduceMotion;
-  const [hollow, setHollow] = useState(false);
-
-  useEffect(() => {
-    if (!animate) {
-      setHollow(false);
-      return;
-    }
-    const timer = setInterval(() => {
-      setHollow((prev) => !prev);
-    }, PULSE_MS);
-    return () => {
-      clearInterval(timer);
-    };
-  }, [animate]);
+  const hollow = useTicker(animate, PULSE_MS) % 2 === 1;
 
   const ascii = config.appearance.ascii;
   const glyph = animate && hollow ? (ascii ? "o" : "\u25cb") : ascii ? "*" : "\u25cf";

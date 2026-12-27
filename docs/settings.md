@@ -1924,7 +1924,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `slashCommands.copyNone` (string, default `"There is no assistant reply to copy yet."`): Said when /copy finds no assistant reply in the session.
 - `slashCommands.copyNoPrompt` (string, default `"There is no message of yours to copy yet."`): Said when Copy last prompt finds no message from you in the session.
-- `slashCommands.copyNoBlock` (string, default `"The last reply has no code block {n}."`): Said when /copy names a code block the last assistant reply does not have. {n} is the number asked for.
+- `slashCommands.copyNoCode` (string, default `"The last reply has no code block."`): Said when /copy code finds no code block in the last assistant reply.
+- `slashCommands.copyNoBlock` (string, default `"There is no code block {n}; the last reply has {count}."`): Said when /copy names a code block the last assistant reply does not have. {n} is the number asked for, {count} how many blocks there are.
 - `slashCommands.copyNoReply` (string, default `"There is no reply {n}; this session has {count}."`): Said when /copy names a reply number the session does not have. {n} is the number asked for, {count} how many replies there are.
 - `slashCommands.copyTitle` (string, default `"Copy a reply"`): Heading of the /copy sheet that lists the replies.
 - `slashCommands.copyReply` (string, default `"Reply {n}"`): Title of a row of the /copy sheet. {n} is the reply's number, counted from the first reply of the session.
@@ -2721,6 +2722,9 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Status and notification text: Toast text
 
 - `toasts.copied` (default `"Copied to the clipboard"`): Copied toast
+- `toasts.copiedTmux` (default `"Copied to the tmux buffer"`): Copied in tmux toast
+- `toasts.copySent` (default `"Sent to the terminal's clipboard"`): Copy sent toast
+- `toasts.copyFailed` (default `"Could not copy: {reason}"`): Copy failed toast
 - `toasts.jobFinished` (default `"Job finished: {label}"`): Job finished toast
 - `toasts.jobFailed` (default `"Job failed: {label}"`): Job failed toast
 - `toasts.pluginFailed` (default `"{message}"`): Plugin notice toast
@@ -4231,6 +4235,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `pluginViews.clipboardSentText` (default `"Sent to {package}"`): Clipboard shared text
 - `pluginViews.openAskText` (default `"{package} asks to open {origin} in your browser. Press the button again to allow it; this site stays allowed for the package until you close SyPi."`): Open address consent text
 - `pluginViews.openStartedText` (default `"Opening {origin} in your browser"`): Address opened text
+- `pluginViews.openAddressText` (default `"No browser to open here. The address: {url}"`): Address shown text
 - `pluginViews.openCopiedText` (default `"No browser to open here. Copied the address: {url}"`): Address copied text
 
 ### Plugin, MCP and skill text: Package text areas
@@ -4462,6 +4467,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `find.capped` (default `"{at} of {total}+"`): Count when capped
 - `find.none` (default `"No results"`): No results
 - `find.invalid` (default `"Invalid pattern"`): Invalid pattern
+- `find.slow` (default `"Pattern too slow"`): Pattern too slow
 - `find.caseLabel` (default `"Aa"`): Match case button
 - `find.regexLabel` (default `".*"`): Regex button
 - `find.wordLabel` (default `"ab"`): Whole word button

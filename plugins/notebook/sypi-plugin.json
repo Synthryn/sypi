@@ -4,7 +4,7 @@
   "toolTitles": {
     "notebook.read": "Read notebook",
     "notebook.edit": "Edit notebook cell",
-    "notebook.run": "Prepare notebook cell to run"
+    "notebook.cell_code": "Get notebook cell code"
   },
   "identity": {
     "origin": "local:sypi-notebook",
@@ -322,10 +322,10 @@
     },
     {
       "kind": "tool",
-      "contributionId": "notebook.run",
+      "contributionId": "notebook.cell_code",
       "description": "Get one code cell of a Jupyter notebook ready to run: returns its language and code, to be run with eval.run from the code kernels package (this package does not run code itself; the result says whether that package is installed and what to do when it is not). The kernel's output is not written back into the notebook file. Read-only.",
       "handler": {
-        "id": "notebook.run",
+        "id": "notebook.cell_code",
         "inputContract": "json-v1",
         "outputContract": "json-v1"
       },
@@ -359,7 +359,7 @@
         "properties": {
           "type": {
             "type": "string",
-            "maxLength": 16
+            "maxLength": 18
           },
           "ok": {
             "type": "boolean"

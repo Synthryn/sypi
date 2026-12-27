@@ -4,7 +4,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import { COMMAND_NAME } from "../../../../../packages/protocol/src/plugin-contribution-guards.ts";
 import { parseOpenableUrl } from "../../../../../packages/protocol/src/open-url.ts";
-import type { ClipboardText } from "../tool-cards/copy.ts";
+import type { ClipboardText, Copy } from "../tool-cards/copy.ts";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
 import { commandActionId } from "./commands.ts";
 import { openLink } from "../context-menu/open.ts";
@@ -90,7 +90,7 @@ export async function runIntent(
   deps: {
     readonly client: ClientStore;
     readonly actions: ActionRegistry;
-    readonly copy: (text: string) => void;
+    readonly copy: Copy;
     readonly labels: PluginViewsConfig;
     readonly packageId: string;
     /** The long texts the view holds, by id. */
@@ -136,8 +136,7 @@ export async function runIntent(
   if (ref !== undefined && held === undefined) return labels.intentRefusedText;
   const text = held ?? intent.text;
   if (intent.verb === "copy") {
-    copy(text);
-    return labels.copiedText;
+    return (await copied(copy, text)) ? labels.copiedText : "";
   }
   if (intent.verb === "toast") {
     const result = await actions.run(TOAST_ACTION, withOrigin(intent.text, deps.packageId));
@@ -162,6 +161,10 @@ export async function runIntent(
   if (actions.get(FOCUS_ACTION) !== undefined) void actions.run(FOCUS_ACTION);
   return labels.insertedText;
 }
+
+/** Copies, and says whether it is sure to have worked; the toast every copy shows names the rest. */
+const copied = (copy: Copy, text: string): Promise<boolean> =>
+  new Promise((resolve) => copy(text, ({ kind }) => resolve(kind === "copied")));
 
 /** Origins the person agreed to open for a package, until the client closes. */
 const agreedOrigins = new Set<string>();
@@ -189,8 +192,8 @@ async function openAddress(intent: Intent, deps: Parameters<typeof runIntent>[1]
       // No opener on this machine: the address is shown and copied below.
     }
   }
-  copy(url.href);
-  return fill(labels.openCopiedText, { url: url.href });
+  const sure = await copied(copy, url.href);
+  return fill(sure ? labels.openCopiedText : labels.openAddressText, { url: url.href });
 }
 
 /** Reads the clipboard or the selection once the person agreed, and runs the package's command with its text. */

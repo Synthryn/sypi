@@ -9,8 +9,9 @@ import { createCorpus } from "./corpus.ts";
 import { clearMarks, findMarks } from "./marks.ts";
 import { createSearcher, locate, type Result } from "./searcher.ts";
 import type { Query } from "./search.ts";
+import type { View } from "../transcript/visible.ts";
 
-type Status = "idle" | "none" | "invalid" | "found";
+type Status = "idle" | "none" | "invalid" | "slow" | "found";
 
 export interface FindState {
   readonly open: boolean;
@@ -36,6 +37,8 @@ export interface Finder {
   /** The next (1) or previous (-1) match; at an end it loads older history, then wraps. */
   step(direction: -1 | 1): Promise<void>;
   dispose(): void;
+  /** How replies are read now: their text is searched as it looks on screen. */
+  setView(view: View | undefined): void;
   /** Searches again after a setting changed. */
   update(): void;
 }
@@ -72,6 +75,7 @@ export function createFinder(deps: {
     focus: 0,
   });
   let result: Result | undefined;
+  let view: View | undefined;
   /** Where the conversation was when the bar opened: a message to scroll back to, or the live end. */
   let origin: { readonly messageId: string | undefined } | undefined;
   let busy = false;
@@ -98,6 +102,7 @@ export function createFinder(deps: {
     findMarks.set({
       matcher: found.matcher,
       current: place && { segment: place.hit.segment.id, nth: place.nth },
+      view,
     });
     state.set({
       ...current,
@@ -118,11 +123,13 @@ export function createFinder(deps: {
       state.set({ ...current, status: "idle", total: 0, capped: false, at: -1 });
       return;
     }
-    const segments = corpus.segments(client.get(), words.includeTools);
-    result = searcher.run(segments, current.query, words.maxMatches);
+    const segments = corpus.segments(client.get(), words.includeTools, view);
+    const ran = searcher.run(segments, current.query, words.maxMatches);
+    result = ran === "slow" ? undefined : ran;
     if (result === undefined) {
       clearMarks();
-      state.set({ ...current, status: "invalid", total: 0, capped: false, at: -1 });
+      const status = ran === "slow" ? "slow" : "invalid";
+      state.set({ ...current, status, total: 0, capped: false, at: -1 });
       return;
     }
     if (result.total === 0) {
@@ -155,9 +162,10 @@ export function createFinder(deps: {
   async function earlier(pivot: string | undefined): Promise<boolean> {
     for (let page = 0; page < deps.config().olderPages; page++) {
       const id = client.get().activeSessionId;
-      const before = client.get().entities.sessions[id ?? ""]?.messageIds.length;
+      // A full window drops a newer page for each older one, so its length cannot tell progress.
+      const before = client.get().entities.sessions[id ?? ""]?.messageIds[0];
       await actions.run(OLDER_ACTION);
-      const after = client.get().entities.sessions[id ?? ""]?.messageIds.length;
+      const after = client.get().entities.sessions[id ?? ""]?.messageIds[0];
       if (after === before) return false;
       refresh();
       const hit = result?.hits.find((entry) => entry.segment.id === pivot);
@@ -237,7 +245,7 @@ export function createFinder(deps: {
       busy = true;
       try {
         const current = state.get();
-        if (current.status === "idle" || current.status === "invalid") return;
+        if (["idle", "invalid", "slow"].includes(current.status)) return;
         const found = result;
         if (found === undefined || found.total === 0) {
           // Nothing loaded matches: the answer may be in history that is not loaded yet.
@@ -257,6 +265,11 @@ export function createFinder(deps: {
         busy = false;
         onClient();
       }
+    },
+    setView(next) {
+      if (next === view) return;
+      view = next;
+      if (state.get().open) refresh();
     },
     update() {
       if (state.get().open) refresh();

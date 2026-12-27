@@ -12,12 +12,13 @@ import { ModalSheet } from "../modal-sheet.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { messageMarkdown, plainText } from "../context-menu/text.ts";
 import type { Feature } from "../feature.ts";
-import { CopyBridge } from "../tool-cards/copy.ts";
+import { CopyBridge, type Copy } from "../tool-cards/copy.ts";
 import { codeBlocks } from "../transcript/code-blocks.ts";
 import { fill } from "../../text/template.ts";
 
 const SLASH_ACTIONS = {
   copy: "clipboard.copyLast",
+  copyCode: "clipboard.copyCode",
   copyPrompt: "clipboard.copyPrompt",
   status: "status.open",
   bug: "bug.report",
@@ -27,6 +28,8 @@ const SLASH_ACTIONS = {
 interface Reply {
   readonly n: number;
   readonly text: string;
+  /** As the model wrote it, fences included. */
+  readonly markdown: string;
 }
 
 const SNIPPET_CHARS = 90;
@@ -147,7 +150,7 @@ export function slashCommandsFeature(deps: {
     install({ slots, actions, client, app, config }) {
       const text = () => config.get().slashCommands;
       const sheet = createStore<Sheet>({ kind: "none" });
-      const sink = { current: (_text: string): void => undefined };
+      const sink: { current: Copy } = { current: () => undefined };
       const none = (value: string | undefined): string =>
         value === undefined || value === "" ? text().statusNone : value;
 
@@ -189,8 +192,11 @@ export function slashCommandsFeature(deps: {
             const ids = state.entities.sessions[state.activeSessionId ?? ""]?.messageIds ?? [];
             const replies: Reply[] = ids
               .filter((id) => selectMessage(state, id)?.role === "assistant")
-              .map((id) => plainText(messageMarkdown(state, [id])))
-              .flatMap((reply, index) => (reply === "" ? [] : [{ n: index + 1, text: reply }]));
+              .map((id) => messageMarkdown(state, [id]))
+              .flatMap((markdown, index) => {
+                const reply = plainText(markdown);
+                return reply === "" ? [] : [{ n: index + 1, text: reply, markdown }];
+              });
             const last = replies.at(-1);
             if (last === undefined) return { ok: false, reason: text().copyNone };
             const [word = "", rest = ""] = (argument?.trim() ?? "").split(/\s+/u, 2);
@@ -205,13 +211,14 @@ export function slashCommandsFeature(deps: {
             }
             // `/copy code` is the last code block of the last reply, `/copy code 2` its second.
             if (word === "code") {
-              const blocks = codeBlocks(last.text);
+              const blocks = codeBlocks(last.markdown);
               const asked = rest === "" ? blocks.length : Number(rest);
               const block = Number.isInteger(asked) ? blocks[asked - 1] : undefined;
+              if (blocks.length === 0) return { ok: false, reason: text().copyNoCode };
               if (block === undefined)
                 return {
                   ok: false,
-                  reason: fill(text().copyNoBlock, { n: rest === "" ? word : rest }),
+                  reason: fill(text().copyNoBlock, { n: rest, count: blocks.length }),
                 };
               sink.current(block.code);
               return undefined;
@@ -225,6 +232,10 @@ export function slashCommandsFeature(deps: {
             sink.current(reply.text);
             return undefined;
           },
+        }),
+        actions.provide({
+          id: SLASH_ACTIONS.copyCode,
+          run: () => actions.run(SLASH_ACTIONS.copy, "code"),
         }),
         actions.provide({
           id: SLASH_ACTIONS.copyPrompt,

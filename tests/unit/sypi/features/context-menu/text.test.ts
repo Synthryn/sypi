@@ -23,6 +23,35 @@ describe("plainText", () => {
       "Title\n\nSome bold and soft text with code and a link.\n\nquoted\n\nconst a = 1;",
     );
   });
+
+  it.each([
+    [
+      "python names and comments",
+      "```python",
+      '# setup\nclass A:\n    def __init__(self, *args, **kwargs):\n        self.x = args\n\nif __name__ == "__main__":\n    A()',
+    ],
+    [
+      "shell comment and backticks",
+      "```bash",
+      "# build\n#!/bin/sh\necho `date` > out\ncat < in > out",
+    ],
+    ["a markdown sample", "````md", "# Title\n> quote\n[a](b.md)\n```js\nx\n```"],
+    ["index calls and products", "```js", "const r = handlers[name](event);\nconst p = 2 * a * b;"],
+    ["globs and variables", "```sh", "rm -rf **/dist **/build\necho $__a__b"],
+    ["leading spaces", "```py", "    indented = 1\n        more = 2"],
+    ["trailing blanks", "```txt", "keep two  \n\n"],
+  ])("keeps fenced code as written: %s", (_, fence, code) => {
+    const mark = /^`+/u.exec(fence)?.[0] ?? "";
+    expect(plainText(`Run **this**:\n\n${fence}\n${code}\n${mark}\n\nThen _stop_.`)).toBe(
+      `Run this:\n\n${code}\n\nThen stop.`,
+    );
+  });
+
+  it("keeps inline code as written, inside emphasis too", () => {
+    expect(plainText("**Use `rm **/a **/b`** or ``a ` b`` and `__init__`")).toBe(
+      "Use rm **/a **/b or a ` b and __init__",
+    );
+  });
 });
 
 describe("proseOf", () => {

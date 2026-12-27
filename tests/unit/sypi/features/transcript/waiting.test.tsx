@@ -66,21 +66,12 @@ afterEach(async () => {
 });
 
 describe("a turn waiting on the user", () => {
-  it("steps its reply clock at the waiting tick while a question is open, and at full speed after", async () => {
-    const { view, emit, settle } = await mount({ progress: { tickMs: 50, waitingTickMs: 10_000 } });
-    emit(ask("q1", "c1"));
-    await settle();
-    expect(view.frame()).toContain("0.0s");
+  it("shows no running clock above the streaming text", async () => {
+    const { view } = await mount({ progress: { tickMs: 50 } });
     vi.setSystemTime(new Date(2026, 10, 28, 9, 5, 5));
     await tick(300);
-    expect(view.frame()).toContain("0.0s");
-    expect(view.frame()).not.toContain("5.0s");
-
-    emit({ sessionId: S, seq: ++seq, type: "ask.resolved", askId: "q1" });
-    await settle();
-    vi.setSystemTime(new Date(2026, 10, 28, 9, 5, 8, 900));
-    await tick(100);
-    expect(view.frame()).toContain("9.0s");
+    expect(view.frame()).toContain("hi");
+    expect(view.frame()).not.toMatch(/\d\.\ds/u);
   });
 
   it("holds a tool card's spinner on one frame while the question it asked is open", async () => {

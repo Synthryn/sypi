@@ -72,8 +72,10 @@ window or tab the same way and gives the old name back on exit, in terminals tha
 | cmux        | `new-split`               | `new-surface`             | `rename-tab`                        | `notify`            |
 | rex         | `split`                   | `run`                     | `block rename` / `window rename`    | none                |
 
-Clipboard copies (OSC 52) are wrapped for tmux and pass through zellij unchanged; both work with
-`environment.copyOnSelect` and the copy buttons.
+The copy buttons and `/copy` use the system's own tool when SyPi runs on the machine you sit at
+(`pbcopy`, `clip.exe`, `wl-copy` or `xclip`). Over SSH, inside a multiplexer, or without such a tool
+they ask the terminal with OSC 52, wrapped for tmux and unchanged through zellij. Most terminals do
+not answer, so the toast then says the text was sent, not copied; `toasts.copySent` sets the words.
 
 ## Panes
 

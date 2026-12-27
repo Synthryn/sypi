@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, renameSync, statSync, writeFileSync } from "nod
 import { join } from "node:path";
 import type { SypiConfig } from "../config/schema.ts";
 import type { Store } from "../state/create-store.ts";
+import { pollShared } from "../state/frame.ts";
 import { buildCatalog, type ThemeCatalog } from "./registry.ts";
 import { loadIconPacks } from "./icons/load.ts";
 import { loadUserThemes } from "./spec.ts";
@@ -80,10 +81,9 @@ export function watchThemes(options: {
       loading = false;
     }
   };
-  const timer = setInterval(() => {
+  const stopPolling = pollShared(() => {
     if (!loading && !stopped && folderStamp(options.directory()) !== stamp) void refresh();
-  }, options.pollMs ?? 250);
-  timer.unref();
+  }, options.pollMs);
   const catalog: LiveCatalog = {
     get themes() {
       return current.themes;
@@ -107,7 +107,7 @@ export function watchThemes(options: {
     catalog,
     stop() {
       stopped = true;
-      clearInterval(timer);
+      stopPolling();
       listeners.clear();
     },
   };
