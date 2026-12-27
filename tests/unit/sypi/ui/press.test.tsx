@@ -11,6 +11,7 @@ import {
   ROW_FOCUS,
   ROW_SURFACE,
 } from "../../../../apps/sypi/src/ui/surfaces.tsx";
+import { SMALL_CONTROL } from "../../../../apps/sypi/src/ui/control-size.ts";
 import { mountKit } from "./testing.tsx";
 import { eventually } from "../../../helpers/eventually.ts";
 
@@ -43,8 +44,9 @@ describe("the pressed fill of a plain click surface", () => {
   });
 });
 
+// By column, since the renamed SyTUI build draws a focus edge in the first cell.
 const indented = (frame: string, label: string): boolean =>
-  frame.split("\n").some((line) => line.startsWith(`  ${label}`));
+  frame.split("\n").some((line) => line.indexOf(label) === 2);
 
 describe("a row that is itself the click surface", () => {
   // The frame shows text, not colour: the tint's states are probed with an indent in its place.
@@ -78,20 +80,22 @@ describe("a row that is itself the click surface", () => {
 describe("keyboard focus on a row", () => {
   it("shows on a row that is already selected, with a fill that is not the selected one", async () => {
     // The frame shows text, not colour: the focus fill is probed with an indent in its place.
-    const probe = ROW_FOCUS.replace(/bg-\[.*\]/u, "pl-4");
+    // The renamed SyTUI build centres a small button in its column; the probe needs it at the left.
+    const probe = `self-start ${ROW_FOCUS.replace(/bg-\[.*\]/u, "pl-4")}`;
     expect(ROW_FOCUS).not.toContain("bg-selected");
     const t = await mountKit(
       <div className="flex flex-col">
-        <Pressable variant="quiet" size="sm" className={probe}>
+        <Pressable variant="quiet" size={SMALL_CONTROL} className={probe}>
           Alpha
         </Pressable>
-        <Pressable variant="quiet" size="sm" className={probe}>
+        <Pressable variant="quiet" size={SMALL_CONTROL} className={probe}>
           Beta
         </Pressable>
       </div>,
       {},
     );
     try {
+      await showFocus(t.view.user);
       await t.view.user.keyboard("{Tab}");
       await eventually(() => expect(indented(t.view.frame(), "Beta")).toBe(true));
     } finally {
