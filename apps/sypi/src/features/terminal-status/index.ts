@@ -1,9 +1,10 @@
+import { createElement } from "react";
 import type { SypiConfig } from "../../config/schema.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import type { SessionUsage } from "../../runtime/control.ts";
 import type { SubagentView } from "../../runtime/subagents.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
-import type { Store } from "../../state/create-store.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { userMessageCount } from "../quit/resume-hint.ts";
 import {
@@ -22,6 +23,7 @@ import {
   type RunState,
 } from "./osc.ts";
 import { resumeToken } from "./resume-token.ts";
+import { SupportBridge, type AskStatusSupport } from "./support-bridge.tsx";
 import { writeStdout, writeStderr } from "../../terminal-text.ts";
 
 /** Terminals such as Ghostty drop a busy indicator that is not refreshed within about 15 seconds. */
@@ -53,6 +55,8 @@ export interface TerminalStatusDeps {
   readonly env?: NodeJS.ProcessEnv;
   /** The host's resume token; by default the one taken out of the environment at start. */
   readonly token?: string | undefined;
+  /** Asks the terminal whether it reads OSC 7501, once an app is running that can. */
+  readonly support?: Store<{ readonly ask: AskStatusSupport | undefined }>;
   /** The model in use, when the runtime reports one. */
   readonly model?: () => string | undefined;
   /** The session's child agents; each live one gets a record of its own. */
@@ -91,8 +95,8 @@ function runMessage(state: ClientState, run: { state: RunState }): string | unde
 
 /**
  * Mirrors the run onto the terminal while the settings ask: the busy indicator (OSC 9;4, kept
- * alive while a turn runs, paused while it waits on the person, off by default), the OSC 7501 program status (on by default inside a
- * terminal that reads it; with the message, model, tokens and one record per live child agent)
+ * alive while a turn runs, paused while it waits on the person, off by default), the OSC 7501 program status (on by default in a
+ * terminal that is known to read it or says so when asked; with the message, model, tokens and one record per live child agent)
  * and, when the host gave an `OSC7577_TOKEN`, the signed OSC 7577 resume record of the open session.
  * Turning one off clears what it left behind; the resume record is left for a crash and cleared
  * only by {@link clearResumeRecord} on a deliberate quit.
@@ -111,6 +115,8 @@ export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
   let tokens: number | undefined;
   let tokensFor: string | undefined;
   let stopped = false;
+  let answered = false;
+  let askedFor: string | undefined;
 
   const setProgress = (next: string | undefined) => {
     if (next === progress) return;
@@ -134,6 +140,19 @@ export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
           totals === undefined ? undefined : (totals.input.value ?? 0) + (totals.output.value ?? 0);
         if (next === tokens) return undefined;
         tokens = next;
+        return apply();
+      })
+      .catch(() => undefined);
+  };
+  /** Asked again when the run's state changes: a slow terminal's late answer counts from then on. */
+  const askSupport = (key: string) => {
+    const ask = deps.support?.get().ask;
+    if (ask === undefined || askedFor === key) return;
+    askedFor = key;
+    void ask()
+      .then((yes) => {
+        if (stopped || answered || !yes) return undefined;
+        answered = true;
         return apply();
       })
       .catch(() => undefined);
@@ -166,9 +185,10 @@ export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
     };
     setProgress(busyIndicator && supportsProgress(env) ? bar[run.state] : undefined);
     sendResume();
-    const on =
-      programStatus === "on" || (programStatus === "auto" && supportsStatusProtocol(env, token));
     const key = `${state.activeSessionId}:${run.state}`;
+    const reads = answered || supportsStatusProtocol(env, token);
+    if (programStatus === "auto" && !reads) askSupport(key);
+    const on = programStatus === "on" || (programStatus === "auto" && reads);
     if (on && tokensFor !== key) readTokens(key);
     const next = on
       ? statusRecord({
@@ -207,6 +227,7 @@ export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
   };
   apply();
   const stops = [deps.client.subscribe(apply), deps.config.subscribe(apply)];
+  if (deps.support !== undefined) stops.push(deps.support.subscribe(apply));
   if (deps.children !== undefined) stops.push(deps.children.subscribe(apply));
   return () => {
     stopped = true;
@@ -238,15 +259,31 @@ export function createTerminalStatusFeature(
 ): Feature {
   return {
     id: "terminal-status",
-    install: ({ client, config, app }) =>
-      watchTerminalStatus({
+    install: ({ client, config, app, slots }) => {
+      const support = createStore<{ readonly ask: AskStatusSupport | undefined }>({
+        ask: undefined,
+      });
+      const stop = watchTerminalStatus({
         client,
         config,
         write: ttyWriter(),
+        support,
         model: () => app.get().runtime?.model,
         private: () => config.get().privacy.private,
         ...deps,
-      }),
+      });
+      const onSupport = (ask: AskStatusSupport | undefined) => support.set({ ask });
+      const bridge = slots.register({
+        slot: "stop",
+        owner: "terminal-status",
+        op: { kind: "add", placement: "before" },
+        render: () => createElement(SupportBridge, { onSupport }),
+      });
+      return () => {
+        if (bridge.ok) bridge.registration.dispose();
+        stop();
+      };
+    },
   };
 }
 

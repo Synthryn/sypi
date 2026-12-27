@@ -718,7 +718,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `environment.locale` (string, default `""`): BCP 47 locale (such as de-DE) that components format and navigate for; empty follows the terminal environment. Applies after the client remounts, which happens on change.
 - `environment.notificationSequence` (enum, default `"auto"`; one of `"auto"`, `"off"`): The terminal notification sequence: auto follows the detected terminal, off sends none. Applies after the client remounts, which happens on change.
 - `environment.busyIndicator` (boolean, default `false`): Show the terminal's busy indicator (OSC 9;4, a tab or taskbar spinner in terminals known to draw one) while a turn runs, paused while it waits on you.
-- `environment.programStatus` (enum, default `"auto"`; one of `"auto"`, `"on"`, `"off"`): Report whether the agent is working, waiting on you, done or failed over OSC 7501 (the Program Status Protocol), with its message, model, tokens and one record per child agent, for terminal tab indicators and agent inboxes. auto reports only inside a terminal that reads it (Rex).
+- `environment.programStatus` (enum, default `"auto"`; one of `"auto"`, `"on"`, `"off"`): Report whether the agent is working, waiting on you, done or failed over OSC 7501 (the Program Status Protocol), with its message, model, tokens and one record per child agent, for terminal tab indicators and agent inboxes. auto reports only in a terminal that reads it: Rex, or one that says so when asked.
 
 ### Environment and editors: Multiplexers
 
