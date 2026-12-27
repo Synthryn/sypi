@@ -5,7 +5,7 @@ import { Icon, IconSlot } from "./icon.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { Kbd } from "./kbd.tsx";
 import { gap, px } from "./space.ts";
-import { useRowHeights } from "./metrics.ts";
+import { useMetrics, useRowHeights } from "./metrics.ts";
 import { ROW_FOCUS } from "./surfaces.tsx";
 
 interface ChromeButtonProps {
@@ -26,8 +26,9 @@ interface ChromeButtonProps {
 export function ChromeButton(props: ChromeButtonProps): ReactElement {
   const { theme, config } = useEnvironment();
   const { controlRows } = useRowHeights();
-  // Below comfortable the button can be one row, where the focus ring has no room to draw.
-  const focus = config.density === "comfortable" ? "" : ROW_FOCUS;
+  const { touch } = useMetrics();
+  // Below comfortable the button is one row, where the focus ring has no room to draw.
+  const focus = touch || config.density === "comfortable" ? "" : ROW_FOCUS;
   const size = props.block === true ? `w-full justify-center ${controlRows} ${focus}` : "shrink-0";
   return (
     <Pressable

@@ -70,6 +70,31 @@ describe("layout.density", () => {
 
   it("keeps tall targets on a touch window whatever the density", async () => {
     expect(await blockRows("compact", 45)).toBe(3);
+    // Those rows hold the focus ring, so the one-row fill stays off.
+    const t = await mountKit(
+      <div className="flex flex-col">
+        <ChromeButton
+          block
+          icon="plus"
+          testId="new"
+          label="New session"
+          onPress={() => undefined}
+        />
+        <ChromeButton icon="menu" testId="other" label="Other" onPress={() => undefined} />
+      </div>,
+      { layout: { density: "compact" } },
+      { columns: 45, rows: 40 },
+    );
+    try {
+      const columns = new Set<number>();
+      for (let tab = 0; tab < 3; tab += 1) {
+        await t.view.user.keyboard("{Tab}");
+        columns.add(/(?:^|\n)(.*)New session/u.exec(t.view.frame())?.[1]?.length ?? -1);
+      }
+      expect(columns.size).toBe(1);
+    } finally {
+      await t.view.unmount();
+    }
   });
 
   it("offers three densities, and compact drops the vertical gap", () => {
