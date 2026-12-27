@@ -40,7 +40,8 @@ Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,WorkingSetSize
   "$($_.ProcessId) $($_.ParentProcessId) $($_.WorkingSetSize) $($_.KernelModeTime + $_.UserModeTime) $([long]$_.CreationDate.Ticks)"
 }`;
 
-async function listProcesses(platform: NodeJS.Platform): Promise<string> {
+/** The raw process listing; throws when the system cannot give one. */
+export async function listProcesses(platform: NodeJS.Platform): Promise<string> {
   const limits = { maxBuffer: 8_388_608 };
   if (platform !== "win32")
     return (await run("ps", ["-axo", "pgid=,rss=,time="], { ...limits, timeout: 2000 })).stdout;

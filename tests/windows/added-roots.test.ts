@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, parse } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { realPath } from "../../packages/protocol/src/real-path.ts";
 import { broadRootWarning } from "../../packages/runtime/src/context/added-root-policy.ts";
@@ -29,7 +29,9 @@ describe.runIf(process.platform === "win32")("folders added to a workspace on Wi
       expect(broadRootWarning(join(realPath(system), "System32"), { ...context, env })).toContain(
         "system directory",
       );
-    expect(broadRootWarning(dirname(realPath(homedir())).toUpperCase(), context)).toContain(
+    // The temporary workspace lies under the profiles folder, which would be the warning instead.
+    const elsewhere = { ...context, workspace: join(parse(realPath(system)).root, "work") };
+    expect(broadRootWarning(dirname(realPath(homedir())).toUpperCase(), elsewhere)).toContain(
       "system directory",
     );
   });

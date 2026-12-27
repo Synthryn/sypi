@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import {
   connectPrivateLocalService,
@@ -165,7 +165,7 @@ it("refuses the workspace and SyPi's state, allows broad roots with a warning, d
     await expect(peer.workspaceDirectories("list")).resolves.toEqual(ok([]));
 
     const broad: [string, RegExp][] = [
-      ["/", /filesystem root/],
+      [parse(directory).root, /filesystem root/],
       [homedir(), /home directory/],
       [directory, /contains the workspace/],
       [

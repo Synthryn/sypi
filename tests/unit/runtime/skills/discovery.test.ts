@@ -11,7 +11,7 @@ import {
 } from "node:fs/promises";
 import type * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import { expect, it, vi } from "vitest";
 import { discoverSkillMetadata } from "../../../../packages/runtime/src/skills/discovery.ts";
@@ -37,7 +37,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       const reading = typeof flags === "number" || flags === "r";
       if (!reading) return handle;
       ioProbe.openedPaths.push(openedPath);
-      if (openedPath.endsWith("/SKILL.md")) {
+      if (basename(openedPath) === "SKILL.md") {
         const afterOpen = ioProbe.afterOpen;
         if (afterOpen !== undefined && (await afterOpen(openedPath))) ioProbe.afterOpen = undefined;
       }
@@ -194,8 +194,14 @@ it("discovers enabled skill metadata without loading resources or following path
   const replacedFile = join(canonicalRoot, "replaced", "SKILL.md");
   ioProbe.afterOpen = async (path) => {
     if (path !== replacedFile) return false;
-    await rename(replacedDirectory, movedDirectory);
-    await symlink(outsideDirectory, replacedDirectory, "dir");
+    if (process.platform === "win32") {
+      // Windows refuses to rename a folder while a file in it is open, but not the file itself.
+      await rename(replacedFile, join(canonicalRoot, "replaced-moved.md"));
+      await symlink(join(outsideDirectory, "SKILL.md"), replacedFile);
+    } else {
+      await rename(replacedDirectory, movedDirectory);
+      await symlink(outsideDirectory, replacedDirectory, "dir");
+    }
     return true;
   };
 
