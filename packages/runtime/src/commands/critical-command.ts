@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
-import { basename, posix } from "node:path";
-import { foldCase, UNRECOGNISED_WRAPPER, withoutGitGlobals } from "./compound-command.ts";
+import { posix } from "node:path";
+import { runsWindows } from "./command-platform.ts";
+import { commandName, UNRECOGNISED_WRAPPER, withoutGitGlobals } from "./compound-command.ts";
 
 const SYSTEM_DIRECTORIES = new Set([
   "/",
@@ -28,11 +29,24 @@ const SYSTEM_DIRECTORIES = new Set([
 const HOME_WORD = /^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/u;
 const POWER = new Set(["shutdown", "reboot", "halt", "poweroff"]);
 
+/** A drive, a system folder or a profile folder, written for bash (`/c/..`) or Windows (`C:\..`). */
+function windowsRootish(target: string): boolean {
+  const path = target
+    .replaceAll("\\", "/")
+    .replace(/^([a-z]):/iu, "/$1")
+    .replace(/\/+\*?$/u, "")
+    .toLowerCase();
+  return /^\/[a-z](?:\/(?:windows|program files(?: \(x86\))?|programdata|users(?:\/[^/]+)?))?$/u.test(
+    path,
+  );
+}
+
 /** Whether `target` is a system directory, the home directory, or everything directly inside one. */
 function rootish(target: string): boolean {
   let path = target;
   const home = HOME_WORD.exec(path);
   if (home) path = homedir() + path.slice(home[0].length);
+  if (runsWindows() && windowsRootish(path)) return true;
   if (!path.startsWith("/")) return false;
   path = posix.normalize(path).replace(/\/\*$/u, "") || "/";
   if (path.length > 1) path = path.replace(/\/+$/u, "");
@@ -71,7 +85,7 @@ function criticalPiece(piece: readonly string[]): string | undefined {
   const [head, ...args] = withoutGitGlobals(piece);
   if (head === undefined) return undefined;
   if (head === UNRECOGNISED_WRAPPER) return "runs something the safety checks cannot follow";
-  const name = foldCase(basename(head));
+  const name = commandName(head);
   if (name === "rm") {
     const { recursive, targets } = recursiveTargets(args);
     if (args.includes("--no-preserve-root"))

@@ -1,5 +1,6 @@
 import { isResultProjectionOutput } from "../../../protocol/src/result-projection-contract.ts";
 import { createHash } from "node:crypto";
+import { programName } from "../commands/command-platform.ts";
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import { resultProjectionPolicies } from "../profiles/customization.ts";
@@ -22,7 +23,6 @@ function boundedProjectionText(text: string, limit: number): string {
   return bytes.subarray(0, end).toString("utf8");
 }
 const commandLines = new WeakMap<Admitted, Map<string, string>>();
-const base = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "fish"]);
 const quoted = (word: string) =>
   /^[\w@%+=:,./-]+$/u.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
@@ -33,7 +33,7 @@ export function noteCommandLine(
   argv: readonly string[],
 ): void {
   if (!projectors.has(admitted)) return;
-  const program = base(executable);
+  const program = programName(executable);
   const script = argv[0] === "-c" || argv[0] === "-lc" ? argv[1] : undefined;
   const line =
     SHELLS.has(program) && script !== undefined ? script : [program, ...argv].map(quoted).join(" ");

@@ -1,4 +1,4 @@
-import { basename } from "node:path";
+import { programName } from "./command-platform.ts";
 import { SHELLS } from "./compound-command.ts";
 import { redactStructured } from "../redaction/structured.ts";
 import { showForApproval } from "../redaction/hidden-text.ts";
@@ -387,7 +387,7 @@ export function reviewAction(inputAction: CommandAction): {
     isCurlExecutable(inputAction.executable),
     // Also `env sh -c ...`.
     [inputAction.executable, ...inputAction.argv].some(
-      (word) => typeof word === "string" && SHELLS.has(basename(word).toLowerCase()),
+      (word) => typeof word === "string" && SHELLS.has(programName(word).toLowerCase()),
     ),
   );
   const environment = inputAction.environment;
