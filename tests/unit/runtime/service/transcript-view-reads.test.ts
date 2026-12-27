@@ -176,7 +176,10 @@ it("a corrupt or linked view file refuses both the session load and the single-v
     // A link in place of the file is refused the same way.
     unlinkSync(file);
     symlinkSync(join(file, "..", "elsewhere.json"), file);
-    expect(() => views.readSessionView(identity, clientId, first.submissionId)).toThrow("ELOOP");
+    // Windows has no O_NOFOLLOW, so the link is refused by name before the open.
+    expect(() => views.readSessionView(identity, clientId, first.submissionId)).toThrow(
+      /ELOOP|cannot contain symlinks/u,
+    );
     // The untouched turn still reads.
     expect(views.readSessionView(identity, clientId, second.submissionId)?.text).toBe("closing 1");
   } finally {

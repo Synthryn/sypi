@@ -143,7 +143,7 @@ it("request contributor receipts preserve first observations across journal rest
     expect(store.read(first).status).toBe("unknown");
     symlinkSync(join(temporary, "outside"), path);
     expect(store.read(first).status).toBe("unavailable");
-    expect(() => store.record(first)).toThrow(/ELOOP|regular file/u);
+    expect(() => store.record(first)).toThrow(/ELOOP|regular file|cannot contain symlinks/u);
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
