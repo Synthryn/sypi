@@ -1,6 +1,9 @@
 # Install and first run
 
 SyPi runs on macOS and Linux and needs Node.js; the installer checks that your version is supported.
+On Windows, run it inside WSL2 and follow the Linux steps there. Native Windows is not yet available:
+the terminal interface SyPi is built on has no Windows release, so `npm install -g` on Windows itself
+does not give you a SyPi that starts.
 
 ## Install
 

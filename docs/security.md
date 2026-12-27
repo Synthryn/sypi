@@ -1,5 +1,9 @@
 # Security
 
+Native Windows support is **not yet available**: on Windows, run SyPi inside WSL2, where everything
+on this page applies as it does on Linux. When native Windows arrives, commands there will run with
+approvals only, with no OS sandbox.
+
 SyPi enforces permissions in the runtime, not in the interface: the client asks, shows and
 records, and the runtime decides. This is managed enforcement and **not an OS sandbox**; packages
 and command servers run with your user's access. The full rules are in

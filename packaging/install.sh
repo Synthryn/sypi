@@ -29,6 +29,9 @@ check_platform() {
   arch=$(uname -m)
   case $os in
     Darwin | Linux) ;;
+    MINGW* | MSYS* | CYGWIN*)
+      die "unsupported system '$os': SyPi cannot run natively on Windows yet. Use WSL2: open your Linux distribution and run this installer there."
+      ;;
     *) die "unsupported system '$os': SyPi runs on macOS and Linux" ;;
   esac
   case $arch in
@@ -92,6 +95,8 @@ main() {
   esac
 
   prefix=${SYPI_PREFIX:-${HOME:?HOME is not set}/.local}
+  # Before npm is looked for, so a Windows shell is not first told to install Node.js.
+  [ -n "$uninstall" ] || check_platform
   require_npm
 
   if [ -n "$uninstall" ]; then
@@ -100,7 +105,6 @@ main() {
     return 0
   fi
 
-  check_platform
   spec=$PACKAGE@${version:-$channel}
   echo "Installing $spec into $prefix"
   npm install --global --prefix "$prefix" --engine-strict --no-audit --no-fund "$spec" ||
