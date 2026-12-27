@@ -135,6 +135,8 @@ export type ActivityEvent =
       readonly submissionId: string;
       readonly callId: string;
       readonly elapsedMs: number;
+      /** The last lines a running command has printed, control characters escaped. */
+      readonly tail?: string;
     }
   | {
       readonly kind: "tool.finished";

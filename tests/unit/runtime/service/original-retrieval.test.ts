@@ -701,7 +701,7 @@ it("the client refuses a malformed retained-original range and an empty one", as
     { response: { ...validRange, base64: "YQ" }, length: 1 },
     { response: { ...validRange, byteLength: 2 }, length: 1 },
     { response: validRange, length: 2 },
-    { response: { ...validRange, totalBytes: 1_048_577 }, length: 1 },
+    { response: { ...validRange, totalBytes: 1_073_741_825 }, length: 1 },
   ]) {
     const malformedConnection: PrivateLocalConnection = {
       sendFrame: async (frame) => {

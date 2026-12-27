@@ -19,7 +19,7 @@ export function setOutputLimits(next: Partial<typeof limits>): void {
 /** Room kept for the marker so a cut result still fits the cap it was cut to. */
 const MARKER_BYTES = 320;
 
-const headBytes = (text: string, bytes: number): string => {
+export const headBytes = (text: string, bytes: number): string => {
   const raw = Buffer.from(text);
   if (raw.length <= bytes) return text;
   let end = bytes;
@@ -27,7 +27,7 @@ const headBytes = (text: string, bytes: number): string => {
   return raw.subarray(0, end).toString("utf8");
 };
 
-const tailBytes = (text: string, bytes: number): string => {
+export const tailBytes = (text: string, bytes: number): string => {
   const raw = Buffer.from(text);
   if (raw.length <= bytes) return text;
   let start = raw.length - bytes;

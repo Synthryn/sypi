@@ -11,6 +11,13 @@ import {
 import type { Journal, JournalEffect, JournalScope } from "../storage/journal.ts";
 import { cutMiddle, outputLimits } from "./output-limits.ts";
 import {
+  spooledText,
+  storedBytes,
+  writeSpool,
+  type FullOutput,
+  type StoredBytes,
+} from "./output-spool.ts";
+import {
   captureOriginalLifetime,
   expireOriginal,
   originalCandidates,
@@ -65,10 +72,17 @@ function boundedCommandOriginal(value: ControlValue): ControlValue {
 }
 
 export interface OriginalStore {
-  /** Writes one immutable result for an existing, unfinished effect; does not complete it. */
-  capture(effect: JournalEffect, result: ControlValue): Promise<void>;
+  /**
+   * Writes one immutable result for an existing, unfinished effect; does not complete it. `full`
+   * holds the streams that `result` carries only the start and end of.
+   */
+  capture(effect: JournalEffect, result: ControlValue, full?: FullOutput): Promise<void>;
   /** Reads completed results or published partial captures; never completes an unknown effect. */
   read(effect: JournalEffect): Promise<ControlValue | undefined>;
+  /** `value`, as `read` returned it, as stored JSON with its whole output, read by byte range. */
+  stored(effect: JournalEffect, value: ControlValue): Promise<StoredBytes>;
+  /** The whole output of `value` with real line feeds; `undefined` when `value` holds all of it. */
+  fullText(effect: JournalEffect, value: ControlValue): Promise<string | undefined>;
   /** `isCurrent` is rechecked after the last await, immediately before the change. */
   pin(
     effect: JournalEffect,
@@ -314,7 +328,7 @@ export function createOriginalStore(input: {
   };
 
   const store: OriginalStore = {
-    capture: async (unverifiedEffect, result) => {
+    capture: async (unverifiedEffect, result, full) => {
       const effect = checkedEffect(unverifiedEffect);
       const encodedResult = encode(boundedCommandOriginal(result));
       const current = await receiptFor(effect);
@@ -349,6 +363,16 @@ export function createOriginalStore(input: {
       await mkdir(directory, { recursive: true, mode: 0o700 });
       await publish(directory, pathFor(effect.effectId), bytes);
       captureOriginalLifetime(pathFor(effect.effectId), (input.now ?? Date.now)());
+      // After the record, so whatever removes the record finds these files too.
+      if (full) await writeSpool(pathFor(effect.effectId), full);
+    },
+    stored: (effect, value) => storedBytes(pathFor(effect.effectId), value),
+    fullText: async (effect, value) => {
+      const pieces = await spooledText(pathFor(effect.effectId), value);
+      if (!pieces) return undefined;
+      let text = "";
+      for await (const piece of pieces()) text += piece;
+      return text;
     },
     read: async (unverifiedEffect) => {
       const effect = checkedEffect(unverifiedEffect);

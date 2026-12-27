@@ -21,7 +21,12 @@ import type { ConversationTextPage } from "../../storage/conversation-text.ts";
 import { issueClientSelectionToken } from "../../sessions/client-submit.ts";
 import { shownText } from "../../sessions/user-context.ts";
 import { placeUserCommands, UserShellLog } from "../../sessions/user-shell.ts";
-import { pluginToolLabel, retainedCall, type RetainedCall } from "../../sessions/retained-call.ts";
+import {
+  pluginToolLabel,
+  readableOutput,
+  retainedCall,
+  type RetainedCall,
+} from "../../sessions/retained-call.ts";
 import { retainedFileEditOriginal } from "../../tools/managed-files/retained.ts";
 import type {
   PrivateRuntimeSnapshot,
@@ -155,14 +160,19 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
   function inFlightCall(
     submissionId: string,
     effect: { readonly effectId: string; readonly outcome: unknown },
-  ): { readonly tool?: string; readonly input?: string } {
+  ): { readonly tool?: string; readonly input?: string; readonly content?: string } {
     const flying =
       effect.outcome === null
         ? runToolsFor(ctx.journal)?.inFlight.get(inFlightKey(submissionId, effect.effectId))
         : undefined;
     if (flying === undefined) return {};
     return flying.plugin === undefined
-      ? { tool: flying.kind, input: JSON.stringify(flying.arguments ?? {}) }
+      ? {
+          tool: flying.kind,
+          input: JSON.stringify(flying.arguments ?? {}),
+          // A running command shows what it has printed, not a word about its missing outcome.
+          ...(flying.kind === "command" ? { content: readableOutput(flying.tail?.() ?? "") } : {}),
+        }
       : {
           tool: pluginToolLabel(flying.plugin.packageId, flying.plugin.contributionId),
           input: JSON.stringify(flying.arguments ?? {}),

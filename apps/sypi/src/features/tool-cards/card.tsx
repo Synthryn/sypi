@@ -244,6 +244,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
                     {formatElapsed(timing.elapsedMs, config.intent)}
                   </span>
                 )}
+                {running && !waiting && t.runningLabel !== "" && (
+                  <span className="shrink-0 text-subtle">{t.runningLabel}</span>
+                )}
                 <span className={`shrink-0 ${status.color}`}>{status.glyph}</span>
               </div>
             </button>

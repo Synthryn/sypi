@@ -2361,6 +2361,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `tools.moreLabel` (default `"show {n} more rows"`): Show more
 - `tools.lessLabel` (default `"show less"`): Show less
 - `tools.exitLabel` (default `"exit {code}"`): Exit status
+- `tools.runningLabel` (default `"Running"`): Running
 - `tools.jobButton` (default `"Open in Jobs"`): Open job button
 - `tools.waitPending` (default `"waiting for jobs"`): Wait in progress
 - `tools.waitOne` (default `"1 job"`): Wait summary, one job

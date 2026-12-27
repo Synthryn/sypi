@@ -45,6 +45,7 @@ interface ToolActivity {
   readonly startedAt: number;
   readonly timeoutMs: number | null;
   readonly elapsedMs: number;
+  readonly tail?: string;
   /** Null while the tool is still running. */
   readonly outcome: ToolOutcome | null;
 }
@@ -134,7 +135,11 @@ export function applyActivity(view: RunActivityView, event: ActivityEvent): RunA
         ].slice(-MAX_TOOLS),
       };
     case "tool.elapsed":
-      return withTool(view, event.callId, (tool) => ({ ...tool, elapsedMs: event.elapsedMs }));
+      return withTool(view, event.callId, (tool) => ({
+        ...tool,
+        elapsedMs: event.elapsedMs,
+        ...(event.tail === undefined ? {} : { tail: event.tail }),
+      }));
     case "tool.finished":
       return withTool(view, event.callId, (tool) => ({
         ...tool,

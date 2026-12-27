@@ -119,7 +119,12 @@ export type UiEvent =
       readonly tool: string;
       readonly startedAt: number;
     })
-  | (Base & { readonly type: "tool.elapsed"; readonly callId: string; readonly elapsedMs: number })
+  | (Base & {
+      readonly type: "tool.elapsed";
+      readonly callId: string;
+      readonly elapsedMs: number;
+      readonly tail?: string;
+    })
   | (Base & {
       readonly type: "tool.finished";
       readonly callId: string;
@@ -355,6 +360,10 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
       case "tool.elapsed": {
         const timing = edit("toolTimings", event.callId);
         if (timing?.status === "running") timing.elapsedMs = event.elapsedMs;
+        if (event.tail !== undefined) {
+          const call = edit("toolCalls", event.callId);
+          if (call?.status === "running") call.output = event.tail;
+        }
         break;
       }
       case "tool.finished": {
