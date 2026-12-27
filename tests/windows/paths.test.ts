@@ -83,11 +83,31 @@ describe.skipIf(!windows)("Windows paths (skipped: needs a real Windows file sys
     rmSync(temporary, { recursive: true, force: true });
   });
 
-  it("reads a file that is not denied", async () => {
+  // Without this, a refusal below could be the tools failing on every file.
+  it("reads, searches and reaches write approval for a file that is not denied", async () => {
     expect(await tools.read({ callId: id(), path: "open/a.txt" })).toMatchObject({
       status: "completed",
       text: "alpha\n",
     });
+    expect(
+      await tools.search({
+        callId: id(),
+        path: "open/a.txt",
+        query: "alpha",
+        range: { offset: 0, length: 100 },
+        maxResults: 5,
+      }),
+    ).toMatchObject({ status: "completed" });
+    // No one approves here, so a write that passes the path checks ends at approval.
+    expect(
+      await tools.write?.({
+        callId: id(),
+        path: "open/new.txt",
+        mode: "create",
+        expectedRevision: null,
+        content: "new\n",
+      }),
+    ).toMatchObject({ status: "denied", reason: "approval" });
   });
 
   it("refuses to read, write or search the denied file in any spelling", async () => {
@@ -127,11 +147,11 @@ describe.skipIf(!windows)("Windows paths (skipped: needs a real Windows file sys
           }),
       ];
       for (const attempt of attempts) {
-        // A refusal is a rejected result or a thrown error, never a completed one.
+        // A refusal is a rejected result or a thrown error; "denied" would mean the path passed.
         const result: unknown = await Promise.resolve()
           .then(attempt)
           .catch(() => ({ status: "rejected" }));
-        expect(result, path).not.toMatchObject({ status: "completed" });
+        expect(result, path).toMatchObject({ status: "rejected" });
         expect(JSON.stringify(result), path).not.toContain("bravo");
       }
     }
