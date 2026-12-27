@@ -22,19 +22,27 @@ const place = (definition: SettingDefinition): SettingDefinition => {
  * sidebar order, so a group is contiguous. A setting no table mentions keeps the place it declared.
  */
 export function arrangeSettings(definitions: readonly SettingDefinition[]): SettingDefinition[] {
-  const placed = definitions.map((definition, index) => ({ moved: place(definition), index }));
-  return placed
-    .toSorted((a, b) => {
-      const [x, y] = [a.moved.ui, b.moved.ui];
-      return (
-        (tabRank.get(x.tab) ?? SETTINGS_TABS.length) -
-          (tabRank.get(y.tab) ?? SETTINGS_TABS.length) ||
-        x.tab.localeCompare(y.tab) ||
-        (groupRank.get(x.tab)?.get(x.group) ?? Number.MAX_SAFE_INTEGER) -
-          (groupRank.get(y.tab)?.get(y.group) ?? Number.MAX_SAFE_INTEGER) ||
-        x.group.localeCompare(y.group) ||
-        a.index - b.index
-      );
+  // This runs on every start: names are compared only where the tables rank neither.
+  return definitions
+    .map((declared, index) => {
+      const definition = place(declared);
+      const { tab, group } = definition.ui;
+      return {
+        definition,
+        index,
+        tab,
+        group,
+        tabAt: tabRank.get(tab) ?? SETTINGS_TABS.length,
+        groupAt: groupRank.get(tab)?.get(group) ?? Number.MAX_SAFE_INTEGER,
+      };
     })
-    .map(({ moved }) => moved);
+    .toSorted(
+      (a, b) =>
+        a.tabAt - b.tabAt ||
+        (a.tab === b.tab ? 0 : a.tab.localeCompare(b.tab)) ||
+        a.groupAt - b.groupAt ||
+        (a.group === b.group ? 0 : a.group.localeCompare(b.group)) ||
+        a.index - b.index,
+    )
+    .map(({ definition }) => definition);
 }
