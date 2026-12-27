@@ -115,17 +115,15 @@ export function containsControl(value: string): boolean {
   return false;
 }
 
+// oxlint-disable-next-line no-control-regex -- control characters are what is being escaped
+const CONTROL = /[\u0000-\u001f\u007f]/gu;
+
+// One `replace`: appending character by character built a rope of millions of pieces, hundreds of MB.
 function escapeControls(value: string): string {
-  let escaped = "";
-  for (const character of value) {
-    const code = character.codePointAt(0);
-    if (code !== undefined && (code < 0x20 || code === 0x7f)) {
-      escaped += `\\u${code.toString(16).padStart(4, "0")}`;
-    } else {
-      escaped += character;
-    }
-  }
-  return escaped;
+  return value.replace(
+    CONTROL,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
 }
 
 /**
