@@ -15,9 +15,16 @@ const TEXT_ROLES: readonly ColorRole[] = [
   "warning",
   "danger",
   "info",
+  "placeholder",
 ];
 
+const LAYER_ROLES: readonly ColorRole[] = ["canvas", "surface", "raised", "overlay"];
+const SOFT_ROLES: readonly ColorRole[] = ["successSoft", "warningSoft", "dangerSoft", "infoSoft"];
+
 const BORDER_RATIO = 3;
+const TEXT_RATIO = 4.5;
+/** How far past the text ratio a ground stays from white or black, so hues need not end there. */
+const HEADROOM = 1.5;
 
 const ZERO_RADIUS: Radius = {
   sm: "0px",
@@ -206,16 +213,46 @@ export function asciiConfig(config: SypiConfig): SypiConfig {
   return { theme, actions, appearance, ...asciiValue(drawn, appearance) };
 }
 
-export function highContrastTheme(theme: Theme, ratio: number): Theme {
-  const { canvas, surface, raised } = theme.colors;
-  const grounds = [canvas, surface, raised].map((color) => flatten(color, canvas));
-  const colors: Record<ColorRole, string> = { ...theme.colors };
-  for (const role of TEXT_ROLES) {
-    colors[role] = ensureContrast(flatten(theme.colors[role], canvas), grounds, ratio);
+/** Moves each ground that is too close to white (dark) or black (light) for text to reach `ratio` on it. */
+function clearGrounds(
+  colors: Record<ColorRole, string>,
+  scheme: ColorScheme,
+  roles: readonly ColorRole[],
+  ratio: number,
+): void {
+  const text = scheme === "dark" ? "#ffffff" : "#000000";
+  const { canvas } = colors;
+  for (const role of roles) {
+    const flat = flatten(colors[role], canvas);
+    const cleared = ensureContrast(flat, [text], Math.min(21, ratio * HEADROOM));
+    // An already readable ground keeps its translucency.
+    if (cleared !== flat) colors[role] = cleared;
   }
+}
+
+/** Moves `role` until it reaches `ratio` on every one of `grounds`. */
+function lift(
+  colors: Record<ColorRole, string>,
+  role: ColorRole,
+  grounds: readonly ColorRole[],
+  ratio: number,
+): void {
+  const { canvas } = colors;
+  colors[role] = ensureContrast(
+    flatten(colors[role], canvas),
+    grounds.map((ground) => flatten(colors[ground], canvas)),
+    ratio,
+  );
+}
+
+export function highContrastTheme(theme: Theme, ratio: number): Theme {
+  const colors: Record<ColorRole, string> = { ...theme.colors };
+  const grounds: readonly ColorRole[] = [...LAYER_ROLES, "selected", ...SOFT_ROLES];
+  clearGrounds(colors, theme.scheme, grounds, ratio);
+  for (const role of TEXT_ROLES) lift(colors, role, grounds, ratio);
   colors.ink = theme.scheme === "dark" ? "#ffffff" : "#000000";
-  colors.onAccent = ensureContrast(flatten(theme.colors.onAccent, canvas), [colors.accent], ratio);
-  colors.border = ensureContrast(flatten(theme.colors.border, canvas), [canvas], BORDER_RATIO);
+  lift(colors, "onAccent", ["accent"], ratio);
+  lift(colors, "border", ["canvas"], BORDER_RATIO);
   Object.assign(colors, deriveCellColors(colors));
   return { ...theme, colors };
 }
@@ -226,31 +263,35 @@ type Palette = Readonly<Record<ColorScheme, Readonly<Record<Status, string>>>>;
 /** Status hues per kind of colour vision: the pairs that collapse for it are moved apart in hue and lightness. */
 const COLOR_VISION: Readonly<Record<Exclude<AppearanceConfig["colorVision"], "off">, Palette>> = {
   deuteranopia: {
-    dark: { success: "#56b4e9", warning: "#f0e442", danger: "#ff6b3d", info: "#b8b8c8" },
-    light: { success: "#005a9e", warning: "#947b00", danger: "#8a0f33", info: "#6a6a6a" },
+    dark: { success: "#3685dc", warning: "#f0e442", danger: "#fb8c68", info: "#cbccd5" },
+    light: { success: "#042e6e", warning: "#9d7500", danger: "#5a1211", info: "#5f5f5f" },
   },
   protanopia: {
-    dark: { success: "#56b4e9", warning: "#f0e442", danger: "#ff7a3d", info: "#b8b8c8" },
-    light: { success: "#005a9e", warning: "#947b00", danger: "#8a0f33", info: "#6a6a6a" },
+    dark: { success: "#56b4e9", warning: "#ebe85f", danger: "#f97b1c", info: "#e9e8ed" },
+    light: { success: "#205eff", warning: "#c77517", danger: "#3d000d", info: "#888888" },
   },
   tritanopia: {
-    dark: { success: "#3fb950", warning: "#ffb000", danger: "#ff5a6a", info: "#c792ea" },
+    dark: { success: "#37cb1b", warning: "#ac892d", danger: "#ff412f", info: "#a090fd" },
     light: { success: "#1a7f37", warning: "#a35a00", danger: "#c4262e", info: "#7b3fb0" },
   },
 };
 
+/** The status hues of this kind of sight, with every text pair of the theme readable. */
 export function colorVisionTheme(theme: Theme, vision: keyof typeof COLOR_VISION): Theme {
-  const { canvas, surface } = theme.colors;
-  const grounds = [canvas, surface].map((color) => flatten(color, canvas));
   const colors: Record<ColorRole, string> = { ...theme.colors };
-  for (const [role, hue] of Object.entries(COLOR_VISION[vision][theme.scheme]) as [
-    Status,
-    string,
-  ][]) {
-    const soft = mix(hue, flatten(surface, canvas), 0.14);
-    colors[role] = ensureContrast(hue, [...grounds, soft], 3);
-    colors[`${role}Soft`] = soft;
+  const surface = flatten(colors.surface, colors.canvas);
+  const hues = Object.entries(COLOR_VISION[vision][theme.scheme]) as [Status, string][];
+  for (const [role, hue] of hues) {
+    colors[role] = hue;
+    colors[`${role}Soft`] = mix(hue, surface, 0.14);
   }
+  const grounds: readonly ColorRole[] = [...LAYER_ROLES, "selected"];
+  clearGrounds(colors, theme.scheme, [...grounds, ...SOFT_ROLES], TEXT_RATIO);
+  for (const [role] of hues) lift(colors, role, [...LAYER_ROLES, `${role}Soft`], TEXT_RATIO);
+  lift(colors, "ink", [...grounds, ...SOFT_ROLES], TEXT_RATIO);
+  lift(colors, "subtle", grounds, TEXT_RATIO);
+  lift(colors, "accent", ["canvas", "surface"], TEXT_RATIO);
+  lift(colors, "onAccent", ["accent"], TEXT_RATIO);
   Object.assign(colors, deriveCellColors(colors));
   return { ...theme, colors };
 }
