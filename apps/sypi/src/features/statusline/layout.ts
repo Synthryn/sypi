@@ -10,7 +10,7 @@ const DOT_PAD = 2;
 export const METER_CELLS = 8;
 const PILL_PAD = 2;
 const span = (item: Placed, pressPad: number): number =>
-  width(item.text) +
+  (item.cells ?? width(item.text)) +
   (item.action === undefined ? 0 : pressPad) +
   (item.dot === undefined ? 0 : DOT_PAD) +
   (item.meter === undefined ? 0 : METER_CELLS + 1) +
@@ -27,6 +27,8 @@ export interface PlacedDot {
 export interface Placed {
   readonly id: string;
   readonly text: string;
+  /** Cells the text takes as drawn, when that is not its character count (proportional text). */
+  readonly cells?: number;
   readonly tone?: SegmentTone;
   /** Action id a press on the segment runs; none leaves it plain text. */
   readonly action?: string;
@@ -42,11 +44,16 @@ export interface Placed {
   readonly pill?: boolean;
 }
 
+/** What joins segments: its text, or the cells it takes as drawn. */
+type Separator = string | number;
+const joint = (separator: Separator): number =>
+  typeof separator === "number" ? separator : width(separator);
+
 /** Cells of one group: its texts and the separators between them. */
-function cells(group: readonly Placed[], separator: string, pressPad: number): number {
+function cells(group: readonly Placed[], separator: Separator, pressPad: number): number {
   return (
     group.reduce((sum, item) => sum + span(item, pressPad), 0) +
-    Math.max(0, group.length - 1) * width(separator)
+    Math.max(0, group.length - 1) * joint(separator)
   );
 }
 
@@ -56,7 +63,7 @@ function cells(group: readonly Placed[], separator: string, pressPad: number): n
  */
 export function centres(
   [left = [], center = [], right = []]: readonly (readonly Placed[])[],
-  separator: string,
+  separator: Separator,
   budget: number,
   pressPad = PRESS_PAD,
 ): boolean {
@@ -74,7 +81,7 @@ export function centres(
 export function fitSegments<T extends Placed>(
   groups: readonly (readonly T[])[],
   priority: readonly string[],
-  separator: string,
+  separator: Separator,
   budget: number,
   centre = false,
   pressPad = PRESS_PAD,
@@ -90,7 +97,7 @@ export function fitSegments<T extends Placed>(
     if (centre && (all[1]?.length ?? 0) > 0) return !centres(all, separator, budget, pressPad);
     const used = all.filter((group) => group.length > 0);
     return (
-      used.reduce((sum, group) => sum + of(group), 0) + (used.length - 1) * width(separator) >
+      used.reduce((sum, group) => sum + of(group), 0) + (used.length - 1) * joint(separator) >
       budget
     );
   };

@@ -31,6 +31,8 @@ import { selectWaiting } from "../../state/selectors.ts";
 import { focusEnd } from "./focus.ts";
 import { probes, useProbes } from "./probes.ts";
 import { placement, separatorOf } from "./placement.ts";
+import { Ruler, useDrawnWidths } from "./ruler.tsx";
+import { useProportionalText } from "../../shell/pixel-text.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { fill as fillTemplate } from "../../text/template.ts";
 import {
@@ -42,6 +44,9 @@ import {
   OVERFLOW_ID,
   barPadding,
 } from "./view-parts.tsx";
+
+/** The ruler's key for the separator, which is no segment. */
+const SEPARATOR_ID = "__separator__";
 
 export function StatusLine({
   app,
@@ -74,6 +79,12 @@ export function StatusLine({
   const { viewport } = useRenderContext();
   const { touch } = useMetrics();
   const now = useNow((appState.subscription?.length ?? 0) > 0, config.subscription.tickMs);
+  const proportional = useProportionalText();
+  const { widths, report } = useDrawnWidths();
+  const drawnCells = (id: string): { cells?: number } => {
+    const cells = proportional ? widths.get(id) : undefined;
+    return cells === undefined ? {} : { cells };
+  };
   let minute = false;
   const host = useHostFacts();
   const data: SegmentData = { app: appState, run, host, theme, config, now, readings };
@@ -107,6 +118,7 @@ export function StatusLine({
     return {
       id,
       text: `${icon === undefined ? "" : `${icon} `}${parts.map((part) => part.text).join(" ")}`,
+      ...drawnCells(id),
       ...(tone === undefined ? {} : { tone }),
       ...(action === undefined ? {} : { action }),
       ...(hex === undefined ? {} : { color: hex }),
@@ -122,6 +134,7 @@ export function StatusLine({
   const separator = chips
     ? "   "
     : separatorOf(sc.separatorStyle, sc.separator, config.appearance.ascii);
+  const joint = drawnCells(SEPARATOR_ID).cells ?? graphemes(separator).length;
   const side = (settings === undefined ? placement(sc, columns) : sc.position) === "side";
   const [pad, padClass] = barPadding(sc.density, config.density);
   const narrow =
@@ -152,7 +165,7 @@ export function StatusLine({
   let fit = fitSegments(
     [leftItems, centerItems, rightItems],
     sc.priority,
-    separator,
+    joint,
     room,
     // Wide bars keep the centre in the middle and the sides give way; a phone's flow side by side.
     columns >= sc.narrowBelow,
@@ -167,13 +180,13 @@ export function StatusLine({
     const overflowAction = OVERFLOW_ACTIONS.find((id) => actions.get(id) !== undefined);
     const overflowReserve =
       graphemes(overflowText(hiddenPlugins)).length +
-      graphemes(separator).length +
+      joint +
       (overflowAction === undefined ? 0 : pressPad);
     if (room > overflowReserve + 4) {
       fit = fitSegments(
         [leftItems, centerItems, rightItems],
         sc.priority,
-        separator,
+        joint,
         room - overflowReserve,
         columns >= sc.narrowBelow,
         pressPad,
@@ -199,17 +212,16 @@ export function StatusLine({
   );
   const keptCore = fit.flat().filter((item) => !extraSet.has(item.id) && item.id !== OVERFLOW_ID);
   if (placed.length > keptCore.length && !fit.flat().some((item) => item.id === OVERFLOW_ID)) {
+    const ellipsis = { id: CORE_OVERFLOW_ID, text: sc.ellipsis, ...drawnCells(CORE_OVERFLOW_ID) };
     fit = fitSegments(
       [leftItems, centerItems, rightItems],
       sc.priority,
-      separator,
-      room - graphemes(separator).length - graphemes(sc.ellipsis).length,
+      joint,
+      room - joint - (ellipsis.cells ?? graphemes(sc.ellipsis).length),
       columns >= sc.narrowBelow,
       pressPad,
     );
-    fit = fit.map((items, index) =>
-      index === 2 ? [...items, { id: CORE_OVERFLOW_ID, text: sc.ellipsis }] : items,
-    );
+    fit = fit.map((items, index) => (index === 2 ? [...items, ellipsis] : items));
   }
 
   const [fitLeft = [], fitCenter = [], fitRight = []] = fit;
@@ -265,7 +277,19 @@ export function StatusLine({
   }
   return (
     <div className={`flex flex-row items-center ${barClass}`} style={barStyle}>
-      {centres(fit, separator, room, pressPad) ? (
+      {proportional && (
+        <Ruler
+          report={report}
+          texts={[
+            ...leftItems,
+            ...centerItems,
+            ...rightItems,
+            ...(chips ? [] : [{ id: SEPARATOR_ID, text: separator }]),
+            { id: CORE_OVERFLOW_ID, text: sc.ellipsis },
+          ]}
+        />
+      )}
+      {centres(fit, joint, room, pressPad) ? (
         <>
           <div className="flex flex-row items-center flex-1 min-w-0">{draw(fitLeft)}</div>
           {draw(fitCenter)}

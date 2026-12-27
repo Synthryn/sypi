@@ -25,4 +25,11 @@ describe("fitSegments", () => {
     expect(fits(TOUCH_PRESS_PAD, 11 + PRESS_PAD)).toBe(1);
     expect(fits(TOUCH_PRESS_PAD, 11 + TOUCH_PRESS_PAD)).toBe(2);
   });
+
+  it("counts a segment and the separator as drawn when their width is known", () => {
+    // Proportional text: "local only" is 10 characters in 8 cells, the separator 3 in 2.
+    const groups = [[{ ...plain("a", "local only"), cells: 8 }], [], [plain("b", "bbbb")]];
+    expect(fitSegments(groups, ["a", "b"], 2, 14).flat()).toHaveLength(2);
+    expect(fitSegments(groups, ["a", "b"], 2, 13).flat()).toHaveLength(1);
+  });
 });
