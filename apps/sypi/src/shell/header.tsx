@@ -30,7 +30,8 @@ import { regionsFor } from "./regions.ts";
 import { barBox } from "./responsive.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 import { PanelsButton, SIDEBAR_TOGGLE, useDrawn } from "./sidebars.tsx";
-import { SMALL_CONTROL } from "../ui/control-size.ts";
+import { SMALL_CONTROL, withoutFocusColors } from "../ui/control-size.ts";
+import { ROW_FOCUS } from "../ui/surfaces.tsx";
 
 /**
  * The header is 2.44 rows around a line of text. Pixels keep the fraction with the text centred;
@@ -218,7 +219,7 @@ export function Header({
             data-testid="header-model"
             onPress={() => void actions.run("model.pick")}
             className={({ defaultClassName, isHovered }) =>
-              `${defaultClassName ?? ""} flex flex-row items-center shrink min-w-0 rounded-button pl-col-1 ${gap(1)} ${theme.typography.chrome} text-ink ${
+              `${withoutFocusColors(defaultClassName)} ${ROW_FOCUS} flex flex-row items-center shrink min-w-0 rounded-button pl-col-1 ${gap(1)} ${theme.typography.chrome} text-ink ${
                 isHovered ? "bg-mist" : ""
               }`
             }
@@ -240,7 +241,7 @@ export function Header({
             data-testid="header-settings"
             onPress={() => void actions.run("settings.open")}
             className={({ defaultClassName, isHovered }) =>
-              `${defaultClassName ?? ""} flex flex-row items-center shrink-0 rounded-button ${gap(1)} ${theme.typography.chrome} text-ink ${
+              `${withoutFocusColors(defaultClassName)} ${ROW_FOCUS} flex flex-row items-center shrink-0 rounded-button ${gap(1)} ${theme.typography.chrome} text-ink ${
                 isHovered ? "bg-mist" : ""
               }`
             }

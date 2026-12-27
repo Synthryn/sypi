@@ -15,7 +15,7 @@ import { Refocus, Reveal } from "./page-focus.ts";
 import { px } from "./space.ts";
 import { useMetrics } from "./metrics.ts";
 import { testIdKey } from "./test-id.ts";
-import { REGULAR_CONTROL, SMALL_CONTROL } from "./control-size.ts";
+import { REGULAR_CONTROL, SMALL_CONTROL, withoutFocusColors } from "./control-size.ts";
 
 /**
  * `cancel` is the soft red of a Cancel/Deny; `close` is a quiet round control that turns red on hover
@@ -58,6 +58,8 @@ const LIBRARY_COLOR = /^(?:data-\[(?:hovered|pressed)\]:)?(?:bg|text)-/u;
  * renames its fills between releases, and a missed name would leave Cancel without its red.
  */
 export function recolor(classes: string, variant: ButtonVariant): string {
+  // `FOCUS` colours every variant's focus.
+  classes = withoutFocusColors(classes);
   // A quiet button has no surface: disabled, its words dim but no muted pill appears out of nowhere.
   if (BASE[variant] === "quiet") classes = classes.replace(/\bdata-\[disabled\]:bg-\S+/u, "");
   const own = OWN_COLORS[variant];

@@ -22,7 +22,7 @@ import { gap, gapY, px, py } from "./space.ts";
 import { testIdKey } from "./test-id.ts";
 import { useRevealSelf } from "./reveal-on-select.ts";
 import { fill } from "../text/template.ts";
-import { SMALL_CONTROL, contentSized, focusClasses } from "./control-size.ts";
+import { SMALL_CONTROL, contentSized, focusClasses, withoutFocusColors } from "./control-size.ts";
 
 /**
  * The one row of a list or menu: an icon in a column of its own (so titles align), a title with an
@@ -169,14 +169,15 @@ export function ListRow({
       excludeFromTabOrder={!tabStop}
       onPress={onPress}
       {...(onHover === undefined ? {} : { onHoverStart: onHover })}
-      className={({ defaultClassName = "" }) => {
-        // The library's focus classes stay; a plain row's sizes and fills are its own.
+      className={({ defaultClassName }) => {
+        const kit = withoutFocusColors(defaultClassName);
+        // The library's focus marks stay; a plain row's sizes and fills are its own.
         if (look !== undefined) {
-          return `${focusClasses(defaultClassName)} ${plainClasses} ${ROW_FOCUS} text-left`;
+          return `${focusClasses(kit)} ${plainClasses} ${ROW_FOCUS} text-left`;
         }
         // Rows sit on cards and menus as often as on the canvas: hover takes the selection tint (a step on
         // every ground) rather than the kit's `secondary`, which is darker than a menu and read as a black bar.
-        const states = contentSized(defaultClassName).replace(
+        const states = contentSized(kit).replace(
           /data-\[hovered\]:bg-\S+/u,
           "data-[hovered]:bg-selected",
         );
