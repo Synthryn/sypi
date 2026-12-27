@@ -19,6 +19,7 @@ export const BUDGETS = [
   { metric: "openTenKMs", label: "open 10,000 messages to tail painted", limit: 1000, unit: "ms" },
   { metric: "scrollP95Ms", label: "scroll 10,000 messages, p95 frame", limit: 33, unit: "ms" },
   { metric: "idleCpuPercent", label: "idle CPU (client + runtime)", limit: 1, unit: "%" },
+  { metric: "idleHeldMb", label: "memory held at idle (client + runtime)", limit: 240, unit: "MB" },
   { metric: "rss10kMb", label: "RSS with 10,000 messages", limit: 400, unit: "MB" },
   {
     metric: "paletteRank10kMs",

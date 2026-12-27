@@ -1,6 +1,16 @@
 import { writeFileSync } from "node:fs";
 import { startPty } from "./pty.mjs";
-import { bursts, CLIENT, percentile, ROOT, sample, scratch, sleep, stopRuntimes } from "./lib.mjs";
+import {
+  bursts,
+  CLIENT,
+  heldMb,
+  percentile,
+  ROOT,
+  sample,
+  scratch,
+  sleep,
+  stopRuntimes,
+} from "./lib.mjs";
 
 const COMPOSER = "Message SyPi";
 /** The axes of the run: `layout` is the real `ui.mode` setting, `term` is `kitty` (graphics) or `cells` (a silent legacy PTY). */
@@ -104,11 +114,13 @@ export async function idle() {
     const before = sample(pty.pid, dirs.state);
     await sleep(window);
     const after = sample(pty.pid, dirs.state);
+    const idleHeldMb = heldMb(pty.pid, dirs.state);
     await pty.stop();
     return {
       echoIdleP50Ms: percentile(times, 50),
       echoIdleP95Ms: percentile(times, 95),
       idleCpuPercent: ((after.cpuSeconds - before.cpuSeconds) / (window / 1000)) * 100,
+      idleHeldMb,
     };
   } finally {
     await stopRuntimes(dirs.state);

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,9 +42,9 @@ const cpuSeconds = (text) =>
   text.split(":").reduce((total, part) => total * 60 + Number.parseFloat(part), 0);
 
 /** Every process of the client: the PTY child plus runtimes started for `state`. */
-export function sample(pid, state) {
+function processes(pid, state) {
   const out = execFileSync("ps", ["-axo", "pid=,rss=,cputime=,command="], { encoding: "utf8" });
-  const rows = out
+  return out
     .split("\n")
     .map((line) => /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/u.exec(line))
     .filter(Boolean)
@@ -55,10 +55,35 @@ export function sample(pid, state) {
       command,
     }))
     .filter((row) => row.pid === pid || (state !== undefined && row.command.includes(state)));
+}
+
+export function sample(pid, state) {
+  const rows = processes(pid, state);
   return {
     rssMb: rows.reduce((total, row) => total + row.rss, 0) / 1024,
     cpuSeconds: rows.reduce((total, row) => total + row.cpu, 0),
   };
+}
+
+/**
+ * What the client's processes hold, swapped-out pages included: resident size alone falls to a
+ * third within seconds of idling on macOS, because the system takes the pages away.
+ */
+export function heldMb(pid, state) {
+  const kilobytes = processes(pid, state).map((row) => {
+    if (process.platform === "darwin") {
+      const text = execFileSync("footprint", ["-f", "bytes", "-p", String(row.pid)], {
+        encoding: "utf8",
+      });
+      return Number(/Footprint: (\d+) B/u.exec(text)?.[1]) / 1024;
+    }
+    const text = readFileSync(`/proc/${row.pid}/smaps_rollup`, "utf8");
+    return ["Pss", "SwapPss"].reduce(
+      (total, name) => total + Number(new RegExp(`^${name}:\\s+(\\d+) kB`, "mu").exec(text)?.[1]),
+      0,
+    );
+  });
+  return kilobytes.reduce((total, value) => total + value, 0) / 1024;
 }
 
 const running = (state) => {
