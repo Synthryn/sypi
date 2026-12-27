@@ -27,6 +27,7 @@ its own meaning for the key.
 - Shift+F6: Focus previous region (`focus.previous`)
 - Ctrl+N, Alt+Shift+N: New session (`session.new`)
 - Alt+N: Notification center (`center.open`)
+- Alt+J: Focus the newest notification (`toast.focus`)
 - Ctrl+F: Find in conversation (`find.open`)
 - Ctrl+O: Switch session (`session.switch`)
 - Ctrl+,, Ctrl+S: Settings (`settings.open`)
@@ -100,6 +101,8 @@ its own meaning for the key.
 - Alt+B and Alt+F move the caret a word back and forward in the message.
 - Ctrl+Z suspends to the shell and `fg` resumes; in the composer only when it is empty. Not on Windows.
 - Alt+O also allows once; Konsole takes that chord for its own menu, so use Alt+W there.
+- Alt+J moves focus to the newest notification, so its buttons and Dismiss work from the keyboard.
+  Focus goes back when the notification closes.
 
 An edit with several separate changes opens a change-by-change review (`approvals.reviewEnabled`)
 that takes the keys while it is open; every key is a setting (`approvals.reviewKey*`):

@@ -12,7 +12,7 @@ import { Card } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap as gapOf } from "../../ui/space.ts";
 import { KeyHints } from "../key-hints.tsx";
-import { useActionLabel } from "../tour/label.ts";
+import { useFirstScreenLabel } from "../cheatsheet/hint-label.ts";
 import { fillActions } from "../tour/model.ts";
 import { fill } from "../../text/template.ts";
 
@@ -134,7 +134,7 @@ function Frame({
 
 export function WelcomeCard({ client, app, actions, landing }: HomeProps): ReactElement {
   const { theme, config } = useEnvironment();
-  const label = useActionLabel(actions);
+  const label = useFirstScreenLabel(actions, app);
   const text = config.emptyState;
   // Zen has no sidebar to toggle, so its hint is left out.
   const hints =

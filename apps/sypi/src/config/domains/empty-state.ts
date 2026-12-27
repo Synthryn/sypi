@@ -57,7 +57,7 @@ const emptyStateLess = textSetting({
 const emptyStateHints = textSetting({
   id: "emptyState.hints",
   default:
-    "/ commands  @ files  {palette.open} palette  {settings.open} settings  {sidebar.left.toggle} sidebar",
+    "{cheatsheet.open} shortcuts  / commands  @ files  {palette.open} palette  {settings.open} settings  {sidebar.left.toggle} sidebar",
   empty: true,
   description:
     "Key hints under the welcome card: entries separated by two spaces, each a key then its meaning; {action.id} is that action's key.",

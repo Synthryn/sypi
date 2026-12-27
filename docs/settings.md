@@ -4870,7 +4870,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `emptyState.chooseModel` (default `"Choose a model"`): Choose-model button
 - `emptyState.more` (default `"More"`): More chip
 - `emptyState.less` (default `"Less"`): Less chip
-- `emptyState.hints` (default `"/ commands  @ files  {palette.open} palette  {settings.open} settings  {sidebar.left.toggle} sidebar"`): Key hints
+- `emptyState.hints` (default `"{cheatsheet.open} shortcuts  / commands  @ files  {palette.open} palette  {settings.open} settings  {sidebar.left.toggle} sidebar"`): Key hints
 - `emptyState.hintSeparator` (default `"   "`): Key hint separator
 
 ### Interface text: Hint

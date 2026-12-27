@@ -173,6 +173,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "focus.previous", title: "Focus previous region", keys: ["shift+f6"] },
     { id: "session.new", title: "New session", keys: ["ctrl+n", "alt+shift+n"], slash: ["new"] },
     { id: "center.open", title: "Notification center", keys: [keys.center], slash: ["inbox"] },
+    { id: "toast.focus", title: "Focus the newest notification", keys: ["alt+j"] },
     { id: "find.open", title: "Find in conversation", keys: [keys.find], slash: ["find"] },
     { id: "session.switch", title: "Switch session", keys: ["ctrl+o"], slash: ["resume"] },
     // Ctrl+, needs enhanced key reporting; Ctrl+S also reaches tmux, Terminal.app and phone SSH.

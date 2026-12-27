@@ -36,6 +36,7 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "focus.previous": "tab",
   "session.new": "plus",
   "center.open": "inbox",
+  "toast.focus": "inbox",
   "center.dnd": "inbox",
   "toast.show": "inbox",
   "find.open": "search",
