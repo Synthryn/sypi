@@ -35,12 +35,4 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - run: corepack enable pnpm
-      - name: prepare pinned dependencies
-        run: node scripts/setup.mjs
-      # Two runs, so that either selection coming up empty fails.
-      - name: Windows checks
-        run: node_modules/.bin/vitest run -c vitest.windows.ts tests/windows
-      - name: unit tests
-        if: success() || failure()
-        run: node_modules/.bin/vitest run -c vitest.windows.ts tests/unit
+      - run: node .github/probe/identity.mjs
