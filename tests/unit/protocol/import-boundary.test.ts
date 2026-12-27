@@ -59,9 +59,11 @@ it("lint rejects private presentation imports and permits public ones", () => {
         ].join("\n"),
       ),
     ];
+    // The package's script, run by node: `node_modules/.bin` holds no program Windows can start.
     const result = spawnSync(
-      join(root, "node_modules/.bin/oxlint"),
+      process.execPath,
       [
+        join(root, "node_modules/oxlint/bin/oxlint"),
         "--config",
         join(root, ".oxlintrc.json"),
         "--format",
