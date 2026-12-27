@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { matchesArgvPrefix } from "./command-deny.ts";
 import { networkPath } from "./command-platform.ts";
 import { commandName, gitArguments } from "./compound-command.ts";
 import { safeGitSync } from "./safe-git.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 export interface GitGuardConfig {
   readonly enabled: boolean;
@@ -44,7 +44,7 @@ function checkout(cwd: string): { linked: boolean } | undefined {
   const [dir, common] = out.trim().split("\n");
   if (dir === undefined || common === undefined) return undefined;
   try {
-    return { linked: realpathSync(resolve(cwd, dir)) !== realpathSync(resolve(cwd, common)) };
+    return { linked: realPath(resolve(cwd, dir)) !== realPath(resolve(cwd, common)) };
   } catch {
     return undefined;
   }

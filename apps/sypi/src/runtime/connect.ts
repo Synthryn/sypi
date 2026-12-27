@@ -1,6 +1,5 @@
 import { INTERFACE_CLIENT_PREFIX } from "../../../../packages/protocol/src/private-stream.ts";
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import {
   createRemoteProfilePeer,
@@ -72,6 +71,7 @@ import {
   type RuntimeSession,
 } from "./connect-shared.ts";
 import { approvalDescriber } from "./describe-approvals.ts";
+import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 export type { RuntimePolicy, RuntimeSession };
 /** This window to the runtime, the same across its reconnects: the queue rows it sends carry it. */
 const WINDOW_ID = randomUUID();
@@ -202,7 +202,7 @@ export async function connectRuntime(
     const queue = peerQueue(peer, subagents, () => activeTarget(), { clientId });
     // Only the first open names the folder: a resync must not fail because it was since removed.
     const [opened, openCommand] = await read(workspace);
-    root = realpathSync(workspace);
+    root = realPath(workspace);
     if (opened.runtime.selectionRevision !== undefined)
       await peer.loadDraft(opened.runtime.profile.id);
     session.setConnection("connected");

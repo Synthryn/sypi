@@ -1,12 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-  createReadStream,
-  createWriteStream,
-  lstatSync,
-  readdirSync,
-  readlinkSync,
-  realpathSync,
-} from "node:fs";
+import { createReadStream, createWriteStream, lstatSync, readdirSync, readlinkSync } from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { compose, Readable, Transform } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
@@ -14,6 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { extract } from "tar";
 import { PROVISION_LIMITS } from "./plan.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 const MAX_REDIRECTS = 5;
 
@@ -180,7 +174,7 @@ export async function extractTgz(
 /** Reject links that leave `root` or non-regular entries anywhere under it. */
 export function assertContained(root: string): void {
   const base = resolve(root);
-  const realBase = realpathSync(base);
+  const realBase = realPath(base);
   const walk = (directory: string) => {
     for (const name of readdirSync(directory)) {
       const path = join(directory, name);
@@ -193,7 +187,7 @@ export function assertContained(root: string): void {
         // The lexical check is blind to `link/..`; a link that resolves must resolve inside.
         let real: string | undefined;
         try {
-          real = realpathSync(path);
+          real = realPath(path);
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         }

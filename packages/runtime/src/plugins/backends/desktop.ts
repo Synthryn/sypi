@@ -1,4 +1,4 @@
-import { accessSync, constants, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { runOwnedCommand } from "../../commands/process-runner.ts";
@@ -8,6 +8,7 @@ import {
   EffectRefusal,
   type EffectBackend,
 } from "../effects.ts";
+import { realPath } from "../../../../protocol/src/real-path.ts";
 
 const APPLESCRIPT = `on run argv
   display notification (item 2 of argv) with title (item 1 of argv)
@@ -22,7 +23,7 @@ interface DesktopBackendOptions {
 
 function executable(path: string): string | undefined {
   try {
-    const resolved = realpathSync(path);
+    const resolved = realPath(path);
     if (!statSync(resolved).isFile()) return undefined;
     accessSync(resolved, constants.X_OK);
     return resolved;
@@ -107,7 +108,7 @@ export function createDesktopBackend(options: DesktopBackendOptions = {}): Effec
           const result = await runOwnedCommand({
             executable: selected,
             argv,
-            cwd: realpathSync("/"),
+            cwd: realPath("/"),
             env,
             signal: context.signal,
             deadlineMs: remaining,

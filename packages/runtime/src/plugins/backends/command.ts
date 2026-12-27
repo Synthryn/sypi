@@ -1,8 +1,9 @@
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { SandboxRefused, sandboxed } from "../../commands/sandbox.ts";
 import { commandSafety } from "../../sessions/command-policy.ts";
 import { EffectFailure, EffectRefusal, type EffectBackend } from "../effects.ts";
+import { realPath } from "../../../../protocol/src/real-path.ts";
 
 const refused = (reason: string) =>
   new EffectFailure({ effects: "none", reason: reason.slice(0, 512) });
@@ -19,14 +20,14 @@ const below = (root: string, folder: string) => {
 function placed(root: string, cwd: string, data: string | undefined) {
   let folder: string;
   try {
-    folder = realpathSync(resolve(root, cwd));
+    folder = realPath(resolve(root, cwd));
     if (!statSync(folder).isDirectory()) throw new Error("not a folder");
   } catch {
     throw refused("folder-missing");
   }
   if (below(root, folder)) return { cwd: folder, root, gitWrites: true };
   if (data !== undefined && existsSync(data)) {
-    const own = realpathSync(data);
+    const own = realPath(data);
     if (folder !== own && below(own, folder)) {
       // Its repository may be the person's own, so git there can be read and not changed.
       return { cwd: folder, root: folder, gitWrites: false };
@@ -51,7 +52,7 @@ export function createCommandBackend(
       const [executable = "", ...argv] = effect.argv;
       const check = () => {
         const { cwd, root, gitWrites } = placed(
-          realpathSync(workspace),
+          realPath(workspace),
           effect.cwd,
           dataFolder?.(context.occurrence.instance.package),
         );

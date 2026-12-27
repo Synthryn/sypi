@@ -1,5 +1,4 @@
 import { createOriginalStore, isExpiredOriginal } from "../../artifacts/originals.ts";
-import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { ControlObject } from "../../../../protocol/src/session-contract.ts";
 import {
@@ -11,6 +10,7 @@ import {
 import type { SessionContext } from "./runtime-state.ts";
 import type { RuntimeContext } from "./context.ts";
 import { ownersOfAdmitted } from "./folder-owners.ts";
+import { realPath } from "../../../../protocol/src/real-path.ts";
 
 export function installRetainedOriginals(ctx: RuntimeContext): void {
   const readRetainedOriginal = async (
@@ -49,7 +49,7 @@ export function installRetainedOriginals(ctx: RuntimeContext): void {
       effect,
       scope,
       profileId,
-      root: realpathSync(folder.workspace.directory),
+      root: realPath(folder.workspace.directory),
       policy: ctx.filePolicy,
     };
     const workspace = retainedWorkspaceSearchOriginal(retainedInput);

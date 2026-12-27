@@ -14,7 +14,6 @@ import type { GraphRevision, ActivationResources } from "./install-receipts.ts";
 import { MigratedPluginDataError } from "./state-migration.ts";
 import type { GenerationBinding, PluginGeneration } from "./generations.ts";
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { resolve, relative } from "node:path";
 import { type EffectOccurrenceInput, EffectRefusal } from "./effects.ts";
 import { effectCapabilities, effectLedger } from "./runtime-authority.ts";
@@ -24,6 +23,7 @@ import { admittedPackageConfiguration } from "../profiles/plugin-packages.ts";
 import { reviewedKey } from "./reviewed-record.ts";
 import { runsSandboxed, sandboxPlacement } from "./sandbox-placement.ts";
 import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 // A process that died on its own is started again; one that keeps dying stops being restarted
 // and says so until a refresh (a profile change, enabling it again) retries it.
@@ -369,18 +369,18 @@ export function createHostSupervisor(
         if (!selected) throw new Error("prepared package missing");
         const manifest = selected.review.manifest;
         if (manifest.entry.kind !== "process") throw new Error("executable package entry required");
-        const directory = realpathSync(selected.directory);
+        const directory = realPath(selected.directory);
         const args = [...manifest.entry.args];
         let executable: string;
         if (manifest.entry.command === "node") {
-          executable = realpathSync(process.execPath);
+          executable = realPath(process.execPath);
           if (!args[0] || args[0].startsWith("-")) throw new Error("staged entry required");
-          const entry = realpathSync(resolve(directory, args[0]));
+          const entry = realPath(resolve(directory, args[0]));
           if (relative(directory, entry).startsWith(".."))
             throw new Error("entry escapes staged package");
           args[0] = entry;
         } else {
-          executable = realpathSync(resolve(directory, manifest.entry.command));
+          executable = realPath(resolve(directory, manifest.entry.command));
           if (relative(directory, executable).startsWith(".."))
             throw new Error("executable escapes staged package");
         }

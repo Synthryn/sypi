@@ -1,4 +1,3 @@
-import { realpathSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
@@ -13,6 +12,7 @@ import { foldersAbove, repoStatus, type Repo } from "./git.ts";
 import { addedRows, insideRoots } from "./roots.ts";
 import { listFiles, searchRows, treeRows, type Listing, type Row } from "./tree.ts";
 import { fill } from "../../text/template.ts";
+import { realPath } from "../../../../../packages/protocol/src/real-path.ts";
 
 export const EXPLORER_OPEN = "explorer.open";
 const EDIT_ACTION = "panes.nvim.open";
@@ -76,8 +76,8 @@ export function resolveInside(workspace: string, rel: string): string | undefine
   )
     return undefined;
   try {
-    const root = realpathSync(workspace);
-    const real = realpathSync(join(root, rel));
+    const root = realPath(workspace);
+    const real = realPath(join(root, rel));
     return real === root || real.startsWith(root + sep) ? real : undefined;
   } catch {
     return undefined;

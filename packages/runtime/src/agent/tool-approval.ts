@@ -1,5 +1,5 @@
-import { realpathSync } from "node:fs";
 import type { CommandToolExecutor, CommandToolResult, FileToolCall } from "./file-tool-prepare.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 export type ToolApprovalMode = "allow" | "ask" | "deny";
 export interface ToolApprovalRule {
@@ -102,7 +102,7 @@ export async function gateToolCall(
       call: {
         kind: "command",
         callId: `${call.callId}-ask`,
-        executable: realpathSync(process.execPath),
+        executable: realPath(process.execPath),
         argv: ["tool", name, shown.length > 2000 ? `${shown.slice(0, 2000)}...` : shown],
         cwd: ".",
         why: `tools.approval asks before the model runs ${name}; the arguments are the last argument`,

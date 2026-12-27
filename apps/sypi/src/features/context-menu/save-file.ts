@@ -1,6 +1,7 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { realPath } from "../../../../../packages/protocol/src/real-path.ts";
 
 export type SaveResult =
   | { readonly ok: true; readonly path: string }
@@ -14,7 +15,7 @@ export type SaveResult =
 function realAncestor(path: string): string {
   let folder = dirname(path);
   while (!existsSync(folder) && dirname(folder) !== folder) folder = dirname(folder);
-  return realpathSync(folder);
+  return realPath(folder);
 }
 
 /** Whether `target` is `base` or below it. */
@@ -34,8 +35,8 @@ function savePlan(
   // Lexically below the workspace, and the nearest existing folder and the file itself (links resolved) still inside it.
   return relative(workspace, path) !== "" &&
     within(workspace, path) &&
-    within(realpathSync(workspace), realAncestor(path)) &&
-    (!existsSync(path) || within(realpathSync(workspace), realpathSync(path)))
+    within(realPath(workspace), realAncestor(path)) &&
+    (!existsSync(path) || within(realPath(workspace), realPath(path)))
     ? { path }
     : { reason: "outside", path };
 }

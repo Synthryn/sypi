@@ -42,6 +42,7 @@ import type {
   NormalizedLimits,
   RuntimeCommandApprovalOptions,
 } from "./command-execution.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 /** Commands keep up to the stored-output limit per stream; the model sees less, see `modelCommandResult`. */
 const defaultLimits = (): NormalizedLimits =>
@@ -173,7 +174,7 @@ function grantsStayingInFolder(
   const plain = (path: string): boolean => {
     if (networkPath(path)) return false;
     try {
-      return realpathSync(resolve(cwd, path)) === resolve(realpathSync(cwd), path);
+      return realPath(resolve(cwd, path)) === resolve(realPath(cwd), path);
     } catch {
       return false;
     }
@@ -535,7 +536,7 @@ export function captureGrants(value: unknown, workspaceRoot: string): readonly C
     const resolved = canonicalExecutable(executable);
     if (typeof resolved !== "string") throw new TypeError(`command executable ${resolved.why}`);
     const directory = checkedRelativePath(entry["directory"], "command grant directory");
-    const resolvedDirectory = realpathSync(resolve(workspaceRoot, directory));
+    const resolvedDirectory = realPath(resolve(workspaceRoot, directory));
     if (
       !statSync(resolvedDirectory).isDirectory() ||
       !relativeWithin(workspaceRoot, resolvedDirectory)

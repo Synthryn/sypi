@@ -1,5 +1,4 @@
 import { todoBoardFeature } from "./features/todos/board/index.tsx";
-import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { Scope, SettingDefinition } from "./config/registry.ts";
 import type { Settings } from "./config/settings.ts";
@@ -95,6 +94,7 @@ import type { Store } from "./state/create-store.ts";
 import type { ThemeCatalog } from "./theme/registry.ts";
 import { dockPillsFeature } from "./features/dock-pills/index.tsx";
 import { tokenRateFeature } from "./features/token-rate/index.ts";
+import { realPath } from "../../../packages/protocol/src/real-path.ts";
 
 /**
  * The features that are not on the first screen: settings, profiles, the session library, models,
@@ -155,7 +155,7 @@ export function lateFeatures(deps: {
     launchFeature({ settings }),
     homeFolderFeature({
       settings,
-      workspace: realpathSync(session.status.workspace),
+      workspace: realPath(session.status.workspace),
     }).feature,
     updateFeature({ settings }),
     vimToggleFeature({ settings }),

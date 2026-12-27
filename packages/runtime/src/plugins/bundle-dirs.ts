@@ -1,14 +1,8 @@
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  readdirSync,
-  readFileSync,
-  readlinkSync,
-  realpathSync,
-  statSync,
-} from "node:fs";
+import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isRecord } from "../../../protocol/src/value-guards.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 /**
  * Reads plugin bundles laid out as folders: `.claude-plugin/plugin.json` describes one bundle and
@@ -96,7 +90,7 @@ const message = (error: unknown): string =>
 /** `path` resolved under `root` and checked, links followed, to stay inside it; `undefined` when it does not. */
 function inside(root: string, path: string): string | undefined {
   try {
-    const real = realpathSync(resolve(root, path));
+    const real = realPath(resolve(root, path));
     const rel = relative(root, real);
     return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel))
       ? real
@@ -304,7 +298,7 @@ function readBundle(
   id: (name: string) => string,
   fallback?: Record<string, unknown>,
 ): Bundle {
-  const root = realpathSync(directory);
+  const root = realPath(directory);
   const manifestPath = join(root, MANIFEST_DIR, "plugin.json");
   let manifest: Record<string, unknown>;
   if (existsSync(manifestPath)) {
@@ -388,7 +382,7 @@ export function scanBundles(directories: readonly string[]): BundleScan {
   for (const directory of directories) {
     let root: string;
     try {
-      root = realpathSync(directory);
+      root = realPath(directory);
       if (!statSync(root).isDirectory()) throw new Error("is not a folder");
     } catch (error) {
       problems.push({ path: directory, reason: message(error) });

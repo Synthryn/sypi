@@ -1,9 +1,10 @@
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { platformSandbox, quoted } from "../commands/sandbox.ts";
 import { type HostPlacement, processPlacement } from "./placement.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 let enabled = false;
 
@@ -60,7 +61,7 @@ const SYSTEM = {
 /** The runtime's program and its libraries, not what else a person keeps beside them. */
 function runtimeFiles(executable: string): string[] {
   const prefix = dirname(dirname(executable));
-  const home = realpathSync(homedir());
+  const home = realPath(homedir());
   const personal = prefix === home || dirname(prefix) === home;
   const installed = basename(dirname(executable)) === "bin" && prefix !== "/" && !personal;
   return installed ? [executable, join(prefix, "lib")] : [executable];
@@ -81,20 +82,20 @@ interface Launch {
  */
 export function confined(launch: Launch, writable: readonly string[]) {
   const { name, tool } = platformSandbox("plugins.sandbox is on, but the plugin sandbox");
-  const cwd = realpathSync(launch.cwd);
-  const executable = realpathSync(launch.executable);
+  const cwd = realPath(launch.cwd);
+  const executable = realPath(launch.executable);
   const own = writable
     .filter((path) => existsSync(path))
     .map((path) => {
       // Its target would become writable, and the plugin may have made the link itself.
       if (lstatSync(path).isSymbolicLink()) throw new Error(`plugin folder is a link: ${path}`);
-      return realpathSync(path);
+      return realPath(path);
     });
   const packaged = !relative(cwd, executable).startsWith("..");
   const readable = [...SYSTEM[name], ...(packaged ? [] : runtimeFiles(executable)), cwd];
   const command = [
     executable,
-    ...(executable === realpathSync(process.execPath) ? [HEAP_FLAG] : []),
+    ...(executable === realPath(process.execPath) ? [HEAP_FLAG] : []),
     ...launch.argv,
   ];
   const prefix =
@@ -156,7 +157,7 @@ const HANDED = ["SYPI_PLUGIN_STATE_DIR", "SYPI_PLUGIN_DATA_DIR"];
 
 /** The person chose this folder, so it may be a link of theirs. */
 const themes = (path: string | undefined) =>
-  path !== undefined && existsSync(path) ? [realpathSync(path)] : [];
+  path !== undefined && existsSync(path) ? [realPath(path)] : [];
 
 /** One process per plugin, inside the operating-system sandbox. */
 export const sandboxPlacement: HostPlacement = {

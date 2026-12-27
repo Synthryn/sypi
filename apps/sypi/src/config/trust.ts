@@ -1,10 +1,11 @@
-import { mkdirSync, realpathSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { UsageError } from "../cli/usage.ts";
 import {
   readPrivateJson,
   writePrivateJsonAtomic,
 } from "../../../../packages/runtime/src/storage/private-files.ts";
+import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 const MAX_BYTES = 1 << 20;
 
@@ -40,7 +41,7 @@ export async function confirmFoldersTrusted(
   // Its own private folder: the home itself may have been made by hand with wider permissions.
   const file = join(home, "trust", "folders.json");
   for (const folder of folders) {
-    const real = realpathSync(folder);
+    const real = realPath(folder);
     const trusted = trustedFolders(file);
     if (trusted.includes(real)) continue;
     // Quoted: a folder name may carry terminal control characters.

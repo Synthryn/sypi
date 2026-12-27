@@ -12,7 +12,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { EffectFailure, EffectRefusal, type EffectBackend } from "../effects.ts";
 import type { PluginHostServices } from "../host-services.ts";
 import { isDeniedPath } from "../../tools/denied-paths.ts";
-import { realDirectory, refusedSpelling } from "../../tools/windows-paths.ts";
+import { refusedSpelling } from "../../tools/windows-paths.ts";
+import { realPath } from "../../../../protocol/src/real-path.ts";
 
 const MAX_FILE_BYTES = 1_048_576;
 export const fileDigest = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -27,7 +28,7 @@ function resolveTarget(
   path: string,
   create: boolean,
 ): { path: string; missing: string[] } {
-  const root = realDirectory(workspace);
+  const root = realPath(workspace);
   const target = resolve(root, path);
   const inside = (candidate: string): boolean => {
     const rel = relative(root, candidate);
@@ -45,7 +46,7 @@ function resolveTarget(
       names.unshift(basename(existing));
       existing = dirname(existing);
     }
-    folder = realDirectory(existing);
+    folder = realPath(existing);
     if (!statSync(folder).isDirectory()) throw new Error("not a directory");
   } catch {
     throw new EffectFailure({ effects: "none", reason: "folder-missing" });
@@ -143,7 +144,7 @@ export function createWriteBackend(workspace: string): EffectBackend {
           // Checked again at the last moment: the person may have taken a while to answer.
           const { path, missing, next, current } = planned(workspace, effect);
           for (const folder of missing)
-            mkdirSync(join(realDirectory(workspace), folder), { mode: 0o755 });
+            mkdirSync(join(realPath(workspace), folder), { mode: 0o755 });
           const temporary = `${path}.${randomUUID().slice(0, 8)}.tmp`;
           try {
             writeFileSync(temporary, next, {

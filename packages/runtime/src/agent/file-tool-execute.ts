@@ -1,5 +1,4 @@
 import type { PluginHookTool } from "../../../protocol/src/plugin-hooks-contract.ts";
-import { realpathSync } from "node:fs";
 import { mcpHookTool } from "./mcp-hook-tool.ts";
 import {
   hasRequestTransforms,
@@ -49,6 +48,7 @@ import {
   selectedMcpCredentials,
   sessionKey,
 } from "./file-turn-core.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 type TransformableCall = Exclude<
   FileToolCall,
@@ -646,7 +646,7 @@ async function runBatchCalls(
               call: {
                 kind: "command",
                 callId: `${call.callId}-exec`,
-                executable: realpathSync(process.execPath),
+                executable: realPath(process.execPath),
                 argv: ["write", call.path, call.content],
                 cwd: ".",
                 why: `The model asks to write to ${call.path}, which acts on a running command; the text is the last argument`,

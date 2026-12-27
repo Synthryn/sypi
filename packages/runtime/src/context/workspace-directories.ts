@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import {
@@ -10,6 +9,7 @@ import {
 import { setAside } from "../storage/set-aside.ts";
 import { MAX_ADDED_DIRECTORIES, parseDirectories } from "./added-directories.ts";
 import { broadRootWarning, real, refuseAddedRoot } from "./added-root-policy.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 /**
  * The directories added to one workspace, kept in the runtime's private state: keyed by the
@@ -20,7 +20,7 @@ export function openWorkspaceDirectories(stateDirectory: string, workspaceDirect
   const folder = openPrivateSubdirectory(stateDirectory, workspaceDirectory, "directories");
   const path = join(
     folder,
-    `${createHash("sha256").update(realpathSync(workspaceDirectory)).digest("hex")}.json`,
+    `${createHash("sha256").update(realPath(workspaceDirectory)).digest("hex")}.json`,
   );
   return {
     /**

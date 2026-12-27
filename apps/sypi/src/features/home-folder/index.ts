@@ -1,4 +1,3 @@
-import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { createElement } from "react";
 import { homeFolderPrompt } from "../../config/domains/home-folder.ts";
@@ -6,6 +5,7 @@ import type { Settings } from "../../config/settings.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
 import { HomeFolderDialog } from "./view.tsx";
+import { realPath } from "../../../../../packages/protocol/src/real-path.ts";
 
 export interface HomeFolderQuestion {
   readonly open: Store<boolean>;
@@ -29,7 +29,7 @@ export function homeFolderFeature(deps: {
 }): { readonly feature: Feature; readonly question: HomeFolderQuestion } {
   const { settings } = deps;
   const open = createStore(
-    deps.workspace === (deps.home ?? realpathSync(homedir())) &&
+    deps.workspace === (deps.home ?? realPath(homedir())) &&
       settings.get(homeFolderPrompt) === "ask",
   );
   let quit: (() => void) | undefined;

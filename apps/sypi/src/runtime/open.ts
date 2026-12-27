@@ -1,4 +1,3 @@
-import { realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sypiHome } from "../config/home.ts";
@@ -22,6 +21,7 @@ import { postNoticeWhenOpen } from "./pending.ts";
 import { openCurrent, runtimeStaleness, staleNotice, type Staleness } from "./upgrade.ts";
 import type { ExtensionsOptions } from "./extensions-peer.ts";
 import { runtimeArguments, type Arguments, type ToolAccess } from "./launch-args.ts";
+import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 /** The runtime state lives in the SyPi home, shared with `pnpm run start`, so both clients attach to one runtime. */
 export function defaultStateDirectory(env: NodeJS.ProcessEnv): string {
@@ -32,7 +32,7 @@ export function defaultStateDirectory(env: NodeJS.ProcessEnv): string {
 export function stateDirectoryFor(args: Arguments): string {
   const state = resolve(args.stateDirectory ?? defaultStateDirectory(process.env));
   makePrivateDirectory(state);
-  return realpathSync(state);
+  return realPath(state);
 }
 
 /** Starts the runtime before the screen is built; the first attach takes it over. */

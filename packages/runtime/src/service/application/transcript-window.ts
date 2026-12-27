@@ -5,7 +5,6 @@ import { TodoStore, todoSessionKey } from "../../tools/todo.ts";
 import { createOriginalStore, isExpiredOriginal } from "../../artifacts/originals.ts";
 import { interleaveRounds } from "../round-entries.ts";
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import {
   MAX_ACTIVITY_TEXT,
@@ -44,6 +43,7 @@ import {
 import type { RecordedTurn } from "../../sessions/recorded-turns.ts";
 import type { RuntimeContext } from "./context.ts";
 import { folderShowing, ownersOfAdmitted } from "./folder-owners.ts";
+import { realPath } from "../../../../protocol/src/real-path.ts";
 
 /** A display readback gives up after this long rather than hold up the turn. */
 async function withinDisplayDeadline<T>(read: Promise<T>): Promise<T> {
@@ -218,7 +218,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
             effect,
             scope,
             profileId: scope.profileId,
-            root: realpathSync(folder.workspace.directory),
+            root: realPath(folder.workspace.directory),
             policy: ctx.filePolicy,
           };
           const edit =

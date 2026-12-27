@@ -1,4 +1,4 @@
-import { existsSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -30,6 +30,7 @@ import {
   type Io,
 } from "./shared-io.ts";
 import { git, inventory, knownWorkspaces, refusal, size, type Plan } from "./uninstall-plan.ts";
+import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 const CHECKOUT = fileURLToPath(new URL("../../../../", import.meta.url)).replace(/\/$/u, "");
 const WORD = "uninstall";
@@ -79,7 +80,7 @@ const processRuntime: RuntimeControl = {
   waitForExit: (state) => waitForRuntimeExit(state, 10_000),
 };
 
-const physical = (path: string): string => (existsSync(path) ? realpathSync(path) : resolve(path));
+const physical = (path: string): string => (existsSync(path) ? realPath(path) : resolve(path));
 
 const shellQuote = (path: string): string => `'${path.replaceAll("'", `'\\''`)}'`;
 

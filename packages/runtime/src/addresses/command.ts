@@ -1,9 +1,10 @@
-import { lstatSync, realpathSync, unlinkSync } from "node:fs";
+import { lstatSync, unlinkSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { formatMetaAddress, type AddressTier } from "../../../protocol/src/meta-address.ts";
 import type { CommandToolCall } from "../agent/file-tool-prepare.ts";
 import { ADDRESS_READ_ONLY, type AddressRuntime } from "./runtime.ts";
 import { AddressError, type AddressRun } from "./types.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 /** Output redirections: `>`, `>>`, `2>`, `&>`, `>|`, `>&` and `<>`, which also opens its file for writing. */
 const OUTPUT_REDIRECT = String.raw`(?:\d*|&)(?:>>?\|?|>&|<>)`;
@@ -149,5 +150,5 @@ function removable(path: string, root: string | undefined): boolean {
   if (root === undefined) return true;
   const parent = dirname(path);
   if (parent !== root && !parent.startsWith(`${root}${sep}`)) return false;
-  return realpathSync(parent) === join(realpathSync(root), relative(root, parent));
+  return realPath(parent) === join(realPath(root), relative(root, parent));
 }

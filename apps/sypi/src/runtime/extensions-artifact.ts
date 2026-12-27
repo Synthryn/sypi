@@ -5,7 +5,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  realpathSync,
   readFileSync,
   rmSync,
   statSync,
@@ -27,6 +26,7 @@ import { ARCHIVE_LIMITS } from "../../../../packages/runtime/src/plugins/install
 import { parseCachedManifest } from "../../../../packages/runtime/src/plugins/manifest-cache.ts";
 import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ExtensionTarget } from "./extensions.ts";
+import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 /** The catalog of the checkout that holds `from` and where its package archives are built. */
 export interface Checkout {
@@ -134,7 +134,7 @@ export function packFolder(folder: string): {
       }
       if (!existsSync(from)) throw new Error(`${from} is missing; build the plugin first`);
       // A linked parent folder would copy a file from elsewhere on this computer into the package.
-      if (relative(realpathSync(folder), realpathSync(from)).startsWith("..")) {
+      if (relative(realPath(folder), realPath(from)).startsWith("..")) {
         throw new Error(`package.json "files" leaves the folder through a link: ${file}`);
       }
       cpSync(from, join(content, file), { recursive: true });

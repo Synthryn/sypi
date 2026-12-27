@@ -5,7 +5,6 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
   statfsSync,
 } from "node:fs";
@@ -26,6 +25,7 @@ import { runtimeIdFor } from "../../../../packages/runtime/src/storage/runtime-i
 import { runtimeOwner } from "../runtime/attach.ts";
 import { defaultStateDirectory } from "../runtime/open.ts";
 import { processIo, splitFlags, WHERE_FLAGS, type Io } from "./shared-io.ts";
+import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 const USAGE = `usage: sypi --doctor [--fix]
 Also: --config-file <file>, --workspace <dir>, --state-directory <dir>
@@ -49,7 +49,7 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
     io.out("Nothing is stored yet.\n");
     return 0;
   }
-  const state = realpathSync(given);
+  const state = realPath(given);
   io.out(`state folder: ${state}\n${sizes(state)}`);
   const running = runtimeOwner(state);
   if (running !== undefined) {
@@ -131,7 +131,7 @@ interface Finding {
 /** Reads a private copy: opening the journal itself would change it. */
 async function inspect(state: string): Promise<Finding> {
   const source = join(state, "journal.sqlite");
-  const scratch = mkdtempSync(join(realpathSync(tmpdir()), "sypi-doctor-"));
+  const scratch = mkdtempSync(join(realPath(tmpdir()), "sypi-doctor-"));
   const copy = join(scratch, "journal.sqlite");
   const lines: string[] = [];
   let database: DatabaseSync | undefined;

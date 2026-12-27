@@ -1,7 +1,7 @@
-import { realpathSync } from "node:fs";
 import type { CommandReviewBackends } from "../commands/command-approval.ts";
 import type { GrantClaim } from "../service/grants.ts";
 import type { CapturedGrant, NormalizedLimits } from "./command-execution.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 /** The owner's mutable policy state; shared by reference so revocation reaches in-flight executors. */
 export interface CommandOwnerState {
@@ -23,7 +23,5 @@ export function ownerStateFor(
   state: CommandOwnerState,
   isolatedRoot: string | undefined,
 ): CommandOwnerState {
-  return isolatedRoot === undefined
-    ? state
-    : { ...state, workspaceRoot: realpathSync(isolatedRoot) };
+  return isolatedRoot === undefined ? state : { ...state, workspaceRoot: realPath(isolatedRoot) };
 }

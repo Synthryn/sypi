@@ -13,7 +13,8 @@ import type { IncomingMessage } from "node:http";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { isUnrefusedLink } from "../../../../protocol/src/private-access.ts";
 import { isDeniedPath } from "../../tools/denied-paths.ts";
-import { realDirectory, refusedSpelling } from "../../tools/windows-paths.ts";
+import { refusedSpelling } from "../../tools/windows-paths.ts";
+import { realPath } from "../../../../protocol/src/real-path.ts";
 
 /** `path` with its directory resolved, when it names a file inside an existing directory of `root`. */
 export function workspaceFile(root: string | undefined, path: string): string | undefined {
@@ -28,8 +29,8 @@ export function workspaceFile(root: string | undefined, path: string): string | 
   )
     return undefined;
   try {
-    const parent = realDirectory(dirname(path));
-    const inside = relative(realDirectory(root), parent);
+    const parent = realPath(dirname(path));
+    const inside = relative(realPath(root), parent);
     return inside === ".." ||
       inside.startsWith(`..${sep}`) ||
       isAbsolute(inside) ||

@@ -1,4 +1,4 @@
-import { realpathSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { networkPath } from "../commands/command-platform.ts";
 import { resolveProgram } from "../commands/compound-command.ts";
@@ -21,6 +21,7 @@ import {
   passedCommandEnvironment,
   relativeWithin,
 } from "./command-policy.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 const MAX_USER_OUTPUT_BYTES = 256;
 export function copyExecution(
@@ -128,7 +129,7 @@ function commandCwd(requested: string, workspaceRoot: string): string | CallActi
   });
   let cwd: string;
   try {
-    cwd = realpathSync(
+    cwd = realPath(
       isAbsolute(requested)
         ? requested
         : resolve(workspaceRoot, checkedRelativePath(requested, "command working directory")),

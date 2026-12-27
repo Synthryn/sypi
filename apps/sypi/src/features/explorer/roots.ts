@@ -1,7 +1,7 @@
-import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, sep } from "node:path";
 import { treeRows, type Row, type Tree, type TreeOptions } from "./tree.ts";
+import { realPath } from "../../../../../packages/protocol/src/real-path.ts";
 
 /** Prefix of the id of a heading row: one directory the session added. */
 const ROOT_PREFIX = "root:";
@@ -54,9 +54,9 @@ export async function addedRows(
 export function insideRoots(roots: readonly string[], path: string): string | undefined {
   if (!isAbsolute(path)) return undefined;
   try {
-    const real = realpathSync(path);
+    const real = realPath(path);
     return roots.some((root) => {
-      const rest = relative(realpathSync(root), real);
+      const rest = relative(realPath(root), real);
       return (
         rest !== "" &&
         rest !== ".." &&

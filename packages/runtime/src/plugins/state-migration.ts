@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
-import { realpathSync, renameSync, unlinkSync } from "node:fs";
+import { renameSync, unlinkSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import type {
   PluginManifest,
@@ -11,6 +11,7 @@ import { readPrivateJson, writePrivateJsonAtomic } from "../storage/private-file
 import type { PluginGenerationRegistry } from "./generations.ts";
 import { runOwnedCommand } from "../commands/process-runner.ts";
 import { confined } from "./sandbox-placement.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 /** Runtime-owned private store path is also the identity required on writer leases. */
 interface StateMigrationInput {
@@ -236,9 +237,9 @@ export async function runDeclaredStateMigration(
   signal: AbortSignal,
   sandboxed = false,
 ): Promise<void> {
-  const root = realpathSync(directory);
+  const root = realPath(directory);
   const local = (path: string) => {
-    const target = realpathSync(resolve(root, path));
+    const target = realPath(resolve(root, path));
     if (relative(root, target).startsWith("..")) throw new Error("migration entry escapes package");
     return target;
   };
@@ -248,7 +249,7 @@ export async function runDeclaredStateMigration(
     args[0] = local(args[0]);
   }
   const launch = {
-    executable: entry.command === "node" ? realpathSync(process.execPath) : local(entry.command),
+    executable: entry.command === "node" ? realPath(process.execPath) : local(entry.command),
     argv: args,
     cwd: root,
   };

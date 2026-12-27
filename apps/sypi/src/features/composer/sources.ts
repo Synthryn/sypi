@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import { realpathSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +16,7 @@ import type { Reference } from "./references.ts";
 import type { ModelEntry } from "../../runtime/models.ts";
 import { helperModelSource } from "./helper-models.ts";
 import { GitRefused, safeGit } from "../../../../../packages/runtime/src/commands/safe-git.ts";
+import { realPath } from "../../../../../packages/protocol/src/real-path.ts";
 
 export type { SkillInfo };
 
@@ -130,7 +130,7 @@ export function localSources(
     join(homedir(), ".sypi"),
   ].flatMap((path) => {
     try {
-      return [path, realpathSync(path)];
+      return [path, realPath(path)];
     } catch {
       return [path];
     }

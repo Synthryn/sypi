@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { version } from "../package-version.ts";
 import { engineAccepts } from "../plugins/manifest-values.ts";
-import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
@@ -42,6 +42,7 @@ import {
 } from "../provisioning/catalog.ts";
 import { describePlan, planDigest } from "../provisioning/plan.ts";
 import type { RuntimeProvisioner } from "../provisioning/provision.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 /** The manifest in `directory`, relative to `root` with the forward slashes manifest paths use. */
 const manifestPath = (root: string, directory: string): string =>
@@ -225,7 +226,7 @@ export class PrivatePluginManagement {
   }) {
     this.store = new InstallReceiptStore(options);
     this.state = new PrivateEffectState(options.stateDirectory, options.workspaceDirectory);
-    this.projectIdentity = realpathSync(options.workspaceDirectory);
+    this.projectIdentity = realPath(options.workspaceDirectory);
     this.host = options.host;
     this.captureRequestImpact = options.captureRequestImpact;
     this.provisioner = options.provisioner;

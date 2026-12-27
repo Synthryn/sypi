@@ -1,4 +1,3 @@
-import { realpathSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
 import { sypiHome } from "../config/home.ts";
@@ -10,6 +9,7 @@ import type { PackControl } from "../runtime/pack-control.ts";
 import { openSettings as openRunSettings } from "./overrides.ts";
 import { writeStdout, writeStderr } from "../terminal-text.ts";
 import { UsageError } from "./usage.ts";
+import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 export interface Where {
   readonly config?: string | undefined;
@@ -112,7 +112,7 @@ async function connectFor(stateDirectory: string | undefined, where: Where) {
   const { runtime, extensions, projectConfig } = configFrom(settings, sypiHome(process.env));
   settings.close();
   const client = createClientStore();
-  const workspace = realpathSync(resolvePath(io.cwd, where.workspace ?? "."));
+  const workspace = realPath(resolvePath(io.cwd, where.workspace ?? "."));
   await confirmFoldersTrusted(projectConfig.requireTrust, sypiHome(process.env), [workspace], io);
   const session = await connectRuntimeFor(
     {
@@ -181,7 +181,7 @@ export function openSettings(io: Pick<Io, "env" | "cwd">, where: Where = {}): Se
     },
     {
       home: sypiHome(io.env),
-      workspace: realpathSync(resolvePath(io.cwd, where.workspace ?? ".")),
+      workspace: realPath(resolvePath(io.cwd, where.workspace ?? ".")),
     },
     () => undefined,
   );

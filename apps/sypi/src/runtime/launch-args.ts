@@ -1,7 +1,8 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { allOf, has, parse, textOf } from "../cli/parse.ts";
 import { UsageError } from "../cli/usage.ts";
+import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 export interface Arguments {
   readonly stateDirectory: string | undefined;
@@ -222,4 +223,14 @@ export function runtimeArguments(
         ]),
     ...(access?.tuning === undefined ? [] : ["--tuning", JSON.stringify(access.tuning)]),
   ];
+}
+
+/** The folder this launch works in, as its physical path. */
+export function resolveWorkspace(
+  args: Pick<Arguments, "workspace">,
+  env: NodeJS.ProcessEnv,
+): string {
+  const workspace = realPath(args.workspace ?? env["INIT_CWD"] ?? process.cwd());
+  if (!statSync(workspace).isDirectory()) throw new Error(`${workspace} is not a directory`);
+  return workspace;
 }

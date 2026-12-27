@@ -1,6 +1,6 @@
 import { overrideWarnings, resolveOverrides } from "../cli/overrides.ts";
 import { privateSessions } from "../features/private/session.ts";
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { SETTINGS, profilesActive } from "../config/definitions.ts";
@@ -15,7 +15,7 @@ import { beginEarlyLaunch, runtimeAlive } from "../runtime/attach.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import { connectRuntimeFor, stateDirectoryFor } from "../runtime/open.ts";
 import { runtimePolicy } from "../runtime/policy.ts";
-import { runtimeArguments, type Arguments } from "../runtime/launch-args.ts";
+import { resolveWorkspace, runtimeArguments } from "../runtime/launch-args.ts";
 import { createClientStore, type ClientStore } from "../state/client-store.ts";
 import { parseHeadless, unknownAllowed, type HeadlessOptions } from "./args.ts";
 import type { HostToolsGate } from "./host-tools.ts";
@@ -38,12 +38,6 @@ async function readAll(stream: NodeJS.ReadableStream): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of stream) chunks.push(Buffer.from(chunk as Uint8Array));
   return Buffer.concat(chunks).toString("utf8");
-}
-
-export function resolveWorkspace(args: Arguments, env: NodeJS.ProcessEnv): string {
-  const workspace = realpathSync(args.workspace ?? env["INIT_CWD"] ?? process.cwd());
-  if (!statSync(workspace).isDirectory()) throw new Error(`${workspace} is not a directory`);
-  return workspace;
 }
 
 /** Opens the runtime the way the TUI does (an existing one is attached, else one starts). */

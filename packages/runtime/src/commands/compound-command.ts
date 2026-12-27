@@ -1,6 +1,7 @@
 import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
 import { delimiter, dirname, extname, isAbsolute, join, relative, sep } from "node:path";
 import { commandShell, networkPath, programName, runsWindows } from "./command-platform.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 export const SHELLS: ReadonlySet<string> = new Set([
   "sh",
@@ -882,7 +883,7 @@ export function resolveProgram(
       : [];
   for (const candidate of candidates) {
     try {
-      const real = realpathSync(candidate);
+      const real = realPath(candidate);
       if (!statSync(real).isFile()) continue;
       // A workspace folder that is gone holds no file a link could lead to.
       if (workspaceRoot !== undefined && !isAbsolute(name) && existsSync(workspaceRoot)) {

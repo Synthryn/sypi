@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { isSecretFile } from "../redaction/secret-files.ts";
@@ -7,6 +7,7 @@ import type { Redactor } from "../redaction/redactor.ts";
 import { decodeToolCard } from "../storage/conversation.ts";
 import type { PackedRecord, PackedSubmission } from "../storage/session-pack.ts";
 import { storedAttachments } from "./stored-attachments.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 /**
  * A session pack is one plain tar: `manifest.json`, `session.json` (the completed turns, secrets
@@ -248,7 +249,7 @@ function referencedPaths(submissions: readonly PackedSubmission[]): string[] {
 
 const physical = (path: string): string => {
   try {
-    return realpathSync(path);
+    return realPath(path);
   } catch {
     return path;
   }
@@ -321,7 +322,7 @@ export function buildPack(input: BuildPackInput): BuiltPack {
 
   const files: { entry: PackFileEntry; data: Buffer }[] = [];
   const skipped: { path: string; reason: string }[] = [];
-  const root = realpathSync(input.workspace);
+  const root = realPath(input.workspace);
   for (const path of attached) {
     if (!input.includeFiles) break;
     if (refused.has(path)) {
@@ -331,7 +332,7 @@ export function buildPack(input: BuildPackInput): BuiltPack {
     const absolute = resolve(input.workspace, path);
     let real: string;
     try {
-      real = realpathSync(absolute);
+      real = realPath(absolute);
     } catch {
       skipped.push({ path, reason: "not found" });
       continue;

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
 import { disableWasmCodeGcOnNode24 } from "../wasm-code-gc.ts";
@@ -10,6 +10,7 @@ import {
   type PluginLaunch,
   processPlacement,
 } from "./placement.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 export interface ThreadPlacementOptions {
   /** Old-generation heap ceiling per plugin thread; reaching it ends only that thread. */
@@ -25,7 +26,7 @@ export interface ThreadPlacementOptions {
 const MAX_STDERR_BYTES = 4096;
 const MAX_PENDING_STDIN_BYTES = 131072;
 const bootstrap = new URL("./worker-bootstrap.ts", import.meta.url);
-const node = realpathSync(process.execPath);
+const node = realPath(process.execPath);
 
 /** Whether `pgid` still has a member that can run; a zombie-only group has none. */
 const groupLive = (pgid: number): boolean => {

@@ -2,8 +2,9 @@
  * How one file is told apart from its other spellings, and which Windows forms are refused outright.
  * The platform and the file system are a `PathHost`, so the Windows rules run in tests anywhere.
  */
-import { constants, lstatSync, realpathSync } from "node:fs";
+import { constants, lstatSync } from "node:fs";
 import nodePath from "node:path";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 export interface PathHost {
   readonly windows: boolean;
@@ -17,9 +18,7 @@ export interface PathHost {
 export const NATIVE_HOST: PathHost = {
   windows: process.platform === "win32",
   path: nodePath,
-  // POSIX keeps the call it has always used.
-  realpath: (path) =>
-    process.platform === "win32" ? realpathSync.native(path) : realpathSync(path),
+  realpath: realPath,
   isLink: (path) => lstatSync(path).isSymbolicLink(),
 };
 
@@ -100,10 +99,6 @@ export function trueNames(host: PathHost, base: string, parts: readonly string[]
   }
   return names;
 }
-
-/** `realpathSync`, except on Windows where only the native call resolves 8.3 names and letter case. */
-export const realDirectory = (path: string): string =>
-  (process.platform === "win32" ? realpathSync.native : realpathSync)(path);
 
 /** Whether this machine refuses `path` for its form alone, before anything asks the disk about it. */
 export function refusedSpelling(path: string, host: PathHost = NATIVE_HOST): boolean {

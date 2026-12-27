@@ -17,6 +17,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { deniedFolders } from "../tools/denied-paths.ts";
 import { nonInteractiveEnvironment } from "./command-env.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 /**
  * `workspace`: commands read broadly but write only in the workspace, temp dirs and cache dirs.
@@ -58,7 +59,7 @@ export const systemHost: SandboxHost = {
             .map((dir) => join(dir, name));
     for (const candidate of candidates) {
       try {
-        return realpathSync(candidate);
+        return realPath(candidate);
       } catch {
         // Not installed here.
       }
@@ -315,7 +316,7 @@ function submoduleTree(module: string): string | undefined {
 /** A folder reached without following a link. */
 function isPlainFolder(path: string): boolean {
   try {
-    return realpathSync(path) === path && statSync(path).isDirectory();
+    return realPath(path) === path && statSync(path).isDirectory();
   } catch (error) {
     if (hasCode(error, "ENOENT", "ENOTDIR")) return false;
     throw error;

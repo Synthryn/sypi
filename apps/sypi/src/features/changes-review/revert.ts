@@ -8,13 +8,13 @@ import {
   lstatSync,
   openSync,
   readSync,
-  realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { ReviewHunk } from "./model.ts";
+import { realPath } from "../../../../../packages/protocol/src/real-path.ts";
 
 /** Most characters of either side of a change, and bytes of a file a revert will rewrite. */
 const MAX_SIDE = 12_000;
@@ -39,14 +39,14 @@ export interface RevertPlan {
  */
 function readPlain(workspace: string, file: string): { path: string; text: string; mode: number } {
   const requested = resolve(workspace, file);
-  const root = realpathSync(workspace);
+  const root = realPath(workspace);
   const rel = relative(workspace, requested);
   if (file.includes("\0") || rel === "" || rel.startsWith("..") || isAbsolute(rel))
     throw new Error(`${file}: outside the workspace. Nothing was written.`);
   const info = lstatSync(requested, { throwIfNoEntry: false });
   if (!info) throw new Error(`${file}: the file no longer exists. Nothing was written.`);
   if (!info.isFile()) throw new Error(`${file}: not a regular file. Nothing was written.`);
-  const path = realpathSync(requested);
+  const path = realPath(requested);
   const inside = relative(root, path);
   if (inside.startsWith("..") || isAbsolute(inside))
     throw new Error(`${file}: outside the workspace. Nothing was written.`);

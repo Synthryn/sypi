@@ -1,6 +1,6 @@
 import { compileCacheEnvironment } from "../config/node-runtime.ts";
 import { fork, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { dirname, join, resolve } from "node:path";
@@ -18,6 +18,7 @@ import {
   type PrivateFileLease,
 } from "../../../../packages/runtime/src/storage/private-files.ts";
 import { withholdCredentials } from "../../../../packages/runtime/src/service/credential-handover.ts";
+import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 export interface RuntimeEndpoint {
   readonly socketPath: string;
@@ -193,7 +194,7 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
     // Runtimes from before shared runtimes ignore a window's {workspace} and would edit their own
     // folder: replace one when idle, else refuse. Drop once no such runtime can still be running.
     const served = legacyRuntimeWorkspace(stateDirectory);
-    return served === undefined || served === realpathSync(workspaceDirectory) ? endpoint : served;
+    return served === undefined || served === realPath(workspaceDirectory) ? endpoint : served;
   };
   let deadline = Date.now() + LAUNCH_WAIT_MS;
   let lease: PrivateFileLease | undefined;
@@ -234,7 +235,7 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
       const busy = await retireIdle(endpoint);
       if (busy !== undefined) {
         throw new Error(
-          `The SyPi runtime using ${stateDirectory} serves ${found} and cannot switch to ${realpathSync(workspaceDirectory)} because ${busy}; wait for it, or choose another --state-directory`,
+          `The SyPi runtime using ${stateDirectory} serves ${found} and cannot switch to ${realPath(workspaceDirectory)} because ${busy}; wait for it, or choose another --state-directory`,
         );
       }
       await waitForRuntimeExit(stateDirectory);

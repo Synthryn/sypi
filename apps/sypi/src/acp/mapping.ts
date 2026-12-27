@@ -1,8 +1,9 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isRecord } from "../../../../packages/protocol/src/value-guards.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { TodoPhase } from "../state/entities.ts";
+import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 export function kindOf(name: string): string {
   if (name === "read") return "read";
@@ -25,10 +26,10 @@ const MAX_DIFF_BYTES = 1024 * 1024;
 
 function realOf(abs: string): string | undefined {
   try {
-    return realpathSync(abs);
+    return realPath(abs);
   } catch {
     try {
-      return join(realpathSync(dirname(abs)), basename(abs));
+      return join(realPath(dirname(abs)), basename(abs));
     } catch {
       return undefined;
     }

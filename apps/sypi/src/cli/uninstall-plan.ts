@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseActivity } from "../features/home/activity.ts";
 import { parseProjects } from "../features/projects/model.ts";
 import { target } from "./completions/install.ts";
 import { SHELLS } from "./modes.ts";
 import { safeGit } from "../../../../packages/runtime/src/commands/safe-git.ts";
+import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 /** Direct children of the temp folder that SyPi and its plugins create: exact names, or prefixes ending in `-`. */
 const TEMP_NAMES = [
@@ -66,7 +67,7 @@ const inside = (child: string, parent: string): boolean => {
 
 const real = (path: string): string => {
   try {
-    return realpathSync(path);
+    return realPath(path);
   } catch {
     return resolve(path);
   }

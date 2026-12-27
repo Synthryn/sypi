@@ -1,10 +1,10 @@
 import { mcpCapabilities, type McpPassthrough } from "./mcp.ts";
-import { realpathSync } from "node:fs";
 import { INVALID_PARAMS, RpcError } from "../../../../packages/runtime/src/acp/rpc.ts";
 import { isRecord } from "../../../../packages/protocol/src/value-guards.ts";
 import { listLoginProviders, signInKey } from "../runtime/login-core.ts";
 import { inputOf, kindOf } from "./mapping.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
+import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 const PAGE = 50;
 const REPLAY = 200;
@@ -79,7 +79,7 @@ export async function sessionState(
 
 function isWorkspace(cwd: string, workspace: string): boolean {
   try {
-    return realpathSync(cwd) === workspace;
+    return realPath(cwd) === workspace;
   } catch {
     return false;
   }

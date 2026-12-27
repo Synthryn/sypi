@@ -1,8 +1,8 @@
-import { realpathSync } from "node:fs";
 import { isAbsolute, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isRecord } from "../../../../packages/protocol/src/value-guards.ts";
 import type { FileRef, ImagePart } from "../runtime/control.ts";
+import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 export class ContentError extends Error {}
 
@@ -28,7 +28,7 @@ const str = (value: unknown): string | undefined =>
 function insideWorkspace(uri: string, workspace: string): { abs: string; rel: string } | undefined {
   if (!uri.startsWith("file:")) return undefined;
   try {
-    const abs = realpathSync(fileURLToPath(uri));
+    const abs = realPath(fileURLToPath(uri));
     const rel = relative(workspace, abs);
     return rel === "" || rel.startsWith("..") || isAbsolute(rel) ? undefined : { abs, rel };
   } catch {

@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -25,6 +25,7 @@ import {
   WHERE_FLAGS,
   type Io,
 } from "./shared-io.ts";
+import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 const USAGE = `usage: sypi --gc [--apply]
 Also: --config-file <file>, --workspace <dir>, --state-directory <dir>
@@ -77,7 +78,7 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
     io.out("Nothing is stored yet.\n");
     return 0;
   }
-  const stateDirectory = realpathSync(given);
+  const stateDirectory = realPath(given);
   if (runtimeAlive(stateDirectory)) {
     io.err(
       "sypi --gc: the SyPi runtime for this state directory is still running. Quit SyPi and wait for it to stop, then run again.\n",
@@ -142,7 +143,7 @@ export async function withJournal<T>(
   body: (journal: PrivateJournal) => Promise<T>,
 ): Promise<T> {
   const source = join(stateDirectory, "journal.sqlite");
-  const scratch = apply ? undefined : mkdtempSync(join(realpathSync(tmpdir()), "sypi-gc-"));
+  const scratch = apply ? undefined : mkdtempSync(join(realPath(tmpdir()), "sypi-gc-"));
   if (scratch !== undefined && existsSync(source)) {
     copyFileSync(source, join(scratch, "journal.sqlite"));
     if (existsSync(`${source}-wal`))

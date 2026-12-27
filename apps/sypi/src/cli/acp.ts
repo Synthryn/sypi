@@ -1,5 +1,6 @@
 import type { Readable, Writable } from "node:stream";
-import { openRuntime, resolveWorkspace } from "../headless/index.ts";
+import { openRuntime } from "../headless/index.ts";
+import { resolveWorkspace, type Arguments } from "../runtime/launch-args.ts";
 import {
   acpAskQuestions,
   acpMcpPassthrough,
@@ -8,7 +9,6 @@ import {
   acpEnabled,
   acpThoughts,
 } from "../config/domains/acp.ts";
-import type { Arguments } from "../runtime/launch-args.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import { createClientStore, type ClientStore } from "../state/client-store.ts";
 import { runAcp } from "../acp/server.ts";

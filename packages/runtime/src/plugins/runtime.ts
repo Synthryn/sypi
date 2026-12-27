@@ -13,7 +13,6 @@ import {
 } from "./runtime-context.ts";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { InstallReceiptStore, type GraphRevision } from "./install-receipts.ts";
-import { realpathSync } from "node:fs";
 import { createAuthority, effectCapabilities } from "./runtime-authority.ts";
 import { createFolderPermission } from "./folder-permission.ts";
 import { PluginGenerationRegistry } from "./generations.ts";
@@ -38,6 +37,7 @@ import { activateLocalGraph } from "./activation.ts";
 import { pluginStateWriterIdentity } from "./state-migration.ts";
 import type { EffectCapability } from "./effects.ts";
 import { reapStaleSessions, sessionRegistryDirectory } from "../commands/session-registry.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 const matches =
   (item: { folder: string; profileId: string; digest: string }) =>
@@ -52,7 +52,7 @@ type RefreshOptions = { readonly retainUnchangedHosts?: boolean; readonly automa
 export function createPluginRuntime(input: PluginRuntimeInput) {
   const store = new InstallReceiptStore(input);
   const launch: HostFolder = {
-    identity: realpathSync(input.workspaceDirectory),
+    identity: realPath(input.workspaceDirectory),
     root: input.workspaceDirectory,
   };
   const folders = (): readonly HostFolder[] => {

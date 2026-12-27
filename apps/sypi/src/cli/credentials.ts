@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   pruneCredentials,
@@ -11,6 +11,7 @@ import {
 } from "../../../../packages/runtime/src/providers/_shared/secret-backends.ts";
 import { defaultStateDirectory } from "../runtime/open.ts";
 import { processIo, splitFlags, WHERE_FLAGS, type Io } from "./shared-io.ts";
+import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 const USAGE = `usage: sypi --credentials prune [--apply [--include-unlabeled]]
 Also: --config-file <file>, --workspace <dir>, --state-directory <dir>
@@ -43,7 +44,7 @@ export function describe(report: PruneReport, apply: boolean, includeUnlabeled: 
 
 /** The state directory as given and as on disk: either spelling may have named its stores. */
 function spellings(directory: string): string[] {
-  return existsSync(directory) ? [directory, realpathSync(directory)] : [directory];
+  return existsSync(directory) ? [directory, realPath(directory)] : [directory];
 }
 
 /** `sypi --credentials prune`: returns the exit code. Dry run unless `--apply`; this home's credentials are always kept. */

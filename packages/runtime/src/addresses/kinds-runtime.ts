@@ -4,7 +4,6 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   unlinkSync,
   writeFileSync,
   type Dirent,
@@ -22,6 +21,7 @@ import {
   type AddressEntry,
   type AddressRun,
 } from "./types.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 const MAX_TEXT_BYTES = 64 * 1024;
 /** Per file; a report, data set or build log fits, and a command cannot grow one without end. */
@@ -163,8 +163,8 @@ export function createArtifactStore(open: () => string): ArtifactStore {
     if (info?.isSymbolicLink()) linkRefused(name);
     const target = join(root, ...parts);
     if (info !== undefined) {
-      const real = realpathSync(target);
-      const base = realpathSync(root);
+      const real = realPath(target);
+      const base = realPath(root);
       if (real !== base && !real.startsWith(`${base}${sep}`))
         throw new AddressError(`@out/${name}: outside the scratch folder`);
     }

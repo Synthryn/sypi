@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, sep } from "node:path";
 import type { ChildRoleBinding } from "../../../protocol/src/child-work-contract.ts";
 import { isDeniedPath } from "../tools/denied-paths.ts";
 import { isDeepStrictEqual } from "node:util";
 import { frontmatterList, frontmatterText, parseFrontmatter } from "../skills/frontmatter.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 const MAX_FILES = 32;
 const MAX_BYTES = 16 * 1024;
@@ -63,8 +64,8 @@ function withSkills(role: RoleFile, dir: string): RoleFile {
   const parts = (role.skills ?? []).flatMap((skill) => {
     if (!NAME.test(skill)) return [];
     try {
-      const root = realpathSync(join(dir, "..", "skills"));
-      const path = realpathSync(join(root, skill, "SKILL.md"));
+      const root = realPath(join(dir, "..", "skills"));
+      const path = realPath(join(root, skill, "SKILL.md"));
       if (!path.startsWith(root + sep) || isDeniedPath(path)) return [];
       const info = statSync(path);
       if (!info.isFile() || info.size > SKILL_BYTES) return [];

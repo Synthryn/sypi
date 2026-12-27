@@ -1,5 +1,4 @@
 import type { GrantClaim } from "../service/grants.ts";
-import { realpathSync } from "node:fs";
 import { basename, isAbsolute, relative, resolve } from "node:path";
 import type {
   CommandAction,
@@ -34,6 +33,7 @@ import {
 } from "./command-policy.ts";
 import { commandOperation, copyExecution, originalResult, safeOutput } from "./command-result.ts";
 import { createCommandTurnExecutor } from "./command-turn-executor.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 export type { CommandApprovalMode } from "../commands/command-approval.ts";
 
@@ -270,7 +270,7 @@ export class RuntimeCommandExecutionOwner {
     /** Masks the session's secrets in what a command printed. */
     readonly redact?: (text: string) => string;
   }) {
-    this.#workspaceRoot = realpathSync(input.workspaceRoot);
+    this.#workspaceRoot = realPath(input.workspaceRoot);
     this.#originalsDirectory = resolve(input.originalsDirectory);
     this.#registry = input.registry;
     this.#redact = input.redact;

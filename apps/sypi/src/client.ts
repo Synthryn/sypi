@@ -1,5 +1,4 @@
 import { createEffort } from "./features/effort/auto.ts";
-import { realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
 import { detectEnvironment, run, type SytuiHandle } from "@synthryn/sytui";
@@ -19,7 +18,7 @@ import { SETTINGS } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
 import { formatProblem } from "./config/settings.ts";
 import { cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
-import { parseArguments } from "./runtime/launch-args.ts";
+import { parseArguments, resolveWorkspace } from "./runtime/launch-args.ts";
 import { openLaunchSettings } from "./cli/launch-settings.ts";
 import { confirmFoldersTrusted } from "./config/trust.ts";
 import { loadStately } from "./ui/stately.ts";
@@ -83,8 +82,7 @@ async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
   const env = process.env;
   const fixture = args.fixture === undefined ? undefined : await fixtureName(args.fixture);
-  const workspace = realpathSync(args.workspace ?? env["INIT_CWD"] ?? process.cwd());
-  if (!statSync(workspace).isDirectory()) throw new Error(`${workspace} is not a directory`);
+  const workspace = resolveWorkspace(args, env);
   const home = sypiHome(env);
   const { settings, config } = await openLaunchSettings(args, home, workspace);
   const loadingThemes = loadUserThemes(config.theme.directory); // overlaps the runtime's start; a failure later cancels it

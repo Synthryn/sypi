@@ -1,9 +1,9 @@
-import { realpathSync } from "node:fs";
 import type { SypiConfig } from "../../config/schema.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
 import type { Entities } from "../../state/entities.ts";
+import { realPath } from "../../../../../packages/protocol/src/real-path.ts";
 
 /** How many messages the person wrote in `sessionId`; a session of notices alone has none. */
 export function userMessageCount(entities: Entities, sessionId: string): number {
@@ -49,7 +49,7 @@ export function exitResumeHint(deps: {
     userMessages: userMessageCount(entities, activeSessionId ?? ""),
     private: deps.config.get().privacy.private,
     workspace: deps.workspace,
-    cwd: realpathSync(process.cwd()),
+    cwd: realPath(process.cwd()),
     label: deps.config.get().quit.resumeLabel,
   });
 }

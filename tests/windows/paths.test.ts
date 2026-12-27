@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-manifest.ts";
 import { createOriginalStore } from "../../packages/runtime/src/artifacts/originals.ts";
 import { stageLocalArtifact } from "../../packages/runtime/src/plugins/installer.ts";
+import { realPath } from "../../packages/protocol/src/real-path.ts";
 import { openJournal } from "../../packages/runtime/src/storage/journal.ts";
 import { isDeniedPath, setDeniedPaths } from "../../packages/runtime/src/tools/denied-paths.ts";
 import { createManagedFileTools } from "../../packages/runtime/src/tools/managed-files.ts";
@@ -84,6 +85,15 @@ describe.skipIf(!windows)("Windows paths (skipped: needs a real Windows file sys
   });
 
   // Without this, a refusal below could be the tools failing on every file.
+  it("gives one path for a folder however its name is typed", () => {
+    const folder = join(root, "Secret Folder");
+    expect(realPath(folder)).toBe(folder);
+    expect(realPath(folder.toUpperCase())).toBe(folder);
+    const short = shortName(folder);
+    expect(short).toMatch(/~\d/u);
+    expect(realPath(join(root, short))).toBe(folder);
+  });
+
   it("reads, searches and reaches write approval for a file that is not denied", async () => {
     expect(await tools.read({ callId: id(), path: "open/a.txt" })).toMatchObject({
       status: "completed",

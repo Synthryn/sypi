@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 const FILE = "runtime-id";
 const SHAPE = /^private-[a-f0-9]{32}$/u;
@@ -23,7 +24,7 @@ function pinned(stateDirectory: string): string | undefined {
 export function runtimeIdFor(stateDirectory: string): string {
   return (
     pinned(stateDirectory) ??
-    `private-${createHash("sha256").update(realpathSync(stateDirectory)).digest("hex").slice(0, 32)}`
+    `private-${createHash("sha256").update(realPath(stateDirectory)).digest("hex").slice(0, 32)}`
   );
 }
 

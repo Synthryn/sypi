@@ -1,4 +1,3 @@
-import { realpathSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 
 import {
@@ -9,6 +8,7 @@ import {
 } from "../storage/private-files.ts";
 import { isSkillName, MAX_SKILL_SELECTIONS } from "./discovery.ts";
 import type { FieldProvenance, ResolvedSection } from "../profiles/resolve.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 const MAX_SKILL_SETTINGS_BYTES = 64 * 1024;
 
@@ -95,7 +95,7 @@ export function projectIdentity(value: string): string {
 export function canonicalSkillProjectIdentity(workspaceDirectory: string): string {
   if (!isAbsolute(workspaceDirectory) || workspaceDirectory.includes("\0"))
     throw new TypeError("workspace directory must be an absolute path");
-  return realpathSync(workspaceDirectory);
+  return realPath(workspaceDirectory);
 }
 
 export function validateSkillIds(value: unknown, label = "selectedSkillIds"): readonly string[] {

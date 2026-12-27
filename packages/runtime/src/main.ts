@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { silenceSqliteExperimentalWarning } from "./sqlite-warning.ts";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MAX_LAST_USER_DETACH_GRACE_MS } from "./service/application/bootstrap.ts";
@@ -28,6 +28,7 @@ import {
   tuningJobLimits,
   type RuntimeTuning,
 } from "./tuning.ts";
+import { realPath } from "../../protocol/src/real-path.ts";
 
 export {
   startPrivateRuntimeApplication,
@@ -208,7 +209,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
     } else if (option === "--allow-command" && value && !value.startsWith("--")) {
       if (!isAbsolute(value) || value.includes("\0"))
         throw new Error("--allow-command must be an absolute executable path");
-      commandExecutables.push(realpathSync(value));
+      commandExecutables.push(realPath(value));
       index++;
     } else if (option === "--command-approval" && value && !value.startsWith("--")) {
       if (value !== "always-ask" && value !== "auto-approve" && value !== "approve-all")
@@ -576,7 +577,7 @@ function isMainModule(): boolean {
   const entryPath = process.argv[1];
   if (!entryPath) return false;
   try {
-    return import.meta.url === pathToFileURL(realpathSync(entryPath)).href;
+    return import.meta.url === pathToFileURL(realPath(entryPath)).href;
   } catch {
     return false;
   }

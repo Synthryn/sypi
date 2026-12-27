@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import {
   openPrivateSubdirectory,
   readPrivateJson,
   writePrivateJsonAtomic,
 } from "../storage/private-files.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 /** A workspace remembers identity only, never a provider, credential, or draft. */
 export function workspaceProfileSelection(stateDirectory: string, workspaceDirectory: string) {
-  const workspace = createHash("sha256").update(realpathSync(workspaceDirectory)).digest("hex");
+  const workspace = createHash("sha256").update(realPath(workspaceDirectory)).digest("hex");
   const path = join(
     openPrivateSubdirectory(stateDirectory, workspaceDirectory, "selection"),
     `${workspace}.json`,

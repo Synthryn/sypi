@@ -1,6 +1,7 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { realPath } from "../../../../../../packages/protocol/src/real-path.ts";
 
 /**
  * Mermaid is drawn by a headless browser, so what a diagram can make it load decides what leaks. The
@@ -145,7 +146,7 @@ const sbplString = (value: string) => `"${value.replace(/["\\]/gu, "\\$&")}"`;
 
 const real = (path: string): string => {
   try {
-    return realpathSync(path);
+    return realPath(path);
   } catch {
     return path;
   }
