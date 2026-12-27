@@ -127,7 +127,8 @@ describe("the composer box and its menu", () => {
     const mounted = await mountWatched();
     try {
       const field = cell(mounted, "Message SyPi");
-      await mounted.view.user.keyboard("{Tab}");
+      // Newer SyTUI spends a first Tab on showing the focus ring; a typed key shows it already.
+      await mounted.view.user.keyboard("a{Tab}");
       await mounted.view.user.keyboard("lost");
       expect(mounted.view.frame()).not.toContain("lost");
       await click(mounted, { column: field.column, row: field.row + 1 });
