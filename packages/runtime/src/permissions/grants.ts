@@ -1,6 +1,8 @@
 import { isRecord, oneOf } from "../../../protocol/src/value-guards.ts";
+import { programName, runsWindows } from "../commands/command-platform.ts";
 import { namesInterpreter } from "../commands/compound-command.ts";
 import { randomUUID } from "node:crypto";
+import { posix, win32 } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -209,6 +211,24 @@ function pathSelector(value: PathSelector, root = false) {
   check(value.kind === "exact" || value.kind === "glob");
   path(value.path, value.kind === "glob", root);
 }
+/** A drive (`C:\`) or a share (`\\server\share\`), but not a device path such as `\\?\`. */
+const WINDOWS_ROOT = /^(?:[A-Za-z]:|\\\\[^\\/?.][^\\/]*\\[^\\/]+)\\/u;
+
+/** Whether `program` is absolute and spelled the one way this machine's resolved paths are. */
+function canonicalExecutable(program: string): boolean {
+  const windows = runsWindows();
+  const root = windows
+    ? WINDOWS_ROOT.exec(program)?.[0]
+    : program.startsWith("/")
+      ? "/"
+      : undefined;
+  if (root === undefined) return false;
+  const rest = program.slice(root.length);
+  return (
+    !rest.includes(windows ? "/" : "\\") &&
+    rest.split(windows ? "\\" : "/").every((part) => part && part !== "." && part !== "..")
+  );
+}
 export function validateGrantSelector(
   value: unknown,
   scopeValue: unknown,
@@ -245,15 +265,7 @@ export function validateGrantSelector(
       break;
     case "command": {
       const common = ["family", "executable", "cwd", "environmentDigest", "mode"];
-      check(
-        text(selector.executable) &&
-          selector.executable.startsWith("/") &&
-          !selector.executable.includes("\\") &&
-          selector.executable
-            .split("/")
-            .slice(1)
-            .every((part) => part && part !== "." && part !== ".."),
-      );
+      check(text(selector.executable) && canonicalExecutable(selector.executable));
       check(text(selector.environmentDigest));
       pathSelector(selector.cwd, true);
       if (selector.mode === "program-in-folder") keys(selector, common);
@@ -367,7 +379,7 @@ const DATA_READERS = new Set(
   ),
 );
 export function readsDataOnly(executable: string): boolean {
-  return DATA_READERS.has(executable.slice(executable.lastIndexOf("/") + 1));
+  return DATA_READERS.has(programName(executable));
 }
 /** How long a saved "any arguments" command grant applies. */
 const BROAD_GRANT_MS = 30 * 24 * 60 * 60 * 1000;
@@ -819,7 +831,7 @@ export function applyGrantCommand(database: DatabaseSync, command: GrantStoreCom
   check(
     text(source.sourceId) &&
       text(source.executable) &&
-      source.executable.startsWith("/") &&
+      (runsWindows() ? win32 : posix).isAbsolute(source.executable) &&
       text(source.directory) &&
       typeof source.requireUserApproval === "boolean" &&
       ["configured", "revoked", "migrated"].includes(source.status),

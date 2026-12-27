@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { version } from "../package-version.ts";
 import { engineAccepts } from "../plugins/manifest-values.ts";
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { activateLocalGraph, type LocalActivationInput } from "../plugins/activation.ts";
@@ -42,6 +42,10 @@ import {
 } from "../provisioning/catalog.ts";
 import { describePlan, planDigest } from "../provisioning/plan.ts";
 import type { RuntimeProvisioner } from "../provisioning/provision.ts";
+
+/** The manifest in `directory`, relative to `root` with the forward slashes manifest paths use. */
+const manifestPath = (root: string, directory: string): string =>
+  relative(root, join(directory, "plugin-manifest.json")).split(sep).join("/");
 export class PluginApprovalRestorationError extends Error {
   constructor(cause: unknown) {
     super("profile restoration uncertain; approval grants retained", { cause });
@@ -564,12 +568,9 @@ export class PrivatePluginManagement {
         rootDirectory: this.store.stagingDirectory,
         manifestPaths: [
           ...selected.map((installed) =>
-            relative(
-              this.store.stagingDirectory,
-              join(installed.directory, "plugin-manifest.json"),
-            ),
+            manifestPath(this.store.stagingDirectory, installed.directory),
           ),
-          relative(this.store.stagingDirectory, join(directory, "plugin-manifest.json")),
+          manifestPath(this.store.stagingDirectory, directory),
         ],
         requested: [
           ...selected.map((installed) => installed.review.manifest.identity),

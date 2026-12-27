@@ -1,4 +1,5 @@
-import { expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { setCommandHost } from "../../../../packages/runtime/src/commands/command-platform.ts";
 import {
   readsDataOnly,
   matchesGrant,
@@ -9,6 +10,9 @@ import {
   type GrantScope,
   type McpContextGrantSelector,
 } from "../../../../packages/runtime/src/permissions/grants.ts";
+
+beforeEach(() => setCommandHost({ platform: "linux" }));
+afterEach(() => setCommandHost());
 
 function record(
   selector: GrantSelector,
@@ -306,4 +310,53 @@ it("never lets a positional pattern widen what a shell or interpreter runs", () 
 it("does not count rg as a program that only reads: --pre starts another", () => {
   expect(readsDataOnly("/usr/bin/rg")).toBe(false);
   expect(readsDataOnly("/usr/bin/grep")).toBe(true);
+});
+
+const program = (executable: string): GrantSelector => ({
+  family: "command",
+  executable,
+  cwd: { kind: "exact", path: "." },
+  environmentDigest: "env",
+  mode: "exact",
+  argv: ["status"],
+});
+
+it("a Windows program can be granted by its resolved path, and only that spelling", () => {
+  const workspace: GrantScope = { kind: "workspace", workspaceId: "w1" };
+  const git = String.raw`C:\Program Files\Git\cmd\git.exe`;
+  setCommandHost({ platform: "win32" });
+  for (const executable of [git, String.raw`\\server\share\bin\tool.exe`])
+    expect(
+      matchesGrant(record(program(executable)), "p1", "w1", {
+        family: "command",
+        executable,
+        cwd: ".",
+        environmentDigest: "env",
+        argv: ["status"],
+      }),
+    ).toBe(true);
+  for (const executable of [
+    "/usr/bin/git",
+    "C:/Git/git.exe",
+    String.raw`C:git.exe`,
+    String.raw`\Git\git.exe`,
+    String.raw`C:\Git\..\git.exe`,
+    String.raw`C:\Git\\git.exe`,
+    String.raw`\\?\C:\Git\git.exe`,
+    String.raw`\\.\pipe\git\git.exe`,
+    "C:\\",
+  ])
+    expect(() => validateGrantSelector(program(executable), workspace), executable).toThrow(
+      "invalid grant authority record",
+    );
+  setCommandHost({ platform: "linux" });
+  expect(() => validateGrantSelector(program(git), workspace)).toThrow(
+    "invalid grant authority record",
+  );
+});
+
+it("knows a reading program by its Windows file name", () => {
+  setCommandHost({ platform: "win32" });
+  expect(readsDataOnly(String.raw`C:\Program Files\Git\usr\bin\GREP.exe`)).toBe(true);
+  expect(readsDataOnly(String.raw`C:\tools\rg.exe`)).toBe(false);
 });

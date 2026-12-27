@@ -74,7 +74,7 @@ export function describeName(selector: Selector): string {
     case "file":
       return selector.resource.path;
     case "command":
-      return selector.executable.slice(selector.executable.lastIndexOf("/") + 1);
+      return selector.executable.split(/[\\/]/u).at(-1) ?? selector.executable;
     case "plugin":
       return selector.capability;
     case "mcp":
