@@ -377,4 +377,7 @@ already here (or was imported before) becomes a fork of it, never an overwrite. 
 hidden in the slash list. Show one with `commands.<id>.hidden=false`, for example
 `commands.session.retry.hidden=false`. `/copy` opens a list with a snippet of each reply to pick; `/copy N` copies reply N (counted from the
 first reply) without the list, `/copy last` the last reply, `/copy code [N]` a code block of the last reply (OSC 52, so it
-works over SSH). `/fast [on|off]` exists only while `models.fastCommand` is on (see Providers). `/providers` opens sign-in; `/tools` opens permissions.
+works over SSH). `/scrollback` writes the whole conversation to the terminal's normal screen, where it stays in the scrollback,
+and returns to SyPi. `/open-in-editor` opens it in `$VISUAL` (else `$EDITOR`) as a temporary file that is deleted when the
+editor ends; changes made there are not kept. Both are refused in a private session, and are listed only when the installed SyTUI
+can hand the terminal over (not on Windows). `/fast [on|off]` exists only while `models.fastCommand` is on (see Providers). `/providers` opens sign-in; `/tools` opens permissions.
