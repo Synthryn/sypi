@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runAdmittedAcpTurn } from "../../../../packages/runtime/src/agent/acp-turn.ts";
+import { bindRequestTransforms } from "../../../../packages/runtime/src/plugins/request-transforms.ts";
+import { fixture } from "../plugins/request-transforms.fixture.ts";
 import { chunk, commands, frame, selection, setup } from "./acp-turn.fixture.ts";
 
 describe("a turn on the provider's own agent", () => {
@@ -175,5 +177,55 @@ describe("a turn on the provider's own agent", () => {
     });
     box.agent.closeAll();
     expect(turn.status === "completed" && turn.text.includes('"optionId":"no"')).toBe(true);
+  });
+
+  it.each([
+    {
+      hook: "refuses commands",
+      refuses: "command",
+      status: "provider-failed",
+      started: false,
+      failures: ["Google Antigravity was not started. Plan mode: Finish the plan first."],
+    },
+    {
+      hook: "refuses only edits",
+      refuses: "file-edit",
+      status: "completed",
+      started: true,
+      failures: [],
+    },
+  ])("starts the agent only as a command the tool hooks allow: $hook", async (expected) => {
+    const { admitted: hooked, dispatcher } = fixture([
+      {
+        id: "plan",
+        phase: "tool.before_effect",
+        displayName: "Plan mode",
+        handle: (input) =>
+          (input["tool"] as { kind: string }).kind === expected.refuses
+            ? { status: "refused", reason: "policy", message: "Finish the plan first." }
+            : { status: "unchanged" },
+      },
+    ]);
+    const box = await setup({ steps: [chunk("agent_message_chunk", "Edited it.")] });
+    if (hooked.customization === undefined) throw new Error("the fixture binds no plugin");
+    const admitted = { ...box.admitted, customization: hooked.customization };
+    bindRequestTransforms(admitted, dispatcher);
+    const progress: string[] = [];
+    const failures: string[] = [];
+    const turn = await runAdmittedAcpTurn({
+      admitted,
+      journal: box.journal,
+      selection,
+      agent: box.agent,
+      workspaceDirectory: box.workspace,
+      onProgress: (text) => void progress.push(text),
+      onFailure: (_failure, detail) => void failures.push(detail),
+    });
+    box.agent.closeAll();
+    expect({ status: turn.status, started: progress.length > 0, failures }).toEqual({
+      status: expected.status,
+      started: expected.started,
+      failures: expected.failures,
+    });
   });
 });

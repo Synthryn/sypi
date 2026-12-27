@@ -20,8 +20,8 @@ interface Entry {
   failure?: string;
 }
 const MASK = "[redacted]";
-/** Parameter names that carry a secret only in an address: a sign-in code, a session, a signature. */
-const ADDRESS_SECRET = /^(?:code|key|sid|sig|ticket)$/iu;
+/** Parameter names that carry a secret only in an address: a sign-in code, a short password, a session, a signature. */
+const ADDRESS_SECRET = /^(?:code|key|pass|passphrase|passwd|pwd|sid|sig|ticket)$/iu;
 const USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)[^/?#\s]*@/iu;
 /** A `name=value`, or a piece without one that may be an encoded address itself. */
 const PIECE = /((?:^|[?&#;])([^=&#?;\s]*)=)([^&#\s]+)|[^?&#;=/\s]+/gu;

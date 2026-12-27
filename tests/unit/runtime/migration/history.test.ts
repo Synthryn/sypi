@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readBundledPackageCatalog } from "../../../../packages/runtime/src/plugins/catalog.ts";
 import { runHistoryImportCommand } from "../../../../packages/runtime/src/migration/history/cli.ts";
 import { importHistory } from "../../../../packages/runtime/src/migration/history/import.ts";
@@ -531,14 +531,20 @@ describe("history import", () => {
       "digest check",
     );
     await expect(w.store.read("../escape")).rejects.toThrow("Invalid import namespace");
-    chmodSync(w.store.root, 0o755);
-    await expect(
+    const again = () =>
       importHistory({
         product: "claude-code",
         path: w.write("d.jsonl", claudeBranched("/x")),
         store: w.store,
-      }),
-    ).rejects.toThrow("owner-only");
+      });
+    const getuid = vi.spyOn(process, "getuid").mockReturnValue(statSync(w.store.root).uid + 1);
+    try {
+      await expect(again()).rejects.toThrow("owner-only");
+    } finally {
+      getuid.mockRestore();
+    }
+    chmodSync(w.store.root, 0o755);
+    await expect(again()).rejects.toThrow("owner-only");
   });
 
   it("runs from the command line and rejects unknown products", async () => {

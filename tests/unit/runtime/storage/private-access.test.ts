@@ -49,20 +49,42 @@ it("refuses another user's folder and another user's file", async () => {
   // The folder is checked first, so only the file's check sees the other user.
   getuid.mockReturnValueOnce(uid);
   expect(() => readPrivateUtf8(secret, 64)).toThrow("file must be owner-owned");
-  getuid.mockReturnValueOnce(uid);
+  // Connecting asks once more, up front, whether ownership can be checked at all.
+  getuid.mockReturnValueOnce(uid).mockReturnValueOnce(uid);
   await expect(connect()).rejects.toThrow("credential belongs to another user");
 });
 
-it.each(["640", "604"])("refuses a file of mode %s", async (mode) => {
+it.each(["640", "620", "610", "604", "602", "601"])("refuses a file of mode %s", async (mode) => {
   chmodSync(secret, Number.parseInt(mode, 8));
   expect(() => readPrivateUtf8(secret, 64)).toThrow("file must be owner-owned");
   await expect(connect()).rejects.toThrow("is open to other users");
 });
 
-it.each(["750", "705"])("refuses a folder of mode %s", async (mode) => {
+it.each(["750", "720", "710", "705", "702", "701"])("refuses a folder of mode %s", async (mode) => {
   chmodSync(state, Number.parseInt(mode, 8));
   expect(() => readPrivateUtf8(secret, 64)).toThrow("directory must be owner-owned");
   await expect(connect()).rejects.toThrow("directory is not owner-only");
+});
+
+it("refuses a file its owner cannot read", async () => {
+  chmodSync(secret, 0o200);
+  await expect(connect()).rejects.toThrow("is not readable by its owner");
+});
+
+it("refuses a socket other users can write to", async () => {
+  const service = await startPrivateLocalService({
+    stateDirectory: state,
+    workspaceDirectory: join(root, "work"),
+    dispatch: async () => undefined,
+  });
+  try {
+    chmodSync(service.socketPath, 0o622);
+    await expect(connect()).rejects.toThrow("endpoint is unavailable or insecure");
+    chmodSync(service.socketPath, 0o600);
+    await (await connect()).close();
+  } finally {
+    await service.close();
+  }
 });
 
 it("refuses a symbolic link in place of the file", async () => {
@@ -85,5 +107,5 @@ it("refuses on Windows, saying why", async () => {
       dispatch: async () => undefined,
     }),
   ).rejects.toThrow(why);
-  await expect(connect()).rejects.toThrow("requires POSIX Unix sockets");
+  await expect(connect()).rejects.toThrow(why);
 });

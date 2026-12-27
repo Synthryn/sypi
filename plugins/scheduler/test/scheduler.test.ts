@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { Store } from "../src/store.ts";
+import { MAX_FAILURES, Store } from "../src/store.ts";
 import { app, at, cleanup, folder } from "./helpers.ts";
 
 afterEach(cleanup);
@@ -259,4 +259,50 @@ it("counts what a failed run used", async () => {
   expect(await t.run("fire")).toBe(
     "Failed #1: failed (model stopped) (1200 tokens, $0.2500 so far).",
   );
+});
+
+it("pauses a schedule whose runs keep taking the process down", async () => {
+  const dir = folder();
+  await app(dir, NOW).run("every 10m run: a");
+  let now = NOW;
+  for (let stop = 1; stop <= MAX_FAILURES; stop += 1) {
+    now += 10 * 60_000;
+    const cut = app(dir, now, { hangs: true });
+    void cut.run("fire");
+    await expect.poll(() => new Store(dir).read().jobs[0]?.failures).toBe(stop);
+    await expect
+      .poll(() => cut.effects.some((effect) => effect["kind"] === "model.submit"))
+      .toBe(true);
+  }
+  const t = app(dir, now + 10 * 60_000);
+  expect(await t.run("fire")).toContain("did not finish 5 times in a row and is paused");
+  expect(t.effects.some((effect) => effect["kind"] === "model.submit")).toBe(false);
+  expect(t.wake()).toBeUndefined();
+});
+
+it("pauses a due run it cannot check the budget for, and still shows a reminder", async () => {
+  const dir = folder();
+  const setUp = app(dir, NOW);
+  await setUp.run("in 1m run: a");
+  await setUp.run("in 1m remind me to stand up");
+  const t = app(dir, NOW + 60_000, { settings: { maxCostUsd: "five" } });
+  expect(await t.run("fire")).toContain(
+    "Schedule #1 did not run and is paused: maxCostUsd must be",
+  );
+  expect(t.notices).toContain("Reminder: stand up");
+  expect(t.wake()).toBeUndefined();
+  // Nothing was used up: once the setting is right, the same schedule runs.
+  expect(await app(dir, NOW + 120_000).run("fire 1")).toContain("Ran #1");
+});
+
+it("stops a schedule whose cost budget cannot be checked", async () => {
+  const t = app(folder(), NOW, {
+    settings: { maxCostUsd: "5" },
+    usage: { tokens: 10, costUsd: 0, unpriced: true },
+  });
+  await t.run("every 10m run: a");
+  t.at(NOW + 10 * 60_000);
+  await t.run("fire");
+  expect(t.notices.join()).toContain("a model it used has no price");
+  expect(t.wake()).toBeUndefined();
 });

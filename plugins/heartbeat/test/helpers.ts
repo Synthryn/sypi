@@ -54,6 +54,8 @@ interface Behaviour {
   /** Leave the workspace checklist waiting for the person's approval. */
   unapproved?: boolean;
   onPublish?: (delivery: unknown) => void;
+  /** Runs while the model is answering, before the answer is back. */
+  onSubmit?: () => void;
 }
 
 /** A heartbeat over a fake host, a workspace, a data folder and a clock the test moves. */
@@ -94,6 +96,7 @@ export function app(start: number, behaviour: Behaviour = {}) {
     }
     if (kind === "model.submit") {
       prompts.push(last["text"] as string);
+      behaviour.onSubmit?.();
       const answer = answers.shift() ?? "HEARTBEAT_OK";
       return answer instanceof Error
         ? { status: "failed", effects: "none", reason: answer.message }

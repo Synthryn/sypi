@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createConnection, type Socket } from "node:net";
 import { isRecord } from "../../protocol/src/value-guards.ts";
 import { MAX_CONTROL_FRAME_BYTES } from "../../protocol/src/session-contract.ts";
-import { accessProblem } from "../../protocol/src/private-access.ts";
+import { accessProblem, userId } from "../../protocol/src/private-access.ts";
 import { encodeRpcRequest, parseRpcEnvelope, type RpcId } from "../../protocol/src/rpc-envelope.ts";
 import {
   createPrivateStreamReader,
@@ -150,9 +150,8 @@ export async function connectPrivateLocalService(input: {
   /** Reuse this key when reconnecting an existing client instance. */
   readonly clientInstanceId?: string;
 }): Promise<PrivateLocalConnection> {
-  if (process.platform === "win32") {
-    throw new Error("private local transport requires POSIX Unix sockets");
-  }
+  // Refuses at once where nothing can be checked, instead of waiting for a credential.
+  userId();
   const credential = await readCredential(input.credentialPath);
   if (resolve(dirname(input.socketPath)) !== resolve(dirname(input.credentialPath))) {
     throw new Error("private runtime socket and credential must share the trusted state directory");

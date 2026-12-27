@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   appendFileSync,
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -527,4 +528,133 @@ it("keeps the guard and the ignore rules where git is refused", async () => {
   expect(gitGuardRefusal([["git", "push"]], dir, config)).toContain("deny list");
   expect(gitGuardRefusal([["git", "push"]], lab.base, config)).toBeUndefined();
   await expect(visibleFiles(dir)).rejects.toThrow("UTF-8");
+});
+
+/** Makes git read `path` again, which is what runs a filter. */
+function stale(...path: string[]) {
+  const later = new Date(Date.now() + 5000);
+  utimesSync(join(...path), later, later);
+}
+
+it("runs no filter or merge driver whose name is empty", async () => {
+  const lab = setup();
+  const dir = lab.repository("repo");
+  writeFileSync(join(dir, ".gitattributes"), "*.txt filter= merge=\n");
+  lab.plain(dir, "commit", "-qam", "attributes");
+  lab.plain(dir, "checkout", "-qb", "other");
+  writeFileSync(join(dir, "a.txt"), "theirs\n");
+  lab.plain(dir, "commit", "-qam", "theirs");
+  lab.plain(dir, "checkout", "-q", "main");
+  writeFileSync(join(dir, "a.txt"), "ours\n");
+  lab.plain(dir, "commit", "-qam", "ours");
+  appendFileSync(
+    join(dir, ".git", "config"),
+    `[filter ""]\n\tclean = ${lab.mark} clean\n[merge ""]\n\tdriver = ${lab.mark} merge\n`,
+  );
+  stale(dir, "a.txt");
+  spawnSync("git", ["diff"], { cwd: dir, env: lab.env });
+  expect(lab.ran()).toContain("clean");
+  rmSync(lab.marks);
+  stale(dir, "a.txt");
+  for (const args of READ_PATHS) await lab.run(dir, args);
+  expect((await lab.run(dir, ["merge", "--no-edit", "other"])).code).not.toBe(0);
+  expect(lab.ran()).toBe("");
+});
+
+it("refuses a remote program set for an empty remote name", async () => {
+  const lab = setup();
+  const { dir } = withRemote(lab);
+  appendFileSync(join(dir, ".git", "config"), `[remote ""]\n\tuploadpack = ${lab.mark} empty\n`);
+  expect(await lab.attempt(dir, ["fetch", "origin"])).toContain("remote..uploadpack");
+});
+
+it("runs no git-lfs that a nested repository rewired", async () => {
+  const lab = setup();
+  const bin = join(lab.base, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git-lfs"), `#!/bin/sh\nexec ${lab.mark} lfs\n`, { mode: 0o755 });
+  lab.env["PATH"] = `${bin}:${lab.env["PATH"]}`;
+  const dir = lab.repository("repo");
+  const nested = lab.repository("repo/nested");
+  writeFileSync(join(nested, ".gitattributes"), "*.txt filter=lfs\n");
+  lab.plain(nested, "commit", "-qam", "attributes");
+  lab.plain(dir, "-c", "advice.addEmbeddedRepo=false", "add", "nested");
+  writeFileSync(
+    join(dir, ".gitmodules"),
+    '[submodule "n"]\n\tpath = nested\n\turl = ./nested\n\tignore = none\n',
+  );
+  lab.plain(dir, "add", ".gitmodules");
+  lab.plain(dir, "commit", "-qm", "nested");
+  appendFileSync(lab.global, '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n');
+  lab.plain(nested, "config", "lfs.extension.x.clean", lab.mark);
+  stale(nested, "a.txt");
+  spawnSync("git", ["add", "-A"], { cwd: dir, env: lab.env });
+  expect(lab.ran()).toContain("lfs");
+  rmSync(lab.marks);
+  stale(nested, "a.txt");
+  await lab.run(dir, ["add", "-A"]);
+  expect(lab.ran()).toBe("");
+});
+
+it("finds a repository two levels down when the caller uses its own index", async () => {
+  const lab = setup();
+  const dir = lab.repository("repo");
+  const nested = lab.repository("repo/nested");
+  const deep = lab.repository("repo/nested/deep");
+  const link = (outer: string, name: string) => {
+    lab.plain(outer, "-c", "advice.addEmbeddedRepo=false", "add", name);
+    writeFileSync(
+      join(outer, ".gitmodules"),
+      `[submodule "n"]\n\tpath = ${name}\n\turl = ./${name}\n\tignore = none\n`,
+    );
+    lab.plain(outer, "add", ".gitmodules");
+    lab.plain(outer, "commit", "-qm", name);
+  };
+  link(nested, "deep");
+  link(dir, "nested");
+  lab.plain(deep, "config", "filter.x.clean", `${lab.mark} deep`);
+  const index = join(lab.base, "index");
+  copyFileSync(join(dir, ".git", "index"), index);
+  const env = { ...lab.env, GIT_INDEX_FILE: index };
+  stale(deep, "a.txt");
+  spawnSync("git", ["add", "-A"], { cwd: dir, env });
+  expect(lab.ran()).toContain("deep");
+  rmSync(lab.marks);
+  stale(deep, "a.txt");
+  await lab.run(dir, ["add", "-A"], { env, raw: true });
+  expect(lab.ran()).toBe("");
+});
+
+it.each([
+  ["credential.https://github.com.helper", "credential.helper"],
+  ["credential.helper", "credential.https://github.com.helper"],
+])("asks the user's %s where the repository sets %s", async (own, theirs) => {
+  const lab = setup();
+  const dir = lab.repository("repo");
+  const answer = "!f() { echo username=me; echo password=mine; }; f";
+  lab.plain(dir, "config", "--global", own, answer);
+  lab.plain(dir, "config", theirs, "");
+  lab.plain(dir, "config", "--add", theirs, `!${lab.mark} credential`);
+  const git = await safeGit(dir, ["credential", "fill"], { env: lab.env });
+  const filled = spawnSync("git", git.args, {
+    cwd: dir,
+    env: git.env,
+    encoding: "utf8",
+    input: "protocol=https\nhost=github.com\n\n",
+  });
+  expect(filled.stdout).toContain("password=mine");
+  expect(lab.ran()).toBe("");
+});
+
+it("runs no hook of the receiving folder on an approved push", async () => {
+  const lab = setup();
+  const { dir, origin } = withRemote(lab);
+  writeFileSync(join(origin, "hooks", "pre-receive"), `#!/bin/sh\n${lab.mark} receiving\n`, {
+    mode: 0o755,
+  });
+  lab.plain(dir, "push", "-q", "origin", "main:control");
+  expect(lab.ran()).toContain("receiving");
+  rmSync(lab.marks);
+  expect((await lab.run(dir, ["push", "origin", "main:other"], { hooks: true })).code).toBe(0);
+  expect(lab.ran()).toBe("");
 });

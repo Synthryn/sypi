@@ -99,5 +99,5 @@ export function fixture(
     },
   } as unknown as PluginCommandDispatcher;
   bindRequestTransforms(admitted, dispatcher, events);
-  return { admitted, reads, invoked, owners };
+  return { admitted, dispatcher, reads, invoked, owners };
 }

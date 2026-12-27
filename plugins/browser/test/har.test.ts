@@ -80,6 +80,7 @@ it.each([
   ["in a query that is one address", `?${encoded("https://a.test/cb?code=codeS1")}`],
   ["in a path segment", `/${encoded("https://a.test/cb?x=1&code=codeS1")}`],
   ["in a path segment before a parameter", `/${encoded("https://a.test/?code=codeS1")}/a=b`],
+  ["in a password parameter", "?pwd=S1&pass=S1&passwd=S1&passphrase=S1"],
   ["after a semicolon", "/cb;code=codeS1"],
   ["with a slash in it", "?code=4/codeS1"],
   ["behind many parameters", `?${"k=".repeat(5000)}&code=codeS1`],

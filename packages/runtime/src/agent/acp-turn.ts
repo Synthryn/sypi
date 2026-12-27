@@ -14,6 +14,7 @@ import {
 } from "../providers/antigravity/agent.ts";
 import { isReadOnlySubmission, isUnattendedSubmission } from "../sessions/admission-ceiling.ts";
 import type { JournalScope, OpenJournal } from "../storage/journal.ts";
+import { RequestTransformRefusal, transformToolCall } from "../plugins/request-transforms.ts";
 import { createAcpHost } from "./acp-host.ts";
 import { CardJournal } from "./acp-cards.ts";
 import { runToolsFor } from "./run-tools.ts";
@@ -65,6 +66,35 @@ function narrowsChildRole(admitted: AdmittedSubmission): boolean {
 }
 
 /**
+ * What a tool hook said against starting the agent. Its own edits and commands never reach the
+ * hooks, so starting it is put to them as the command it is: plan mode holds it like any other.
+ */
+async function heldByHook(input: AcpTurnInput): Promise<string | undefined> {
+  const { label } = input.agent;
+  try {
+    await transformToolCall(
+      input.admitted,
+      AGENT_REQUEST_ID,
+      {
+        kind: "command",
+        callId: "acp-start",
+        executable: label,
+        argv: [],
+        cwd: ".",
+        why: `Start ${label}, which edits files and runs commands itself`,
+      },
+      input.signal,
+    );
+    return undefined;
+  } catch (error) {
+    if (!(error instanceof RequestTransformRefusal)) throw error;
+    return error.by === undefined
+      ? `${label} was not started.`
+      : `${label} was not started. ${error.by.source}: ${error.by.message}`;
+  }
+}
+
+/**
  * Runs one admitted message on the provider's own agent. The agent edits and runs commands itself:
  * those actions are mirrored as ordinary tool cards, and everything it asks of SyPi (permission,
  * files, commands) is decided by the run's own grants and approval mode.
@@ -103,6 +133,9 @@ export function runAdmittedAcpTurn(input: AcpTurnInput): Promise<AcpTurnResult> 
           "provider-unreachable",
           `${agent.label} acts outside SyPi's tools and file grants, so it cannot take a child run whose role narrows them.`,
         );
+      const held = await heldByHook(input);
+      if (input.signal?.aborted) return stopped(input);
+      if (held !== undefined) return closeFailed("provider-unreachable", held);
       const controller = new AbortController();
       const forward = () => controller.abort();
       input.signal?.addEventListener("abort", forward, { once: true });

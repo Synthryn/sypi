@@ -199,7 +199,10 @@ export class Scheduler {
   }
 
   /** Marks one schedule as run now and moves it to its next time; the chosen ones are due or named. */
-  private take(id: number | undefined): Promise<{ chosen: Job[]; expired: Job[] }> {
+  private take(
+    id: number | undefined,
+    promptsBlocked: boolean,
+  ): Promise<{ chosen: Job[]; expired: Job[]; stuck: Job[]; blocked: Job[] }> {
     return this.store.update((data) => {
       const now = this.clock();
       // A schedule past its expiry is paused instead of fired; being paused, it is told of once.
@@ -210,6 +213,17 @@ export class Scheduler {
             )
           : [];
       for (const job of expired) job.paused = true;
+      const duePrompts =
+        id === undefined
+          ? data.jobs.filter(
+              (job) => job.kind === "run" && !job.paused && job.next !== null && job.next <= now,
+            )
+          : [];
+      // Only runs cut off by a stop leave this count on a schedule that is not paused yet.
+      const stuck = duePrompts.filter((job) => (job.failures ?? 0) >= MAX_FAILURES);
+      // Paused rather than left due, which would wake the command again at once, or used up unrun.
+      const blocked = promptsBlocked ? duePrompts.filter((job) => !stuck.includes(job)) : [];
+      for (const job of [...stuck, ...blocked]) job.paused = true;
       const taken =
         id === undefined
           ? data.jobs
@@ -221,10 +235,12 @@ export class Scheduler {
       const chosen = [...taken.filter((job) => job.kind === "remind"), ...(prompt ? [prompt] : [])];
       for (const job of chosen) {
         job.runs += 1;
+        // Counted as failed until it answers, so a run that takes the process down is not free.
+        if (job.kind === "run") job.failures = (job.failures ?? 0) + 1;
         if (job.next !== null && job.next <= now) job.next = nextRun(job.rule, now);
         else if (job.rule.kind === "once" || job.rule.kind === "reset") job.next = null;
       }
-      return structuredClone({ chosen, expired });
+      return structuredClone({ chosen, expired, stuck, blocked });
     });
   }
 
@@ -236,7 +252,8 @@ export class Scheduler {
       job.last = last;
       if (budget === undefined) return undefined;
       job.spend = addSpend(job.spend ?? NO_SPEND, usage);
-      job.failures = last.ok ? 0 : (job.failures ?? 0) + 1;
+      // A failed one is already counted, unless a resume meanwhile cleared the count.
+      job.failures = last.ok ? 0 : Math.max(job.failures ?? 0, 1);
       const why =
         job.failures >= MAX_FAILURES
           ? `failed ${job.failures} times in a row`
@@ -258,17 +275,34 @@ export class Scheduler {
 
   /** Runs what is due, or the named schedule now. Prompts need the person's command: only `invoke` calls this. */
   private async fire(occurrenceId: string, scope: PluginHostScope, id: number | undefined) {
-    const { chosen, expired } = await this.take(id);
+    const config = ((await this.host.configuration(occurrenceId)) ?? {}) as Record<string, unknown>;
+    let budget: Budget | undefined;
+    let problem = "";
+    try {
+      budget = budgetOf(config);
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error);
+    }
+    if (budget === undefined && id !== undefined && find(this.store.read(), id).kind === "run")
+      throw new ScheduleError(problem);
+    const { chosen, expired, stuck, blocked } = await this.take(id, budget === undefined);
     const done: string[] = [];
+    for (const job of stuck) {
+      const notice = `Schedule #${job.id} did not finish ${job.failures} times in a row and is paused. /schedule resume ${job.id} starts it again.`;
+      await this.notify(occurrenceId, scope, notice);
+      done.push(notice);
+    }
+    for (const job of blocked) {
+      const notice = `Schedule #${job.id} did not run and is paused: ${problem}. Correct the setting, then /schedule fire ${job.id} runs it${job.rule.kind === "once" || job.rule.kind === "reset" ? "" : ` and /schedule resume ${job.id} starts it again`}.`;
+      await this.notify(occurrenceId, scope, notice);
+      done.push(notice);
+    }
     for (const job of expired) {
       const notice = `Schedule #${job.id} expired after 30 days and is paused. /schedule resume ${job.id} renews it for 30 more; /schedule keep ${job.id} stops it expiring.`;
       await this.notify(occurrenceId, scope, notice);
       done.push(notice);
     }
     if (chosen.length === 0) return done.join(" ") || "Nothing is due.";
-    const budget = budgetOf(
-      ((await this.host.configuration(occurrenceId)) ?? {}) as Record<string, unknown>,
-    );
     for (const job of chosen) {
       const at = this.clock();
       if (job.kind === "remind") {

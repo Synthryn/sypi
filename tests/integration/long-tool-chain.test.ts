@@ -8,10 +8,7 @@ import {
 } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { StaleProfileReply } from "../../packages/client/src/remote-profile-peer/peer-state.ts";
-import {
-  BLOCKED_SESSION_TITLE,
-  TURN_LIMIT_TITLE,
-} from "../../packages/protocol/src/blocked-session.ts";
+import { TURN_LIMIT_TITLE } from "../../packages/protocol/src/blocked-session.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
 import {
@@ -193,11 +190,10 @@ it("after the runtime is killed mid-chain nothing is replayed", async () => {
   await first.held;
   await first.closeAll().catch(() => undefined);
   const second = await start(first.root);
-  // The request that was in flight has an unknown outcome: Continue is refused, never silently re-sent.
-  await second.submit("continue");
+  // Restarting sends nothing by itself; only the person's Continue does.
+  await second.peer.openWorkspace();
   expect(second.bodies).toHaveLength(0);
-  const card = (await second.peer.openWorkspace()).runtime.transcript.findLast(
-    (entry) => entry.title === BLOCKED_SESSION_TITLE,
-  );
-  expect(card).toMatchObject({ status: "failed" });
+  expect((await second.submit("continue")).params).toMatchObject({ status: "completed" });
+  // The two finished steps are carried over, not run again: nine requests finish the other eight.
+  expect(second.bodies.map(outputs)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10]);
 });

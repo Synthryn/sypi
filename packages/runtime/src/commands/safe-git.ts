@@ -81,7 +81,7 @@ const OFFLINE = new Set([
   "symbolic-ref",
 ]);
 /** What makes a repository a partial clone, whose missing content git fetches on demand. */
-const PARTIAL = /^(?:extensions\.partialclone|remote\..+\.(?:promisor|partialclonefilter))$/su;
+const PARTIAL = /^(?:extensions\.partialclone|remote\..*\.(?:promisor|partialclonefilter))$/su;
 /** The filter `git lfs install` writes: the program comes from the PATH, so it stays on. */
 const LFS = new Map([
   ["clean", "git-lfs clean -- %f"],
@@ -102,10 +102,10 @@ const RESTORED: Readonly<Record<string, string>> = {
   "gpg.x509.program": "gpgsm",
   "sequence.editor": "false",
 };
-/** Lists: emptied, then filled again with the user's own entries. */
-const LISTS = /^credential\.(?:.*\.)?helper$/su;
+/** One list in git, whichever of these keys adds to it, and an empty value clears all of it. */
+const HELPERS = /^credential\.(?:.*\.)?helper$/su;
 /** git keeps the first of these it reads: a later setting cannot take the repository's back. */
-const FIRST_WINS = /^(?:core\.gitproxy|remote\..+\.(?:uploadpack|receivepack))$/su;
+const FIRST_WINS = /^(?:core\.gitproxy|remote\..*\.(?:uploadpack|receivepack))$/su;
 /** A remote's address that is a folder on this machine: git's rule, no colon before a slash. */
 const LOCAL = /^(?:file:\/\/|[^:/]*(?:\/|$)|[A-Za-z]:[\\/])/u;
 /** The receiving end of such a push, with the programs that folder's own settings name off. */
@@ -120,7 +120,8 @@ const SAFE_RECEIVE = [
   ].flatMap((setting) => ["-c", setting]),
   "receive-pack",
 ].join(" ");
-const DRIVER = /^(filter|diff|merge|hook)\.(.+)\.([a-z]+)$/su;
+/** The name between the dots may be empty: git accepts that too. */
+const DRIVER = /^(filter|diff|merge|hook)\.(.*)\.([a-z]+)$/su;
 
 /** Git was not started: a caller must not read this as "no repository here". */
 export class GitRefused extends Error {}
@@ -189,19 +190,21 @@ function overrides(all: readonly Entry[], options: SafeGitOptions, command: stri
         if (offline) continue;
         refuse(`the repository sets ${entry.key}`);
       }
-      const remote = /^remote\.(.+)\.(?:url|pushurl)$/su.exec(entry.key);
+      const remote = /^remote\.(.*)\.(?:url|pushurl)$/su.exec(entry.key);
       // Pushing to a folder runs git there: its programs are switched off too.
       if (remote?.[1] !== undefined && folder(remote[1]))
         set.push([`remote.${remote[1]}.receivepack`, SAFE_RECEIVE]);
-      else if (entry.key in RESTORED || LISTS.test(entry.key)) restore.add(entry.key);
+      else if (entry.key in RESTORED) restore.add(entry.key);
     }
   }
   for (const key of restore) {
-    const own = all.filter((entry) => !entry.repository && entry.key === key);
-    if (LISTS.test(key)) {
-      set.push([key, ""]);
-      for (const entry of own) set.push([key, entry.value]);
-    } else set.push([key, own.at(-1)?.value ?? RESTORED[key] ?? ""]);
+    const own = all.findLast((entry) => !entry.repository && entry.key === key);
+    set.push([key, own?.value ?? RESTORED[key] ?? ""]);
+  }
+  if (all.some((entry) => entry.repository && HELPERS.test(entry.key))) {
+    set.push(["credential.helper", ""]);
+    for (const { repository, key, value } of all)
+      if (!repository && HELPERS.test(key)) set.push([key, value]);
   }
   for (const [id, { kind, name, entries: found }] of drivers) {
     const theirs = (variable: string) =>
@@ -338,7 +341,24 @@ function prepare(args: readonly string[], options: SafeGitOptions, found: Entry[
 }
 
 /** One git call that only reads settings or the index, and its output limit. */
-type Query = readonly [argv: string[], limits: typeof CONFIG_LIMITS | typeof LINKS_LIMITS];
+type Query = readonly [
+  argv: string[],
+  limits: typeof CONFIG_LIMITS | typeof LINKS_LIMITS,
+  /** Asks about another repository than the command's own. */
+  elsewhere?: boolean,
+];
+
+/** `env` as git hands it to a second git in another repository. */
+function elsewhereEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const {
+    GIT_DIR: _dir,
+    GIT_WORK_TREE: _tree,
+    GIT_INDEX_FILE: _index,
+    GIT_COMMON_DIR: _common,
+    ...rest
+  } = env;
+  return rest;
+}
 
 /** The paths of a list of `-C <path>` options. */
 const folders = (moves: readonly string[]) => moves.filter((_, at) => at % 2 === 1);
@@ -346,7 +366,7 @@ const folders = (moves: readonly string[]) => moves.filter((_, at) => at % 2 ===
 const nested = (config: readonly Entry[]) =>
   config.filter(
     ({ repository, key }) =>
-      repository && (key.startsWith("filter.") || FIRST_WINS.test(key) || PARTIAL.test(key)),
+      repository && (/^(?:filter|lfs)\./u.test(key) || FIRST_WINS.test(key) || PARTIAL.test(key)),
   );
 
 /** The reads `safeGit` needs, answered by the caller; a failed read is thrown back in. */
@@ -377,14 +397,14 @@ function* discover(
         const path = exact(line.slice("worktree ".length));
         if (!existsSync(path)) continue;
         const there = [...moves, "-C", path];
-        found.push(...nested(entries(yield [listing(there), CONFIG_LIMITS])));
+        found.push(...nested(entries(yield [listing(there), CONFIG_LIMITS, true])));
         pending.push({ links: there, at: there });
       }
     }
     for (const { links, at } of pending) {
       let listed: string;
       try {
-        listed = yield [gitlinks(links), LINKS_LIMITS];
+        listed = yield [gitlinks(links), LINKS_LIMITS, links !== global];
       } catch {
         // Outside a repository there is nothing nested, and the command reports that itself.
         continue;
@@ -394,7 +414,7 @@ function* discover(
         const inner = [...at, "-C", exact(line.slice(line.indexOf("\t") + 1))];
         // Only a checked-out repository has settings of its own for git to enter.
         if (!existsSync(resolvePath(cwd, ...folders(inner), ".git"))) continue;
-        found.push(...nested(entries(yield [listing(inner), CONFIG_LIMITS])));
+        found.push(...nested(entries(yield [listing(inner), CONFIG_LIMITS, true])));
         pending.push({ links: inner, at: inner });
       }
     }
@@ -408,11 +428,12 @@ export async function safeGit(
   args: readonly string[],
   options: SafeGitOptions = {},
 ): Promise<SafeGit> {
-  const env = environment(options, true);
+  const own = environment(options, true);
   const steps = discover(cwd, args, options);
   let step = steps.next();
   while (!step.done) {
-    const [argv, limits] = step.value;
+    const [argv, limits, elsewhere] = step.value;
+    const env = elsewhere ? elsewhereEnv(own) : own;
     try {
       step = steps.next((await exec("git", argv, { ...limits, cwd, env })).stdout);
     } catch (error) {
@@ -427,11 +448,12 @@ export function safeGitSync(
   args: readonly string[],
   options: SafeGitOptions = {},
 ): SafeGit {
-  const env = environment(options, true);
+  const own = environment(options, true);
   const steps = discover(cwd, args, options);
   let step = steps.next();
   while (!step.done) {
-    const [argv, limits] = step.value;
+    const [argv, limits, elsewhere] = step.value;
+    const env = elsewhere ? elsewhereEnv(own) : own;
     try {
       step = steps.next(
         execFileSync("git", argv, { ...limits, cwd, env, stdio: ["ignore", "pipe", "ignore"] }),

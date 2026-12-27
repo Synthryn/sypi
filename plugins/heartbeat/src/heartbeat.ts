@@ -158,6 +158,14 @@ export class Heartbeat {
       return make("skipped", checklist.line, checklist.line);
     }
     if (checklist.text === "") return make("skipped", checklist.line);
+    // Only check-ins cut off by a stop get here with this count: `beat` pauses on it.
+    if (!manual && data.failures >= MAX_FAILURES)
+      return make("skipped", "Too many check-ins in a row did not finish.");
+    // Counted as failed until it answers, so a check-in that takes the process down is not free.
+    await this.store.update((saved) => {
+      saved.failures += 1;
+      if (!saved.paused) saved.next = nextBeat(settings, this.clock());
+    });
     try {
       // A turn that waits for an approval nobody is there to give ends at the deadline and is reported.
       const answer = await this.submit(occurrenceId, prompt(checklist.text, settings.quiet));
@@ -185,25 +193,14 @@ export class Heartbeat {
     try {
       const { entry, message, usage } = await this.check(occurrenceId, settings, manual);
       let recorded = entry;
-      if (message !== "") {
-        const problems = await raise(
-          this.host,
-          this.publisher,
-          this.registrations.notice,
-          occurrenceId,
-          scope,
-          settings,
-          message,
-        );
-        if (problems.length > 0)
-          recorded = { ...entry, text: clip(`${entry.text} (${problems.join("; ")})`, TEXT_CHARS) };
-      }
+      // Saved before anyone is told: a stop while the alert is sent must not lose what was used.
       const { why, spend } = await this.store.update((data) => {
-        data.history.unshift(recorded);
+        data.history.unshift(entry);
         data.history.length = Math.min(data.history.length, KEPT);
         data.spend = addSpend(data.spend, usage);
-        if (recorded.outcome !== "skipped")
-          data.failures = recorded.outcome === "failed" ? data.failures + 1 : 0;
+        // A failed one is already counted, unless a resume meanwhile cleared the count.
+        if (entry.outcome === "failed") data.failures = Math.max(data.failures, 1);
+        else if (entry.outcome !== "skipped") data.failures = 0;
         const stopped = data.paused
           ? undefined
           : data.failures >= MAX_FAILURES
@@ -215,6 +212,26 @@ export class Heartbeat {
         data.next = data.paused ? null : nextBeat(settings, this.clock());
         return { why: stopped, spend: data.spend };
       });
+      if (message !== "") {
+        const problems = await raise(
+          this.host,
+          this.publisher,
+          this.registrations.notice,
+          occurrenceId,
+          scope,
+          settings,
+          message,
+        );
+        if (problems.length > 0) {
+          const amended = {
+            ...entry,
+            text: clip(`${entry.text} (${problems.join("; ")})`, TEXT_CHARS),
+          };
+          recorded = amended;
+          // `running` keeps other check-ins out, so the newest entry is still this one.
+          await this.store.update((data) => void (data.history[0] = amended));
+        }
+      }
       const notice =
         why === undefined
           ? ""
