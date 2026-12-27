@@ -35,11 +35,13 @@ export function cpuSeconds(text: string): number {
 }
 
 // One line per process: pid, parent, working set, CPU time and creation time (both in 100 ns).
-// The module is named by path: finding it by command name took over 40 s in the trimmed environment.
-const WINDOWS_PROCESSES = `$ProgressPreference = 'SilentlyContinue'
-Import-Module "$PSHOME\\Modules\\CimCmdlets"
-Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,WorkingSetSize,KernelModeTime,UserModeTime,CreationDate | ForEach-Object {
-  "$($_.ProcessId) $($_.ParentProcessId) $($_.WorkingSetSize) $($_.KernelModeTime + $_.UserModeTime) $([long]$_.CreationDate.Ticks)"
+// `[wmisearcher]` is part of PowerShell itself. Get-CimInstance needs a module, and without a saved
+// module cache PowerShell spent over 40 s looking through modules before it ran.
+const WINDOWS_PROCESSES = `$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+([wmisearcher]'SELECT ProcessId,ParentProcessId,WorkingSetSize,KernelModeTime,UserModeTime,CreationDate FROM Win32_Process').Get() | ForEach-Object {
+  $born = if ($_.CreationDate) { [System.Management.ManagementDateTimeConverter]::ToDateTime($_.CreationDate).Ticks } else { 0 }
+  "$($_.ProcessId) $($_.ParentProcessId) $($_.WorkingSetSize) $($_.KernelModeTime + $_.UserModeTime) $born"
 }`;
 
 /** The raw process listing; throws when the system cannot give one. */
