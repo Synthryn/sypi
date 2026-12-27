@@ -21,11 +21,6 @@ export function contentSized(classes = ""): string {
     .replace(/(?<=^|\s)(?:h-8|h-12)(?=\s|$)/gu, "py-[16px]");
 }
 
-const KIT_FOCUS_COLOR = /\[focus-visible\]:(?:bg|text)-/u;
-
-/** Whether the kit marks keyboard focus with a fill, as the renamed build does on one row of cells. */
-export const fillsOnFocus = (classes = ""): boolean => KIT_FOCUS_COLOR.test(classes);
-
 /**
  * A button's default classes without the kit's focus colours, for a button that paints its own focus.
  * The kit's fill wins over ours, and an icon or key cap with a colour of its own is unreadable on it.
@@ -33,7 +28,7 @@ export const fillsOnFocus = (classes = ""): boolean => KIT_FOCUS_COLOR.test(clas
 export const withoutFocusColors = (classes = ""): string =>
   classes
     .split(/\s+/u)
-    .filter((name) => !fillsOnFocus(name))
+    .filter((name) => !/\[focus-visible\]:(?:bg|text)-/u.test(name))
     .join(" ");
 
 /** The focus states of the kit's button, without its sizes and fills. */

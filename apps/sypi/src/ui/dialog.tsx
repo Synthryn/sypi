@@ -52,8 +52,11 @@ export function Sheet({
         if (!next) onClose();
       }}
       {...(testId === undefined ? {} : { "data-testid": testId })}
-      // This panel is the sheet's one frame: the library's border and half-window width are replaced.
-      className={`flex flex-col bg-overlay text-ink ${SHEET_EDGE[side]} ${px(2)} ${py(1)} ${className}`}
+      // This panel is the sheet's one frame. A function replaces the library's border, corners and
+      // half-window size; plain classes would be added to them.
+      className={() =>
+        `flex flex-col bg-overlay text-ink ${SHEET_EDGE[side]} ${px(2)} ${py(1)} ${className}`
+      }
       {...(horizontal
         ? { style: ({ defaultStyle }) => ({ ...defaultStyle, width: `${clampedWidth}ch` }) }
         : {})}
