@@ -206,6 +206,11 @@ describe("key binding editor", () => {
   });
 });
 
+const count = (scheme: "dark" | "light") =>
+  themes.filter((theme) => theme.scheme === scheme).length;
+const DARK = `Dark (${count("dark")})`;
+const LIGHT = `Light (${count("light")})`;
+
 describe("themes and appearance editor", () => {
   it("restyles the shell while the cursor is on a theme and keeps the composer draft", async () => {
     const m = await mountEditors({}, 36, 260);
@@ -254,16 +259,16 @@ describe("themes and appearance editor", () => {
     await m.keys(ALT("t"));
     expect(m.frame()).toContain("Ctrl+S save");
     await m.keys("{Tab}");
-    expect(m.frame()).not.toContain("Dark (37)");
+    expect(m.frame()).not.toContain(DARK);
     await m.keys(ALT("t"));
     await m.keys("{Shift>}{Tab}{/Shift}");
-    expect(m.frame()).not.toContain("Dark (37)");
+    expect(m.frame()).not.toContain(DARK);
     await m.keys(ALT("t"));
     await m.keys("{ArrowDown}{ArrowUp}");
-    expect(m.frame()).toContain("Dark (37)");
+    expect(m.frame()).toContain(DARK);
     // Up from the first row leaves rather than wrapping to the last theme.
     await m.keys("{ArrowUp}".repeat(themes.length));
-    expect(m.frame()).not.toContain("Dark (37)");
+    expect(m.frame()).not.toContain(DARK);
     expect(m.frame()).toContain("Behaviour");
   });
 
@@ -271,10 +276,10 @@ describe("themes and appearance editor", () => {
     const m = await mountEditors();
     await m.open();
     await m.keys(ALT("t"));
-    expect(m.frame()).toContain("Dark (37)");
-    expect(m.frame()).not.toContain("Light (31)");
-    await m.keys(DOWN(38));
-    expect(m.frame()).toContain("Light (31)");
+    expect(m.frame()).toContain(DARK);
+    expect(m.frame()).not.toContain(LIGHT);
+    await m.keys(DOWN(count("dark") + 1));
+    expect(m.frame()).toContain(LIGHT);
     await rested(m, () =>
       expect(themes.find((theme) => theme.id === m.app.get().themeId)?.scheme).toBe("light"),
     );
