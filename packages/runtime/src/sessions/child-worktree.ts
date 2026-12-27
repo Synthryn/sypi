@@ -239,7 +239,8 @@ export class ChildWorktrees {
       },
     );
     // Git's line-ending conversion (core.autocrlf, the Windows default) rewrites a whole file.
-    const unixEnded = diff.patch.includes("\r")
+    // A binary part hides its carriage returns, and none of its bytes may change.
+    const unixEnded = /\r|^GIT binary patch$/mu.test(diff.patch)
       ? []
       : await this.unixEnded(worktree.repository, diff.files);
     await checked(worktree.repository, flags, diff.patch);

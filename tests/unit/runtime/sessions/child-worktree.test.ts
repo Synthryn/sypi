@@ -89,6 +89,18 @@ test.each(["\n", "\r\n"])(
   },
 );
 
+test("apply keeps every byte of a binary file that replaces a text placeholder", async () => {
+  const { workspace, worktrees } = repository();
+  writeFileSync(join(workspace, "pkg", "logo.png"), "");
+  git(workspace, "add", "-A");
+  git(workspace, "commit", "-q", "-m", "placeholder");
+  const tree = await worktrees.create("cdcdcdcd-png");
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0x0d, 0x0a]);
+  writeFileSync(join(tree.root, "logo.png"), png);
+  await worktrees.apply(tree);
+  expect(readFileSync(join(workspace, "pkg", "logo.png"))).toEqual(png);
+});
+
 test("discard drops the worktree and branch and leaves the files untouched", async () => {
   const { workspace, worktrees } = repository();
   const tree = await worktrees.create("bbbbbbbb-2");
