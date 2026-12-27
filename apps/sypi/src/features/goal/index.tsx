@@ -156,10 +156,8 @@ function wire(
       }
     },
   });
-  const undoToggle = actions.register({
+  const undoToggle = actions.provide({
     id: "goal.toggle",
-    title: "Pause or resume goal",
-    keys: ["alt+shift+g"],
     run() {
       const current = needGoal();
       if (!("objective" in current)) return current;
@@ -168,10 +166,8 @@ function wire(
       return act(() => (toggle === "resume" ? goal.resume() : goal.pause()), toggle === "resume");
     },
   });
-  const undoComplete = actions.register({
+  const undoComplete = actions.provide({
     id: "goal.complete",
-    title: "Mark goal complete",
-    keys: ["alt+shift+d"],
     run() {
       const current = needGoal();
       if (!("objective" in current)) return current;

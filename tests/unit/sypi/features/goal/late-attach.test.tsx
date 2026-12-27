@@ -1,6 +1,10 @@
 import { setTimeout as tick } from "node:timers/promises";
 import { eventually } from "../../../../helpers/eventually.ts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { registerDefaultActions } from "../../../../../apps/sypi/src/actions/defaults.ts";
+import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
+import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";
+import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";
 import type { GoalControl } from "../../../../../apps/sypi/src/runtime/control.ts";
 import { lateRuntime } from "../../testing/late-session.ts";
 import { mountFeature } from "../testing.tsx";
@@ -43,5 +47,34 @@ describe("features that read a runtime capability when they install", () => {
       await mounted?.settle();
       expect(mounted?.view.frame()).toContain("Migrate billing");
     });
+  });
+
+  it("installs in the app, which declares every shipped action first, and gives them back", async () => {
+    const pause = vi.fn<GoalControl["pause"]>(() => Promise.resolve({ ok: true }));
+    const t = lateRuntime("/w", { goal: { ...GOAL, pause } });
+    mounted = await mountFeature(goalFeature({ control: t.switched.control }), ["sidebar.right"], {
+      before: ({ actions, slots }) => {
+        slots.declare("sidebar.right", () => <></>);
+        registerDefaultActions(actions, {
+          store: createAppStore({
+            themeId: "sypi-dark",
+            runtime: { profile: "Default", workspace: "/w" },
+          }),
+          catalog: buildCatalog(builtinThemes()),
+          exit: () => undefined,
+        });
+      },
+    });
+    const { actions, uninstall, view } = mounted;
+    await t.attach();
+    await eventually(() => expect(view.frame()).toContain("Migrate billing"));
+    expect(actions.get("goal.toggle")?.keys).toEqual(["alt+shift+g"]);
+    expect(await actions.run("goal.toggle")).toEqual({ ok: true });
+    expect(pause).toHaveBeenCalledTimes(1);
+
+    uninstall();
+    expect(await actions.run("goal.toggle")).toMatchObject({ ok: false });
+    expect(await actions.run("goal.complete")).toMatchObject({ ok: false });
+    expect(pause).toHaveBeenCalledTimes(1);
   });
 });
