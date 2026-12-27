@@ -35,17 +35,18 @@ function chooseEditor(
   return program;
 }
 
-/** Writes `draft` to a private temp file; the reason it cannot be edited otherwise. */
-export function startEdit(
-  draft: string,
+/** The editor on `text` in a private temp file called `name`; the reason it cannot be opened otherwise. */
+function editText(
+  text: string,
+  { what, name }: { readonly what: string; readonly name: string },
   cwd: string,
-  env: Readonly<Record<string, string | undefined>> = process.env,
+  env: Readonly<Record<string, string | undefined>>,
 ): EditSession | string {
-  const program = chooseEditor("the draft", cwd, env);
+  const program = chooseEditor(what, cwd, env);
   if (typeof program === "string") return program;
   const dir = mkdtempSync(join(tmpdir(), "sypi-draft-"));
-  const file = join(dir, "draft.md");
-  writeFileSync(file, draft, { mode: 0o600 });
+  const file = join(dir, name);
+  writeFileSync(file, text, { mode: 0o600 });
   return {
     ...program,
     file,
@@ -53,6 +54,24 @@ export function startEdit(
     result: () => readFileSync(file, "utf8").replace(/\r?\n$/u, ""),
     dispose: () => rmSync(dir, { recursive: true, force: true }),
   };
+}
+
+/** Writes `draft` to a private temp file; the reason it cannot be edited otherwise. */
+export function startEdit(
+  draft: string,
+  cwd: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): EditSession | string {
+  return editText(draft, { what: "the draft", name: "draft.md" }, cwd, env);
+}
+
+/** The conversation as a private temp file for the editor; what is changed in it is thrown away. */
+export function openConversation(
+  text: string,
+  cwd: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): EditSession | string {
+  return editText(text, { what: "the conversation", name: "conversation.md" }, cwd, env);
 }
 
 /** The editor on an existing `file`, edited in place; the reason it cannot be edited otherwise. */

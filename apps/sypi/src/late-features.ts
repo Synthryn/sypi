@@ -74,6 +74,7 @@ import { skillsFeature } from "./features/skills/index.tsx";
 import { skillUsesIn } from "./features/skills/uses.ts";
 import { skillRoots } from "./features/composer/shell.ts";
 import { homeFolderFeature } from "./features/home-folder/index.ts";
+import { terminalHandoffFeature } from "./features/terminal-handoff/index.tsx";
 import { printOnExitFeature } from "./features/print-on-exit/index.ts";
 import { themeSchemeFeature } from "./features/theme-scheme/index.ts";
 import { themeStudioFeature } from "./features/themes/index.tsx";
@@ -171,6 +172,7 @@ export function lateFeatures(deps: {
     themeStudioFeature({ catalog }),
     themeSchemeFeature({ catalog }),
     printOnExitFeature(),
+    terminalHandoffFeature({ control }),
     profilesFeature({ settings, home, admin: session.admin, ...attached }),
     grantsFeature({
       source: session.admin.grants,
