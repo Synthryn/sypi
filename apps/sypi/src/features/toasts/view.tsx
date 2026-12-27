@@ -17,9 +17,17 @@ import { modalsOpen } from "../../ui/modals-open.ts";
 import { TONE_RING, TONE_TEXT } from "../../ui/tone.ts";
 import { useStore } from "../../state/store.ts";
 import { useCountdown } from "./countdown.ts";
+import { useToastFocus } from "./focus.ts";
 import type { ToastButton, ToastHub, ToastRequest } from "./hub.ts";
 
-function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"] }): ReactElement {
+function ToastCard({
+  hub,
+  toast,
+}: {
+  readonly hub: ToastHub;
+  readonly toast: ToastProps<ToastRequest>["toast"];
+}): ReactElement {
+  const focus = useToastFocus(hub, toast.key);
   const { theme, config, actions } = useEnvironment();
   const state = useContext(ToastStateContext);
   const metrics = useMetrics();
@@ -37,7 +45,17 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
       : 0;
   const [held, setHeld] = useState(false);
   // The host element takes focus-within handlers that its prop type does not list.
-  const within = { onFocusWithin: () => setHeld(true), onBlurWithin: () => setHeld(false) };
+  const within = {
+    ref: focus.ref,
+    onFocusWithin: () => {
+      focus.onFocusWithin();
+      setHeld(true);
+    },
+    onBlurWithin: () => {
+      focus.onBlurWithin();
+      setHeld(false);
+    },
+  };
   // The text column: the card less its padding, the gap and the close button.
   const bar = width - (metrics.touch ? 10 : 8);
   const timed =
@@ -157,7 +175,7 @@ export function ToastStack({ hub }: { readonly hub: ToastHub }): ReactElement {
       placement={placement as typeof config.toasts.placement}
       className={({ defaultClassName }) => `${defaultClassName ?? ""} ${clearTop}`.trim()}
     >
-      {({ toast }) => <ToastCard toast={toast} />}
+      {({ toast }) => <ToastCard hub={hub} toast={toast} />}
     </ToastRegion>
   );
 }

@@ -9,6 +9,7 @@ import { ToastStack } from "./view.tsx";
 import { watchJobs } from "./watch.ts";
 
 const TOAST_SHOW = "toast.show";
+const TOAST_FOCUS = "toast.focus";
 export { parseToast };
 
 /**
@@ -21,7 +22,7 @@ export const toastsFeature: Feature = {
   install({ slots, client, app, config, actions }) {
     const { hub, dispose } = createToastHub(app, () => config.get().toasts);
     slots.declare("toasts", () => createElement(ToastStack, { hub }));
-    slots.declare("toasts", () => createElement(CliToasts, { queue: hub.queue }), "minimal");
+    slots.declare("toasts", () => createElement(CliToasts, { hub }), "minimal");
     const show: ActionSpec["run"] = (argument) => {
       const request = argument === undefined ? undefined : parseToast(argument);
       if (request === undefined) return { ok: false, reason: "name the text to show" };
@@ -29,6 +30,7 @@ export const toastsFeature: Feature = {
       return undefined;
     };
     const undoAction = actions.provide({ id: TOAST_SHOW, run: show });
+    const undoFocus = actions.provide({ id: TOAST_FOCUS, run: () => hub.focusNewest() });
     const undoCopy = copyObservers.add((_text, outcome) => {
       const text = copyMessage(outcome, config.get().toasts);
       const tone = { copied: "success", tmux: "success", sent: "info", failed: "danger" } as const;
@@ -38,6 +40,7 @@ export const toastsFeature: Feature = {
     return () => {
       stopJobs();
       undoCopy();
+      undoFocus();
       undoAction();
       dispose();
     };

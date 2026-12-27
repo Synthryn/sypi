@@ -38,6 +38,10 @@ export interface ToastHub {
   /** The window is narrow: the stack keeps `maxNarrow` toasts instead of `max`. */
   narrow: boolean;
   show(request: ToastRequest): void;
+  /** What focuses each toast on screen, by its queue key; the drawn toasts fill it. */
+  readonly focusers: Map<string, () => void>;
+  /** Moves focus to the newest toast on screen; nothing happens without one. */
+  focusNewest(): void;
 }
 
 const hubs = new WeakMap<AppStore, ToastHub>();
@@ -100,6 +104,11 @@ export function createToastHub(
   const hub: ToastHub = {
     queue,
     narrow: false,
+    focusers: new Map(),
+    focusNewest() {
+      const newest = queue.visibleToasts.find((toast) => hub.focusers.has(toast.key));
+      if (newest !== undefined) hub.focusers.get(newest.key)?.();
+    },
     show(request) {
       const now = settings();
       if (request.text === "") return;

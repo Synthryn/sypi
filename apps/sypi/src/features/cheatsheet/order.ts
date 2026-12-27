@@ -15,6 +15,7 @@ const ROWS: Readonly<Record<Exclude<AreaId, "plugins">, readonly string[]>> = {
     "focus.next",
     "focus.previous",
     "center.open",
+    "toast.focus",
     "contextmenu.open",
     "focus.toggle",
     "cheatsheet.open",

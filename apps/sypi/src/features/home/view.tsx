@@ -25,6 +25,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { HintLine } from "../hint-line.tsx";
 import { ModelButton, Suggestions, type HomeProps } from "../transcript/empty.tsx";
 import { useActionLabel } from "../tour/label.ts";
+import { useFirstScreenLabel } from "../cheatsheet/hint-label.ts";
 import { fillActions } from "../tour/model.ts";
 import { Button } from "../../ui/button.tsx";
 import { Card, SessionsCard, Sub, UsageCard, WorkspaceCard } from "./cards.tsx";
@@ -100,7 +101,7 @@ const side = <T extends { readonly at: number }>(list: readonly T[], left: boole
 export function HomeView(props: HomeViewProps): ReactElement {
   const { data, client, app, actions, now, focus, landing = false } = props;
   const { config, theme } = useEnvironment();
-  const label = useActionLabel(actions);
+  const label = useFirstScreenLabel(actions, app);
   const text = config.emptyState;
   const ui = text.home;
   const { pad, padCard, gap } = theme.spacing[config.density];

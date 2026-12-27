@@ -78,6 +78,9 @@ for this run only; nothing is written to a file.
 
 ### Output and headless
 
+Using a screen reader: SyPi has no linear (line by line) mode yet. Until it does, use
+`sypi --print`, which writes plain text without drawing the screen.
+
 | Flag                               | Value    | Does                                                                                                                   |
 | ---------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `-p`, `--print`                    |          | Runs once without the screen. The prompt words, then piped input, are the prompt.                                      |

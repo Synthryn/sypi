@@ -72,8 +72,28 @@ describe("empty transcript", () => {
     expect(focused).toEqual(["x"]);
   });
 
-  it("the key hints name the keys bound to the header and sidebar actions, rebinds included", async () => {
+  it("says ? opens the shortcuts, and names the bound key where ? would only be typed", async () => {
     const t = await open();
+    expect(t.view.frame()).toMatch(/\?▌?\s+shortcuts/u);
+    t.app.set((s) => ({ ...s, vimNormal: true }));
+    await t.settle();
+    expect(t.view.frame()).not.toMatch(/\?▌?\s+shortcuts/u);
+    expect(t.view.frame()).toContain("shortcuts");
+    await t.view.unmount();
+    const off = await open({
+      emptyState: { suggestions: FOUR },
+      cheatsheet: { questionMark: false },
+    });
+    expect(off.view.frame()).not.toMatch(/\?▌?\s+shortcuts/u);
+    expect(off.view.frame()).toContain("shortcuts");
+  });
+
+  it("the key hints name the keys bound to the header and sidebar actions, rebinds included", async () => {
+    // Wide enough for every hint on its one row.
+    const t = await mountFeature(transcriptFeature, ["transcript"], {
+      columns: 120,
+      settings: { emptyState: { suggestions: FOUR } },
+    });
     const shipped = t.view.frame();
     // The test terminal has no enhanced key reporting, so the hint names the key it can send.
     expect(shipped).toMatch(/ctrl\+s▌?\s+settings/u);
