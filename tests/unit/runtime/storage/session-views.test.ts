@@ -360,3 +360,45 @@ it("loading a session again reads only the view files that changed", async () =>
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+const identityOf = (index: number) => ({
+  runtimeId: "runtime",
+  historyId: "history",
+  sessionId: `session-${index}`,
+});
+
+it("loading many sessions does not keep every one of them in memory", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-view-bound-"));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+  try {
+    const store = openSessionViewStore({ stateDirectory, workspaceDirectory });
+    for (let index = 0; index < 20; index += 1) {
+      const scope = { identity: identityOf(index), clientId: "private-user", submissionId: "one" };
+      await journal.admit({ scope, payload: { text: "hello" } });
+      const submission = await journal.readSubmission(scope);
+      if (!submission) throw new Error("missing admission");
+      store.saveSessionView({
+        ...scope,
+        profileId: "profile",
+        sequence: submission.admissionSequence,
+        status: "completed",
+        text: `reply ${index}`,
+        journal: submission,
+      });
+      store.loadSessionView(scope.identity);
+    }
+    const reads = vi.mocked(privateFiles.readPrivateJson);
+    reads.mockClear();
+    expect(store.loadSessionView(identityOf(19)).map((view) => view.text)).toEqual(["reply 19"]);
+    expect(reads).not.toHaveBeenCalled();
+    expect(store.loadSessionView(identityOf(0)).map((view) => view.text)).toEqual(["reply 0"]);
+    expect(reads).toHaveBeenCalledTimes(1);
+  } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -225,6 +225,9 @@ function marker(raw: unknown): SavedMarker {
   return raw as unknown as SavedMarker;
 }
 
+/** Sessions whose checked views stay in memory; walking every session must not keep them all. */
+const LOADED_SESSIONS = 4;
+
 interface LoadedView {
   readonly stamp: string;
   readonly view: SavedSessionView;
@@ -612,6 +615,17 @@ export class SessionViewStore {
     return view;
   }
 
+  /** Drops the session loaded longest ago; an erased session keeps nothing. */
+  #keep(prefix: string, loaded: ReadonlyMap<string, LoadedView>): void {
+    this.#loaded.delete(prefix);
+    if (loaded.size === 0) return;
+    this.#loaded.set(prefix, loaded);
+    for (const oldest of this.#loaded.keys()) {
+      if (this.#loaded.size <= LOADED_SESSIONS) return;
+      this.#loaded.delete(oldest);
+    }
+  }
+
   loadSessionView(identity: EventHistoryIdentity): readonly SavedSessionView[] {
     if (
       !validIdentifier(identity.runtimeId) ||
@@ -642,7 +656,7 @@ export class SessionViewStore {
       loaded.set(path, { stamp, view });
       views.push(view);
     }
-    this.#loaded.set(prefix, loaded);
+    this.#keep(prefix, loaded);
     views.sort((left, right) => {
       const sequenceOrder =
         BigInt(left.sequence) < BigInt(right.sequence)
