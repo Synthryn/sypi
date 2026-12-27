@@ -83,16 +83,32 @@ describe("the Windows shell", () => {
   });
 
   it("gets its arguments quoted the way it reads them, and other programs do not", () => {
-    expect(gitBashArguments(GIT_BASH, ["-c", String.raw`echo "a\b"`, ""])).toEqual([
-      '"-c"',
-      String.raw`"echo \"a\\b\""`,
-      '""',
-    ]);
-    expect(gitBashArguments(GIT_BASH, ["C:/x.exe *"])).toEqual([`''"C:/x.exe *"`]);
-    expect(gitBashArguments("C:\\Program Files\\Git\\usr\\bin\\ls.exe", ["*"])).toEqual(['"*"']);
+    expect(gitBashArguments(GIT_BASH, ["-c", String.raw`echo "a\b"`, ""])).toEqual({
+      argv: ['"-c"', String.raw`"echo \"a\\b\""`, '""'],
+    });
+    expect(gitBashArguments(GIT_BASH, ["C:/x.exe *"])).toEqual({
+      argv: [`''"C:/x.exe *"`],
+    });
+    expect(gitBashArguments("C:\\Program Files\\Git\\usr\\bin\\ls.exe", ["*"])).toEqual({
+      argv: ['"*"'],
+    });
     expect(gitBashArguments("C:\\Program Files\\nodejs\\node.exe", ["*"])).toBeUndefined();
     setCommandHost({ platform: "linux" });
     expect(gitBashArguments("/bin/sh", ["-c", "ls"])).toBeUndefined();
+  });
+
+  it("never hands Git bash an argument it would cut short", () => {
+    const script = `echo ${"é".repeat(5_000)}; echo end`;
+    const long = gitBashArguments(GIT_BASH, ["-c", script]);
+    if (long === undefined || "why" in long) throw new Error("a long script was refused");
+    expect(Object.values(long.env ?? {})).toEqual([script]);
+    expect(long.argv.join(" ").length).toBeLessThan(200);
+    const refused = { why: expect.stringContaining("too long") };
+    expect(gitBashArguments(GIT_BASH, ["-c", "x".repeat(40_000)])).toEqual(refused);
+    expect(gitBashArguments(GIT_BASH, ["-c", script, "name"])).toEqual(refused);
+    expect(
+      gitBashArguments("C:\\Program Files\\Git\\usr\\bin\\ls.exe", ["-c", "x".repeat(9_000)]),
+    ).toEqual(refused);
   });
 });
 

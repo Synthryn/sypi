@@ -592,19 +592,16 @@ async function runProcess(
     }
   }
   const quoted = gitBashArguments(input.executable, input.argv);
+  if (quoted && "why" in quoted) return refusedResult(quoted.why);
   if (anchored)
     bootstrap = {
       type: "sypi.anchor.bootstrap",
-      env: validation.env,
+      env: quoted?.env ? { ...validation.env, ...quoted.env } : validation.env,
       quoted: quoted !== undefined,
     };
   if (session && Buffer.byteLength(JSON.stringify(bootstrap)) > MAX_BOOTSTRAP_BYTES)
     return notStartedResult("rejected", { reason: "bootstrap exceeds 65536 bytes" });
-  const abortSignal = input.signal;
-  const maxStdoutBytes = input.maxStdoutBytes;
-  const maxStderrBytes = input.maxStderrBytes;
-  const onStdout = input.onStdout;
-  const onStderr = input.onStderr;
+  const { signal: abortSignal, maxStdoutBytes, maxStderrBytes, onStdout, onStderr } = input;
   if (abortSignal?.aborted) return notStartedResult("cancelled");
   const { env, cleanupBudgetMs, terminationGraceMs } = validation;
 
@@ -623,7 +620,7 @@ async function runProcess(
             "-e",
             SESSION_ANCHOR,
             input.executable,
-            ...(quoted ?? input.argv),
+            ...(quoted?.argv ?? input.argv),
           ]
         : [...input.argv],
       {

@@ -144,17 +144,44 @@ const WINDOWS_VARIABLES = ["SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", "T
  */
 const AS_WRITTEN = { MSYS_NO_PATHCONV: "1", MSYS2_ARG_CONV_EXCL: "*" };
 
+/** Git for Windows' runtime silently drops what an argument has after about 8,186 characters. */
+const GIT_BASH_ARGUMENT_BYTES = 8_000;
+/** Windows allows a variable 32,767 characters. */
+const WINDOWS_VARIABLE_LENGTH = 32_000;
+const LONG_SCRIPT = "SYPI_COMMAND_SCRIPT";
+
+export type GitBashArguments =
+  | { readonly argv: readonly string[]; readonly env?: Readonly<Record<string, string>> }
+  | { readonly why: string };
+
 /**
  * The arguments quoted for a program of Git for Windows' own runtime, which splits its command line
- * by other rules than Windows programs do; undefined when Node's own quoting is right.
+ * by other rules than Windows programs do; undefined when Node's own quoting is right. A script too
+ * long for an argument goes in a variable that is gone before the script starts; anything else too
+ * long is refused (`why`), because only its first part would run.
  */
 export function gitBashArguments(
   executable: string,
   argv: readonly string[],
-): readonly string[] | undefined {
+): GitBashArguments | undefined {
   if (!runsWindows()) return undefined;
   const path = executable.replaceAll("/", "\\");
-  if (!/(?:^|\\)(?:ba)?sh(?:\.exe)?$|\\usr\\bin\\[^\\]+$/iu.test(path)) return undefined;
+  const shell = /(?:^|\\)(?:ba)?sh(?:\.exe)?$/iu.test(path);
+  if (!shell && !/\\usr\\bin\\[^\\]+$/iu.test(path)) return undefined;
+  const quoted = quoteForGitBash(argv);
+  if (Buffer.byteLength(quoted.join(" ")) <= GIT_BASH_ARGUMENT_BYTES) return { argv: quoted };
+  const script = argv[1];
+  if (!shell || argv.length !== 2 || argv[0] !== "-c" || script === undefined)
+    return { why: "These arguments are too long for Git bash on Windows. Put them in a file." };
+  if (script.length > WINDOWS_VARIABLE_LENGTH)
+    return { why: "This command is too long for Windows. Put it in a script file and run that." };
+  return {
+    argv: quoteForGitBash(["-c", `eval "unset ${LONG_SCRIPT}; $${LONG_SCRIPT}"`]),
+    env: { [LONG_SCRIPT]: script },
+  };
+}
+
+function quoteForGitBash(argv: readonly string[]): string[] {
   return argv.map((value) => {
     const quoted = `"${value.replaceAll(/["\\]/gu, "\\$&")}"`;
     // After a drive letter in first place it would read backslashes literally; '' hides the letter.

@@ -116,6 +116,11 @@ describe.skipIf(process.platform !== "win32")(
         ["a b"],
       ],
       ["a long script", `echo ${"x".repeat(9_000)} | wc -c; echo 'end'`, ["9001", "end"]],
+      [
+        "a long script of several lines",
+        `cat <<'EOF' | wc -c\n${'é$x"\\\n'.repeat(2_000)}EOF\necho "[$(env | grep -c SYPI_COMMAND)]"`,
+        ["14000", "[0]"],
+      ],
     ])("runs %s as the approval showed it", async (_, line, lines) => {
       expect(commandPieces(shell(), ["-c", line]).length).toBeGreaterThan(0);
       const result = await runOwnedCommand(input(line));
