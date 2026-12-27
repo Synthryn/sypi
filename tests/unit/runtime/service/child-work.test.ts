@@ -430,6 +430,11 @@ it.each(["parallel", "limits", "depth"] as const)(
           }),
         ]),
       );
+      // The plugin awaits its children only after its last start; an earlier release frees a slot
+      // that the limits case needs taken.
+      await eventually(() =>
+        expect(f.plugin.host.removalStatus().pendingEffects).toBe(mode === "limits" ? 3 : 2),
+      );
       f.release.resolve();
       const ended = await terminal;
       expect(
