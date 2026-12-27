@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { expect, it } from "vitest";
 import { fixture } from "./isolated-child.fixture.ts";
 
@@ -54,12 +54,15 @@ it("an agent asked for its own copy from another folder works in a copy of that 
     expect(readFileSync(join(copy, "outside.txt"), "utf8")).toBe("outside");
     expect(readFileSync(join(copy, "child.txt"), "utf8")).toBe("ran");
     expect(existsSync(join(copy, "note.txt"))).toBe(false);
+    // Git names folders with forward slashes on Windows.
     expect(
-      String(
-        execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
-          cwd: copy,
-        }),
-      ).trim(),
+      resolve(
+        String(
+          execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+            cwd: copy,
+          }),
+        ).trim(),
+      ),
     ).toBe(join(realpathSync(outside), ".git"));
     expect(existsSync(join(outside, "child.txt"))).toBe(false);
     expect(existsSync(join(f.workspaceDirectory, "child.txt"))).toBe(false);

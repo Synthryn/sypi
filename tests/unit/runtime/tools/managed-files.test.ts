@@ -897,7 +897,9 @@ it("workspace search bounds scans and discloses exclusions, denials and encoding
   writeFileSync(join(workspace, "included", "call.txt"), "needle");
   writeFileSync(join(workspace, "included", "profile.txt"), "needle");
   writeFileSync(join(workspace, "included", "workspace.txt"), "needle");
-  writeFileSync(join(workspace, "included\\call.txt"), "decoy");
+  // Windows has no file name with a backslash in it, so there is no decoy to refuse there.
+  const decoy = process.platform !== "win32";
+  if (decoy) writeFileSync(join(workspace, "included\\call.txt"), "decoy");
   writeFileSync(join(workspace, "included", "binary.dat"), Buffer.from("needle\0"));
   writeFileSync(join(workspace, "included", "invalid.dat"), Buffer.from([0xff, 0x61]));
   writeFileSync(join(workspace, "included", "unicode.txt"), `${"a".repeat(65535)}🦊needle`);
@@ -981,7 +983,7 @@ it("workspace search bounds scans and discloses exclusions, denials and encoding
         { path: "denied/secret.txt", reason: "denied:policy" },
         { path: "included/binary.dat", reason: "nul-byte" },
         { path: "included/invalid.dat", reason: "invalid-utf-8" },
-        { path: "included\\call.txt", reason: "denied:ambiguous-name" },
+        ...(decoy ? [{ path: "included\\call.txt", reason: "denied:ambiguous-name" }] : []),
       ]),
     );
     const byFiles = await tools.workspaceSearch({ ...request, callId: "files-bound", maxFiles: 1 });

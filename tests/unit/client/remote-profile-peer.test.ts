@@ -1,3 +1,4 @@
+import { resolve as resolvePath } from "node:path";
 import { expect, it } from "vitest";
 import {
   encodeRpcResponse,
@@ -1413,7 +1414,7 @@ it("grant decisions and revocations preserve displayed offer identity", async ()
   };
   const commandSelector = {
     family: "command",
-    executable: "/usr/bin/tool",
+    executable: resolvePath("/usr/bin/tool"),
     cwd: { kind: "exact", path: "." },
     environmentDigest: "environment",
     mode: "exact",

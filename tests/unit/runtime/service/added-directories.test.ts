@@ -168,7 +168,10 @@ it("refuses the workspace and SyPi's state, allows broad roots with a warning, d
       ["/", /filesystem root/],
       [homedir(), /home directory/],
       [directory, /contains the workspace/],
-      ["/etc", /system directory/],
+      [
+        process.platform === "win32" ? (process.env["SystemRoot"] ?? "") : "/etc",
+        /system directory/,
+      ],
     ];
     for (const [path, reason] of broad) {
       const result = await peer.workspaceDirectories("add", path);
