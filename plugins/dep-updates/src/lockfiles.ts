@@ -169,8 +169,10 @@ export function readInside(
     const info = fstatSync(fd);
     afterOpen?.(real);
     if (!info.isFile()) throw new Error("not a regular file");
-    const named = statSync(real);
-    if (named.dev !== info.dev || named.ino !== info.ino)
+    // As numbers, Windows file ids round and a swapped file can look like the original.
+    const held = fstatSync(fd, { bigint: true });
+    const named = statSync(real, { bigint: true });
+    if (named.dev !== held.dev || named.ino !== held.ino)
       throw new Error("changed while being read");
     if (info.size > limit) throw new Error("larger than 20 MB");
     const buffer = Buffer.allocUnsafe(Math.min(info.size, limit) + 1);

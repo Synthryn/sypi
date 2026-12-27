@@ -257,7 +257,8 @@ export async function readSource(path: string, source?: ImportSource): Promise<s
   let info;
   try {
     if (source) await checkImportPath(source);
-    info = await lstat(path);
+    // As numbers, Windows file ids round and a swapped file can look like the original.
+    info = await lstat(path, { bigint: true });
   } catch {
     throw new TypeError("source: choose a readable regular UTF-8 file.");
   }
@@ -273,7 +274,7 @@ export async function readSource(path: string, source?: ImportSource): Promise<s
     throw new TypeError("source: choose a readable regular UTF-8 file.");
   }
   try {
-    const opened = await file.stat();
+    const opened = await file.stat({ bigint: true });
     if (
       !opened.isFile() ||
       opened.dev !== info.dev ||
@@ -284,7 +285,7 @@ export async function readSource(path: string, source?: ImportSource): Promise<s
     if (source) {
       // Bind the post-open canonical path to this handle before reading any bytes.
       const canonical = await checkImportPath(source);
-      const checked = await lstat(canonical);
+      const checked = await lstat(canonical, { bigint: true });
       if (!checked.isFile() || checked.dev !== opened.dev || checked.ino !== opened.ino)
         throw new TypeError("source: changed path refused.");
     }

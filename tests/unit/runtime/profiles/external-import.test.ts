@@ -569,8 +569,8 @@ it("caps handle reads when a source grows after handle inspection", async () => 
     const spy = vi.spyOn(fs, "open").mockImplementation(async (...args) => {
       const handle = await originalOpen(...args);
       const originalStat = handle.stat.bind(handle);
-      vi.spyOn(handle, "stat").mockImplementation(async () => {
-        const info = await originalStat();
+      vi.spyOn(handle, "stat").mockImplementation(async (options) => {
+        const info = await originalStat(options);
         await writeFile(file, "x".repeat(1_048_578));
         return info;
       });

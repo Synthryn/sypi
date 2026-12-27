@@ -32,7 +32,7 @@ function ignoresCase(folder: string): boolean {
   );
   if (other === folder) return false;
   try {
-    const [a, b] = [statSync(folder), statSync(other)];
+    const [a, b] = [statSync(folder, { bigint: true }), statSync(other, { bigint: true })];
     return a.dev === b.dev && a.ino === b.ino;
   } catch {
     return false;
@@ -123,22 +123,23 @@ const LINK_SEARCH_LIMIT = 10_000;
 
 /**
  * Whether `path` is another name of a file under a plain denied entry, told by device and inode.
- * Only a file with more than one link costs more than one `lstat`.
+ * Only a file with more than one link costs more than one `lstat`. Windows file ids need `bigint`: as
+ * numbers they round, and two files can look like one.
  */
 function sharesDeniedFile(path: string): boolean {
   let file;
   try {
-    file = lstatSync(path);
+    file = lstatSync(path, { bigint: true });
   } catch {
     return false;
   }
-  if (!file.isFile() || file.nlink < 2) return false;
+  if (!file.isFile() || file.nlink < 2n) return false;
   // shortcut: past the limit a link is not found here; reading it still asks (needsOwnConfirmation).
   const queue = deniedFolders();
   for (let i = 0; i < queue.length && i < LINK_SEARCH_LIMIT; i++) {
     const entry = queue[i] as string;
     try {
-      const found = lstatSync(entry);
+      const found = lstatSync(entry, { bigint: true });
       if (found.dev === file.dev && found.ino === file.ino) return true;
       if (found.isDirectory()) for (const name of readdirSync(entry)) queue.push(join(entry, name));
     } catch {

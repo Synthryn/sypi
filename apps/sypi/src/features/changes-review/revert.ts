@@ -60,8 +60,10 @@ function readPlain(workspace: string, file: string): { path: string; text: strin
     let used = 0;
     for (let n = 1; n > 0 && used < buffer.length; used += n)
       n = readSync(fd, buffer, used, buffer.length - used, null);
-    const now = lstatSync(path, { throwIfNoEntry: false });
-    if (used > opened.size || now?.dev !== opened.dev || now.ino !== opened.ino)
+    // As numbers, Windows file ids round and a swapped file can look like the original.
+    const held = fstatSync(fd, { bigint: true });
+    const now = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    if (used > opened.size || now?.dev !== held.dev || now.ino !== held.ino)
       throw new Error(`${file}: the file changed while it was read. Nothing was written.`);
     const bytes = buffer.subarray(0, used);
     // A byte that is not UTF-8 decodes to U+FFFD and would be written back as one.

@@ -141,8 +141,9 @@ async function readCapped(
     if (outside(root, real)) return OUTSIDE;
     const file = await open(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     try {
-      const opened = await file.stat();
-      const named = await stat(real);
+      // As numbers, Windows file ids round and two files can look like one.
+      const opened = await file.stat({ bigint: true });
+      const named = await stat(real, { bigint: true });
       if (!opened.isFile() || opened.dev !== named.dev || opened.ino !== named.ino)
         return undefined;
       const buffer = Buffer.allocUnsafe(maxBytes + 1);
