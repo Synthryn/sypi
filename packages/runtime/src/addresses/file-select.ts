@@ -30,7 +30,11 @@ export const selects = (target: FileTarget): boolean =>
 /** The selectors on a model's plain file path, or undefined when it is an ordinary path. A path that exists as written is never split (`notes:v2.txt`). */
 export function plainTarget(root: string, path: string): FileTarget | AddressError | undefined {
   if (!/[:?]/u.test(path)) return undefined;
-  const split = existsSync(resolve(root, path)) ? { path, query: {} } : splitSelectors(path);
+  // No Windows name holds `:` or `?`, and asking about a network path there would contact the server.
+  const asWritten = process.platform !== "win32" && existsSync(resolve(root, path));
+  // `\\\\?\\` is not a query: the path check refuses it, with its own reason.
+  if (process.platform === "win32" && /^[\\/]{2}/u.test(path)) return undefined;
+  const split = asWritten ? { path, query: {} } : splitSelectors(path);
   if ("error" in split) return new AddressError(split.error);
   return selects(split) ? split : undefined;
 }

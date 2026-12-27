@@ -1,4 +1,4 @@
-import { constants, existsSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 import type { ControlObject } from "../../../../protocol/src/session-contract.ts";
@@ -17,6 +17,7 @@ import {
   resourceIdentity,
   sameResource,
 } from "./identity.ts";
+import { safeReadFlags } from "../windows-paths.ts";
 import { cancelIntent, finish, operationIdentity, priorEffect } from "./intent.ts";
 import type { ManagedFileResourceIdentity, ManagedFileToolResult } from "./types.ts";
 
@@ -184,12 +185,7 @@ export function createExtraReadOperations(ctx: ManagedFileContext) {
       extra: { mimeType, maxBytes: imageMaxBytes() },
       produce: async () => {
         await checkPathComponents(root, resource.path);
-        if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK)
-          throw new Error("safe managed file open is unavailable");
-        const handle = await open(
-          resource.path,
-          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-        );
+        const handle = await open(resource.path, safeReadFlags());
         try {
           const before = await handle.stat({ bigint: true });
           if (!before.isFile() || !sameResource(resourceIdentity(before), identity))
@@ -256,12 +252,7 @@ export function createExtraReadOperations(ctx: ManagedFileContext) {
       extra: { parts: JSON.stringify(parts ?? null), maxBytes: imageMaxBytes() },
       produce: async () => {
         await checkPathComponents(root, resource.path);
-        if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK)
-          throw new Error("safe managed file open is unavailable");
-        const handle = await open(
-          resource.path,
-          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-        );
+        const handle = await open(resource.path, safeReadFlags());
         try {
           const before = await handle.stat({ bigint: true });
           if (!before.isFile() || !sameResource(resourceIdentity(before), identity))
@@ -317,7 +308,10 @@ export function createExtraReadOperations(ctx: ManagedFileContext) {
     let { path } = input;
     let parts: readonly RangePart[] | undefined;
     // `a.pdf:3-5` names pages; a file called exactly that is read as written.
-    if (/\.pdf:/iu.test(path) && !existsSync(resolve(root, path))) {
+    if (
+      /\.pdf:/iu.test(path) &&
+      (process.platform === "win32" || !existsSync(resolve(root, path)))
+    ) {
       const split = splitSelectors(path);
       if ("error" in split) return { status: "rejected", reason: split.error };
       path = split.path;

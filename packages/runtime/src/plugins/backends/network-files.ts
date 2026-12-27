@@ -4,7 +4,7 @@ import {
   createReadStream,
   fstatSync,
   openSync,
-  realpathSync,
+  lstatSync,
   unlinkSync,
   write,
   type ReadStream,
@@ -12,15 +12,23 @@ import {
 import type { IncomingMessage } from "node:http";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { isDeniedPath } from "../../tools/denied-paths.ts";
+import { realDirectory, refusedSpelling } from "../../tools/windows-paths.ts";
 
 /** `path` with its directory resolved, when it names a file inside an existing directory of `root`. */
 export function workspaceFile(root: string | undefined, path: string): string | undefined {
   const name = basename(path);
-  if (root === undefined || !isAbsolute(path) || name === "" || name === "." || name === "..")
+  if (
+    root === undefined ||
+    !isAbsolute(path) ||
+    refusedSpelling(path) ||
+    name === "" ||
+    name === "." ||
+    name === ".."
+  )
     return undefined;
   try {
-    const parent = realpathSync(dirname(path));
-    const inside = relative(realpathSync(root), parent);
+    const parent = realDirectory(dirname(path));
+    const inside = relative(realDirectory(root), parent);
     return inside === ".." ||
       inside.startsWith(`..${sep}`) ||
       isAbsolute(inside) ||
@@ -39,9 +47,16 @@ export function openUpload(
 ): { readonly stream: ReadStream; readonly size: number } | undefined {
   let fd: number | undefined;
   try {
+    // Windows has no O_NOFOLLOW: the file opened must be the one `lstat` saw, and that not a link.
+    const seen = process.platform === "win32" ? lstatSync(path, { bigint: true }) : undefined;
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     const stat = fstatSync(fd);
-    if (stat.isFile() && stat.size > 0 && stat.size <= limit)
+    if (
+      stat.isFile() &&
+      stat.size > 0 &&
+      stat.size <= limit &&
+      (!seen || (!seen.isSymbolicLink() && seen.ino === fstatSync(fd, { bigint: true }).ino))
+    )
       return {
         stream: createReadStream(path, { fd, start: 0, end: stat.size - 1 }),
         size: stat.size,

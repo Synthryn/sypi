@@ -3,7 +3,6 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
-  realpathSync,
   renameSync,
   statSync,
   unlinkSync,
@@ -13,6 +12,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { EffectFailure, EffectRefusal, type EffectBackend } from "../effects.ts";
 import type { PluginHostServices } from "../host-services.ts";
 import { isDeniedPath } from "../../tools/denied-paths.ts";
+import { realDirectory, refusedSpelling } from "../../tools/windows-paths.ts";
 
 const MAX_FILE_BYTES = 1_048_576;
 export const fileDigest = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -27,13 +27,13 @@ function resolveTarget(
   path: string,
   create: boolean,
 ): { path: string; missing: string[] } {
-  const root = realpathSync(workspace);
+  const root = realDirectory(workspace);
   const target = resolve(root, path);
   const inside = (candidate: string): boolean => {
     const rel = relative(root, candidate);
     return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
   };
-  if (path.includes("\0") || !inside(target) || target === root)
+  if (path.includes("\0") || refusedSpelling(path) || !inside(target) || target === root)
     throw new EffectFailure({ effects: "none", reason: "outside-workspace" });
   let existing = dirname(target);
   const names: string[] = [];
@@ -45,7 +45,7 @@ function resolveTarget(
       names.unshift(basename(existing));
       existing = dirname(existing);
     }
-    folder = realpathSync(existing);
+    folder = realDirectory(existing);
     if (!statSync(folder).isDirectory()) throw new Error("not a directory");
   } catch {
     throw new EffectFailure({ effects: "none", reason: "folder-missing" });
@@ -141,7 +141,7 @@ export function createWriteBackend(workspace: string): EffectBackend {
           // Checked again at the last moment: the person may have taken a while to answer.
           const { path, missing, next, current } = planned(workspace, effect);
           for (const folder of missing)
-            mkdirSync(join(realpathSync(workspace), folder), { mode: 0o755 });
+            mkdirSync(join(realDirectory(workspace), folder), { mode: 0o755 });
           const temporary = `${path}.${randomUUID().slice(0, 8)}.tmp`;
           try {
             writeFileSync(temporary, next, {

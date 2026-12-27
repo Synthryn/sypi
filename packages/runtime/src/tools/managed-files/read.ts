@@ -1,5 +1,4 @@
 import type { ManagedFileContext } from "./context.ts";
-import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { readFileRange, type FileReadRange, type FileReadResult } from "../file-read.ts";
@@ -22,6 +21,7 @@ import {
   validateCall,
   validateManagedFileReadRange,
 } from "./identity.ts";
+import { safeReadFlags } from "../windows-paths.ts";
 import { readSnapshot } from "./snapshot.ts";
 import { cancelIntent, finish, operationIdentity, priorEffect } from "./intent.ts";
 
@@ -95,8 +95,6 @@ export function createReadOperations(ctx: ManagedFileContext) {
     if (!(await sourceCurrent())) return { status: "denied", reason: "policy" };
     if (!grant) return { status: "denied", reason: "policy" } as const;
     if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
-    if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK)
-      throw new Error("safe managed file open is unavailable");
     const identity = await identifyResource(root, resource.path);
     if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
     const operation = {
@@ -176,13 +174,8 @@ export function createReadOperations(ctx: ManagedFileContext) {
         let handle: Awaited<ReturnType<typeof open>> | undefined;
         let result: FileReadResult;
         try {
-          if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK)
-            throw new Error("safe managed file open is unavailable");
           await checkPathComponents(root, resource.path);
-          handle = await open(
-            resource.path,
-            constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-          );
+          handle = await open(resource.path, safeReadFlags());
           const before = await handle.stat({ bigint: true });
           if (!before.isFile() || !sameResource(resourceIdentity(before), identity))
             throw new Error("managed file changed before range read");

@@ -1,7 +1,8 @@
-import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { join } from "node:path";
 import { globToRegExp } from "./glob-pattern.ts";
+import { NATIVE_HOST, physicalPath, windowsPathRefusal, type PathHost } from "./windows-paths.ts";
 
 interface Rule {
   /** A folder (or file) and everything below it, as an absolute path and, when it exists, its physical path. */
@@ -11,6 +12,7 @@ interface Rule {
 }
 
 let rules: readonly Rule[] = [];
+let host: PathHost = NATIVE_HOST;
 
 /** Why a denied path is refused; the model reads this as the whole answer. */
 export const DENIED_PATH_REASON =
@@ -38,17 +40,20 @@ function ignoresCase(folder: string): boolean {
 }
 
 const within = (parent: string, child: string): boolean => {
+  const { isAbsolute, relative, sep } = host.path;
   const path = relative(fold(parent), fold(child));
   return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path));
 };
 
-/** The path with every link resolved; a part that does not exist yet keeps its name below the deepest one that does. */
-function physical(path: string): string {
+/** Globs are matched with `/`; `\` separates on Windows only. */
+const slashed = (path: string): string => (host.windows ? path.replaceAll("\\", "/") : path);
+
+/** `physicalPath`, or undefined when Windows cannot say which file this is. */
+function physical(path: string): string | undefined {
   try {
-    return realpathSync.native(path);
+    return physicalPath(host, path);
   } catch {
-    const parent = dirname(path);
-    return parent === path ? path : join(physical(parent), basename(path));
+    return undefined;
   }
 }
 
@@ -56,24 +61,46 @@ const caseless = (expression: RegExp): RegExp =>
   folds ? new RegExp(expression.source, `${expression.flags}i`) : expression;
 
 const compile = (entry: string, workspace: string): Rule => {
-  const bare = !isAbsolute(entry) && !entry.startsWith("~") && !entry.includes("/");
+  const { isAbsolute, join: joined, resolve } = host.path;
+  const written = slashed(entry);
+  const bare = !isAbsolute(written) && !written.startsWith("~") && !written.includes("/");
   const expanded =
-    entry === "~" ? homedir() : entry.startsWith("~/") ? join(homedir(), entry.slice(2)) : entry;
+    written === "~"
+      ? homedir()
+      : written.startsWith("~/")
+        ? joined(homedir(), written.slice(2))
+        : written;
+  if (host.windows) {
+    // An entry no file can be spelled as would protect nothing without anyone noticing.
+    const refusal = windowsPathRefusal(expanded.replace(/[*?]/gu, "x"));
+    if (refusal) throw new TypeError(`permissions.deniedPaths entry ${entry}: ${refusal}`);
+  }
   const absolute = isAbsolute(expanded);
-  if (GLOB_CHARACTERS.test(expanded))
+  const base = physical(workspace) ?? workspace;
+  if (GLOB_CHARACTERS.test(expanded)) {
+    let pattern = slashed(absolute ? expanded : expanded.replace(/^\.\//u, ""));
+    if (absolute && host.windows) {
+      // Files are matched in the disk's spelling, so the folders before the first `*` must be too.
+      const names = pattern.split("/");
+      const fixed = names.findIndex((name) => GLOB_CHARACTERS.test(name));
+      const folder = `${names.slice(0, fixed).join("/")}/`;
+      pattern = [
+        slashed(physical(folder) ?? folder).replace(/\/$/u, ""),
+        ...names.slice(fixed),
+      ].join("/");
+    }
     return {
       glob: {
-        expression: caseless(globToRegExp(absolute ? expanded : expanded.replace(/^\.\//u, ""))),
-        ...(absolute ? {} : { base: physical(workspace) }),
+        expression: caseless(globToRegExp(pattern)),
+        ...(absolute ? {} : { base }),
       },
     };
+  }
   const path = resolve(workspace, expanded);
   return {
-    folder: [...new Set([path, physical(path)])],
+    folder: [...new Set([path, physical(path) ?? path])],
     // A bare name (`.env`) is also that name at any depth, like the glob tool.
-    ...(bare
-      ? { glob: { expression: caseless(globToRegExp(expanded)), base: physical(workspace) } }
-      : {}),
+    ...(bare ? { glob: { expression: caseless(globToRegExp(expanded)), base } } : {}),
   };
 };
 
@@ -81,8 +108,13 @@ const compile = (entry: string, workspace: string): Rule => {
  * Installs the folders and globs the runtime must never read or change; set once at start. Relative
  * entries mean the workspace; `~` is the home folder.
  */
-export function setDeniedPaths(entries: readonly string[], workspace: string): void {
-  folds ||= ignoresCase(workspace);
+export function setDeniedPaths(
+  entries: readonly string[],
+  workspace: string,
+  pathHost: PathHost = NATIVE_HOST,
+): void {
+  host = pathHost;
+  folds ||= host.windows || ignoresCase(workspace);
   rules = Object.freeze(entries.map((entry) => compile(entry, workspace)));
 }
 
@@ -122,7 +154,10 @@ function sharesDeniedFile(path: string): boolean {
  */
 export function isDeniedPath(path: string): boolean {
   if (rules.length === 0) return false;
-  const candidates = [...new Set([path, physical(path)])];
+  if (host.windows && windowsPathRefusal(path) !== undefined) return true;
+  const resolved = physical(path);
+  if (resolved === undefined) return true;
+  const candidates = [...new Set([path, resolved])];
   return (
     sharesDeniedFile(path) ||
     candidates.some((candidate) =>
@@ -131,8 +166,12 @@ export function isDeniedPath(path: string): boolean {
         if (!rule.glob) return false;
         const { expression, base } = rule.glob;
         const target =
-          base === undefined ? candidate : within(base, candidate) ? relative(base, candidate) : "";
-        const parts = target.split("/");
+          base === undefined
+            ? candidate
+            : within(base, candidate)
+              ? host.path.relative(base, candidate)
+              : "";
+        const parts = slashed(target).split("/");
         // A match on any ancestor denies what is below it.
         return parts.some((_, index) => expression.test(parts.slice(0, index + 1).join("/")));
       }),

@@ -1,5 +1,4 @@
 import type { ManagedFileContext } from "./context.ts";
-import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { type Journal } from "../../storage/journal.ts";
@@ -31,6 +30,7 @@ import {
   sameResource,
   validateCall,
 } from "./identity.ts";
+import { safeReadFlags } from "../windows-paths.ts";
 import { cancelIntent, finish, operationIdentity, priorEffect } from "./intent.ts";
 import { reuseStoredSearchResult } from "./retained.ts";
 
@@ -240,14 +240,9 @@ export function createSearchOperations(ctx: ManagedFileContext) {
         Partial<Awaited<ReturnType<typeof searchFileText>>>;
       try {
         await checkPathComponents(root, resource.path);
-        if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK)
-          throw new Error("safe managed file open is unavailable");
         workspace?.signal.throwIfAborted();
         await workspace?.checkDirectory(relative(root, dirname(resource.path)));
-        handle = await open(
-          resource.path,
-          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-        );
+        handle = await open(resource.path, safeReadFlags());
         const before = await handle.stat({ bigint: true });
         if (!before.isFile()) throw new TypeError("managed file tools support regular files only");
         if (!sameResource(resourceIdentity(before), identity)) {

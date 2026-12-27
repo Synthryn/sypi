@@ -1,7 +1,8 @@
 import { lstat, realpath } from "node:fs/promises";
-import { isAbsolute, relative, sep } from "node:path";
+import { isAbsolute, parse, relative, sep } from "node:path";
 import { inside, refuseAddedRoot } from "../context/added-root-policy.ts";
 import { createManagedFileTools } from "./managed-files.ts";
+import { NATIVE_HOST, trueNames, windowsPathRefusal } from "./windows-paths.ts";
 import {
   type ManagedFileOwnerPort,
   type ManagedFileToolPort,
@@ -49,7 +50,9 @@ export async function resolveAddedRoots(
 async function belowRoot(root: string, path: string): Promise<string | undefined> {
   const parts = path.split(sep);
   for (let end = 1; end <= parts.length; end++) {
-    const physical = await realpath(parts.slice(0, end).join(sep) || sep).catch(() => undefined);
+    // The first prefix keeps its separator: `/`, and on Windows `C:\` rather than `C:` (its cwd).
+    const prefix = end === 1 ? `${parts[0]}${sep}` : parts.slice(0, end).join(sep);
+    const physical = await realpath(prefix).catch(() => undefined);
     if (physical === undefined) return undefined;
     if (physical === root) return parts.slice(end).join("/") || ".";
   }
@@ -133,9 +136,19 @@ export async function createRootedFileTools(
   const added = directories.length === 0 ? [] : await openAddedRoots(rest, directories);
   const workspace = await realpath(rest.root);
   const route = async (
-    path: string,
+    given: string,
   ): Promise<{ tools: ManagedFileToolPort; path: string } | undefined> => {
-    if (!isAbsolute(path)) return { tools: main, path };
+    if (!isAbsolute(given)) return { tools: main, path: given };
+    let path = given;
+    if (NATIVE_HOST.windows) {
+      // Refused forms stay outside every root; the rest is matched in the disk's spelling.
+      if (windowsPathRefusal(given) !== undefined) return undefined;
+      // Normalised first: `..` and empty names are not names the disk could answer for.
+      const normal = NATIVE_HOST.path.normalize(given);
+      const top = parse(normal).root;
+      const names = normal.slice(top.length).split(/[\\/]/u).filter(Boolean);
+      path = NATIVE_HOST.path.join(top, ...trueNames(NATIVE_HOST, top, names));
+    }
     const found = added.find((entry) => inside(entry.root, path));
     if (found) return { tools: found.tools, path: relative(found.root, path).split(sep).join("/") };
     const below = await belowRoot(workspace, path);

@@ -2,10 +2,17 @@ import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import nodePath, { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { type JournalScope } from "../../storage/journal.ts";
 import { MAX_FILE_READ_BYTES, type FileReadRange } from "../file-read.ts";
 import { type ManagedFileExecution, type ManagedFileResourceIdentity } from "./types.ts";
+import {
+  NATIVE_HOST,
+  physicalPath,
+  trueNames,
+  windowsPathRefusal,
+  type PathHost,
+} from "../windows-paths.ts";
 
 export const REVISION = /^sha256:[0-9a-f]{64}$/u;
 
@@ -71,12 +78,17 @@ export function validateManagedFileReadRange(value: unknown): FileReadRange {
   return Object.freeze({ offset, length });
 }
 
-export function relativeParts(value: unknown, label: string, allowRoot = false): readonly string[] {
+export function relativeParts(
+  value: unknown,
+  label: string,
+  allowRoot = false,
+  path = nodePath,
+): readonly string[] {
   if (
     typeof value !== "string" ||
     value.length === 0 ||
     value.includes("\0") ||
-    isAbsolute(value)
+    path.isAbsolute(value)
   ) {
     throw new TypeError(`${label} must be a relative path`);
   }
@@ -93,11 +105,13 @@ export function relativeParts(value: unknown, label: string, allowRoot = false):
   return parts;
 }
 
-export function inside(parent: string, child: string): boolean {
-  const childRelative = relative(parent, child);
+export function inside(parent: string, child: string, path = nodePath): boolean {
+  const childRelative = path.relative(parent, child);
   return (
     childRelative === "" ||
-    (childRelative !== ".." && !childRelative.startsWith(`..${sep}`) && !isAbsolute(childRelative))
+    (childRelative !== ".." &&
+      !childRelative.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(childRelative))
   );
 }
 
@@ -129,11 +143,23 @@ export function journalScopeSnapshot(value: JournalScope): JournalScope {
 export function filePath(
   root: string,
   value: unknown,
+  host: PathHost = NATIVE_HOST,
 ): { readonly path: string; readonly relativePath: string } {
-  const parts = relativeParts(value, "file path");
-  const path = resolve(root, ...parts);
-  if (!inside(root, path) || path === root)
+  const refuseWindowsForm = (candidate: unknown): void => {
+    const refusal =
+      host.windows && typeof candidate === "string" ? windowsPathRefusal(candidate) : undefined;
+    if (refusal) throw new TypeError(refusal);
+  };
+  refuseWindowsForm(value);
+  let parts = relativeParts(value, "file path", false, host.path);
+  let path = host.path.resolve(root, ...parts);
+  if (!inside(root, path, host.path) || path === root)
     throw new TypeError("file path must stay inside the managed root");
+  if (host.windows) {
+    refuseWindowsForm(path);
+    parts = trueNames(host, root, parts);
+    path = host.path.join(root, ...parts);
+  }
   return { path, relativePath: parts.join("/") };
 }
 
@@ -161,6 +187,9 @@ export function resourceIdentity(value: {
   readonly dev: bigint;
   readonly ino: bigint;
 }): ManagedFileResourceIdentity {
+  // Some Windows file systems report no file id, and then two files cannot be told apart.
+  if (value.ino === 0n && process.platform === "win32")
+    throw new Error("this file system gives no file identity; managed file tools are unavailable");
   return Object.freeze({ device: String(value.dev), inode: String(value.ino) });
 }
 
@@ -247,7 +276,14 @@ export function needsOwnConfirmation(path: string, operation: "read" | "write" |
     if (parts.includes(".git") || parts.includes(".sypi")) return true;
     const given = process.env["SYPI_HOME"];
     const home = given && isAbsolute(given) ? given : join(homedir(), ".sypi");
-    if (path === home || path.startsWith(home + sep)) return true;
+    // Windows: `path` is in the disk's spelling; the setting may not be.
+    if (process.platform === "win32") {
+      try {
+        if (inside(physicalPath(NATIVE_HOST, home), path)) return true;
+      } catch {
+        return true;
+      }
+    } else if (path === home || path.startsWith(home + sep)) return true;
   }
   if (parts.some((part) => LINKING_FOLDERS.has(part))) return false;
   try {

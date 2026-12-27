@@ -17,6 +17,7 @@ import {
   relativeParts,
   resourceIdentity,
 } from "./identity.ts";
+import { safeReadFlags } from "../windows-paths.ts";
 
 export async function readSnapshot(
   root: string,
@@ -24,17 +25,15 @@ export async function readSnapshot(
   requireNonBlockingOpen = false,
 ): Promise<FileSnapshot> {
   await checkPathComponents(root, path);
-  if (requireNonBlockingOpen && (!constants.O_NOFOLLOW || !constants.O_NONBLOCK)) {
-    throw new Error("safe managed file open is unavailable");
-  }
-  const initialPath = requireNonBlockingOpen ? await lstat(path, { bigint: true }) : undefined;
+  // Windows has no O_NOFOLLOW, so every read there is pinned to what `lstat` saw.
+  const pinned = requireNonBlockingOpen || process.platform === "win32";
+  const initialPath = pinned ? await lstat(path, { bigint: true }) : undefined;
   if (initialPath && (!initialPath.isFile() || initialPath.isSymbolicLink())) {
     throw new TypeError("managed file tools support regular files only");
   }
-  const flags =
-    constants.O_RDONLY |
-    (constants.O_NOFOLLOW ?? 0) |
-    (requireNonBlockingOpen ? (constants.O_NONBLOCK ?? 0) : 0);
+  const flags = requireNonBlockingOpen
+    ? safeReadFlags()
+    : constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
   const handle = await open(path, flags);
   try {
     const before = await handle.stat({ bigint: true });
@@ -63,7 +62,7 @@ export async function readSnapshot(
     ) {
       throw new Error("managed file changed during read or is not valid UTF-8");
     }
-    if (requireNonBlockingOpen) {
+    if (pinned) {
       const afterPath = await lstat(path, { bigint: true });
       if (
         !afterPath.isFile() ||

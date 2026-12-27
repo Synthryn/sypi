@@ -1,6 +1,6 @@
-import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, parse, relative, sep } from "node:path";
+import { realDirectory } from "../tools/windows-paths.ts";
 
 export const inside = (root: string, path: string): boolean => {
   const rest = relative(root, path);
@@ -32,7 +32,7 @@ const SYSTEM_FOLDERS = ["/Users", "/home", "/Volumes", "/var", "/private", "/pri
 
 export const real = (path: string): string => {
   try {
-    return realpathSync(path);
+    return realDirectory(path);
   } catch {
     return path;
   }
