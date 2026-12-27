@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { accessSync, constants as fsConstants, readFileSync, statSync } from "node:fs";
-import { delimiter, dirname, join, parse } from "node:path";
+import { delimiter, dirname, isAbsolute, join, parse } from "node:path";
 import { promisify } from "node:util";
 import type { SecretSource } from "../redaction/redactor.ts";
 
@@ -13,8 +13,7 @@ const CREDENTIAL_NAME = /KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH|COOKIE/iu;
 /** Below this a value (a flag, a port, a mode) is too common to mask without hiding ordinary output. */
 const MIN_MASKED_VALUE = 8;
 /** Directory lists (`PATH`, `MANPATH`) and single directories are not secrets. */
-const isDirectoryList = (value: string) =>
-  value.split(delimiter).every((part) => part.startsWith("/"));
+const isDirectoryList = (value: string) => value.split(delimiter).every((part) => isAbsolute(part));
 
 function failureText(error: unknown): string {
   if (

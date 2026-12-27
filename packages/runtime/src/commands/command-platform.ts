@@ -1,0 +1,149 @@
+import { execFileSync } from "node:child_process";
+import { realpathSync, statSync } from "node:fs";
+import { basename, win32 } from "node:path";
+
+/** What command execution reads from the machine it runs on. */
+export interface CommandHost {
+  readonly platform: NodeJS.Platform;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  /** The canonical path of an existing file; undefined otherwise. */
+  readonly file: (path: string) => string | undefined;
+  /** The output of a program that comes with Windows. */
+  readonly output: (program: string, args: readonly string[]) => string;
+}
+
+function canonicalFile(path: string): string | undefined {
+  try {
+    const real = realpathSync.native(path);
+    return statSync(real).isFile() ? real : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const machine: CommandHost = {
+  platform: process.platform,
+  env: process.env,
+  file: canonicalFile,
+  output: (program, args) =>
+    execFileSync(program, args, {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 10_000,
+      windowsHide: true,
+    }),
+};
+
+let host = machine;
+let gitShell: string | undefined;
+
+/** Stands in another machine for tests; no argument restores this one. */
+export function setCommandHost(next?: Partial<CommandHost>): void {
+  host = next === undefined ? machine : { ...machine, ...next };
+  gitShell = undefined;
+}
+
+export const commandHost = (): CommandHost => host;
+export const runsWindows = (): boolean => host.platform === "win32";
+
+/**
+ * A program name as Windows finds it: any letter case, `.exe` or `.com` optional, trailing dots and
+ * spaces dropped.
+ */
+export function windowsProgramName(path: string): string {
+  return win32
+    .basename(path)
+    .toLowerCase()
+    .replace(/[. ]+$/u, "")
+    .replace(/\.(?:exe|com)$/u, "");
+}
+
+/** The name a command word is recognised by: its file name, folded the Windows way on Windows. */
+export function programName(path: string): string {
+  return runsWindows() ? windowsProgramName(path) : basename(path);
+}
+
+/** The Windows folder, from the runtime's own environment. */
+export function systemRoot(): string | undefined {
+  const root = host.env["SystemRoot"];
+  return root !== undefined && win32.isAbsolute(root) ? root : undefined;
+}
+
+/** Windows' own `bash.exe` and `wsl.exe` start Linux, whose processes nothing here can end. */
+export function startsWsl(executable: string): boolean {
+  if (!runsWindows()) return false;
+  const name = windowsProgramName(executable);
+  return (
+    name === "wsl" || (name === "bash" && /[\\/](?:system32|windowsapps)[\\/]/iu.test(executable))
+  );
+}
+
+export const NO_GIT_BASH =
+  "Git for Windows was not found. Install it for all users (https://git-scm.com/download/win), then try again.";
+
+/** Git's `InstallPath` under HKLM, which only an administrator can write. */
+function registeredGit(): string | undefined {
+  const root = systemRoot();
+  if (root === undefined) return undefined;
+  try {
+    const text = host.output(win32.join(root, "System32", "reg.exe"), [
+      "query",
+      "HKLM\\SOFTWARE\\GitForWindows",
+      "/v",
+      "InstallPath",
+      "/reg:64",
+    ]);
+    return /^\s*InstallPath\s+REG_SZ\s+(.+?)\s*$/imu.exec(text)?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
+function gitBash(): string | undefined {
+  const installed = [host.env["ProgramW6432"], host.env["ProgramFiles"]].map((folder) =>
+    folder === undefined ? undefined : win32.join(folder, "Git"),
+  );
+  // The registry is read only when Program Files has no Git.
+  for (const folder of [...installed, registeredGit]) {
+    const git = typeof folder === "function" ? folder() : folder;
+    if (git === undefined || !win32.isAbsolute(git)) continue;
+    const found = host.file(win32.join(git, "bin", "bash.exe"));
+    if (found !== undefined && !startsWsl(found)) return found;
+  }
+  return undefined;
+}
+
+/**
+ * The shell a command line runs in: `/bin/sh`, or Git for Windows' bash from a trusted place (never
+ * PATH, the project folder or WSL). `why` says why there is none.
+ */
+export function commandShell(): { readonly path: string } | { readonly why: string } {
+  if (!runsWindows()) return { path: realpathSync("/bin/sh") };
+  gitShell ??= gitBash();
+  return gitShell === undefined ? { why: NO_GIT_BASH } : { path: gitShell };
+}
+
+/**
+ * What Windows programs need to start. libuv adds SystemDrive, SystemRoot, TEMP, USERPROFILE,
+ * USERNAME, USERDOMAIN, HOMEDRIVE, HOMEPATH, LOGONSERVER and windir to every process by itself.
+ */
+const WINDOWS_VARIABLES = ["SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", "TEMP", "TMP"];
+
+/**
+ * Git bash rewrites arguments that look like POSIX paths (`/c` becomes a folder) and expands the
+ * ones a Windows program hands it, so what runs would differ from what was approved: all off.
+ */
+const AS_WRITTEN = { MSYS_NO_PATHCONV: "1", MSYS2_ARG_CONV_EXCL: "*", MSYS: "noglob" };
+
+/** The variables Windows adds to a command's environment; nothing elsewhere. */
+export function windowsEnvironment(
+  values: Readonly<Record<string, string | undefined>> = host.env,
+): Record<string, string> {
+  if (!runsWindows()) return {};
+  const env: Record<string, string> = { ...AS_WRITTEN };
+  for (const name of WINDOWS_VARIABLES) {
+    const value = values[name];
+    if (value !== undefined) env[name] = value;
+  }
+  return env;
+}
