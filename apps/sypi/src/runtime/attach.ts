@@ -6,6 +6,10 @@ import { createConnection } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  endpointAddress,
+  usesNamedPipes,
+} from "../../../../packages/protocol/src/private-endpoint.ts";
 import { legacyRuntimeWorkspace } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import {
   acquirePrivateFileLock,
@@ -44,9 +48,11 @@ function startingRecord(stateDirectory: string): string {
   return resolve(stateDirectory, "runtime-starting.pid");
 }
 
-function listening(socketPath: string): Promise<boolean> {
+async function listening(socketPath: string): Promise<boolean> {
+  const address = await endpointAddress(socketPath);
+  if (address === undefined) return false;
   return new Promise((accept, reject) => {
-    const probe = createConnection(socketPath);
+    const probe = createConnection(address);
     probe.once("connect", () => {
       probe.destroy();
       accept(true);
@@ -181,7 +187,9 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
       }
       throw error;
     });
-    if (!socket || !(await listening(socketPath))) return undefined;
+    // With no live owner, whatever answers on a leftover pipe name is not the runtime.
+    if (!socket || (usesNamedPipes() && !runtimeAlive(stateDirectory))) return undefined;
+    if (!(await listening(socketPath))) return undefined;
     // Runtimes from before shared runtimes ignore a window's {workspace} and would edit their own
     // folder: replace one when idle, else refuse. Drop once no such runtime can still be running.
     const served = legacyRuntimeWorkspace(stateDirectory);

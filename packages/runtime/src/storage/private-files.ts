@@ -1,4 +1,10 @@
-import { accessProblem } from "../../../protocol/src/private-access.ts";
+import {
+  accessProblem,
+  accessRule,
+  isUnrefusedLink,
+  makePrivateDirectory,
+  runWindowsPowerShell,
+} from "../../../protocol/src/private-access.ts";
 import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -9,7 +15,6 @@ import {
   fstatSync,
   linkSync,
   lstatSync,
-  mkdirSync,
   openSync,
   readFileSync,
   readdirSync,
@@ -19,10 +24,9 @@ import {
   writeFileSync,
   type Stats,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
 const FILE_MODE = 0o600;
-const DIRECTORY_MODE = 0o700;
 
 export class PrivateTextError extends TypeError {}
 
@@ -71,21 +75,23 @@ function privateDirectory(path: string): void {
   const stat = lstatSync(path);
   if (!stat.isDirectory() || stat.isSymbolicLink())
     throw new TypeError(`private state path is not a directory: ${path}`);
-  if (accessProblem(stat) !== undefined)
-    throw new TypeError(`private state directory must be owner-owned and mode 0700: ${path}`);
+  if (accessProblem(path, stat) !== undefined)
+    throw new TypeError(
+      `private state directory must be owner-owned and ${accessRule("0700")}: ${path}`,
+    );
 }
 
 function ensureDirectories(path: string): void {
   const resolved = absolute(path, "private state directory");
-  const parts = resolved.slice(1).split(sep).filter(Boolean);
-  let current: string = sep;
+  let current = parse(resolved).root;
+  const parts = resolved.slice(current.length).split(sep).filter(Boolean);
   for (const part of parts) {
     current = join(current, part);
     try {
       lstatSync(current);
     } catch (error) {
       if (errno(error) !== "ENOENT") throw error;
-      mkdirSync(current, DIRECTORY_MODE);
+      makePrivateDirectory(current);
     }
     const stat = lstatSync(current);
     if (!stat.isDirectory() || stat.isSymbolicLink())
@@ -109,7 +115,7 @@ export function openPrivateSubdirectory(
   ensureDirectories(state);
   const area = join(state, name);
   try {
-    mkdirSync(area, DIRECTORY_MODE);
+    makePrivateDirectory(area);
   } catch (error) {
     if (errno(error) !== "EEXIST") throw error;
   }
@@ -120,8 +126,10 @@ export function openPrivateSubdirectory(
 /** A lock keeps a second name between its publication and the removal of its temporary one. */
 function privateRegularStat(path: string, stat: Stats, lock = false): void {
   const linked = lock ? stat.nlink > 2 : stat.nlink !== 1;
-  if (!stat.isFile() || linked || accessProblem(stat) !== undefined)
-    throw new TypeError(`private state file must be owner-owned regular mode 0600: ${path}`);
+  if (!stat.isFile() || linked || accessProblem(path, stat) !== undefined)
+    throw new TypeError(
+      `private state file must be owner-owned regular ${accessRule("0600")}: ${path}`,
+    );
 }
 
 function privateRegularFile(path: string, fd: number, lock = false): Stats {
@@ -132,6 +140,7 @@ function privateRegularFile(path: string, fd: number, lock = false): Stats {
 
 function readPrivateBytes(path: string, maxBytes: number, lock = false): Buffer | undefined {
   privateDirectory(dirname(path));
+  if (isUnrefusedLink(path)) throw new TypeError(`private state cannot contain symlinks: ${path}`);
   let fd: number;
   try {
     // Nonblocking open lets a substituted FIFO reach the regular-file refusal.
@@ -255,9 +264,24 @@ const lockToken = (): string =>
 const REUSED_PID_MARGIN_MS = 60_000;
 const sameProcess = new Set<string>();
 
-/** When a process started, from `ps`; undefined where that cannot be asked. */
+const WINDOWS_START_SCRIPT = `
+$started = [System.Diagnostics.Process]::GetProcessById([int]$env:SYPI_PROCESS_ID).StartTime
+[System.DateTimeOffset]::new($started).ToUnixTimeMilliseconds()
+`;
+
+function windowsProcessStartedAt(pid: number): number | undefined {
+  try {
+    const output = runWindowsPowerShell(WINDOWS_START_SCRIPT, { SYPI_PROCESS_ID: String(pid) });
+    return /^\d+$/u.test(output.trim()) ? Number(output.trim()) : undefined;
+  } catch {
+    // Unknown keeps the lock, which is the safe answer.
+    return undefined;
+  }
+}
+
+/** When a process started; undefined where that cannot be asked. */
 function processStartedAt(pid: number): number | undefined {
-  if (process.platform === "win32") return undefined;
+  if (process.platform === "win32") return windowsProcessStartedAt(pid);
   const { stdout } = spawnSync("ps", ["-o", "etime=", "-p", String(pid)], { encoding: "utf8" });
   const match = /^\s*(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)\s*$/u.exec(stdout ?? "");
   if (!match) return undefined;

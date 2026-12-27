@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sypiHome } from "../config/home.ts";
@@ -6,6 +6,7 @@ import type { ClientStore } from "../state/client-store.ts";
 import type { FixtureScriptName } from "../testing/fixture/index.ts";
 import type { SystemText } from "./adapter.ts";
 import { takeStartupNotices } from "../../../../packages/runtime/src/storage/startup-notices.ts";
+import { makePrivateDirectory } from "../../../../packages/protocol/src/private-access.ts";
 import { installNetworkProxy } from "../../../../packages/runtime/src/network-proxy.ts";
 import { networkStamp } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import {
@@ -30,7 +31,7 @@ export function defaultStateDirectory(env: NodeJS.ProcessEnv): string {
 /** The private state directory, created; the runtime refuses symlinked paths (macOS /tmp, /var), so it is the physical one. */
 export function stateDirectoryFor(args: Arguments): string {
   const state = resolve(args.stateDirectory ?? defaultStateDirectory(process.env));
-  mkdirSync(state, { recursive: true, mode: 0o700 });
+  makePrivateDirectory(state);
   return realpathSync(state);
 }
 
