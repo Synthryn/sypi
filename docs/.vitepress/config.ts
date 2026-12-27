@@ -106,6 +106,7 @@ const sidebar = [
   ]),
   group("Security", [
     page("Security", "security"),
+    page("Threat model", "threat-model"),
     page("Permissions", "permissions"),
     page("OS enforcement probe", "os-enforcement-probe"),
   ]),

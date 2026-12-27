@@ -121,6 +121,36 @@ stores, so they mask by pattern and by the secrets already seen in the conversat
 that redact their own output (export, shell hooks) cannot see these stores either; they use the
 patterns only.
 
+## What leaves your machine
+
+- **Every model request** goes to the provider you chose. It carries the conversation, the working
+  directory, the git branch, your platform, the date and the rule files that apply.
+- **Small extra requests** go to the fast model. One names a session you did not name, from the
+  start of your first message and of the reply (`library.titles`; `local` or `off` sends none).
+  With `effort.default` on `auto`, another rates each prompt when a fast model is set up.
+- **The version check** (`update.check`) asks `registry.npmjs.org` for SyPi's newest version, at
+  most once a day. It sends nothing about you or your work.
+- **Plugins, MCP servers, model sources and notification webhooks** make the requests you set
+  them up for.
+
+All of these use the [network proxy](providers.md#network-proxy), except the optional OpenAI
+WebSocket connection (`providers.openaiResponsesWebsockets`), which goes direct. A local MCP
+server is a separate program and makes its own connections.
+[Offline mode](configuration.md#private-and-offline-runs) stops the version check and plugin
+requests, not the conversation's own.
+
+## What is stored unmasked
+
+Redaction makes a masked copy for people to read. These hold the text as it was, secrets included:
+
+- the request to the model, because a tool or the model often needs the real value;
+- `journal.sqlite` in the state folder, with its `-wal` file: messages, tool calls and results;
+- `originals/`: full tool inputs and outputs;
+- `session-views/`: saved views of conversations.
+
+`home-activity.json` keeps the start of a conversation's first message as its title; private
+sessions are left out. Only your user can open the state folder. A backup of it holds the same text.
+
 ## Approvals
 
 When the agent asks to read or write a file, run a command or use a tool that needs consent, an

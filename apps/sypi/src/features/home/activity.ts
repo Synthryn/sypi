@@ -63,8 +63,11 @@ export function watchActivity(deps: {
   readonly app: AppStore;
   readonly storage: LedgerStorage;
   readonly now: () => number;
+  /** Sessions a private run starts are erased with it, so they must not reach this file. */
+  readonly isPrivate?: () => boolean;
 }): { book(): ActivityBook; stop(): void } {
   let book = parseActivity(deps.storage.read());
+  const recorded = new Set(Object.keys(book));
   const seen = new Map<string, number>();
   let initial = true;
   const note = (): void => {
@@ -90,7 +93,11 @@ export function watchActivity(deps: {
       .slice(0, KEPT);
     book = Object.fromEntries(kept);
     try {
-      deps.storage.write(JSON.stringify(book));
+      if (deps.isPrivate?.() !== true) for (const key of Object.keys(book)) recorded.add(key);
+      if (!recorded.has(id)) return;
+      deps.storage.write(
+        JSON.stringify(Object.fromEntries(kept.filter(([key]) => recorded.has(key)))),
+      );
     } catch {
       // The dashboard is a convenience: a full disk must not break the conversation.
     }
