@@ -39,75 +39,85 @@ export interface SubmitDeps {
   readonly runShell: (line: ShellLine) => Promise<ActionResult>;
 }
 
-/** Sends the composer's text as a message, a shell line, a skill or a slash command. */
-export async function submitDraft(deps: SubmitDeps): Promise<void> {
+/**
+ * Sends a message, a shell line, a skill or a slash command: the `taken` text Enter removed from the
+ * composer, or the composer's own when nothing was taken. True when it was refused and the taken
+ * text belongs back in the composer; a command is done with its text either way.
+ */
+export async function submitDraft(deps: SubmitDeps, taken?: string): Promise<boolean> {
   const { client, sessionId, editing, remembered, intake, app, actions, catalog } = deps;
   const { sources, workspace, cursor, setDraft, setNotice, runShell } = deps;
   const config = app.composer;
   // The store, not this render's closure: under load a key or click can run before the render
   // that shows the latest text, and a stale draft would send nothing.
   const id = shownSession(client, sessionId);
-  const sent = selectDraft(client.get(), id);
+  const sent = taken ?? selectDraft(client.get(), id);
   const typed = expandPastes(sent, remembered.pastes).trimEnd();
   // Images alone are a prompt too: the runtime needs some text to send them with.
   const withImages = typed.trim() === "" && (intake?.drafts.get()[id]?.length ?? 0) > 0;
   const text = withImages ? app.images.emptyPrompt : typed;
   if (text.trim() === "" && editing !== undefined) {
     setNotice(app.promptHistory.editEmpty);
-    return;
+    return false;
   }
   if (text.trim() === "") {
     // Enter on an empty composer is how a stopped run is continued; the send action decides.
     await actions.run(COMPOSER_SEND);
-    return;
+    return false;
   }
+  let exitRefused = false;
+  const refuseExit = (reason: string): void => {
+    exitRefused = true;
+    setNotice(reason);
+  };
   if (
     editing === undefined &&
-    (await bareExit({ text, config, client, sessionId: id, actions, refuse: setNotice }))
+    (await bareExit({ text, config, client, sessionId: id, actions, refuse: refuseExit }))
   )
-    return;
+    return exitRefused;
   // An edited message is sent as typed: it is not a command.
   const shell = editing === undefined ? shellCommand(text, config) : undefined;
   const invoked =
     shell === undefined && editing === undefined && namesSkill(text, config)
       ? await invokeSkills(text, config, (...args) => sources.skills(...args), workspace)
       : undefined;
-  if (invoked?.ok === false) return setNotice(invoked.reason);
+  if (invoked?.ok === false) {
+    setNotice(invoked.reason);
+    return editing === undefined;
+  }
   const slash =
     config.slashEnabled && editing === undefined && invoked === undefined
       ? parseSlash(text, config.slashPrefix)
       : undefined;
   const command = await resolveSlash(slash?.name, catalog, actions, app.actions);
-  // A word no action answers to is an unknown command: clear the draft and tell the user;
+  // A word no action answers to is an unknown command: tell the user;
   // a name holding `/` is a path ("/usr/bin/node is missing"), a message.
   if (slash !== undefined && command === undefined && !slash.name.includes("/")) {
-    setDraft("", id);
-    cursor.current = 0;
+    if (taken === undefined) setDraft("", id);
     setNotice(fill(app.slashCommands.unknownNotice, { command: config.slashPrefix + slash.name }));
-    return;
+    return false;
   }
-  // A command is done with its text the moment it is submitted, so the next one can be typed
-  // while it runs, whether it then works or answers with a refusal. So is a message sent while the
-  // runtime starts: it shows in the transcript and waits there, and a refused one comes back.
+  // A message sent while the runtime starts shows in the transcript and waits there.
   const held =
     command === undefined &&
     shell === undefined &&
     editing === undefined &&
     id === CONNECTING_SESSION;
-  if (command !== undefined || held) {
-    setDraft("");
-    cursor.current = 0;
-  }
   // A taken message stays in the stand-in: the screen leaves it for the session that has it.
   const withdraw = held ? holdMessage(client, text) : undefined;
-  const refuse = (reason: string, fix?: string): void => {
+  const refuse = (reason: string, fix?: string): boolean => {
     withdraw?.();
-    const shown = shownSession(client, sessionId);
-    if (held && selectDraft(client.get(), shown) === "") {
-      setDraft(sent, shown);
-      cursor.current = sent.length;
-    }
     setNotice(reason, fix);
+    // Words typed since keep the composer to themselves; the refused message waits in the history.
+    if (
+      held &&
+      config.historySize > 0 &&
+      selectDraft(client.get(), shownSession(client, sessionId)) !== ""
+    ) {
+      remembered.history = [...remembered.history, text].slice(-config.historySize);
+      return false;
+    }
+    return command === undefined && editing === undefined;
   };
   let said: string | undefined;
   try {
@@ -132,14 +142,17 @@ export async function submitDraft(deps: SubmitDeps): Promise<void> {
     remembered.history = [...remembered.history, text].slice(-config.historySize);
   }
   remembered.position = undefined;
-  remembered.pastes = [];
+  // Only this text's chips are spent: one waiting its turn, or in the composer, still needs its own.
+  remembered.pastes = remembered.pastes.filter((paste) => !sent.includes(paste.token));
   enterVimStart(deps.appStore, app);
   if (said !== undefined) setNotice(said);
-  if (held) return; // what is in the composer now was typed after the Enter
-  // An action that put new text in the composer (a prompt template, say) keeps it there.
-  const replaced = selectDraft(client.get(), shownSession(client, sessionId));
-  cursor.current = replaced === (command === undefined ? sent : "") ? 0 : replaced.length;
-  // Sent text leaves the session it was sent from, even if another one is shown by now.
-  const from = selectDraft(client.get(), id) === sent ? id : shownSession(client, sessionId);
-  if (selectDraft(client.get(), from) === sent) setDraft("", from);
+  if (command !== undefined) {
+    // A command that put new text in the composer (a prompt template, say) gets the caret after it.
+    cursor.current = selectDraft(client.get(), shownSession(client, sessionId)).length;
+  } else if (taken === undefined) {
+    // Sent text leaves the session it was sent from, even if another one is shown by now.
+    const from = selectDraft(client.get(), id) === sent ? id : shownSession(client, sessionId);
+    if (selectDraft(client.get(), from) === sent) setDraft("", from);
+  }
+  return false;
 }
