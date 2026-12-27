@@ -9,6 +9,8 @@ export function buildKeymap(config: SypiConfig, overrides?: ActionOverrides): Sy
       ...binding,
       source: "application" as const,
     })),
+    // A user's sequence may start with another action's key; that must not stop SyPi from starting.
+    { prefixConflicts: "diagnose" },
   );
   if (!compiled.ok) throw new Error(`invalid keys setting: ${compiled.error.code}`);
   return compiled.value;
