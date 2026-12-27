@@ -1,3 +1,4 @@
+import { hintKey } from "../../actions/hint-keys.ts";
 import { matchesChord } from "../composer/model.ts";
 import { slashPosition } from "../composer/slash-menu.ts";
 import { typeAhead } from "../../ui/type-ahead.ts";
@@ -148,7 +149,7 @@ export function paletteSources(
           .list()
           .filter((action) => resolved.has(action.id) && action.id !== PALETTE_OPEN)
           .map((action) => {
-            const key = chords.get(action.id)?.[0] ?? action.keys?.[0];
+            const key = hintKey(chords.get(action.id) ?? []) ?? action.keys?.[0];
             const slash = action.slash?.[0];
             const names = [
               ...(key === undefined ? [] : [formatChord(key)]),

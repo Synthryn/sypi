@@ -77,6 +77,13 @@ describe("a package's multi-line text field", () => {
     expect(fake.actions).toHaveLength(1);
   });
 
+  it("with the Ctrl+Enter default, Alt+Enter sends too", async () => {
+    const { m, fake } = await mount();
+    await m.view.user.type(ALT_ENTER);
+    await m.settle();
+    expect(fake.actions).toHaveLength(1);
+  });
+
   it("Ctrl+S sends in a terminal that cannot report modified Enter", async () => {
     const { m, fake } = await mount({ pluginViews: { submitKey: "ctrl+s" } });
     await m.view.user.type(CTRL_ENTER);

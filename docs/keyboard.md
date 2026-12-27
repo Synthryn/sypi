@@ -6,54 +6,100 @@ and `super` (the platform key), then the key. `Ctrl+Shift+P` and `shift+ctrl+p` 
 
 ## Default keys
 
+Generated from the action catalogue between the markers; after changing a default key, run
+`node_modules/.bin/vitest run -c apps/sypi/vitest.config.ts tests/unit/sypi/actions/keyboard-reference.test.ts -u`.
 Session-wide keys work anywhere except while an overlay (palette, settings...) is open and has
 its own meaning for the key.
 
-| Key                                  | Action                                                                                    |
-| ------------------------------------ | ----------------------------------------------------------------------------------------- |
-| Enter                                | Send the message (composer)                                                               |
-| Shift+Enter, Alt+Enter, Ctrl+J       | New line in the message (`composer.newlineKey`); Ctrl+J also over SSH and on phones       |
-| Alt+B, Alt+F                         | Move the caret a word back, forward in the message                                        |
-| Esc                                  | Stop the current task                                                                     |
-| Shift+Esc                            | Stop and continue with the queue                                                          |
-| Ctrl+K                               | Command palette                                                                           |
-| Ctrl+,                               | Settings                                                                                  |
-| Ctrl+N                               | New session                                                                               |
-| Ctrl+O                               | Session library (`/resume`)                                                               |
-| Ctrl+T                               | Next theme (`keys.themeNext`)                                                             |
-| Ctrl+Q                               | Quit (`keys.quit`)                                                                        |
-| Ctrl+Z                               | Suspend to the shell, `fg` resumes; in the composer only when empty (`keys.suspend`)      |
-| Ctrl+B                               | Toggle the left sidebar                                                                   |
-| Ctrl+Alt+B                           | Toggle the right sidebar                                                                  |
-| F6, Shift+F6                         | Next, previous region                                                                     |
-| Ctrl+E                               | Expand the last tool card                                                                 |
-| Alt+T                                | Collapse or expand the todo list                                                          |
-| Alt+Shift+T                          | Collapse or expand the current todo phase                                                 |
-| Ctrl+End                             | Jump to the live end of the transcript                                                    |
-| Alt+Shift+P                          | Turn plan mode on or off, as `/plan` does (`keys.planToggle`)                             |
-| Alt+E                                | Edit the draft in `$VISUAL` or `$EDITOR` (`keys.editDraft`)                               |
-| Alt+Shift+E                          | Edit your last message (`/edit`; it was Alt+E before Alt+E opened the draft in an editor) |
-| Ctrl+Home                            | Scroll to the first message (`keys.scrollTop`)                                            |
-| PageUp, PageDown                     | Scroll a page, also while typing (`keys.scrollPageUp`, `keys.scrollPageDown`)             |
-| Alt+Shift+Up, Alt+Shift+Down         | Scroll the conversation a step (`keys.scrollLineUp`, `keys.scrollLineDown`)               |
-| Alt+Shift+PageUp, Alt+Shift+PageDown | Scroll half a page (`keys.scrollHalfPageUp`, `keys.scrollHalfPageDown`)                   |
-| Alt+G                                | Open lazygit (`keys.lazygit`)                                                             |
-| Alt+V                                | Open Neovim on the latest file touched (`keys.nvim`)                                      |
-| Alt+Shift+F                          | Pane full screen on or off (`keys.paneFullscreen`)                                        |
-| Alt+A                                | Open a subagent's live view (`keys.agents`)                                               |
-| Ctrl+\                               | Leave pane focus, back to the composer                                                    |
-| Shift+F10, Menu                      | Context menu of the focused or hovered item (`keys.contextMenu`, `keys.contextMenuAlt`)   |
+<!-- default keys: start -->
 
-Approvals (while a request waits above the composer):
+### Scope: global
 
-| Key    | Answer                 |
-| ------ | ---------------------- |
-| Alt+W  | Allow once             |
-| Alt+Y  | Allow for this session |
-| Ctrl+G | Always allow           |
-| Ctrl+X | Deny                   |
+- Ctrl+T: Next theme (`theme.next`)
+- Ctrl+Q: Quit (`app.quit`)
+- Ctrl+C: Clear draft, or quit when empty (`composer.interrupt`)
+- Ctrl+V: Paste image from clipboard (`composer.pasteImage`)
+- Ctrl+D: Quit when the draft is empty (`composer.eof`)
+- Ctrl+K, Alt+K: Command palette (`palette.open`)
+- Ctrl+B: Toggle left sidebar (`sidebar.left.toggle`)
+- Ctrl+Alt+B: Toggle right sidebar (`sidebar.right.toggle`)
+- F6: Focus next region (`focus.next`)
+- Shift+F6: Focus previous region (`focus.previous`)
+- Ctrl+N, Alt+Shift+N: New session (`session.new`)
+- Alt+N: Notification center (`center.open`)
+- Ctrl+F: Find in conversation (`find.open`)
+- Ctrl+O: Switch session (`session.switch`)
+- Ctrl+,, Ctrl+S: Settings (`settings.open`)
+- Ctrl+E, Alt+Shift+C: Expand last tool card (`tool.expandLast`)
+- Alt+T: Collapse or expand the todo list (`todos.toggle`)
+- Alt+Shift+T: Collapse or expand the current todo phase (`todos.togglePhase`)
+- Ctrl+End: Jump to live tail (`transcript.jumpTail`)
+- Ctrl+Pageup: Previous turn (`transcript.previousTurn`)
+- Ctrl+Pagedown: Next turn (`transcript.nextTurn`)
+- Alt+A: Open a subagent (`agents.open`)
+- Alt+X: Stop a subagent (`agents.stop`)
+- Alt+Z: Focus mode (`focus.toggle`)
+- Alt+M: Next model (`model.cycle`)
+- Alt+Shift+M: Previous model (`model.cycleBack`)
+- Ctrl+L: Redraw screen (`app.redraw`)
+- Ctrl+Z: Suspend (`app.suspend`)
+- Alt+R: Retry last request (`message.retryLast`)
+- Ctrl+R: Search prompt history (`prompt.history.search`)
+- Alt+Shift+E: Edit last message (`message.edit.last`)
+- Alt+E: Edit draft in editor (`composer.editDraft`)
+- Alt+Shift+G: Pause or resume goal (`goal.toggle`)
+- Alt+Shift+D: Mark goal complete (`goal.complete`)
+- Alt+Shift+P: Toggle plan mode (`plan.toggle`)
+- F1: Hotkeys (`cheatsheet.open`)
+- Shift+F10, Menu: Open context menu (`contextmenu.open`)
+- Alt+H: Focus the home dashboard (`home.focus`)
+- Alt+P: Projects (`projects.open`)
+- Alt+Shift+Up: Scroll up (`transcript.lineUp`)
+- Alt+Shift+Down: Scroll down (`transcript.lineDown`)
+- Alt+Shift+Pageup: Scroll up half a page (`transcript.halfPageUp`)
+- Alt+Shift+Pagedown: Scroll down half a page (`transcript.halfPageDown`)
+- Pageup: Scroll up a page (`transcript.pageUp`)
+- Pagedown: Scroll down a page (`transcript.pageDown`)
+- Ctrl+Home: Scroll to the first message (`transcript.top`)
+- Alt+G: Open lazygit (`panes.lazygit.open`)
+- Alt+V: Open Neovim (`panes.nvim.open`)
+- Alt+Shift+F: Pane: toggle full screen (`panes.fullscreen`)
+- Alt+S: Split view (`split.toggle`)
+- Alt+.: Split view: wider (`split.wider`)
+- Alt+,: Split view: narrower (`split.narrower`)
 
-Alt+O also allows once; Konsole takes that chord for its own menu, so use Alt+W there.
+### Scope: composer
+
+- Enter: Send message (`session.send`)
+- Shift+Enter: Insert newline (`composer.newline`)
+
+### Scope: session
+
+- Escape: Stop current task (`run.stop`)
+- Alt+W, Alt+O: Approval: allow once (`approval.allowOnce`)
+- Alt+Y: Approval: allow for this session (`approval.allowSession`)
+- Ctrl+G, Alt+Shift+W: Approval: always allow (`approval.allowAlways`)
+- Ctrl+X: Approval: deny (`approval.deny`)
+- Alt+Up: Approval: scroll up (`approval.scrollUp`)
+- Alt+Down: Approval: scroll down (`approval.scrollDown`)
+- Alt+Pageup: Approval: page up (`approval.pageUp`)
+- Alt+Pagedown: Approval: page down (`approval.pageDown`)
+- Shift+Escape: Stop and continue queue (`run.stopContinue`)
+
+### Scope: pane
+
+- Ctrl+\: Leave pane focus (`pane.escape`)
+
+<!-- default keys: end -->
+
+### Notes on the keys
+
+- New line: besides Shift+Enter, `composer.newlineKey` (Alt+Enter) and Ctrl+J insert one. The hint
+  under the composer names the one that arrives in your terminal. Ctrl+J also works over SSH and on
+  phones; VS Code keeps it, so use Shift+Enter or Alt+Enter there.
+- Alt+B and Alt+F move the caret a word back and forward in the message.
+- Ctrl+Z suspends to the shell and `fg` resumes; in the composer only when it is empty. Not on Windows.
+- Alt+O also allows once; Konsole takes that chord for its own menu, so use Alt+W there.
 
 An edit with several separate changes opens a change-by-change review (`approvals.reviewEnabled`)
 that takes the keys while it is open; every key is a setting (`approvals.reviewKey*`):
@@ -88,7 +134,7 @@ library Ctrl+X deletes the selected or marked sessions and Alt+X deletes all lis
 
 Two ways, both live (no restart):
 
-- The key binding editor on the settings page (`editors.keyKeymap`, Alt+K there): choose an
+- The key binding editor on the settings page (`editors.keyKeymap`, Alt+Shift+K there): choose an
   action, press the new chord, save. The themes editor (`editors.keyThemes`) and the status line
   editor (`editors.keyStatusline`) sit beside it.
 - `actions.keymap` in any settings file:
@@ -139,6 +185,23 @@ Alt+Left and Alt+Right (word jumps) and every Super/Cmd chord. The palette moved
 Ctrl+K, the session library's preview from Ctrl+P to Alt+P, and the emacs preset no longer binds
 Ctrl+P (scroll up stays on Alt+Shift+Up). Shift with an arrow, PageUp, PageDown, Home or End is
 only taken by Ghostty while text is selected with the mouse.
+
+### Which keys arrive where
+
+Some terminals keep a chord or send it as another one. The hints show a bound key that arrives.
+SyPi judges the terminal by its name; it cannot ask it.
+
+| Terminal                 | Keeps or changes                                                                            | Use instead                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Kitty                    | no problem measured for Shift+Enter, Alt+Enter or Ctrl+J                                    |                                                                  |
+| xterm                    | Shift+Enter is a plain Enter and sends; Alt+Enter toggles full screen                       | Ctrl+J                                                           |
+| Konsole                  | Shift+Enter and Alt+Enter do nothing in the message; Ctrl+Shift+P and Alt+O are its own     | Ctrl+J, Alt+W                                                    |
+| tmux                     | Shift+Enter is lost or a plain Enter, also with `extended-keys on`                          | Ctrl+J                                                           |
+| VS Code (default config) | Ctrl+E, F, G, J, K, N and P; Shift+Enter arrives but SyPi cannot tell it is safe            | Alt+K, Alt+Shift+W, Alt+Shift+C, Alt+Shift+N, Alt+Enter, `/find` |
+| Ghostty on Linux         | Ctrl+Enter is full screen, Ctrl+, opens its configuration, Ctrl+Shift+P its command palette | Alt+Enter, Ctrl+S                                                |
+
+In VS Code, `"terminal.integrated.sendKeybindingsToShell": true` hands most of those keys to SyPi
+(Ctrl+K also needs `"terminal.integrated.allowChords": false`).
 
 ## Key-less actions
 

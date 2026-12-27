@@ -68,13 +68,24 @@ export interface ActionCatalog {
 
 const MODIFIERS = ["ctrl", "alt", "shift", "super"];
 
-/** `Ctrl+Shift+P` and `shift+ctrl+p` are one chord. */
-export function normalizeChord(chord: string): string {
-  const parts = chord.trim().toLowerCase().split("+");
+function normalizeStroke(stroke: string): string {
+  const parts = stroke.split("+");
   const key = parts.pop() ?? "";
-  const mods = MODIFIERS.filter((m) => parts.includes(m));
-  return [...mods, key].join("+");
+  const mods = parts.map((m) => (m === "cmd" ? "super" : m));
+  const known = MODIFIERS.filter((m) => mods.includes(m));
+  return [...known, ...mods.filter((m) => !MODIFIERS.includes(m)), key].join("+");
 }
+
+/** `Ctrl+Shift+P` and `shift+ctrl+p` are one chord; spaces separate the strokes of a sequence. */
+export const normalizeChord = (chord: string): string =>
+  chord.trim().toLowerCase().split(/\s+/u).map(normalizeStroke).join(" ");
+
+/** Whether every stroke of a normalized chord has a key and only known modifiers. */
+const readable = (chord: string): boolean =>
+  chord.split(" ").every((stroke) => {
+    const parts = stroke.split("+");
+    return parts.pop() !== "" && parts.every((m) => MODIFIERS.includes(m));
+  });
 
 const visible = (a: ResolvedAction): boolean => !a.hidden;
 
@@ -134,7 +145,15 @@ export function buildCatalog(
           argumentHint: spec.argumentHint,
         },
       },
-      keys: (keymap?.keys ?? spec.keys ?? []).map(normalizeChord),
+      keys: (keymap?.keys ?? spec.keys ?? []).flatMap((raw) => {
+        const chord = normalizeChord(raw);
+        if (readable(chord)) return [chord];
+        if (chord !== "")
+          diagnostics.push(
+            `key setting of "${spec.title}" (${spec.id}): cannot read "${raw}", so it is not bound; modifiers are ctrl, alt, shift, super or cmd`,
+          );
+        return [];
+      }),
       slash: [...new Set(slash)],
       slashUser: command?.rename !== undefined || command?.aliases !== undefined,
     };
