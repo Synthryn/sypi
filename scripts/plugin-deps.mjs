@@ -16,6 +16,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+// `pnpm` is a `.cmd` file on Windows, which only a shell starts. Every argument is this repo's own.
+export const pnpm = (args, options) =>
+  execFileSync("pnpm", args, { ...options, shell: process.platform === "win32" });
+
 export const TYPECHECK_PLUGINS = ["code-intelligence"];
 
 // Every plugin installs from the one lockfile in scripts/plugin-lock, so a package listed there whose
@@ -55,12 +60,10 @@ export function preparePluginDependencies(root = ROOT, plugins = TYPECHECK_PLUGI
     if (!current) {
       mkdirSync(target, { recursive: true });
       writeFileSync(manifestPath, manifest);
-      execFileSync("pnpm", pluginInstall(target), {
-        cwd: target,
-        stdio: ["ignore", "ignore", "inherit"],
-      });
+      pnpm(pluginInstall(target), { cwd: target, stdio: ["ignore", "ignore", "inherit"] });
     }
-    if (!isLink) symlinkSync(installed, modules);
+    // A junction needs no privilege on Windows; other systems ignore the type.
+    if (!isLink) symlinkSync(installed, modules, "junction");
     prepared.push(id);
   }
   return prepared;
@@ -71,6 +74,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (ids.length === 0) throw new Error("usage: node scripts/plugin-deps.mjs <plugin id>...");
   for (const id of ids) {
     const cwd = join(ROOT, "plugins", id);
-    execFileSync("pnpm", pluginInstall(cwd), { cwd, stdio: "inherit" });
+    pnpm(pluginInstall(cwd), { cwd, stdio: "inherit" });
   }
 }

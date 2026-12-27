@@ -19,7 +19,7 @@ export default defineConfig({
     testTimeout: 60000,
     hookTimeout: 60000,
     env: { SYPI_CREDENTIAL_STORE: "file" },
-    reporters: process.env.GITHUB_ACTIONS ? ["dot", "github-actions"] : ["dot"],
+    reporters: process.env["GITHUB_ACTIONS"] ? ["dot", "github-actions"] : ["dot"],
     silent: "passed-only",
   },
 });

@@ -35,6 +35,8 @@
     "tests/unit/plugin-sdk/**/*.ts",
     "tests/unit/bench/**/*.ts",
     "tests/helpers/**/*.ts",
-    "tests/platform/**/*.ts"
+    "tests/platform/**/*.ts",
+    "tests/windows/**/*.ts",
+    "vitest.windows.ts"
   ]
 }

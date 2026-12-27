@@ -34,7 +34,8 @@ export function createShortTempRoot() {
  * long, and removes it afterwards. A short TMPDIR the caller set (scripts/test.mjs, CI) is kept.
  */
 export default function setup() {
-  if (fits(realpathSync(tmpdir()))) return undefined;
+  // Windows has no /tmp, and its pipe names do not depend on where the folder is.
+  if (process.platform === "win32" || fits(realpathSync(tmpdir()))) return undefined;
   const root = createShortTempRoot();
   const temp = join(root, "tmp");
   mkdirSync(temp, { mode: 0o700 });

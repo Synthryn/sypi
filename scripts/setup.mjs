@@ -12,9 +12,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { preparePluginDependencies } from "./plugin-deps.mjs";
+import { pnpm, preparePluginDependencies } from "./plugin-deps.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -93,7 +93,7 @@ function removeStrayPackages(root) {
     const path = join(root, "node_modules", name);
     const fromStore =
       lstatSync(path).isSymbolicLink() &&
-      resolve(dirname(path), readlinkSync(path)).startsWith(`${store}/`);
+      resolve(dirname(path), readlinkSync(path)).startsWith(`${store}${sep}`);
     if (fromStore) rmSync(path);
     else kept.push(name);
   }
@@ -111,7 +111,7 @@ const LOCAL_MARKER = ".sypi-local-sytui";
 // checkout, is refused because the caller deletes it.
 function installedSytui(root) {
   const path = realpathSync(join(root, "node_modules", "@synthryn", "sytui"));
-  if (!path.startsWith(`${join(realpathSync(root), "node_modules", ".pnpm")}/`)) {
+  if (!path.startsWith(`${join(realpathSync(root), "node_modules", ".pnpm")}${sep}`)) {
     fail(`refusing to replace a SyTUI outside node_modules/.pnpm: ${path}`);
   }
   return path;
@@ -137,7 +137,7 @@ export function installWorkspace(root = ROOT) {
     rmSync(installedSytui(root), { recursive: true });
     args.push("--force");
   }
-  execFileSync("pnpm", args, { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
+  pnpm(args, { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
   removeStrayPackages(root);
 }
 
