@@ -6,7 +6,13 @@ import { constants as osConstants } from "node:os";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { gitBashArguments, runsWindows, startsWsl } from "./command-platform.ts";
+import {
+  batchArguments,
+  gitBashArguments,
+  isBatchFile,
+  runsWindows,
+  startsWsl,
+} from "./command-platform.ts";
 import { registerSession } from "./session-registry.ts";
 import { heldStdin, processJobs, type ProcessJob, type ProcessJobs } from "./windows-job.ts";
 import { SESSION_ANCHOR } from "./session-anchor.ts";
@@ -38,6 +44,8 @@ export interface OwnedCommandInput {
   readonly terminationGraceMs?: number;
   // Trusted runtime tuning only; defaults to min(1000ms, floor(deadlineMs / 4)).
   readonly cleanupBudgetMs?: number;
+  /** Lets a `.cmd` or `.bat` start through `cmd.exe` on Windows: for MCP servers, never commands. */
+  readonly batchFiles?: boolean;
   /** Directory that lists this process group so a later runtime can reap it if this one dies. */
   readonly registry?: string;
   // Synchronous observers receive every byte; retained output remains separately capped.
@@ -568,7 +576,10 @@ async function runProcess(
         return notStartedResult("rejected", { reason: "bootstrap exceeds 65536 bytes" });
     }
   }
-  const quoted = gitBashArguments(input.executable, input.argv);
+  const quoted =
+    input.batchFiles === true && runsWindows() && isBatchFile(input.executable)
+      ? batchArguments(input.executable, input.argv)
+      : gitBashArguments(input.executable, input.argv);
   if (quoted && "why" in quoted) return refusedResult(quoted.why);
   if (anchored)
     bootstrap = {
@@ -596,7 +607,7 @@ async function runProcess(
             "--disable-sigusr1",
             "-e",
             SESSION_ANCHOR,
-            input.executable,
+            quoted?.executable ?? input.executable,
             ...(quoted?.argv ?? input.argv),
           ]
         : [...input.argv],

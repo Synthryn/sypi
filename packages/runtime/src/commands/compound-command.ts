@@ -861,6 +861,7 @@ export function resolveProgram(
   name: string,
   env: Readonly<Record<string, string | undefined>>,
   workspaceRoot?: string,
+  batchFiles = false,
 ): string | undefined {
   const windows = runsWindows();
   const bare = !name.includes("/") && !(windows && name.includes("\\"));
@@ -870,8 +871,11 @@ export function resolveProgram(
     // With no shell, `canonicalExecutable` says why `/bin/sh` cannot run.
     return "path" in shell ? shell.path : "/bin/sh";
   }
-  // Windows calls every file executable; only these start without a shell.
-  const files = windows && extname(name) === "" ? [`${name}.exe`, `${name}.com`] : [name];
+  // Windows calls every file executable; only these start without a shell, and with `batchFiles`
+  // the shims that `cmd.exe` runs.
+  const endings = batchFiles ? [".exe", ".com", ".cmd", ".bat"] : [".exe", ".com"];
+  const files =
+    windows && extname(name) === "" ? endings.map((ending) => `${name}${ending}`) : [name];
   if (networkPath(name)) return undefined;
   const candidates = isAbsolute(name)
     ? [name]

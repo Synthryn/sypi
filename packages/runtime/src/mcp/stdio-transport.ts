@@ -184,7 +184,10 @@ export function openMcpStdioTransport(input: {
     try {
       const result = await owned.completed;
       clearTimeout(shutdownTimer);
-      fail(new Error(partialBytes ? "MCP stdio ended inside a frame" : "MCP stdio exited"), true);
+      const ended = partialBytes ? "MCP stdio ended inside a frame" : "MCP stdio exited";
+      // A launch refused before anything started says why.
+      const why = result.cleanup.status === "not_started" ? result.stderr.toString() : "";
+      fail(new Error(why || ended), true);
       return result;
     } catch (error) {
       clearTimeout(shutdownTimer);
