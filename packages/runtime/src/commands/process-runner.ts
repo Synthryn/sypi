@@ -6,7 +6,9 @@ import { constants as osConstants } from "node:os";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { runsWindows, startsWsl } from "./command-platform.ts";
 import { registerSession } from "./session-registry.ts";
+import { processJobs, type ProcessJob, type ProcessJobs } from "./windows-job.ts";
 
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 const DEFAULT_TERM_GRACE_MS = 150;
@@ -16,7 +18,8 @@ const CLOSE_GRACE_MS = 250;
 const ERROR_TEXT_LIMIT = 512;
 const MAX_BOOTSTRAP_ENV_ENTRIES = 1_024;
 const MAX_BOOTSTRAP_BYTES = 65_536;
-const census = promisify(execFile);
+const listProcesses = promisify(execFile);
+const NOT_STARTED = "The command was not started, because it could not be tied to a Windows job:";
 
 // POSIX reserves a live session leader's PID/PGID. Keep this anchor alive after the
 // plugin exits; only the final group KILL releases it. Never signal after it exits.
@@ -318,7 +321,7 @@ async function groupState(pid: number): Promise<GroupState> {
   try {
     // A census cannot signal a recycled PGID. After the anchor dies, even signal
     // zero is forbidden; a reused group conservatively prevents certification.
-    const { stdout: rows } = await census("/bin/ps", ["-axo", "pgid=,stat="], {
+    const { stdout: rows } = await listProcesses("/bin/ps", ["-axo", "pgid=,stat="], {
       encoding: "utf8",
       timeout: 500,
       maxBuffer: 4 * 1024 * 1024,
@@ -432,16 +435,16 @@ async function retryUnknownGroup(pid: number, until: number): Promise<GroupState
   return state;
 }
 
-async function waitForEmptyGroup(pid: number, until: number): Promise<GroupState> {
-  let state = await groupState(pid);
-  // POSIX group state has no close event; poll only within the reserved cleanup window.
-  while (state !== "empty" && performance.now() < until) {
+async function waitForEmpty(state: () => Promise<GroupState>, until: number): Promise<GroupState> {
+  let current = await state();
+  // Neither a POSIX group nor a job has a close event; poll only within the reserved cleanup window.
+  while (current !== "empty" && performance.now() < until) {
     await new Promise<void>((resolveWait) => {
       setTimeout(resolveWait, Math.min(GROUP_POLL_MS, Math.max(1, until - performance.now())));
     });
-    state = await groupState(pid);
+    current = await state();
   }
-  return state;
+  return current;
 }
 
 function cleanupResult(
@@ -493,7 +496,7 @@ function result(
   return { ...output, status, exitCode: exit.code, signal: exit.signal, cleanup, ...details };
 }
 
-/** Runs a direct POSIX process; reported cleanup covers only its owned process group. */
+/** Runs a direct process; reported cleanup covers its owned process group, or its job on Windows. */
 export async function runOwnedCommand(input: OwnedCommandInput): Promise<OwnedCommandResult> {
   return runOwnedProcess(input);
 }
@@ -509,7 +512,7 @@ async function runOwnedProcess(
 ): Promise<OwnedCommandResult> {
   let unregister: (() => void) | undefined;
   try {
-    return await runProcess(input, session, (pid) => {
+    return await runTree(input, session, (pid) => {
       // A session registers itself once its transport is attached.
       if (!session && input.registry !== undefined)
         unregister = registerSession(input.registry, pid, true);
@@ -519,17 +522,53 @@ async function runOwnedProcess(
   }
 }
 
-async function runProcess(
+async function runTree(
   input: OwnedCommandInput,
   session: SessionControl | undefined,
   spawned: (pid: number) => void,
 ): Promise<OwnedCommandResult> {
-  const startedAt = performance.now();
-  if (process.platform === "win32")
-    return notStartedResult("unsupported", { platform: process.platform });
+  if (!runsWindows()) return runProcess(input, session, spawned);
+  if (startsWsl(input.executable))
+    return refusedResult("WSL does not run here: its processes could not be ended. Use Git bash.");
+  const jobs = processJobs();
+  try {
+    await jobs.ready();
+  } catch (error) {
+    return refusedResult(`${NOT_STARTED} ${errorMessage(error)}`);
+  }
+  const owned: { job?: ProcessJob } = {};
+  try {
+    return await runProcess(input, session, spawned, { jobs, owned });
+  } finally {
+    owned.job?.close();
+  }
+}
 
+/** The Windows job that stands for a command's process group. */
+interface JobTree {
+  readonly jobs: ProcessJobs;
+  readonly owned: { job?: ProcessJob };
+}
+
+async function jobState(job: ProcessJob): Promise<GroupState> {
+  try {
+    return (await job.count()) === 0 ? "empty" : "present";
+  } catch {
+    return "unknown";
+  }
+}
+
+async function runProcess(
+  input: OwnedCommandInput,
+  session: SessionControl | undefined,
+  spawned: (pid: number) => void,
+  tree?: JobTree,
+): Promise<OwnedCommandResult> {
+  const startedAt = performance.now();
   const validation = validate(input);
   if ("error" in validation) return notStartedResult("rejected", { reason: validation.error });
+  // Windows puts the anchor in the job before it starts anything, so a one-shot command has one too.
+  const anchored = session !== undefined || tree !== undefined;
   let bootstrap:
     | { readonly type: "sypi.anchor.bootstrap"; readonly env: Record<string, string> }
     | undefined;
@@ -543,7 +582,9 @@ async function runProcess(
       if (bytes > MAX_BOOTSTRAP_BYTES)
         return notStartedResult("rejected", { reason: "bootstrap exceeds 65536 bytes" });
     }
-    bootstrap = { type: "sypi.anchor.bootstrap", env: validation.env };
+  }
+  if (anchored) bootstrap = { type: "sypi.anchor.bootstrap", env: validation.env };
+  if (session) {
     if (Buffer.byteLength(JSON.stringify(bootstrap)) > MAX_BOOTSTRAP_BYTES)
       return notStartedResult("rejected", { reason: "bootstrap exceeds 65536 bytes" });
   }
@@ -561,8 +602,8 @@ async function runProcess(
   let child: ChildProcess;
   try {
     child = spawn(
-      session ? process.execPath : input.executable,
-      session
+      anchored ? process.execPath : input.executable,
+      anchored
         ? // The anchor only spawns and relays exit: one V8 worker and no SIGUSR1 watchdog are enough.
           [
             "--v8-pool-size=1",
@@ -576,11 +617,12 @@ async function runProcess(
       {
         cwd: input.cwd,
         // The anchor must install its watchdog before plugin-controlled Node startup.
-        env: session ? {} : env,
-        detached: true,
+        env: anchored ? {} : env,
+        // On Windows `detached` would open a console and leave libuv's own kill-on-close job.
+        detached: tree === undefined,
         shell: false,
-        stdio: session
-          ? ["pipe", "pipe", "pipe", "ipc"]
+        stdio: anchored
+          ? [session || input.onStdin ? "pipe" : "ignore", "pipe", "pipe", "ipc"]
           : [input.onStdin ? "pipe" : "ignore", "pipe", "pipe"],
         windowsHide: true,
       },
@@ -618,30 +660,60 @@ async function runProcess(
     resolveStop = resolveStopRequested;
   });
   let pluginExit: ExitRecord | undefined;
-  if (session)
+  let killed = false;
+  const killJob = async (): Promise<boolean> => {
+    const job = tree?.owned.job;
+    if (job === undefined) return false;
+    killed = true;
+    try {
+      await job.kill();
+      return true;
+    } catch {
+      // The helper is gone, and its jobs with it; the census then reports unknown.
+      return false;
+    }
+  };
+  // The anchor holds the output pipes, so the job says when the command has ended.
+  const drain = async (job: ProcessJob): Promise<void> => {
+    try {
+      while ((await job.count(child.pid)) > 0) {
+        if (stopCause !== undefined) return;
+        await delay(GROUP_POLL_MS);
+      }
+    } catch {
+      requestStop("exited");
+      return;
+    }
+    if (stopCause === undefined) await killJob();
+  };
+  const reported = (value: ExitRecord): void => {
+    pluginExit = value;
+    exit = value;
+    session?.exited(value);
+  };
+  if (anchored)
     child.on("message", (message: unknown) => {
       if (!message || typeof message !== "object") return;
       if ("error" in message) {
         spawnError = new Error(String(message.error));
-        pluginExit = { code: null, signal: null };
-        exit = pluginExit;
-        session.exited(pluginExit);
+        reported({ code: null, signal: null });
         requestStop("exited");
       } else if (isExitRecord(message)) {
-        pluginExit = { code: message.code, signal: message.signal };
-        exit = pluginExit;
-        session.exited(pluginExit);
-        requestStop("exited");
+        reported({ code: message.code, signal: message.signal });
+        if (!session && tree?.owned.job) void drain(tree.owned.job);
+        else requestStop("exited");
       }
     });
+  const ended = (code: number | null, signal: NodeJS.Signals | null): ExitRecord =>
+    pluginExit ?? (killed ? { code: null, signal: "SIGKILL" } : { code, signal });
   const closed = new Promise<ExitRecord>((resolveClosed) => {
     child.once("exit", (code, signal) => {
-      exit = pluginExit ?? { code, signal };
+      exit = ended(code, signal);
       if (!pluginExit) session?.exited(exit);
       if (session) requestStop("exited");
     });
     child.once("close", (code, signal) => {
-      exit = pluginExit ?? { code, signal };
+      exit = ended(code, signal);
       closeAt = performance.now();
       stdioClosed = true;
       resolveClosed(exit);
@@ -698,6 +770,17 @@ async function runProcess(
     Math.max(0, executionDeadlineAt - performance.now()),
   );
   if (abortSignal?.aborted) requestStop("cancelled");
+  if (tree && child.pid !== undefined) {
+    try {
+      tree.owned.job = await tree.jobs.add(child.pid);
+    } catch (error) {
+      clearTimeout(deadlineTimer);
+      clearTimeout(idleTimer);
+      abortSignal?.removeEventListener("abort", onAbort);
+      child.kill();
+      return refusedResult(`${NOT_STARTED} ${errorMessage(error)}`);
+    }
+  }
   if (bootstrap && child.pid !== undefined && stopCause === undefined) {
     const sendFailed = (error: Error | null): void => {
       if (!error) return;
@@ -732,10 +815,13 @@ async function runProcess(
     abortSignal?.removeEventListener("abort", onAbort);
     if (child.pid === undefined && spawnError)
       return notStartedResult("spawn_error", { error: errorMessage(spawnError) });
+    const until = performance.now() + Math.min(cleanupBudgetMs, 1_000);
     const group =
       child.pid === undefined
         ? "unknown"
-        : await retryUnknownGroup(child.pid, performance.now() + Math.min(cleanupBudgetMs, 1_000));
+        : tree?.owned.job
+          ? await jobState(tree.owned.job)
+          : await retryUnknownGroup(child.pid, until);
     const cleanup = cleanupResult(group, stdioClosed, signalSent);
     if (cleanup.status !== "complete")
       return result("incomplete", output(), first.value, cleanup, { cause: "exited" });
@@ -749,23 +835,31 @@ async function runProcess(
   }
 
   const stoppedBy = stopCause ?? "timed_out";
-  if (signalOwnedGroup(child, "SIGTERM") === "sent") signalSent = "SIGTERM";
+  const job = tree?.owned.job;
+  if (job) {
+    // A job has no polite signal: everything in it ends at once.
+    if (await killJob()) signalSent = "SIGKILL";
+  } else if (signalOwnedGroup(child, "SIGTERM") === "sent") signalSent = "SIGTERM";
   const cleanupUntil = Math.min(deadlineAt, performance.now() + cleanupBudgetMs);
   const termUntil = Math.min(cleanupUntil, performance.now() + terminationGraceMs);
   // The close wait runs beside the group census: a slow census must not spend the window for it.
   const closeCompletion = stdioClosed
     ? Promise.resolve<ExitRecord | undefined>(exit)
     : waitForClose(closed, Math.max(0, cleanupUntil - performance.now()));
+  const { pid } = child;
+  const census = (until: number): Promise<GroupState> =>
+    pid === undefined
+      ? Promise.resolve<GroupState>("unknown")
+      : job
+        ? waitForEmpty(() => jobState(job), until)
+        : waitForEmpty(() => groupState(pid), until);
   // Stdio closure is not group quiescence, and must not shorten TERM's grace.
-  let group = child.pid === undefined ? "unknown" : await waitForEmptyGroup(child.pid, termUntil);
+  let group = await census(termUntil);
   let exitAfterStop: ExitRecord | undefined;
-  if (group !== "empty" && leaderIsLive(child)) {
+  if (!job && group !== "empty" && leaderIsLive(child)) {
     if (signalOwnedGroup(child, "SIGKILL") === "sent") signalSent = "SIGKILL";
   }
-  const groupCompletion =
-    child.pid === undefined
-      ? Promise.resolve<GroupState>("unknown")
-      : waitForEmptyGroup(child.pid, cleanupUntil);
+  const groupCompletion = census(cleanupUntil);
   [group, exitAfterStop] = await Promise.all([groupCompletion, closeCompletion]);
   if (exitAfterStop === undefined) {
     child.stdout?.destroy();

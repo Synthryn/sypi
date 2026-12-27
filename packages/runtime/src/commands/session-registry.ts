@@ -2,6 +2,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { runsWindows } from "./command-platform.ts";
 
 const run = promisify(execFile);
 const ANCHOR_MARKER = "sypi.anchor.bootstrap";
@@ -27,6 +28,9 @@ function startOf(pid: number): string {
  * whose leader is not an anchor records when that leader started, so a reused pid is never signalled.
  */
 export function registerSession(directory: string, pid: number, identify = false): () => void {
+  // A Windows job ends a dead runtime's processes, so there is nothing to reap. `ps` is not a
+  // Windows program, and looking it up would search the current folder first.
+  if (runsWindows()) return () => {};
   const file = join(directory, String(pid));
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   writeFileSync(file, `${process.pid}\n${identify ? startOf(pid) : ""}`, { mode: 0o600 });
@@ -57,6 +61,7 @@ async function commandOf(pid: number): Promise<string | undefined> {
  * never signalled. Returns how many groups were killed.
  */
 export async function reapStaleSessions(directory: string): Promise<number> {
+  if (runsWindows()) return 0;
   let names: string[];
   try {
     names = readdirSync(directory);
