@@ -4,7 +4,13 @@ import { mount, type Mounted } from "./harness.tsx";
 
 const paste = (text: string): string => `\u001b[200~${text}\u001b[201~`;
 
-async function mountWatched(options: { readonly contextMenu?: boolean } = {}) {
+async function mountWatched(
+  options: {
+    readonly contextMenu?: boolean;
+    readonly columns?: number;
+    readonly rows?: number;
+  } = {},
+) {
   const mounted = await mount({}, { images: {}, ...options });
   const left: string[] = [];
   const toasts: string[] = [];
@@ -145,6 +151,26 @@ describe("the composer box and its menu", () => {
       await openAttachMenu(mounted);
       await click(mounted, { column: 2, row: 1 });
       expect(mounted.view.frame()).not.toContain("File or folder");
+    } finally {
+      await mounted.view.unmount();
+    }
+  });
+
+  it("closes the attachment menu by a press on its close button, inside a 40x20 screen", async () => {
+    const mounted = await mountWatched({ columns: 40, rows: 20 });
+    try {
+      await openAttachMenu(mounted);
+      const close = mounted.view.getByRole("button", { name: "Close" });
+      expect(close.row).toBeGreaterThanOrEqual(0);
+      expect(close.row).toBeLessThan(20);
+      expect(close.column).toBeLessThan(40);
+      await mounted.view.user.press(close);
+      await mounted.settle();
+      expect(mounted.view.frame()).not.toContain("File or folder");
+      // Focus is back in the message box: typing lands there.
+      await mounted.view.user.keyboard("hello");
+      await mounted.settle();
+      expect(mounted.view.frame()).toContain("hello");
     } finally {
       await mounted.view.unmount();
     }

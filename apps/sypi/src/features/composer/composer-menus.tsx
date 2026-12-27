@@ -70,7 +70,7 @@ export function ComposerMenus({
       triggerRef={input}
       placement="top start"
       offset={0}
-      className="flex flex-col"
+      className="flex flex-col max-w-full"
       onOpenChange={(next) => {
         if (!next) attach.close();
       }}
@@ -80,6 +80,10 @@ export function ComposerMenus({
         selected={attach.open}
         onPick={attach.pick}
         onHover={attach.hover}
+        onClose={() => {
+          input.current?.focus();
+          attach.close();
+        }}
       />
     </Popover>
   );

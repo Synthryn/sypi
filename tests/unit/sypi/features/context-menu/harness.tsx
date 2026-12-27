@@ -67,6 +67,7 @@ export async function mountMenu(
     readonly settings?: Record<string, Record<string, unknown>>;
     readonly workspace?: string;
     readonly rows?: number;
+    readonly columns?: number;
     /** Actions to leave out (a runtime without forking). */
     readonly without?: readonly string[];
     /** Where pins are kept; omitted keeps them in memory. */
@@ -81,7 +82,7 @@ export async function mountMenu(
     everything,
     ["transcript", "palette", "composer.attachments.annotate"],
     {
-      columns: 100,
+      columns: options.columns ?? 100,
       rows: options.rows ?? 40,
       settings: {
         ...options.settings,

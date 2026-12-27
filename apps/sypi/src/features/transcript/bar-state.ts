@@ -28,6 +28,7 @@ export function useBarState(
   target: ContextTargetProps,
   client: ClientStore,
   lastId: string,
+  newestOnly: boolean,
 ): { readonly barShown: boolean; readonly visible: boolean; readonly props: ContextTargetProps } {
   const newest = useStore(client, (s) => ui.latest && isNewestReply(s, lastId));
   const [over, setOver] = useState(false);
@@ -39,7 +40,7 @@ export function useBarState(
   useEffect(() => {
     if (!menuOpen) setOver(false);
   }, [menuOpen]);
-  const barShown = ui.enabled && eligible;
+  const barShown = ui.enabled && eligible && (!newestOnly || newest);
   const visible =
     barShown &&
     (ui.show === "always" ||

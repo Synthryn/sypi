@@ -19,6 +19,7 @@ import { AgentStrip } from "../subagents/strip.tsx";
 import { Body } from "./body.tsx";
 import { ToolBox } from "./tool-box.tsx";
 import { changeCounts, hasDiff, CliDiff } from "./cli-diff.tsx";
+import { ToolMore } from "./tool-more.tsx";
 import { asciiSafe, spinnerFramesFor, useSpinner, type ToolCardProps } from "./card.tsx";
 import { callHeader } from "./header.ts";
 import { cardKind, filePathOf, parseCall, startsFolded } from "./model.ts";
@@ -130,32 +131,44 @@ function CliToolLine({
   const tail = "text-subtle-low";
   const chevron =
     lines === 0 ? "" : open ? asciiSafe(ascii, "\u25be", "v") : asciiSafe(ascii, "\u25b8", ">");
-  return (
-    <div {...target} className={`flex flex-col w-full ${open && lines > 0 ? "bg-raised" : ""}`}>
-      <button
-        data-testid={`tool-card-${toolCallId}`}
-        className="flex flex-row flex-nowrap gap-1 w-full"
-        onClick={() => client.toggleExpanded(sessionId, toolCallId)}
-      >
-        <span className={`shrink-0 ${STATUS_TONE[failed ? "failed" : call.status]}`}>{glyph}</span>
-        <span className={`shrink-0 text-ink ${theme.typography.strong}`}>{header.heading}</span>
-        {/* The argument gives way to a long command; the line count and exit code stay in view. */}
-        <div className="flex flex-row flex-1 min-w-0">
-          <span className={`shrink min-w-0 truncate whitespace-pre ${body}`}>{header.summary}</span>
-          {detail.length > 0 && (
-            <span className={`shrink-0 whitespace-pre ${body}`}>
-              {`${header.summary === "" ? "" : ` ${sep} `}${detail.join(` ${sep} `)}`}
-            </span>
-          )}
-        </div>
-        {header.ranBy !== "" && <span className={`shrink-0 ${tail}`}>{header.ranBy}</span>}
-        {t.showElapsed && timing !== undefined && (
-          <span className={`shrink-0 whitespace-pre ${tail}`}>
-            {`${sep} ${formatElapsed(timing.elapsedMs, config.intent)}`}
+  // The Touch switch adds the full card's More button and makes the line as tall as it.
+  const touch = config.ui.touch;
+  const line = (
+    <button
+      data-testid={`tool-card-${toolCallId}`}
+      className={`flex flex-row flex-nowrap gap-1 ${touch ? "flex-1 min-w-0 self-stretch items-center" : "w-full"}`}
+      onClick={() => client.toggleExpanded(sessionId, toolCallId)}
+    >
+      <span className={`shrink-0 ${STATUS_TONE[failed ? "failed" : call.status]}`}>{glyph}</span>
+      <span className={`shrink-0 text-ink ${theme.typography.strong}`}>{header.heading}</span>
+      {/* The argument gives way to a long command; the line count and exit code stay in view. */}
+      <div className="flex flex-row flex-1 min-w-0">
+        <span className={`shrink min-w-0 truncate whitespace-pre ${body}`}>{header.summary}</span>
+        {detail.length > 0 && (
+          <span className={`shrink-0 whitespace-pre ${body}`}>
+            {`${header.summary === "" ? "" : ` ${sep} `}${detail.join(` ${sep} `)}`}
           </span>
         )}
-        {chevron !== "" && <span className={`shrink-0 ${tail}`}>{` ${chevron}`}</span>}
-      </button>
+      </div>
+      {header.ranBy !== "" && <span className={`shrink-0 ${tail}`}>{header.ranBy}</span>}
+      {t.showElapsed && timing !== undefined && (
+        <span className={`shrink-0 whitespace-pre ${tail}`}>
+          {`${sep} ${formatElapsed(timing.elapsedMs, config.intent)}`}
+        </span>
+      )}
+      {chevron !== "" && <span className={`shrink-0 ${tail}`}>{` ${chevron}`}</span>}
+    </button>
+  );
+  return (
+    <div {...target} className={`flex flex-col w-full ${open && lines > 0 ? "bg-raised" : ""}`}>
+      {touch ? (
+        <div className="flex flex-row flex-nowrap items-center gap-1 w-full">
+          {line}
+          <ToolMore target={target} toolCallId={toolCallId} />
+        </div>
+      ) : (
+        line
+      )}
       {(kind === "plugin" || header.packaged) && header.batch !== undefined && (
         <AgentStrip
           callId={toolCallId}

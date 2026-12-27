@@ -72,6 +72,7 @@ const sidebar = [
     page("Meta addresses", "addresses"),
     page("Saved prompts", "prompts"),
     page("Small screens", "responsive"),
+    page("Phone and tablet over SSH", "phone"),
     page("Headless", "headless"),
     page("Editor server (ACP)", "acp"),
     page("Import conversation history", "import-history"),
@@ -107,6 +108,7 @@ const sidebar = [
   group("Security", [
     page("Security", "security"),
     page("Threat model", "threat-model"),
+    page("Remote access threat model", "remote-access-threat-model"),
     page("Permissions", "permissions"),
     page("OS enforcement probe", "os-enforcement-probe"),
   ]),
