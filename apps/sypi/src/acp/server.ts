@@ -153,6 +153,7 @@ export async function runAcp(
     const target = turn?.sessionId === id ? turn : pending?.sessionId === id ? pending : undefined;
     if (target === undefined) return;
     target.cancelled = true;
+    target.abort.abort();
     void consent.refuseAll();
     // A prompt not yet sent has no run to stop: it sees the flag before it sends.
     if (target === turn) await control.stop();
@@ -199,10 +200,19 @@ export async function runAcp(
     const finished = new Promise<Extract<HeadlessEvent, { type: "done" }>>(
       (resolve) => (done = resolve),
     );
-    const mine: Turn = { sessionId: id, requestId, cancelled: false, finish: done };
+    const mine: Turn = {
+      sessionId: id,
+      requestId,
+      cancelled: false,
+      abort: new AbortController(),
+      finish: done,
+    };
     prompting = true;
     pending = mine;
     try {
+      // Before `activate`: another session may be opened during the wait.
+      await mcp.connected(id, mine.abort.signal);
+      if (mine.cancelled) return { stopReason: "cancelled" };
       await activate(id);
       if (runsGoing())
         throw new RpcError(
@@ -347,6 +357,11 @@ export async function runAcp(
   ];
 
   await ended;
+  if (pending !== undefined) {
+    // A prompt still being admitted must not start a run for an editor that left.
+    pending.cancelled = true;
+    pending.abort.abort();
+  }
   for (const stop of stops) stop();
   await mcp.detachAll();
   consent.stop();

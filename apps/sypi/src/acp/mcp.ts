@@ -9,6 +9,9 @@ export const mcpCapabilities = (mode: McpPassthrough): { http: boolean; sse: boo
   sse: mode !== "off",
 });
 
+/** How long a prompt waits for the editor's servers before it starts without them. */
+export const CONNECT_WAIT_MS = 10_000;
+
 const OPTIONS = [
   { optionId: "once", name: "Start it", kind: "allow_once" },
   { optionId: "deny", name: "Do not start it", kind: "reject_once" },
@@ -41,6 +44,7 @@ export function acpMcp(
   const latest = new Map<string, object>(); // session id -> its newest attach; a detach clears it
   const approved = new Map<string, Set<string>>(); // session id -> stdio servers allowed, by launch
 
+  const connecting = new Map<string, Promise<void>>(); // session id -> its unfinished attach
   const afterReply = new WeakMap<object, () => void>(); // request params -> its queued attach
 
   const allowLaunch = async (sessionId: string, entry: unknown): Promise<boolean> => {
@@ -152,13 +156,33 @@ export function acpMcp(
     attachAfterReply(sessionId: string, params: Record<string, unknown>): void {
       afterReply.set(params, () => {
         // Sent in the reply's own tick, so the runtime judges it before any later request's switch.
-        this.attach(sessionId, params).catch((error: unknown) =>
-          io.notice(
-            sessionId,
-            `MCP servers from the editor were not connected: ${error instanceof Error ? error.message : String(error)}`,
-          ),
-        );
+        const attaching = this.attach(sessionId, params)
+          .catch((error: unknown) =>
+            io.notice(
+              sessionId,
+              `MCP servers from the editor were not connected: ${error instanceof Error ? error.message : String(error)}`,
+            ),
+          )
+          .finally(() => {
+            if (connecting.get(sessionId) === attaching) connecting.delete(sessionId);
+          });
+        connecting.set(sessionId, attaching);
       });
+    },
+    /**
+     * Waits for the session's servers, so its first turn has their tools. A launch question nobody
+     * answers or a server that hangs holds the turn for `CONNECT_WAIT_MS` at most; `signal` ends
+     * the wait early.
+     */
+    async connected(sessionId: string, signal: AbortSignal): Promise<void> {
+      const attaching = connecting.get(sessionId);
+      if (attaching === undefined || signal.aborted) return;
+      let stop!: () => void;
+      const stopped = new Promise<void>((resolve) => (stop = resolve));
+      const timer = setTimeout(stop, CONNECT_WAIT_MS);
+      signal.addEventListener("abort", stop, { once: true });
+      await Promise.race([attaching, stopped]);
+      clearTimeout(timer);
     },
     replied(params: unknown): void {
       if (typeof params !== "object" || params === null) return;

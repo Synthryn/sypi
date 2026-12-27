@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { acpMcp, mcpCapabilities, type McpPassthrough } from "../../../../apps/sypi/src/acp/mcp.ts";
+import { describe, expect, it, vi } from "vitest";
+import {
+  acpMcp,
+  CONNECT_WAIT_MS,
+  mcpCapabilities,
+  type McpPassthrough,
+} from "../../../../apps/sypi/src/acp/mcp.ts";
 import type { RuntimeSession } from "../../../../apps/sypi/src/runtime/connect-shared.ts";
 
 const http = { type: "http", name: "docs", url: "https://docs.example/mcp", headers: [] };
@@ -41,6 +46,26 @@ describe("sypi --acp: editor MCP servers", () => {
     h.mcp.replied(params);
     await new Promise((resolve) => setImmediate(resolve));
     expect(h.events).toEqual(["attach"]);
+  });
+
+  it("a launch question nobody answers holds a prompt only for the limit", async () => {
+    vi.useFakeTimers();
+    try {
+      const peer = { request: () => new Promise<never>(() => undefined) };
+      const source = { mcp: { attachAcpServers: async () => ({ connected: [], failed: [] }) } };
+      const mcp = acpMcp(source as unknown as RuntimeSession, "all", peer, vi.fn());
+      const params = { mcpServers: [stdio] };
+      mcp.attachAfterReply("s1", params);
+      mcp.replied(params);
+      let waited = false;
+      void mcp.connected("s1", new AbortController().signal).then(() => (waited = true));
+      await vi.advanceTimersByTimeAsync(CONNECT_WAIT_MS - 1);
+      expect(waited).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(waited).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("advertises a transport only when the setting lets a session use it", () => {

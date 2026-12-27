@@ -1,3 +1,4 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -48,10 +49,10 @@ async function open(permission: Permission) {
 }
 
 /** A new session with the editor's server attached. */
-async function session(e: Editor): Promise<string> {
+async function session(e: Editor, url = server.endpoint): Promise<string> {
   const { sessionId } = await e.call<{ sessionId: string }>("session/new", {
     cwd: e.workspace(),
-    mcpServers: [{ type: "http", name: "docs", url: server.endpoint, headers: [] }],
+    mcpServers: [{ type: "http", name: "docs", url, headers: [] }],
   });
   return sessionId;
 }
@@ -68,7 +69,78 @@ const choose =
   (optionId: string): Permission =>
   () => ({ outcome: { outcome: "selected", optionId } });
 
+/** The fixture behind a gate: its requests wait until `release()`. */
+async function gated() {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let reached = 0;
+  const forward = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    reached += 1;
+    const body: Buffer[] = [];
+    for await (const chunk of request) body.push(chunk as Buffer);
+    await released;
+    const headers = Object.entries(request.headers).filter(
+      (entry): entry is [string, string] =>
+        typeof entry[1] === "string" &&
+        !["host", "connection", "content-length"].includes(entry[0]),
+    );
+    if (request.method === "GET") return void response.writeHead(405).end();
+    const answer = await fetch(server.endpoint, {
+      method: request.method ?? "POST",
+      headers,
+      body: Buffer.concat(body),
+    });
+    const type = answer.headers.get("content-type");
+    response.writeHead(answer.status, type === null ? {} : { "content-type": type });
+    response.end(Buffer.from(await answer.arrayBuffer()));
+  };
+  const http = createServer((request, response) => void forward(request, response));
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  const address = http.address();
+  if (address === null || typeof address === "string") throw new Error("no port");
+  return {
+    url: `http://127.0.0.1:${address.port}/mcp`,
+    release,
+    reached: () => reached,
+    close: () => {
+      release();
+      http.closeAllConnections();
+      http.close();
+    },
+  };
+}
+
 describe("sypi acp MCP consent", () => {
+  it("a prompt sent while the server is still connecting gets its tool", async () => {
+    const before = called();
+    const slow = await gated();
+    const { e } = await open(choose("once"));
+    const id = await session(e, slow.url);
+    const prompt = go(e, id);
+    await eventually(() => expect(slow.reached()).toBeGreaterThan(0));
+    // Long enough for a turn that does not wait to have asked the model without the tool; a turn
+    // that waits passes however long this is.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    slow.release();
+    await expect(prompt).resolves.toEqual({ stopReason: "end_turn" });
+    expect(called() - before).toBe(1);
+    await e.close();
+    slow.close();
+  });
+
+  it("a cancel ends a prompt that waits for a server, and starts no turn", async () => {
+    const slow = await gated();
+    const { e } = await open(choose("once"));
+    const id = await session(e, slow.url);
+    const prompt = go(e, id);
+    await eventually(() => expect(slow.reached()).toBeGreaterThan(0));
+    e.notify("session/cancel", { sessionId: id });
+    await expect(prompt).resolves.toEqual({ stopReason: "cancelled" });
+    expect(e.text()).toBe("");
+    await e.close();
+    slow.close();
+  });
+
   it.each([
     ["once", 1],
     ["deny", 0],

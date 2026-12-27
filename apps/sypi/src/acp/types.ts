@@ -19,5 +19,7 @@ export interface Turn {
   /** The `session/prompt` request, which `$/cancel_request` names. */
   readonly requestId: number | string;
   cancelled: boolean;
+  /** Aborted with `cancelled`, for a wait that must end at once. */
+  readonly abort: AbortController;
   readonly finish: (done: Extract<HeadlessEvent, { type: "done" }>) => void;
 }

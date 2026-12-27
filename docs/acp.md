@@ -102,8 +102,9 @@ With `acp.mcpPassthrough` off (the default) the `mcpServers` of `session/new`, `
 The servers belong to the session. They are never saved to your profile, and they disconnect when the
 session closes, is replaced by another attach, or the editor disconnects. A server of the same name as
 one of yours wins only inside that session. A server that fails to connect, or a stdio server you
-refuse, becomes a notice in the session; `session/new` still succeeds. Every tool call still asks for
-MCP consent. A remote server whose responses echo one of its own header values is dropped; values
+refuse, becomes a notice in the session; `session/new` still succeeds. A prompt sent while the servers
+are still connecting waits for them, at most 10 seconds, and then starts without the ones that are not
+ready. Every tool call still asks for MCP consent. A remote server whose responses echo one of its own header values is dropped; values
 you pass as a stdio server's `env` are not checked for echoes (the same gap configured stdio servers
 have). One attach takes at most 16 servers, and a new attach for a session replaces the one before it.
 A connection can attach servers only to sessions it created or opened itself; any other session
