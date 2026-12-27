@@ -111,6 +111,7 @@ try {
     ["tests/consumer/build-package.test.mjs", packed],
     ["tests/consumer/missing-native-asset.test.mjs", current],
     ["tests/consumer/client-signals.native-test.mjs", {}],
+    ["tests/consumer/path-paste.native-test.mjs", {}],
     ["tests/consumer/client-terminal.native-test.mjs", {}],
     ["tests/consumer/client-import.bootstrap-test.mjs", {}],
     ["tests/consumer/stopped-context.native-test.mjs", {}],
