@@ -53,6 +53,13 @@ const minTarget = choiceSetting({
     "Keep every tap target at least ui.minTargetRows tall and ui.minTargetColumns wide: always, never, or auto (in a narrow window, as on a phone).",
   ui: ui("Minimum tap target"),
 });
+export const touch = boolSetting({
+  id: "ui.touch",
+  default: false,
+  description:
+    "For tapping, as on a phone or tablet: keeps every tap target large (as ui.minTarget always) and always shows the newest reply's action bar (as messageActions.latest). Off leaves both settings in charge.",
+  ui: ui("Touch"),
+});
 const minTargetRows = intSetting({
   id: "ui.minTargetRows",
   default: 3,
@@ -194,6 +201,7 @@ export const UI_SETTINGS = [
   buttonSize,
   iconSize,
   headerSize,
+  touch,
   minTarget,
   minTargetRows,
   minTargetColumns,
@@ -253,7 +261,7 @@ export function uiConfig(get: ReadSetting): UiConfig {
     buttonSize: get(buttonSize),
     iconSize: get(iconSize),
     headerSize: get(headerSize),
-    minTarget: get(minTarget),
+    minTarget: get(touch) ? "always" : get(minTarget),
     minTargetRows: get(minTargetRows),
     minTargetColumns: get(minTargetColumns),
     labels: get(labels),

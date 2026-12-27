@@ -41,7 +41,7 @@ export function SheetFrame({
   readonly footer?: ReactNode;
   readonly fill?: string;
   readonly fullscreen?: boolean;
-  /** A small muted caption in place of the title, and no close icon (Esc and the scrim close it). */
+  /** A small muted caption in place of the title (the command palette). */
   readonly quiet?: boolean;
   /** Held under the title while the content scrolls (a search field): the sheet owns its spacing. */
   readonly pinned?: ReactNode;
@@ -132,17 +132,15 @@ export function SheetFrame({
               {title}
             </span>
           </div>
-          {quiet ? null : (
-            <IconButton
-              icon="close"
-              variant="close"
-              label={config.responsive.closeLabel}
-              testId={closeTestId}
-              tabStop={false}
-              {...(fullscreen ? {} : { size: "compact" as const })}
-              onPress={onClose}
-            />
-          )}
+          <IconButton
+            icon="close"
+            variant="close"
+            label={config.responsive.closeLabel}
+            testId={closeTestId}
+            tabStop={false}
+            {...(fullscreen ? {} : { size: "compact" as const })}
+            onPress={onClose}
+          />
         </div>
       </div>
     </OnCardProvider>

@@ -1,7 +1,8 @@
 # Small screens
 
 SyPi follows the window it is in, so a phone terminal over SSH (40 to 60 columns) works like a
-desktop one. The thresholds below are settings under Appearance > Small screens.
+desktop one. For SSH apps and their keys see
+[phone and tablet over SSH](phone.md). The thresholds below are settings under Appearance > Small screens.
 
 | Setting                                                             | Does                                                                                                                                                                                                  |
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

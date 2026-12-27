@@ -32,6 +32,8 @@ export interface ContextMenus {
   hovered: Candidate | undefined;
   /** Opens at the pointer cell on `trigger`. */
   openAt(candidate: Candidate, trigger: DirectHandle, column: number, row: number): void;
+  /** Opens on the element itself, without a pointer (a button, a key); false when it is not drawn. */
+  openOn(candidate: Candidate): boolean;
   /** Opens on the innermost focused element, else the last hovered one; false when there is none. */
   openFocused(): boolean;
 }
@@ -63,15 +65,16 @@ function createContextMenus(): ContextMenus {
     openAt(candidate, trigger, column, row) {
       open.set({ targets: menus.registry.expand(candidate.ref), trigger, column, row });
     },
-    openFocused() {
-      const candidate = innermost(menus.registry, [...menus.focused]) ?? menus.hovered;
-      const element = candidate?.element.current;
+    openOn(candidate) {
+      const element = candidate.element.current;
       const rect = element?.getRect();
-      if (candidate === undefined || element === null || element === undefined || !rect) {
-        return false;
-      }
+      if (!element || !rect) return false;
       menus.openAt(candidate, element, rect.column + 1, Math.max(rect.row, 0));
       return true;
+    },
+    openFocused() {
+      const candidate = innermost(menus.registry, [...menus.focused]) ?? menus.hovered;
+      return candidate !== undefined && menus.openOn(candidate);
     },
   };
   return menus;

@@ -94,6 +94,7 @@ interface MountOptions {
   readonly graphics?: boolean;
   readonly workspace?: string;
   readonly columns?: number;
+  readonly rows?: number;
   /** Installs the context menus before the composer is drawn, so right-clicks open them. */
   readonly contextMenu?: boolean;
 }
@@ -167,7 +168,11 @@ export async function mount(
       graphics={options.graphics ?? false}
       menus={options.contextMenu === true}
     />,
-    { columns: options.columns ?? 50, rows: 34, tailwind: { theme: tailwindThemeCss(theme) } },
+    {
+      columns: options.columns ?? 50,
+      rows: options.rows ?? 34,
+      tailwind: { theme: tailwindThemeCss(theme) },
+    },
   );
   const settle = () => view.user.advanceTime(0);
   return { view, client, actions, configStore, sent, stops, settle, intake, hars, context };

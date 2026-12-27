@@ -72,6 +72,7 @@ const sidebar = [
     page("Meta addresses", "addresses"),
     page("Saved prompts", "prompts"),
     page("Small screens", "responsive"),
+    page("Phone and tablet over SSH", "phone"),
     page("Headless", "headless"),
     page("Editor server (ACP)", "acp"),
     page("Import conversation history", "import-history"),

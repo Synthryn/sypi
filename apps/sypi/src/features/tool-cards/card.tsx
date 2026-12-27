@@ -10,13 +10,14 @@ import {
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { IconId } from "../../theme/tokens.ts";
-import { Button } from "../../ui/button.tsx";
+import { Button, IconButton } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Chevron, Collapse } from "../../ui/collapse.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
 import { Icon } from "../../ui/icon.tsx";
 import { hasPicture } from "../images/results.tsx";
 import { formatElapsed } from "../intent/model.ts";
+import { contextMenus } from "../context-menu/controller.ts";
 import { useContextTarget } from "../context-menu/target.ts";
 import { useTicker } from "../ticker.ts";
 import { OriginalButton } from "../originals/card-button.tsx";
@@ -252,6 +253,19 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
                 <span className={`shrink-0 ${status.color}`}>{status.glyph}</span>
               </div>
             </button>
+            {metrics.touch && target.ref !== undefined && (
+              <IconButton
+                icon="more"
+                variant="quiet"
+                label={config.contextMenu.ariaLabel}
+                testId={`tool-more-${toolCallId}`}
+                onPress={() => {
+                  const element = target.ref;
+                  if (element === undefined) return;
+                  contextMenus.openOn({ ref: { kind: "tool", payload: { toolCallId } }, element });
+                }}
+              />
+            )}
           </div>
           {(kind === "plugin" || packaged) && batch !== undefined && (
             <div className={padX}>

@@ -93,7 +93,8 @@ one tape. It needs vhs, ffmpeg, git, and the JetBrainsMono Nerd Font.
 
 - [Keyboard](keyboard.md), [commands](actions.md), [the composer](composer.md),
   [configuration](configuration.md), [themes](themes.md), [status line](statusline.md),
-  [small screens](responsive.md), [terminal and environment](environment.md)
+  [small screens](responsive.md),
+  [phone and tablet over SSH](phone.md), [terminal and environment](environment.md)
 - [Providers](providers.md), [provider coverage](provider-coverage.md),
   [private provider selection](private-provider-selection.md)
 - [Agents and work](agent-work.md), [extensions](extensions.md), [security](security.md),

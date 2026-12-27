@@ -6,6 +6,7 @@ import {
   type ReadSetting,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
+import { touch } from "./ui.ts";
 
 const UI = { tab: "Interface", group: "Message actions" } as const;
 
@@ -96,7 +97,7 @@ export function messageActionsConfig(get: ReadSetting): MessageActionsConfig {
     ...textValues(TEXT, get),
     enabled: get(enabled),
     show: get(show),
-    latest: get(latest),
+    latest: get(latest) || get(touch),
     items: get(items),
     align: get(align),
     reserveRow: get(reserveRow),
