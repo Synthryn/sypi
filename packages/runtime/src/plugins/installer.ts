@@ -19,6 +19,7 @@ import { join, posix } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { isDeepStrictEqual } from "node:util";
 import { extractSync, listSync } from "tar";
+import { windowsPathRefusal } from "../tools/windows-paths.ts";
 import { stagedPackageKey, type ReviewedArtifact } from "./install-receipts.ts";
 
 export const ARCHIVE_LIMITS = Object.freeze({
@@ -41,20 +42,26 @@ function safePath(path: string): string {
     throw new Error("unsafe archive path");
   return normalized;
 }
-function tree(directory: string, seal = false): string[] {
+/**
+ * Lists a staged package with a digest per file, sealing it read-only or checking the seal. Windows has
+ * no mode bits: folders cannot be sealed there and a file shows only read-only, so what is verified is
+ * that flag, the entry kinds and the content digests.
+ */
+function tree(directory: string, windows: boolean, seal = false): string[] {
   if (seal) chmodSync(directory, 0o500);
-  else if ((lstatSync(directory).mode & 0o7777) !== 0o500)
+  else if (!windows && (lstatSync(directory).mode & 0o7777) !== 0o500)
     throw new Error("immutable staged package differs");
   const result: string[] = [];
   for (const name of readdirSync(directory).toSorted()) {
     const path = join(directory, name);
     const stat = lstatSync(path);
     if (stat.isDirectory()) {
-      result.push(`${name}/`, ...tree(path, seal).map((entry) => `${name}/${entry}`));
+      result.push(`${name}/`, ...tree(path, windows, seal).map((entry) => `${name}/${entry}`));
     } else if (stat.isFile() && stat.nlink === 1) {
       const mode = 0o400 | (stat.mode & 0o100);
       if (seal) chmodSync(path, mode);
-      else if ((stat.mode & 0o7777) !== mode) throw new Error("immutable staged package differs");
+      else if (windows ? (stat.mode & 0o222) !== 0 : (stat.mode & 0o7777) !== mode)
+        throw new Error("immutable staged package differs");
       result.push(
         `${name}:${mode}:${createHash("sha256").update(readFileSync(path)).digest("hex")}`,
       );
@@ -62,11 +69,13 @@ function tree(directory: string, seal = false): string[] {
   }
   return result;
 }
-const unseal = (path: string) => {
+const unseal = (path: string, windows: boolean) => {
   chmodSync(path, 0o700);
   for (const name of readdirSync(path)) {
     const child = join(path, name);
-    if (lstatSync(child).isDirectory()) unseal(child);
+    if (lstatSync(child).isDirectory()) unseal(child, windows);
+    // Windows refuses to delete a read-only file.
+    else if (windows) chmodSync(child, 0o600);
   }
 };
 // No scripts, downloads, links or evaluation. The reviewed digest identifies the archive bytes.
@@ -74,7 +83,9 @@ export function stageLocalArtifact(input: {
   artifactPath: string;
   review: ReviewedArtifact;
   stagingDirectory: string;
+  platform?: NodeJS.Platform;
 }): string {
+  const windows = (input.platform ?? process.platform) === "win32";
   if (!input.artifactPath.endsWith(".tgz")) throw new Error("a local .tgz is required");
   const fd = openSync(
     input.artifactPath,
@@ -115,6 +126,8 @@ export function stageLocalArtifact(input: {
     maxMetaEntrySize: 64 * 1024,
     onEntry(entry) {
       const path = safePath(entry.path);
+      // Windows would write another file than the one named (`a.` is `a`, `a:b` is a stream of `a`).
+      if (windows && windowsPathRefusal(path) !== undefined) throw new Error("unsafe archive path");
       if (paths.has(path)) throw new Error("duplicate archive path");
       paths.add(path);
       if (paths.size > ARCHIVE_LIMITS.entries) throw new Error("archive entry count limit");
@@ -176,9 +189,9 @@ export function stageLocalArtifact(input: {
       throw new Error("extracted manifest differs from review");
     const destination = join(input.stagingDirectory, stagedPackageKey(input.review));
     const publishedPackage = join(destination, "package");
-    const contents = tree(packageDirectory, true);
+    const contents = tree(packageDirectory, windows, true);
     if (existsSync(destination)) {
-      if (!isDeepStrictEqual(tree(publishedPackage), contents))
+      if (!isDeepStrictEqual(tree(publishedPackage, windows), contents))
         throw new Error("immutable staged package differs");
       return publishedPackage;
     }
@@ -186,7 +199,7 @@ export function stageLocalArtifact(input: {
     return publishedPackage;
   } finally {
     if (existsSync(temporary)) {
-      unseal(temporary);
+      unseal(temporary, windows);
       rmSync(temporary, { recursive: true, force: true });
     }
   }

@@ -100,6 +100,8 @@ function samePathComponents(
 
 function metadataOpenFlags(): number {
   const { O_NOFOLLOW, O_NONBLOCK, O_RDONLY } = constants;
+  // Windows has neither flag; the identity taken from lstat and compared on the handle stands in.
+  if (process.platform === "win32") return O_RDONLY;
   if (
     O_NOFOLLOW === undefined ||
     O_NOFOLLOW === 0 ||
