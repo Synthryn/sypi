@@ -415,8 +415,15 @@ export function withPrivateFileLock<T>(path: string, action: () => T): T {
 }
 
 export function listPrivateJsonFiles(directory: string): readonly string[] {
+  return listPrivateJsonEntries(directory).map((entry) => entry.path);
+}
+
+/** The same listing with each file's checked `lstat`, so a reader can tell an unchanged file. */
+export function listPrivateJsonEntries(
+  directory: string,
+): readonly { readonly path: string; readonly stat: Stats }[] {
   privateDirectory(directory);
-  const files: string[] = [];
+  const files: { path: string; stat: Stats }[] = [];
   for (const name of readdirSync(directory)) {
     const path = join(directory, name);
     // Lock and temporary files come and go while another process works here.
@@ -429,7 +436,7 @@ export function listPrivateJsonFiles(directory: string): readonly string[] {
     // file. Listing reads no content; readPrivateBytes rechecks the descriptor it actually reads.
     if (name.endsWith(".json")) {
       privateRegularStat(path, stat);
-      files.push(path);
+      files.push({ path, stat });
       continue;
     }
     const lock = /\.json\.lock(?:\.reap-[a-f0-9]{32})*(?:\.tmp-[a-f0-9]{24})?$/u.test(name);
@@ -439,5 +446,5 @@ export function listPrivateJsonFiles(directory: string): readonly string[] {
     }
     throw new TypeError(`private state contains an unsupported entry: ${path}`);
   }
-  return files.toSorted();
+  return files.toSorted((left, right) => (left.path < right.path ? -1 : 1));
 }

@@ -5,7 +5,7 @@ import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.
 import { isRecord } from "../../../protocol/src/value-guards.ts";
 import {
   PrivateFileBusyError,
-  listPrivateJsonFiles,
+  listPrivateJsonEntries,
   openPrivateSubdirectory,
   readPrivateJson,
   withPrivateFileLock,
@@ -223,6 +223,14 @@ function marker(raw: unknown): SavedMarker {
   )
     throw new TypeError("saved marker is malformed");
   return raw as unknown as SavedMarker;
+}
+
+/** Sessions whose checked views stay in memory; walking every session must not keep them all. */
+const LOADED_SESSIONS = 4;
+
+interface LoadedView {
+  readonly stamp: string;
+  readonly view: SavedSessionView;
 }
 
 interface SessionViewStoreOptions {
@@ -446,6 +454,11 @@ function validateSavedView(raw: unknown, path: string): SavedSessionView {
 
 export class SessionViewStore {
   readonly #directory: string;
+  /**
+   * Every turn lists a session's views several times; a file whose `lstat` is unchanged is not read
+   * and checked again. The file stays the truth: any writer replaces it, which changes the stamp.
+   */
+  readonly #loaded = new Map<string, ReadonlyMap<string, LoadedView>>();
 
   constructor(options: SessionViewStoreOptions) {
     this.#directory = openPrivateSubdirectory(
@@ -602,6 +615,17 @@ export class SessionViewStore {
     return view;
   }
 
+  /** Drops the session loaded longest ago; an erased session keeps nothing. */
+  #keep(prefix: string, loaded: ReadonlyMap<string, LoadedView>): void {
+    this.#loaded.delete(prefix);
+    if (loaded.size === 0) return;
+    this.#loaded.set(prefix, loaded);
+    for (const oldest of this.#loaded.keys()) {
+      if (this.#loaded.size <= LOADED_SESSIONS) return;
+      this.#loaded.delete(oldest);
+    }
+  }
+
   loadSessionView(identity: EventHistoryIdentity): readonly SavedSessionView[] {
     if (
       !validIdentifier(identity.runtimeId) ||
@@ -611,16 +635,28 @@ export class SessionViewStore {
       throw new TypeError("session view identity is invalid");
     const prefix = `${digest(sessionKey(identity))}.`;
     const views: SavedSessionView[] = [];
-    for (const path of listPrivateJsonFiles(this.#directory)) {
+    const previous = this.#loaded.get(prefix);
+    const loaded = new Map<string, LoadedView>();
+    for (const { path, stat } of listPrivateJsonEntries(this.#directory)) {
       const name = path.split(/[\\/]/u).at(-1) ?? "";
       if (!name.startsWith(prefix)) continue;
+      const stamp = `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+      const known = previous?.get(path);
+      if (known?.stamp === stamp) {
+        loaded.set(path, known);
+        views.push(known.view);
+        continue;
+      }
       const raw = readPrivateJson(path, SESSION_VIEW_LIMIT);
       if (raw === undefined) throw new TypeError(`saved session view disappeared: ${path}`);
       const view = validateSavedView(raw, path);
       if (viewPath(this.#directory, view.identity, view.clientId, view.submissionId) !== path)
         throw new TypeError(`saved session view identity does not match its name: ${path}`);
-      if (sessionKey(view.identity) === sessionKey(identity)) views.push(view);
+      if (sessionKey(view.identity) !== sessionKey(identity)) continue;
+      loaded.set(path, { stamp, view });
+      views.push(view);
     }
+    this.#keep(prefix, loaded);
     views.sort((left, right) => {
       const sequenceOrder =
         BigInt(left.sequence) < BigInt(right.sequence)

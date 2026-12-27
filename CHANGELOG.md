@@ -18,6 +18,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Workspace search can be limited to one folder, and a search cut short by its file or byte limit
   says where to continue from. Folders and skipped files no longer count against the file limit,
   and a binary file is left after its first 8 KiB.
+- A long session answers faster: the runtime no longer reads every earlier reply again, several
+  times, on each turn.
 
 ## [0.1.0-alpha.1](https://github.com/Synthryn/sypi/releases/tag/v0.1.0-alpha.1) - 2026-12-23
 
