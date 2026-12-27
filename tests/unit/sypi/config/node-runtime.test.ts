@@ -2,13 +2,14 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { afterEach, expect, it } from "vitest";
 import {
   settleCompileCache,
   unsupportedNode,
 } from "../../../../apps/sypi/src/config/node-runtime.ts";
 
+/** The suite runs from another folder than a single file does. */
+const client = new URL("../../../../apps/sypi/", import.meta.url);
 const made: string[] = [];
 const folder = () => {
   const path = realpathSync(mkdtempSync(join(tmpdir(), "sypi-node-")));
@@ -21,7 +22,7 @@ afterEach(() => {
 
 it("refuses a Node outside the range the package declares", () => {
   expect(unsupportedNode("20.19.0")).toMatch(/^sypi: Node 20\.19\.0 is not supported\. Use .*\n$/);
-  const { engines } = JSON.parse(readFileSync("apps/sypi/package.json", "utf8")) as {
+  const { engines } = JSON.parse(readFileSync(new URL("package.json", client), "utf8")) as {
     engines: { node: string };
   };
   const oldest = [...engines.node.matchAll(/>=(\d+)\.(\d+)\.(\d+)/g)].map(
@@ -37,7 +38,7 @@ it("refuses a Node outside the range the package declares", () => {
 
 it("gives a child the folder this process was given, not the version folder inside it", () => {
   const cache = folder();
-  const source = pathToFileURL("apps/sypi/src/config/node-runtime.ts").href;
+  const source = new URL("src/config/node-runtime.ts", client).href;
   const script = `const m = await import(${JSON.stringify(source)});
 m.startCompileCache(${JSON.stringify(cache)});
 console.log(m.compileCacheEnvironment().NODE_COMPILE_CACHE);`;
