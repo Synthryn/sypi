@@ -5,8 +5,8 @@ import { contextMenus, type Candidate } from "./controller.ts";
 import type { TargetRef } from "./registry.ts";
 
 /**
- * Props that make an element a menu target: spread them on a `div`. They are empty while menus
- * are off or no menu feature is installed, so a target costs nothing then. Otherwise the element
+ * Props that make an element a menu target: spread them on a `div`. They hold only an id
+ * while menus are off or no menu feature is installed. Otherwise the element
  * opens the menu on a secondary press, and reports focus and hover so the key finds it.
  */
 export interface ContextTargetProps {
@@ -37,7 +37,8 @@ export function useContextTarget(kind: string, payload: unknown): ContextTargetP
   }, []);
   const active = enabled && contextMenus.installed > 0;
   return useMemo(() => {
-    if (!active) return {};
+    // The menu anchors to this id, and an element keeps the id it was first drawn with.
+    if (!active) return { id };
     const mine = candidate.current;
     return {
       id,

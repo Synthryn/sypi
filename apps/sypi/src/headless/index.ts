@@ -21,6 +21,7 @@ import { parseHeadless, unknownAllowed, type HeadlessOptions } from "./args.ts";
 import type { HostToolsGate } from "./host-tools.ts";
 import { runNdjson } from "./ndjson.ts";
 import { runPrint } from "./print.ts";
+import { stopsWhatItSent } from "./stop-sent.ts";
 import { quiesce } from "./watch.ts";
 import { writeStdout, writeStderr } from "../terminal-text.ts";
 
@@ -188,7 +189,9 @@ export async function runHeadless(
   let erase: (() => Promise<void>) | undefined;
   try {
     session = await open({ ...options, settings: overrides }, env, client);
-    const { control, erasePrivate } = session;
+    const { control, stop } = stopsWhatItSent(session.control, client);
+    session = Object.assign(session, { control });
+    const { erasePrivate } = session;
     if (erasePrivate !== undefined) {
       let erased: Promise<void> | undefined;
       erase = () =>
@@ -198,7 +201,7 @@ export async function runHeadless(
         })());
     }
     io.opened?.(async () => {
-      await control.stop();
+      await stop();
       // The runtime will not leave a session while its run is still ending.
       if (erase === undefined) return;
       await quiesce(client, { timeoutMs: 1500 });

@@ -62,6 +62,6 @@ describe("a menu target", () => {
     expect(contextMenus.open.get()).toBeUndefined();
     m.config.set(configWith({ contextMenu: { enabled: false } }));
     await m.settle();
-    expect(props.current).toEqual({});
+    expect(Object.keys(props.current)).toEqual(["id"]);
   });
 });

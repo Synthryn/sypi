@@ -180,6 +180,8 @@ describe("the settings", () => {
     await m.view.user.hover(m.view.getByText("elsewhere", { exact: false }));
     await m.view.user.hover(m.view.getByText("question"));
     expect(await m.actions.run("contextmenu.open")).toEqual({ ok: true });
+    await m.settle();
+    expect(hasItem(m, "Quote in composer")).toBe(true);
   });
 
   it("leaves out the items the hidden list names and redraws when it changes", async () => {
