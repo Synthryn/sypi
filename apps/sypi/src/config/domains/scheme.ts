@@ -6,7 +6,7 @@ const themeAuto = boolSetting({
   id: "theme.auto",
   default: false,
   description:
-    "Follow the light or dark appearance: the dark theme in dark mode, the light theme in light mode, switching while the app runs. On macOS the system appearance is read every few seconds; elsewhere the terminal's COLORFGBG variable is read once at start. Off keeps the theme you chose.",
+    "Follow the light or dark appearance: the dark theme in dark mode, the light theme in light mode, switching while the app runs. A terminal that reports its own background decides; otherwise macOS's system appearance is read every few seconds, and elsewhere the terminal's COLORFGBG variable once at start. Off keeps the theme you chose.",
   ui: ui("Follow light/dark"),
 });
 

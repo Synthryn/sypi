@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
@@ -32,8 +33,16 @@ function open(scheme: Record<string, unknown>, initial: ColorScheme | undefined,
     polls,
     pollMs: 1000,
   });
-  stops.push(feature.install({ app, config } as unknown as FeatureContext));
+  const parts: ReactElement<{ onScheme: (scheme: ColorScheme | undefined) => void }>[] = [];
+  const slots = {
+    register: (part: { render: () => (typeof parts)[number] }) => {
+      parts.push(part.render());
+      return { ok: true, registration: { dispose: () => undefined } };
+    },
+  };
+  stops.push(feature.install({ app, config, slots } as unknown as FeatureContext));
   return {
+    terminal: (next: ColorScheme | undefined) => parts[0]?.props.onScheme(next),
     app,
     config,
     set: (next: ColorScheme) => void (current = next),
@@ -67,6 +76,37 @@ describe("theme follows light/dark", () => {
     live.set("dark");
     await vi.advanceTimersByTimeAsync(1100);
     expect(live.app.get().themeId).toBe("nord");
+  });
+
+  it("follows the terminal's own answer over the system's, and each change of it", async () => {
+    vi.useFakeTimers();
+    const live = open({ auto: true, dark: "nord", light: "daylight" }, "dark", true);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(live.app.get().themeId).toBe("nord");
+    live.terminal("light");
+    expect(live.app.get().themeId).toBe("daylight");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(live.app.get().themeId).toBe("daylight");
+    live.terminal("dark");
+    expect(live.app.get().themeId).toBe("nord");
+  });
+
+  it("keeps following the system when the terminal gives no answer", async () => {
+    vi.useFakeTimers();
+    const live = open({ auto: true, dark: "nord", light: "daylight" }, "light", true);
+    live.terminal(undefined);
+    await vi.advanceTimersByTimeAsync(10);
+    live.set("dark");
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(live.app.get().themeId).toBe("nord");
+  });
+
+  it("keeps a chosen theme while off, and uses the terminal's answer once turned on", () => {
+    const off = open({ auto: false, light: "daylight" }, undefined);
+    off.terminal("light");
+    expect(off.app.get().themeId).toBe("synthryn");
+    off.config.set(testConfig({ theme: { auto: true, light: "daylight" } }));
+    expect(off.app.get().themeId).toBe("daylight");
   });
 
   it("keeps the current theme when the setting names a theme that does not exist", async () => {

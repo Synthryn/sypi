@@ -97,10 +97,12 @@ switches while the app runs; the defaults are Synthryn Dark and GitHub Light. Yo
 
 Where the appearance comes from:
 
-- **macOS:** the system appearance, read with `defaults read -g AppleInterfaceStyle` every five
-  seconds (no shell, one short process). A terminal whose own scheme differs from the system's is
-  not detected.
-- **Elsewhere:** the terminal's `COLORFGBG` variable, read once at start; terminals that do not set
+- **The terminal,** where it reports its background colour and the installed SyTUI passes that on:
+  followed as it changes, on every system, and ahead of the two below.
+- **macOS otherwise:** the system appearance, read with `defaults read -g AppleInterfaceStyle` every five
+  seconds (no shell, one short process). A terminal that does not report its
+  background is assumed to match.
+- **Elsewhere otherwise:** the terminal's `COLORFGBG` variable, read once at start; terminals that do not set
   it leave the theme as chosen. The scheme cannot change while the app runs.
 
 A `theme.dark` or `theme.light` that names no theme is reported on stderr and ignored.

@@ -1231,7 +1231,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `theme.directory` (string, default `""`): Folder of user themes, one .json file per theme; empty means \<home\>/themes.
 - `theme.overrides` (object, default `{}`): Token overrides laid over the active theme: colours, fonts, spacing, icons.
-- `theme.auto` (boolean, default `false`): Follow the light or dark appearance: the dark theme in dark mode, the light theme in light mode, switching while the app runs. On macOS the system appearance is read every few seconds; elsewhere the terminal's COLORFGBG variable is read once at start. Off keeps the theme you chose.
+- `theme.auto` (boolean, default `false`): Follow the light or dark appearance: the dark theme in dark mode, the light theme in light mode, switching while the app runs. A terminal that reports its own background decides; otherwise macOS's system appearance is read every few seconds, and elsewhere the terminal's COLORFGBG variable once at start. Off keeps the theme you chose.
 
 ### Theme: Brand mark
 
