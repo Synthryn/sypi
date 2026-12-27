@@ -357,11 +357,7 @@ describe("rule files above the workspace", () => {
     put("a/AGENTS.md", "middle rules");
     put("a/b/AGENTS.md", "leaf rules");
     const rules = await loadRuleFiles(nested(), ["AGENTS.md"]);
-    expect(used(rules)).toEqual([
-      join("..", "..", "AGENTS.md"),
-      join("..", "AGENTS.md"),
-      "AGENTS.md",
-    ]);
+    expect(used(rules)).toEqual(["../../AGENTS.md", "../AGENTS.md", "AGENTS.md"]);
     expect(rules.text.indexOf("root rules")).toBeLessThan(rules.text.indexOf("middle rules"));
     expect(rules.text.indexOf("middle rules")).toBeLessThan(rules.text.indexOf("leaf rules"));
   });
@@ -401,7 +397,7 @@ describe("rule files above the workspace", () => {
     put("a/AGENTS.md", '---\nglobs: "*.py"\n---\npython rules');
     expect(used(await loadRuleFiles(nested(), ["AGENTS.md"]))).toEqual([]);
     put("a/tool.py", "x");
-    expect(used(await loadRuleFiles(nested(), ["AGENTS.md"]))).toEqual([join("..", "AGENTS.md")]);
+    expect(used(await loadRuleFiles(nested(), ["AGENTS.md"]))).toEqual(["../AGENTS.md"]);
   });
 
   it("reads the personal file first", async () => {
@@ -413,7 +409,7 @@ describe("rule files above the workspace", () => {
       userFile: join(home, ".sypi", "rules.md"),
       home,
     });
-    expect(rules.sources[0]?.id.endsWith(join("home", ".sypi", "rules.md"))).toBe(true);
+    expect(rules.sources[0]?.id.endsWith("home/.sypi/rules.md")).toBe(true);
     expect(rules.text.indexOf("personal rules")).toBeLessThan(rules.text.indexOf("project rules"));
     const absent = await loadRuleFiles(nested(), ["AGENTS.md"], {
       userFile: join(home, ".sypi", "missing.md"),
@@ -434,11 +430,7 @@ describe("rule files above the workspace", () => {
       put("docs/code.md", "inline code import");
       put("docs/fenced.md", "fenced import");
       const rules = await loadRuleFiles(nested(), ["AGENTS.md"]);
-      expect(used(rules)).toEqual([
-        join("..", "..", "AGENTS.md"),
-        join("..", "..", "docs", "a.md"),
-        join("..", "..", "docs", "b.md"),
-      ]);
+      expect(used(rules)).toEqual(["../../AGENTS.md", "../../docs/a.md", "../../docs/b.md"]);
       expect(rules.text).not.toContain("inline code import");
       expect(rules.text).not.toContain("fenced import");
     });
