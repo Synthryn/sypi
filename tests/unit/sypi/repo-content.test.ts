@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DRIVERS } from "../../../apps/sypi/src/features/multiplexers/drivers.ts";
 import { droppedImagePaths } from "../../../apps/sypi/src/features/images/media.ts";
 import { realSources } from "../../../apps/sypi/src/features/statusline/sources.ts";
+import { openerCommand } from "../../../apps/sypi/src/open-external.ts";
 import { showLinkUrls } from "../../../apps/sypi/src/features/transcript/chat-look.ts";
 import { testConfig } from "../../../apps/sypi/src/testing/settings.ts";
 import { relativeParts } from "../../../packages/runtime/src/tools/managed-files/identity.ts";
@@ -53,6 +54,14 @@ describe("a repository whose git settings name programs", () => {
 });
 
 describe("text from outside", () => {
+  it("opens an address on Windows as one argument, with no shell to read its &", () => {
+    const url = "https://docs.example/?a=1&calc.exe";
+    const [program, args] = openerCommand(url, "win32");
+
+    expect(program).toMatch(/^[A-Z]:\\.*[\\/]rundll32\.exe$/iu);
+    expect(args).toEqual(["url.dll,FileProtocolHandler", url]);
+  });
+
   it("reaches tmux as written, not as a format or a second command", async () => {
     const calls: (readonly string[])[] = [];
     const ctx = {
