@@ -66,7 +66,7 @@ export function ThemeStatusPreview({
   const rawTheme = ctx.page.get(THEME);
   const stagedThemeId = typeof rawTheme === "string" ? rawTheme : theme.id;
   const resolved = ctx.catalog.get(stagedThemeId) ?? theme;
-  const density = ctx.page.get(DENSITY) === "compact" ? "Compact" : "Comfortable";
+  const density = String(ctx.page.get(DENSITY));
   const highContrast = ctx.page.get(CONTRAST) === true;
   const ascii = ctx.page.get(ASCII) === true;
   return (
@@ -77,7 +77,7 @@ export function ThemeStatusPreview({
         <span className={`${theme.typography.chrome} ${theme.typography.strong} text-ink`}>
           {resolved.name}
         </span>
-        <Badge tone="muted">{density}</Badge>
+        <Badge tone="muted">{density.charAt(0).toUpperCase() + density.slice(1)}</Badge>
         {highContrast ? <Badge tone="info">High contrast</Badge> : null}
         {ascii ? <Badge tone="muted">ASCII</Badge> : null}
       </div>

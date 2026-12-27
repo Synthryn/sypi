@@ -91,7 +91,7 @@ function Frame({
   const { theme, config } = useEnvironment();
   const t = config.transcript;
   const layout = useTranscriptLayout();
-  const { padCard, gap } = theme.spacing[config.density];
+  const { padCardX, gap } = theme.spacing[config.density];
   const { reduceMotion, livePulse, pulseMs } = config.progress;
   // The mark moves only until the reply has something to read: nothing blinks above changing text.
   const live =
@@ -177,7 +177,7 @@ function Frame({
       </div>
     ) : null;
   // Assistant prose sits unboxed on canvas; user turns sit in a tinted bubble and failed turns take danger-soft.
-  const pad = `${padCard.replace(/^p-/u, "px-")} ${PADDING_Y[t.bubblePaddingY] ?? ""}`;
+  const pad = `${padCardX} ${PADDING_Y[t.bubblePaddingY] ?? ""}`;
   const widthClass = user ? BUBBLE_WIDTH[layout.bubbleWidth] : "flex-1 min-w-0 max-w-full";
   const bubble = unboxed
     ? "flex flex-col flex-1 min-w-0 w-full"

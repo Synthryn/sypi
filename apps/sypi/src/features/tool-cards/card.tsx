@@ -161,9 +161,10 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
               glyph: asciiSafe(ascii, theme.icons.danger, "x"),
               color: "text-danger",
             };
-  const { gap, padCard } = theme.spacing[config.density];
-  const padX = padCard.replace(/^p-/u, "px-");
-  const compactDensity = config.chat.toolDensity === "compact";
+  const { gap, padCardX: padX } = theme.spacing[config.density];
+  const { toolDensity } = config.chat;
+  const compactDensity =
+    toolDensity === "compact" || (toolDensity === "auto" && config.density !== "comfortable");
   const closedGlyph = ascii && t.closedGlyph === "\u25b8" ? ">" : t.closedGlyph;
   const openGlyph = ascii && t.openGlyph === "\u25be" ? "v" : t.openGlyph;
   const { heading, summary, ranBy, batch, labels, tasks, packaged, failedPackage, stats } =

@@ -312,6 +312,18 @@ describe("chat.tool*", () => {
       chat: { toolsOpen: "collapsed", toolDensity: "compact" },
       progress: { cardMotion: false },
     });
-    expect(gap()).toBeLessThan(normal);
+    const compact = gap();
+    expect(compact).toBeLessThan(normal);
+    // Left alone, the cards follow the layout density.
+    const follows = async (density: string) => {
+      await apply(m, {
+        chat: { toolsOpen: "collapsed" },
+        layout: { density },
+        progress: { cardMotion: false },
+      });
+      return gap();
+    };
+    expect(await follows("comfortable")).toBeGreaterThan(await follows("compact"));
+    expect(await follows("default")).toBe(compact);
   });
 });

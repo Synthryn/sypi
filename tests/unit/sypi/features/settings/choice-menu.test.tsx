@@ -22,7 +22,8 @@ describe("settings choice menu", () => {
   it("arrows move in the open menu and Enter picks", async () => {
     const m = await open();
     await m.keys("{Enter}");
-    await m.keys("{ArrowDown}");
+    // The default is the last option, so the menu wraps to the first on the way to "compact".
+    await m.keys("{ArrowDown}{ArrowDown}");
     expect(rowText(m.frame(), "Density")).not.toContain("unsaved");
     expect(m.view.getByRole("menuitemradio", { name: "compact" })).toBeTruthy();
     await m.keys("{Enter}");
@@ -50,5 +51,18 @@ describe("settings choice menu", () => {
     const m = await open();
     await m.keys("{Enter}{Escape}{ArrowDown}");
     expect(m.frame()).not.toContain("❯ Density");
+  });
+
+  it("the theme preview names each density", async () => {
+    for (const [density, badge] of [
+      ["comfortable", "Comfortable"],
+      ["default", "Default"],
+      ["compact", "Compact"],
+    ] as const) {
+      const global = `[layout]\ndensity = "${density}"\n`;
+      const m = await mountSettings({ global }, [], { columns: 150, rows: 44 });
+      await m.open("theme.id");
+      expect(m.view.getByText(badge)).toBeTruthy();
+    }
   });
 });

@@ -26,7 +26,7 @@ describe("the window density", () => {
     expect(isSmall(config.responsive, 120, 40)).toBe(false);
     expect(isSmall(config.responsive, 40, 40)).toBe(true);
     expect(isSmall(config.responsive, 120, 20)).toBe(true);
-    expect(withWindowFit(config, 120, 40).density).toBe("comfortable");
+    expect(withWindowFit(config, 120, 40).density).toBe("default");
     expect(withWindowFit(config, 40, 40).density).toBe("compact");
   });
 

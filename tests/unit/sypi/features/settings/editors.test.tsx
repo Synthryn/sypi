@@ -5,7 +5,6 @@ import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { contrast } from "../../../../../apps/sypi/src/theme/color.ts";
 import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";
-import { pickOption } from "./harness.tsx";
 import { ALT, ALT_SHIFT, CTRL_S, SEED, mountEditors } from "./editors-harness.tsx";
 import { catalogFor } from "../../../../../apps/sypi/src/features/settings/panels/keymap-model.ts";
 import { eventually } from "../../../../helpers/eventually.ts";
@@ -374,7 +373,10 @@ describe("themes and appearance editor", () => {
     await m.open();
     await m.keys(ALT("t"));
     await m.keys(DOWN(themes.length));
-    await pickOption(m, 1);
+    // This row has no menu: each Enter takes the next value.
+    await m.keys("{Enter}");
+    expect(m.frame()).toMatch(/Density +comfortable/u);
+    await m.keys("{Enter}");
     expect(m.config.get().density).toBe("compact");
     expect(m.saved()).toBe(SEED);
     await m.keys(CTRL_S);

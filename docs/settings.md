@@ -1395,7 +1395,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Tool cards: Tool cards
 
-- `chat.toolDensity` (enum, default `"compact"`; one of `"compact"`, `"normal"`): Padding of tool cards: compact (default) keeps the header to one row; normal pads it.
+- `chat.toolDensity` (enum, default `"auto"`; one of `"auto"`, `"compact"`, `"normal"`): Padding of tool cards: compact keeps the header to one row; normal pads it. Auto follows the layout density (normal when comfortable, else compact).
 - `chat.toolsOpen` (enum, default `"per-tool"`; one of `"per-tool"`, `"expanded"`, `"collapsed"`): Whether tool cards start open: as each tool's own setting says, all open, or all folded to their header line.
 - `chat.toolActivity` (enum, default `"detailed"`; one of `"detailed"`, `"concise"`, `"hidden"`): Tool calls in the transcript: detailed cards that open to their output, concise header rows that stay folded, or hidden. A failed call always shows, and approvals still appear in the approval panel.
 - `tools.collapsedRead` (boolean, default `true`): Read cards start collapsed to their header line.
@@ -1517,7 +1517,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Layout: Spacing
 
-- `layout.density` (enum, default `"comfortable"`; one of `"comfortable"`, `"compact"`, `"default"`): Spacing and row heights: comfortable is roomiest; default gives one-row lists and controls on a character grid; compact gives one-row lists everywhere.
+- `layout.density` (enum, default `"default"`; one of `"comfortable"`, `"compact"`, `"default"`): Spacing and row heights: comfortable is roomiest; default gives one-row lists and controls on a character grid; compact gives one-row lists everywhere.
 - `layout.hintsOneRow` (boolean, default `true`): Keep the key hints of a page on one row: when they do not fit, the least important are left out (Esc and Enter stay). Off: they wrap onto more rows.
 
 ### Layout: Sidebars

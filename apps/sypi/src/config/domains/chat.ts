@@ -76,10 +76,10 @@ const codeWrap = boolSetting({
 });
 const toolDensity = choiceSetting({
   id: "chat.toolDensity",
-  default: "compact",
-  options: ["compact", "normal"] as const,
+  default: "auto",
+  options: ["auto", "compact", "normal"] as const,
   description:
-    "Padding of tool cards: compact (default) keeps the header to one row; normal pads it.",
+    "Padding of tool cards: compact keeps the header to one row; normal pads it. Auto follows the layout density (normal when comfortable, else compact).",
   ui: ui("Tool cards", "Density"),
 });
 export const toolActivity = choiceSetting({
@@ -141,7 +141,7 @@ export interface ChatConfig {
   readonly codeBorder: "none" | "line";
   readonly codeBackground: "card" | "sunk" | "none";
   readonly codeWrap: boolean;
-  readonly toolDensity: "compact" | "normal";
+  readonly toolDensity: "auto" | "compact" | "normal";
   readonly toolsOpen: "per-tool" | "expanded" | "collapsed";
   readonly toolActivity: "detailed" | "concise" | "hidden";
   readonly markdownColors: boolean;

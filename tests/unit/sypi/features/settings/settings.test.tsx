@@ -124,7 +124,8 @@ describe("settings page", () => {
   });
 
   it("compact density tightens the rows of the page itself, staged before it is saved", async () => {
-    const m = await mountSettings({}, [], { columns: 120, rows: 50 });
+    const global = '[layout]\ndensity = "comfortable"\n';
+    const m = await mountSettings({ global }, [], { columns: 120, rows: 50 });
     await m.open("layout.density");
     const gap = (): number => {
       const lines = m.frame().split("\n");
@@ -209,7 +210,7 @@ describe("settings page", () => {
   it("picks an enum from its menu and Save writes it", async () => {
     const m = await mountSettings();
     await m.open("layout.density");
-    await pickOption(m, 1);
+    await pickOption(m, 2);
     expect(m.frame()).toContain("compact");
     await m.keys(CTRL_S);
     expect(m.read("global")).toMatch(/density = "compact"/u);

@@ -277,7 +277,8 @@ export interface Theme {
   readonly colors: Readonly<Record<ColorRole, string>>;
   /** `footnoteSize` and `captionSize` are those tokens without their colour, for text that has its own. */
   readonly typography: Typography & { readonly footnoteSize: string; readonly captionSize: string };
-  readonly spacing: Readonly<Record<Density, SpacingSet>>;
+  /** `padCardX` is the sideways part of `padCard`, for a box whose vertical padding is a setting. */
+  readonly spacing: Readonly<Record<Density, SpacingSet & { readonly padCardX: string }>>;
   readonly radius: Radius;
   readonly componentRadius: ComponentRadius;
   readonly space: Space;
@@ -373,5 +374,8 @@ export const BASE_DESIGN = {
   },
 } as const satisfies Pick<
   Theme,
-  "spacing" | "radius" | "space" | "modal" | "elevation" | "motion" | "icons"
-> & { readonly typography: Typography };
+  "radius" | "space" | "modal" | "elevation" | "motion" | "icons"
+> & {
+  readonly typography: Typography;
+  readonly spacing: Readonly<Record<Density, SpacingSet>>;
+};

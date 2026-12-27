@@ -64,6 +64,14 @@ const withoutColour = (token: string): string =>
     .filter((word) => !/^text-(?!(?:xs|sm|base|lg|[2-9]?xl)$|\[[\d.])/u.test(word))
     .join(" ");
 
+/** The sideways part of a padding token, for a box whose vertical padding is its own setting. */
+const sideways = (token: string): string =>
+  token
+    .split(/\s+/u)
+    .filter((word) => !/^(?:\w+:)*p[ytb]-/u.test(word))
+    .map((word) => word.replace(/^((?:\w+:)*)p-/u, "$1px-"))
+    .join(" ");
+
 /** Pre-blended opaque `#rrggbb` variants for cell terminals that cannot alpha-blend. */
 export function deriveCellColors(
   colors: Readonly<
@@ -247,11 +255,13 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     colors[role] = authored[role] ?? cellColors[role];
   }
   const complete = Object.fromEntries(COLOR_ROLES.map((role) => [role, colors[role] as string]));
-  const density = (d: Density) =>
-    pick(
+  const density = (d: Density) => {
+    const set = pick(
       BASE_DESIGN.spacing[d],
       layers.map((spec) => spec.spacing?.[d]),
     );
+    return { ...set, padCardX: sideways(set.padCard) };
+  };
   const radius = pick(
     BASE_DESIGN.radius,
     layers.map((spec) => spec.radius),

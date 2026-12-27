@@ -134,7 +134,7 @@ function alongsidePicture(output: string): ReactElement | undefined {
 export function Body(props: BodyProps): ReactElement | null {
   const { client, sessionId, cardId, kind, call } = props;
   const { config, theme } = useEnvironment();
-  const inset = theme.spacing[config.density].padCard.replace(/^p-/u, "px-");
+  const inset = theme.spacing[config.density].padCardX;
   const names = useStore(pluginNames, (s) => s);
   const kinds = useAddressKinds();
   // Commands, paths and what a program printed are code: they never take the proportional face.
