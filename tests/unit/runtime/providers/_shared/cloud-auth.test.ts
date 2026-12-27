@@ -74,7 +74,8 @@ describe("AWS Signature Version 4", () => {
 function host(overrides: ConstructorParameters<typeof CloudCredentials>[0] = {}) {
   return new CloudCredentials({ env: {}, home: "/home/none", ...overrides });
 }
-const files = (map: Record<string, string>) => (path: string) => map[path];
+// The product joins home paths with this platform's separator.
+const files = (map: Record<string, string>) => (path: string) => map[path.replaceAll("\\", "/")];
 
 const external = (source: "environment" | "shared-config", profile?: string): CredentialSecret => ({
   type: "external",

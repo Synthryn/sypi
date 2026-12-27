@@ -85,9 +85,7 @@ it("a remote MCP server's header values stay in the vault, and follow the declar
     const holding = files(stateDirectory).filter((file) =>
       readFileSync(file).includes("hdr-s3cr3t-value"),
     );
-    expect(holding.map((file) => file.slice(stateDirectory.length))).toEqual([
-      "/mcp/auth/auth.json",
-    ]);
+    expect(holding).toEqual([join(stateDirectory, "mcp", "auth", "auth.json")]);
 
     // An edit that stops declaring a header discards its value; the others stay.
     await peer.setMcpSettings(profileId, "profile", 1, server(["X-Team"]));

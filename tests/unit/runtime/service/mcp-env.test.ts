@@ -124,9 +124,7 @@ it("a stdio MCP server is started with its stored secret environment, which neve
     const holding = files(stateDirectory).filter((file) =>
       readFileSync(file).includes("s3cr3t-value"),
     );
-    expect(holding.map((file) => file.slice(stateDirectory.length))).toEqual([
-      "/mcp/auth/auth.json",
-    ]);
+    expect(holding).toEqual([join(stateDirectory, "mcp", "auth", "auth.json")]);
 
     expect(await peer.connectMcpServer(profileId, "keyed")).toMatchObject([
       { status: "connected" },
