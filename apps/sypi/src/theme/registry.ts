@@ -18,6 +18,8 @@ export interface ThemeCatalog {
   /** Ids the user folder defines: their own themes and the built-ins they edited. */
   readonly userIds: ReadonlySet<string>;
   get(id: string): Theme | undefined;
+  /** Swaps the built-in theme of `spec`'s id for `spec`; a catalog that never changes has no such call. */
+  replaceBuiltin?(spec: ThemeSpec): void;
 }
 
 /**

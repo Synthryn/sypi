@@ -56,6 +56,7 @@ export function watchThemes(options: {
   readonly initial: ThemeCatalog;
   readonly pollMs?: number;
 }): ThemeWatch {
+  let builtin = options.builtin;
   let current = options.initial;
   let stamp = folderStamp(options.directory());
   let loading = false;
@@ -71,7 +72,7 @@ export function watchThemes(options: {
       const icons = await loadIconPacks(join(directory, ICON_PACKS_FOLDER));
       if (stopped) return;
       current = buildCatalog(
-        options.builtin,
+        builtin,
         user.specs,
         [...user.problems, ...icons.problems],
         icons.packs,
@@ -98,6 +99,11 @@ export function watchThemes(options: {
       return current.userIds;
     },
     get: (id) => current.get(id),
+    replaceBuiltin(spec) {
+      if (stopped) return;
+      builtin = builtin.map((known) => (known.id === spec.id ? spec : known));
+      if (!loading) void refresh(); // a load under way builds with the new list
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);

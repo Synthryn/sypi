@@ -19,6 +19,7 @@ import {
   type ThemeWatch,
 } from "../../../../apps/sypi/src/theme/live.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
+import { terminalTheme } from "../../../../apps/sypi/src/theme/terminal.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
 import { userThemesDirectory } from "../../../../packages/runtime/src/plugins/user-themes.ts";
 
@@ -82,6 +83,21 @@ describe("the live theme catalog", () => {
     rmSync(join(directory, "aurora.json"));
     await until(live, () => live.catalog.get("aurora") === undefined);
     expect(notified).toBeGreaterThanOrEqual(4);
+  });
+
+  it("swaps a built-in theme, keeps the user's themes and carries the swap into their children", async () => {
+    const directory = folder();
+    writeFileSync(
+      join(directory, "mine.json"),
+      JSON.stringify({ id: "mine", name: "Mine", extends: "terminal" }),
+    );
+    const live = watch(directory);
+    live.catalog.replaceBuiltin?.(
+      terminalTheme({ foreground: null, background: "#fdf6e3", palette: null }),
+    );
+    await until(live, () => live.catalog.get("terminal")?.scheme === "light");
+    expect(live.catalog.get("mine")?.colors.canvas).toBe("#fdf6e3");
+    expect(live.catalog.get("synthryn")?.scheme).toBe("dark");
   });
 
   it("publishes the folder for the runtime to hand to the theme pack", () => {

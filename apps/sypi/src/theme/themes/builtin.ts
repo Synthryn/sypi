@@ -1,4 +1,5 @@
 import type { ThemeSpec } from "../tokens.ts";
+import { TERMINAL_FALLBACK } from "../terminal.ts";
 import { paletteThemes } from "./palettes.ts";
 
 /** Synthryn Dark and Paper author every appearance role; the others derive more of them.
@@ -93,6 +94,6 @@ export const DEFAULT_THEME_ID = "synthryn";
 let all: readonly ThemeSpec[] | undefined;
 
 export function builtinThemes(): readonly ThemeSpec[] {
-  all ??= [...CORE_THEMES, ...paletteThemes()];
+  all ??= [...CORE_THEMES, ...paletteThemes(), TERMINAL_FALLBACK];
   return all;
 }

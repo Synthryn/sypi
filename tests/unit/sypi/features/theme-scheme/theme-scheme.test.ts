@@ -8,9 +8,10 @@ import {
   systemScheme,
 } from "../../../../../apps/sypi/src/features/theme-scheme/detect.ts";
 import { themeSchemeFeature } from "../../../../../apps/sypi/src/features/theme-scheme/index.ts";
-import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";
+import { buildCatalog, type ThemeCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";
+import type { TerminalColors } from "../../../../../apps/sypi/src/theme/terminal.ts";
 import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";
-import type { ColorScheme } from "../../../../../apps/sypi/src/theme/tokens.ts";
+import type { ColorScheme, ThemeSpec } from "../../../../../apps/sypi/src/theme/tokens.ts";
 import { diagnostics } from "../../../../../apps/sypi/src/diagnostics.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { eventually } from "../../../../helpers/eventually.ts";
@@ -23,17 +24,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function open(scheme: Record<string, unknown>, initial: ColorScheme | undefined, polls = false) {
+function open(
+  scheme: Record<string, unknown>,
+  initial: ColorScheme | undefined,
+  polls = false,
+  themes: ThemeCatalog = catalog,
+) {
   let current = initial;
   const config = createStore(testConfig({ theme: scheme }));
   const app = createAppStore({ themeId: "synthryn", runtime: undefined });
   const feature = themeSchemeFeature({
-    catalog,
+    catalog: themes,
     source: () => Promise.resolve(current),
     polls,
     pollMs: 1000,
   });
-  const parts: ReactElement<{ onScheme: (scheme: ColorScheme | undefined) => void }>[] = [];
+  const parts: ReactElement<{
+    onScheme: (scheme: ColorScheme | undefined) => void;
+    onAsk: (ask: () => Promise<TerminalColors | null>) => void;
+  }>[] = [];
   const slots = {
     register: (part: { render: () => (typeof parts)[number] }) => {
       parts.push(part.render());
@@ -43,6 +52,7 @@ function open(scheme: Record<string, unknown>, initial: ColorScheme | undefined,
   stops.push(feature.install({ app, config, slots } as unknown as FeatureContext));
   return {
     terminal: (next: ColorScheme | undefined) => parts[0]?.props.onScheme(next),
+    ask: (answer: () => Promise<TerminalColors | null>) => parts[0]?.props.onAsk(answer),
     app,
     config,
     set: (next: ColorScheme) => void (current = next),
@@ -133,5 +143,60 @@ describe("scheme detection", () => {
     expect(linux.polls).toBe(false);
     expect(await linux.source()).toBe("light");
     expect(await systemScheme("linux", {}).source()).toBeUndefined();
+  });
+});
+
+const colors = (background: string | null): TerminalColors => ({
+  foreground: "#e0e0e0",
+  background,
+  palette: null,
+});
+
+const canvases = (specs: readonly ThemeSpec[]) => specs.map((spec) => spec.colors?.canvas);
+
+const show = (view: ReturnType<typeof open>, themeId: string) =>
+  view.app.set((state) => ({ ...state, themeId }));
+
+describe("the Terminal theme", () => {
+  const recording = () => {
+    const specs: ThemeSpec[] = [];
+    return {
+      specs,
+      themes: { ...catalog, replaceBuiltin: (spec: ThemeSpec) => void specs.push(spec) },
+    };
+  };
+
+  it("asks the terminal only once the theme shows, and again when the terminal changes", async () => {
+    const { specs, themes } = recording();
+    const view = open({ auto: false }, undefined, false, themes);
+    let background = "#101820";
+    let asks = 0;
+    view.ask(() => {
+      asks++;
+      return Promise.resolve(colors(background));
+    });
+    expect(asks).toBe(0);
+    show(view, "terminal");
+    await eventually(() => expect(canvases(specs)).toEqual(["#101820"]));
+    background = "#fdf6e3";
+    view.terminal("light");
+    await eventually(() => expect(canvases(specs)).toEqual(["#101820", "#fdf6e3"]));
+  });
+
+  it("drops an answer that a newer one overtook, and keeps the last when none comes", async () => {
+    const { specs, themes } = recording();
+    const view = open({ auto: false }, undefined, false, themes);
+    show(view, "terminal");
+    const answers: ((colors: TerminalColors | null) => void)[] = [];
+    view.ask(() => new Promise((resolve) => answers.push(resolve)));
+    view.terminal("light");
+    expect(answers).toHaveLength(2);
+    answers[1]?.(colors("#fdf6e3"));
+    await eventually(() => expect(canvases(specs)).toEqual(["#fdf6e3"]));
+    answers[0]?.(colors("#101820"));
+    view.terminal("dark");
+    answers[2]?.(null);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(canvases(specs)).toEqual(["#fdf6e3"]);
   });
 });
