@@ -78,12 +78,11 @@ const namesAnotherHost = (label: string, host: string): boolean =>
  * `text` with a web link followed by its address in parentheses. Always, on every terminal, when
  * the link could mislead: its label reads as another host, the address carries a user name, or the
  * host is not plain Latin (shown in `xn--` form). Otherwise for named links when the setting asks:
- * always, or with `auto` only where terminal hyperlinks are off and a link could not be clicked.
+ * always, or with `auto` only where the terminal cannot open a link.
  */
-export function showLinkUrls(text: string, chat: ChatConfig, hyperlinks: boolean | "auto"): string {
+export function showLinkUrls(text: string, chat: ChatConfig, clickable: boolean): string {
   if (!text.includes("://")) return text;
-  const asked =
-    chat.showLinkUrl !== "never" && !(chat.showLinkUrl === "auto" && hyperlinks !== false);
+  const asked = chat.showLinkUrl !== "never" && !(chat.showLinkUrl === "auto" && clickable);
   const defined: Record<string, string> = Object.create(null);
   for (const [, name = "", to = ""] of text.matchAll(DEFINITION)) defined[name.toLowerCase()] = to;
   return text.replace(WEB_LINK, (found: string, ...groups: (string | undefined)[]) => {

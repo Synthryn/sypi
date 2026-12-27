@@ -985,7 +985,7 @@ it("workspace search bounds scans and discloses exclusions, denials and encoding
       ]),
     );
     const byFiles = await tools.workspaceSearch({ ...request, callId: "files-bound", maxFiles: 1 });
-    expect(byFiles).toMatchObject({ truncated: true, entriesVisited: 1 });
+    expect(byFiles).toMatchObject({ truncated: true, resumeAfter: "denied/secret.txt" });
     const byBytes = await tools.workspaceSearch({ ...request, callId: "bytes-bound", maxBytes: 1 });
     expect(byBytes).toMatchObject({ truncated: true, bytesRead: 1 });
     const byResults = await tools.workspaceSearch({

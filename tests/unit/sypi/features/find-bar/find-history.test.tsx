@@ -31,6 +31,20 @@ describe("find bar and saved history", () => {
     expect(history.calls).toBeGreaterThanOrEqual(3);
   });
 
+  it("reaches a match so far back that older pages push newer ones out", async () => {
+    const t = await mount(new StoredHistory(140), 12);
+    await t.actions.run(FIND_OPEN);
+    await t.settle();
+    await t.view.user.keyboard("saved message 9");
+    // Whole words, so 90 to 99 do not match.
+    await t.view.user.keyboard("\u001bd");
+    await t.settle();
+    await t.view.user.keyboard("{Enter}");
+    for (let i = 0; i < 40 && !t.view.frame().includes("1 of 1"); i++) await t.settle();
+    expect(t.view.frame()).toContain("1 of 1");
+    expect(t.view.frame()).toMatch(/saved message 9\b/u);
+  });
+
   it("the pages one jump may load are a setting", async () => {
     const history = new StoredHistory(40);
     const t = await mount(history, 12, { find: { olderPages: 1 } });

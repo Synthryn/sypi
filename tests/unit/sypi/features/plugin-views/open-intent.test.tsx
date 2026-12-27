@@ -14,7 +14,11 @@ afterEach(async () => {
   unmount = undefined;
 });
 
-async function setup(remote: boolean, open: (url: string) => Promise<void>) {
+async function setup(
+  remote: boolean,
+  open: (url: string) => Promise<void>,
+  outcome: "copied" | "sent" = "copied",
+) {
   const m = await mountFeature(idle, []);
   unmount = () => m.view.unmount();
   const copied: string[] = [];
@@ -25,7 +29,10 @@ async function setup(remote: boolean, open: (url: string) => Promise<void>) {
     return runIntent(intent, {
       client: m.client,
       actions: m.actions,
-      copy: (text) => void copied.push(text),
+      copy: (text, then) => {
+        copied.push(text);
+        then?.({ kind: outcome });
+      },
       labels: m.config.get().pluginViews,
       packageId,
       payloads: new Map(),
@@ -76,6 +83,14 @@ describe("a package's open button", () => {
     await broken.press("https://broken.example/x", "deploy-d");
     expect(await broken.press("https://broken.example/x", "deploy-d")).toContain("Copied");
     expect(broken.copied).toEqual(["https://broken.example/x"]);
+  });
+
+  it("does not claim a copy the terminal never confirmed", async () => {
+    const unsure = await setup(true, () => Promise.resolve(), "sent");
+    await unsure.press("https://unsure.example/x", "deploy-e");
+    const said = await unsure.press("https://unsure.example/x", "deploy-e");
+    expect(said).toContain("https://unsure.example/x");
+    expect(said).not.toContain("Copied");
   });
 
   it("refuses addresses the host would refuse, without asking", async () => {

@@ -48,7 +48,7 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
     const captured = await request("host.configuration.read", {
       instanceId,
       occurrenceId: p.occurrenceId,
-      // Whether the code kernels package is installed decides what notebook.run tells the model.
+      // Whether the code kernels package is installed decides what notebook.cell_code tells the model.
       includeInstalledTools: true,
     });
     if (captured.configRevision !== p.scope.configRevision)

@@ -27,6 +27,7 @@ import {
 import { useMinuteTick } from "./minute.ts";
 import { useSecondTick } from "./second.ts";
 import { useNow } from "../subscription/clock.ts";
+import { selectWaiting } from "../../state/selectors.ts";
 import { focusEnd } from "./focus.ts";
 import { probes, useProbes } from "./probes.ts";
 import { placement, separatorOf } from "./placement.ts";
@@ -63,6 +64,10 @@ export function StatusLine({
   );
   const appState = useStore(app, (state) => state);
   const run = useStore(client, latestRun);
+  const answering = useStore(
+    client,
+    (s) => s.activeSessionId !== undefined && selectWaiting(s, { sessionId: s.activeSessionId }),
+  );
   useStore(focusEnd, (end) => end);
   const readings = useStore(probes.readings, (all) => all);
   const owner = useRef(Symbol("statusline")).current;
@@ -98,7 +103,7 @@ export function StatusLine({
     const action = (named === undefined ? (ACTION_OF[id] ?? []) : [named]).find(
       (candidate) => actions.get(candidate) !== undefined,
     );
-    const dot = dotFor(id, appState.runtime !== undefined, run);
+    const dot = dotFor(id, appState.runtime !== undefined, run, answering);
     return {
       id,
       text: `${icon === undefined ? "" : `${icon} `}${parts.map((part) => part.text).join(" ")}`,

@@ -25,6 +25,7 @@ export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
     "reached from the palette and the arrows under a message; no chord is free that a text field leaves alone",
   "session.branch.next":
     "reached from the palette and the arrows under a message; no chord is free that a text field leaves alone",
+  "clipboard.copyCode": "typed as /copy code; the palette entry only saves the argument",
   "clipboard.copyPrompt": "palette-only, bindable in actions.keymap; no new slash command",
   "session.send": "pointer route is the composer's Send button, which is not a palette entry",
   "composer.newline": "a typing key inside the composer; there is nothing to click",
@@ -213,6 +214,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "provider.login", title: "Sign in to a provider", slash: ["login"] },
     { id: "session.logout", title: "Sign out", slash: ["logout"] },
     { id: "clipboard.copyLast", title: "Copy last reply", slash: ["copy"] },
+    { id: "clipboard.copyCode", title: "Copy last code block" },
     { id: "clipboard.copyPrompt", title: "Copy last prompt" },
     { id: "grants.open", title: "Permissions", slash: ["permissions"] },
     { id: "mcp.open", title: "MCP servers", slash: ["mcp"] },

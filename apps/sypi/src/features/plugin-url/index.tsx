@@ -3,7 +3,7 @@ import type { RuntimeControl } from "../../runtime/control.ts";
 import { openLink } from "../context-menu/open.ts";
 import type { Feature } from "../feature.ts";
 import { showToast } from "../toasts/hub.ts";
-import { CopyBridge } from "../tool-cards/copy.ts";
+import { CopyBridge, type Copy } from "../tool-cards/copy.ts";
 import { remoteTerminal } from "./remote.ts";
 
 /**
@@ -20,7 +20,7 @@ export function pluginUrlFeature(deps: {
   return {
     id: "plugin-url",
     install({ slots, app }) {
-      const sink = { current: (_text: string): void => undefined };
+      const sink: { current: Copy } = { current: () => undefined };
       const registration = slots.register({
         slot: "toasts",
         owner: "plugin-url",

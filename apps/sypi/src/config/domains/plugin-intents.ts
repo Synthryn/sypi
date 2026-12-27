@@ -37,6 +37,11 @@ const labels = labelSettings("pluginViews", "Package buttons", {
     "Opening {origin} in your browser",
     "Shown after a package button handed an address to your browser; {origin} is the site.",
   ],
+  openAddressText: [
+    "Address shown text",
+    "No browser to open here. The address: {url}",
+    "Shown instead of the copied text when it is not sure the address reached your clipboard; {url} is the address.",
+  ],
   openCopiedText: [
     "Address copied text",
     "No browser to open here. Copied the address: {url}",

@@ -42,6 +42,32 @@ describe("codeBlocks", () => {
   });
 });
 
+describe("fences in lists", () => {
+  it("finds a fence in a nested item and drops the fence's own indentation", () => {
+    expect(codeBlocks("1. step\n\n   ```py\n   def a():\n       pass\n   ```")).toEqual([
+      { language: "py", code: "def a():\n    pass" },
+    ]);
+    expect(codeBlocks("- a\n  - b\n\n    ```py\n    x = 1\n    ```")).toEqual([
+      { language: "py", code: "x = 1" },
+    ]);
+  });
+
+  it("leaves indented code alone, and does not end a block at an indented fence", () => {
+    expect(codeBlocks("text\n\n    ```py\n    x\n    ```")).toEqual([]);
+    expect(codeBlocks("- a\n\nafter\n\n    ```py\n    x\n    ```")).toEqual([]);
+    expect(codeBlocks("```md\n    ```\nx\n```")).toEqual([{ language: "md", code: "    ```\nx" }]);
+  });
+
+  it("keeps the rest of the item as prose, not as indented code", () => {
+    const parts = segments("- a\n  - b\n\n    ```py\n    x\n    ```\n    more\n  - c\n    d");
+    expect(parts.map((part) => (part.kind === "prose" ? part.text : part.block.code))).toEqual([
+      "- a\n  - b",
+      "x",
+      "more\n  - c\n    d",
+    ]);
+  });
+});
+
 describe("segments", () => {
   it("cuts a text into prose and closed blocks, leaving a streaming fence in the prose", () => {
     const parts = segments("intro\n```a\none\n```\nmid\n```b\ntwo\n```\n\n```c\nstill open");

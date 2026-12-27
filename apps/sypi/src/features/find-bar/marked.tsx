@@ -21,7 +21,7 @@ const CURRENT: Readonly<Record<FindTone, string>> = {
 };
 
 /** A stretch of one line; `mark` is the index of the match it belongs to. */
-interface Piece {
+export interface Piece {
   readonly text: string;
   readonly mark: number | undefined;
 }
@@ -30,13 +30,16 @@ interface Piece {
 const SHOWN_MATCHES = 500;
 
 /** The matches to draw: all of them, or the ones around the current match (else the first ones). */
-function shownMatches({ ranges, current = 0 }: Found): { first: number; ranges: readonly Range[] } {
+export function shownMatches({ ranges, current = 0 }: Found): {
+  first: number;
+  ranges: readonly Range[];
+} {
   const first = Math.max(0, Math.min(current - SHOWN_MATCHES / 2, ranges.length - SHOWN_MATCHES));
   return { first, ranges: ranges.slice(first, first + SHOWN_MATCHES) };
 }
 
 /** The line `[from, to)` of the text cut at the edges of the matches that touch it. */
-function pieces(
+export function pieces(
   text: string,
   from: number,
   to: number,
@@ -74,6 +77,45 @@ function words(line: readonly Piece[]): Piece[][] {
   return out;
 }
 
+/** A code token longer than this may break inside, so one wider than the pane still shows whole. */
+const CODE_TOKEN = 40;
+
+/** A code line regrouped into words and the gaps between them, each a place the line can wrap. */
+function codeItems(line: readonly Piece[]): Piece[][] {
+  const out: Piece[][] = [];
+  let word: Piece[] = [];
+  let length = 0;
+  const end = (): void => {
+    if (word.length > 0) out.push(word);
+    word = [];
+    length = 0;
+  };
+  for (const piece of line) {
+    for (const part of piece.text.split(/(\s+)/u)) {
+      if (part === "") continue;
+      if (/^\s+$/u.test(part)) {
+        end();
+        out.push([{ text: part, mark: piece.mark }]);
+        continue;
+      }
+      for (const cut of cutLine(part, CODE_TOKEN)) {
+        if (length + cut.length > CODE_TOKEN) end();
+        word.push({ text: cut, mark: piece.mark });
+        length += cut.length;
+      }
+    }
+  }
+  end();
+  return out;
+}
+
+/** The classes of a stretch of text by the match it belongs to. */
+export function useMarkLook(found: Found): (mark: number | undefined) => string {
+  const { matchTone, currentTone } = useEnvironment().config.find;
+  return (mark) =>
+    mark === undefined ? "" : mark === found.current ? CURRENT[currentTone] : MATCH[matchTone];
+}
+
 /**
  * A text block drawn while the find bar is searching: the text line by line (fenced code in the
  * code face) with every match shown on its colour and the current one on its own.
@@ -81,14 +123,15 @@ function words(line: readonly Piece[]): Piece[][] {
 export function MarkedText({
   text,
   found,
+  code: allCode = false,
 }: {
   readonly text: string;
   readonly found: Found;
+  /** The whole text is code, so no line of it is a fence. */
+  readonly code?: boolean;
 }): ReactElement {
-  const { theme, config } = useEnvironment();
-  const { matchTone, currentTone } = config.find;
-  const look = (mark: number | undefined): string =>
-    mark === undefined ? "" : mark === found.current ? CURRENT[currentTone] : MATCH[matchTone];
+  const { theme } = useEnvironment();
+  const look = useMarkLook(found);
   const matches = shownMatches(found);
   const rows: ReactElement[] = [];
   // Neighbouring lines without a match share an element, or a long text would need one per line.
@@ -116,12 +159,16 @@ export function MarkedText({
     const face = `${code ? theme.typography.mono : ""} ${fence ? "text-subtle" : ""}`;
     if (code || parts.length === 0) {
       return (
-        <div key={row} className="flex flex-row">
+        <div key={row} className="flex flex-row flex-wrap">
           {parts.length === 0 && <span className={face}> </span>}
-          {parts.map((part, at) => (
-            <span key={at} className={`${face} ${look(part.mark)}`}>
-              {part.text}
-            </span>
+          {codeItems(parts).map((item, index) => (
+            <div key={index} className="flex flex-row shrink-0">
+              {item.map((part, at) => (
+                <span key={at} className={`whitespace-pre ${face} ${look(part.mark)}`}>
+                  {part.text}
+                </span>
+              ))}
+            </div>
           ))}
         </div>
       );
@@ -149,8 +196,8 @@ export function MarkedText({
     );
   };
   for (const line of text.split("\n")) {
-    const fence = /^\s*(```|~~~)/u.test(line);
-    const code = fenced || fence;
+    const fence = !allCode && /^\s*(```|~~~)/u.test(line);
+    const code = allCode || fenced || fence;
     if (fence) fenced = !fenced;
     for (const part of cutLine(line, code ? UNBROKEN : undefined)) {
       const from = offset;

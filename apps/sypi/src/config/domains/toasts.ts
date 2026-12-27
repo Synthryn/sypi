@@ -85,7 +85,22 @@ const TEXT = textTable(
     copied: [
       "Copied to the clipboard",
       "Copied toast",
-      "Shown after text was copied. Empty shows no toast for copying.",
+      "Shown after text was copied. Empty shows no toast for copying, except when it failed.",
+    ],
+    copiedTmux: [
+      "Copied to the tmux buffer",
+      "Copied in tmux toast",
+      "Shown after text was copied inside tmux, which keeps it in its paste buffer and passes it on to the terminal.",
+    ],
+    copySent: [
+      "Sent to the terminal's clipboard",
+      "Copy sent toast",
+      "Shown after text was sent to a terminal that does not say whether it took it.",
+    ],
+    copyFailed: [
+      "Could not copy: {reason}",
+      "Copy failed toast",
+      "Shown when text could not be copied; {reason} says why. Empty shows nothing.",
     ],
     jobFinished: [
       "Job finished: {label}",

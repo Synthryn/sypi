@@ -128,6 +128,8 @@ const workspaceSearchSchema = {
     contextAfter: { type: ["integer", "null"], minimum: 0, maximum: 20 },
     gitignore: { type: ["boolean", "null"] },
     offset: { type: ["integer", "null"], minimum: 0, maximum: 10_000 },
+    path: { type: ["string", "null"], maxLength: 1024 },
+    resumeAfter: { type: ["string", "null"], maxLength: 1024 },
   },
   required: [
     "query",
@@ -141,6 +143,8 @@ const workspaceSearchSchema = {
     "contextAfter",
     "gitignore",
     "offset",
+    "path",
+    "resumeAfter",
   ],
   additionalProperties: false,
 };

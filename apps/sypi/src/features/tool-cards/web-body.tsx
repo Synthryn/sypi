@@ -19,8 +19,7 @@ function CopyUrl({ url, shown }: { readonly url: string; readonly shown: boolean
       data-testid={"web-copy-url"}
       className={`flex flex-row ${gap}`}
       onClick={() => {
-        copy(url);
-        setDone(true);
+        copy(url, ({ kind }) => setDone(kind === "copied"));
       }}
     >
       {shown && <span className="flex-1 min-w-0 text-accent break-words">{url}</span>}

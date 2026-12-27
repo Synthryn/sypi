@@ -302,4 +302,15 @@ it("a message whose reply was lost is sent again under the same ID and runs once
   expect(await control.send("next")).toEqual({ ok: true, submissionId: expect.any(String) });
   await next;
   expect(requests).toHaveLength(2);
+
+  // The same words once the first message is settled are a new message, not another copy of it.
+  const again = notification(
+    app.connection,
+    "runtime.session.terminal",
+    (notice) => (notice.params as { submissionId?: string }).submissionId === sent[3],
+  );
+  expect(await control.send("once")).toEqual({ ok: true, submissionId: expect.any(String) });
+  expect(sent[3]).not.toBe(sent[0]);
+  await again;
+  expect(requests).toHaveLength(3);
 });

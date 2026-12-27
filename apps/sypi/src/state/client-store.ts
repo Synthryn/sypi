@@ -1,6 +1,6 @@
 import { EMPTY_ENTITIES, type Entities, type JobEntity } from "./entities.ts";
 import { applyEvents, type UiEvent } from "./events.ts";
-import { onFrame } from "./frame.ts";
+import { onFrame, onStreamFrame } from "./frame.ts";
 import { withHistory, withoutMessage, type HistoryMessage } from "./history.ts";
 import { createStore, type Store } from "./create-store.ts";
 
@@ -53,7 +53,7 @@ export interface ClientStoreOptions {
   /** Milliseconds between flushes of queued events; the shared frame (`onFrame`) by default. */
   readonly frameMs?: number;
   /** Replaces the timer, e.g. to flush on the renderer's own frame signal. Returns a canceller. */
-  readonly schedule?: (flush: () => void) => () => void;
+  readonly schedule?: (flush: () => void, streaming: boolean) => () => void;
 }
 
 export interface ClientStore extends Store<ClientState> {
@@ -100,13 +100,15 @@ export function createClientStore(options: ClientStoreOptions = {}): ClientStore
   });
   const schedule =
     options.schedule ??
-    ((flush) => {
-      if (options.frameMs === undefined) return onFrame(flush);
+    ((flush, streaming) => {
+      if (options.frameMs === undefined) return streaming ? onStreamFrame(flush) : onFrame(flush);
       const timer = setTimeout(flush, options.frameMs);
       return () => clearTimeout(timer);
     });
   let queue: UiEvent[] = [];
   let cancel: (() => void) | undefined;
+  /** The waiting flush is on the slower stream step: only streamed text is queued. */
+  let slow = false;
 
   /** The queued events folded into the entities so far, so a view never re-applies what it already saw. */
   let projected:
@@ -150,7 +152,16 @@ export function createClientStore(options: ClientStoreOptions = {}): ClientStore
     push(...events) {
       if (events.length === 0) return;
       queue.push(...events);
-      cancel ??= schedule(flush);
+      // Anything but streamed text is wanted at the next frame.
+      const streaming = events.every((event) => event.type === "block.delta");
+      if (cancel !== undefined && slow && !streaming) {
+        cancel();
+        cancel = undefined;
+      }
+      if (cancel === undefined) {
+        slow = streaming;
+        cancel = schedule(flush, streaming);
+      }
     },
     flush() {
       cancel?.();
