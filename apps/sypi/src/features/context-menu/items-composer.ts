@@ -1,12 +1,13 @@
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectDraft } from "../../state/selectors.ts";
+import { pastedInto } from "../composer/whole-paste.ts";
 import { replaceDraft } from "./draft.ts";
 import type { MenuEntry, MenuServices } from "./registry.ts";
 
 /**
- * The message box's items. They act on the whole draft: SyTUI exports no way to read or set the
- * field's selection or caret.
+ * The message box's items. Paste goes to the caret; the others act on the whole draft, and there is no
+ * "Select all", because SyTUI exports no way to set the field's selection.
  */
 export function composerEntries(
   client: ClientStore,
@@ -52,7 +53,7 @@ export function composerEntries(
       async ({ readText }) => {
         if (readText === undefined) return;
         const pasted = await readText();
-        replaceDraft(client, actions, `${draft()}${pasted}`);
+        replaceDraft(client, actions, pastedInto(client, draft(), pasted));
       },
     ),
     entry(
