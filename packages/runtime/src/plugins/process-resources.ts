@@ -35,7 +35,9 @@ export function cpuSeconds(text: string): number {
 }
 
 // One line per process: pid, parent, working set, CPU time and creation time (both in 100 ns).
+// The module is named by path: finding it by command name took over 40 s in the trimmed environment.
 const WINDOWS_PROCESSES = `$ProgressPreference = 'SilentlyContinue'
+Import-Module "$PSHOME\\Modules\\CimCmdlets"
 Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,WorkingSetSize,KernelModeTime,UserModeTime,CreationDate | ForEach-Object {
   "$($_.ProcessId) $($_.ParentProcessId) $($_.WorkingSetSize) $($_.KernelModeTime + $_.UserModeTime) $([long]$_.CreationDate.Ticks)"
 }`;
