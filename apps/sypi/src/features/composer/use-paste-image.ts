@@ -13,7 +13,7 @@ export function usePasteImage(view: {
   readonly sessionId: string;
   readonly intake: ImageIntake | undefined;
   readonly receive: ReceiveFiles | undefined;
-  readonly setNotice: (notice: string) => void;
+  readonly setNotice: (notice: string, fix?: string) => void;
 }): void {
   const { actions, client, sessionId, intake, receive, setNotice } = view;
   useEffect(
@@ -25,7 +25,8 @@ export function usePasteImage(view: {
         run: async () => {
           if (intake === undefined || receive === undefined) return;
           const told = await intake.pasteClipboard(liveSessionId(client, sessionId), receive);
-          if (told !== undefined) setNotice(told);
+          // A failure stays on screen, with the retry beside it, until the person acts.
+          if (told !== undefined) setNotice(told, COMPOSER_PASTE_IMAGE);
         },
       }),
     [actions, client, sessionId, intake, receive, setNotice],

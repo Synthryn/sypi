@@ -2554,6 +2554,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `images.chipRemove` (default `"x"`): Chip remove
 - `images.notFound` (default `"{path} does not exist on this machine."`): Missing path
 - `images.clipboardEmpty` (default `"No image on the clipboard, or your terminal did not send it (that needs the Kitty clipboard protocol)."`): Empty clipboard
+- `images.clipboardRefused` (default `"The clipboard read was refused. Allow it at your terminal's prompt and paste again."`): Clipboard refused
+- `images.clipboardTimedOut` (default `"The terminal did not answer the clipboard read in time. Answer its prompt and paste again."`): Clipboard timed out
 - `images.clipboardTooLarge` (default `"The image from your terminal is over the {limit} limit."`): Terminal image too large
 - `images.remoteMissing` (default `"{path} is not on {host}, and your terminal did not send the file (that needs the Kitty clipboard protocol). Copy it over first (scp {path} {host}:) and paste the remote path."`): Missing over SSH
 - `images.tooLarge` (default `"{name} is {size}; the limit is {limit}."`): Too large

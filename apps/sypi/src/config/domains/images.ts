@@ -215,6 +215,16 @@ const IMAGES_TEXT = textTable(
       "Empty clipboard",
       "Shown when Paste image finds no image on the clipboard.",
     ],
+    clipboardRefused: [
+      "The clipboard read was refused. Allow it at your terminal's prompt and paste again.",
+      "Clipboard refused",
+      "Shown when you or the terminal refuse Paste image's clipboard read.",
+    ],
+    clipboardTimedOut: [
+      "The terminal did not answer the clipboard read in time. Answer its prompt and paste again.",
+      "Clipboard timed out",
+      "Shown when Paste image gets no answer from the terminal.",
+    ],
     clipboardTooLarge: [
       "The image from your terminal is over the {limit} limit.",
       "Terminal image too large",

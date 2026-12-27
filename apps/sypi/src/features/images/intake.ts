@@ -315,6 +315,8 @@ export function createImageIntake(deps: {
       const receipt = await receive("", limit);
       if (!receipt.ok && receipt.code === "SYTUI_CLIPBOARD_TOO_LARGE")
         return fill(t.clipboardTooLarge, { limit: formatSize(limit) });
+      if (!receipt.ok && receipt.code === "SYTUI_CLIPBOARD_DENIED") return t.clipboardRefused;
+      if (!receipt.ok && receipt.code === "SYTUI_CLIPBOARD_TIMEOUT") return t.clipboardTimedOut;
       const files = receipt.ok ? receipt.files.filter((file) => file.kind === "bytes") : [];
       if (files.length === 0) return t.clipboardEmpty;
       const failures: string[] = [];
