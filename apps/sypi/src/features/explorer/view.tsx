@@ -25,6 +25,9 @@ const FILE_CARD_ROWS = 5;
 /** Pages of rows kept drawn above and below the visible ones: each drawn row costs about half a megabyte. */
 const OVERSCAN = 0.25;
 
+/** More new rows than this at once (a filter, a big folder) start the list afresh. */
+const GROWTH_KEPT = 40;
+
 const ASCII_ONLY = /^[\x20-\x7e]*$/u;
 
 const MARKS: Readonly<
@@ -193,10 +196,16 @@ function Tree({
     ? ui.searching
     : fill(ui.matches, { n: `${state.rows.length}${state.capped ? "+" : ""}` });
   const feed = useRef<VirtualFeedHandle>(null);
+  // A feed that shows the end of its list mounts every row added after it, so a short tree that becomes a
+  // long one would draw thousands of rows for a moment.
+  const grown = useRef({ count: 0, generation: 0 });
+  if (state.rows.length > grown.current.count + GROWTH_KEPT) grown.current.generation++;
+  grown.current.count = state.rows.length;
+  const feedKey = grown.current.generation;
   // Follows the cursor and a new filter only: a refresh must not take the list from where the wheel left it.
   useEffect(() => {
     feed.current?.scrollToIndex(state.cursor, "nearest");
-  }, [state.cursor, state.filter, state.pending]);
+  }, [state.cursor, state.filter, state.pending, feedKey]);
   const summary = [
     searching ? searched : fill(ui.summary, { root: state.root }),
     ...(state.noStatus && ui.markers ? [ui.noStatus] : []),
@@ -248,6 +257,7 @@ function Tree({
           style={{ height: `${Math.min(state.rows.length, Math.max(1, fit)) * rowRows}rem` }}
         >
           <VirtualFeed
+            key={feedKey}
             ref={feed}
             items={state.rows}
             getKey={(row) => (row.left > 0 ? `${row.id}\0left` : row.id)}
@@ -257,6 +267,8 @@ function Tree({
             initialPosition="head"
             followTail={false}
             overscan={OVERSCAN}
+            // More than fit: a feed whose first rows only just fill it has nothing to scroll, and mounts no more.
+            initialItems={Math.ceil(fit * 1.5)}
             estimatedItemHeight={rowRows}
             className="flex flex-col flex-1 min-w-0 min-h-0"
           />
