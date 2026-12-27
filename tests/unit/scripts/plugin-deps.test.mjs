@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   readlinkSync,
   realpathSync,
   rmSync,
@@ -13,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { parseAllDocuments } from "yaml";
 import { preparePluginDependencies } from "../../../scripts/plugin-deps.mjs";
 
 const PLUGIN = {
@@ -81,4 +83,25 @@ void test("changed plugin dependencies are reinstalled and never sent the devDep
     );
     assert.deepEqual(written, JSON.parse(INSTALLED_MANIFEST));
   });
+});
+
+// A package the lockfile does not hold installs unchecked, whatever the registry serves that day.
+void test("the plugin lockfile holds each package a plugin installs", () => {
+  const repository = new URL("../../../", import.meta.url);
+  const read = (path) => readFileSync(new URL(path, repository), "utf8");
+  const lock = parseAllDocuments(read("scripts/plugin-lock/pnpm-lock.yaml")).at(-1).toJS();
+  const missing = [];
+  for (const entry of readdirSync(new URL("plugins/", repository), { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const path = `plugins/${entry.name}/package.json`;
+    const { dependencies, devDependencies, optionalDependencies } = JSON.parse(read(path));
+    for (const [name, spec] of Object.entries({
+      ...dependencies,
+      ...devDependencies,
+      ...optionalDependencies,
+    }))
+      if (!spec.startsWith("file:") && !lock.packages[`${name}@${spec}`]?.resolution.integrity)
+        missing.push(`${path}: ${name} ${spec}`);
+  }
+  assert.deepEqual(missing, []);
 });

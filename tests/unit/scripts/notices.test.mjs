@@ -55,23 +55,3 @@ void test("a notice from an earlier build goes when nothing is inlined any more"
   assert.deepEqual(writePluginNotices(directory), ["LICENSE"]);
   assert.equal(readdirSync(directory).includes(NOTICES), false);
 });
-
-// Plugins install without a lockfile, so a range would let two builds of one commit differ.
-void test("plugins name exact versions of what they build with", () => {
-  const plugins = new URL("../../../plugins/", import.meta.url);
-  const ranged = [];
-  for (const entry of readdirSync(plugins, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const { dependencies, devDependencies, optionalDependencies } = JSON.parse(
-      readFileSync(new URL(`${entry.name}/package.json`, plugins), "utf8"),
-    );
-    for (const [name, spec] of Object.entries({
-      ...dependencies,
-      ...devDependencies,
-      ...optionalDependencies,
-    }))
-      if (!/^(?:\d+\.\d+\.\d+(?:-[\w.]+)?|file:.+)$/u.test(spec))
-        ranged.push(`${entry.name}: ${name} ${spec}`);
-  }
-  assert.deepEqual(ranged, []);
-});
