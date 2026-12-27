@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { resolve } from "node:path";
 import { matchesArgvPrefix } from "./command-deny.ts";
-import { foldCase, gitArguments } from "./compound-command.ts";
+import { commandName, gitArguments } from "./compound-command.ts";
 import { safeGitSync } from "./safe-git.ts";
 
 export interface GitGuardConfig {
@@ -140,7 +140,7 @@ export function gitGuardRefusal(
   if (!config.enabled) return undefined;
   for (const piece of pieces) {
     const [head, ...tail] = piece;
-    if (head === undefined || foldCase(basename(head)) !== "git") continue;
+    if (head === undefined || commandName(head) !== "git") continue;
     const { dir, rest } = gitArguments(tail);
     const [sub, ...args] = rest;
     if (sub === undefined) continue;

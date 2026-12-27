@@ -1,5 +1,6 @@
 import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
-import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { delimiter, dirname, extname, isAbsolute, join, relative, sep } from "node:path";
+import { commandShell, programName, runsWindows } from "./command-platform.ts";
 
 export const SHELLS: ReadonlySet<string> = new Set([
   "sh",
@@ -67,14 +68,17 @@ export function foldCase(name: string): string {
   return process.platform === "darwin" ? name.toLowerCase() : name;
 }
 
+/** The name the rules know a command word by. */
+export const commandName = (word: string): string => foldCase(programName(word));
+
 /** Whether a shell or interpreter is the program or one of its words, as in `env bash -lc`. */
 export function namesInterpreter(executable: string, argv: readonly string[]): boolean {
-  return [executable, ...argv].some((word) => INTERPRETER.test(basename(word)));
+  return [executable, ...argv].some((word) => INTERPRETER.test(programName(word)));
 }
 
 /** The script of `sh|bash|zsh -c '<script>'`, or undefined for any other command. */
 export function shellScript(executable: string, argv: readonly string[]): string | undefined {
-  if (!SHELLS.has(basename(executable))) return undefined;
+  if (!SHELLS.has(programName(executable))) return undefined;
   return argv.length === 2 && argv[0] === "-c" ? argv[1] : undefined;
 }
 
@@ -293,7 +297,7 @@ function looseWords(
       // shell reads on its stdin has to parse as a script.
       const body = lines.join("\n");
       spend(budget, owner.length);
-      const program = foldCase(basename(normalizePiece(owner)[0] ?? ""));
+      const program = commandName(normalizePiece(owner)[0] ?? "");
       const fed = SHELLS.has(program);
       // Who reads the body is only plain for a known program that does not pass it on.
       const isText = TEXT_READER.test(program) && !PIPE.test(script.slice(after, start));
@@ -337,7 +341,7 @@ function looseWords(
         pieces.push(words);
         feeds ||= piped && COMPOUND.has(words[0] ?? "");
         const [head, ...args] = normalizePiece(words);
-        if (head !== undefined && SHELLS.has(foldCase(basename(head))))
+        if (head !== undefined && SHELLS.has(commandName(head)))
           for (const text of input) {
             spend(budget, text.length + 1);
             pieces.push([head, "-c", text]);
@@ -346,7 +350,7 @@ function looseWords(
           strict &&
           head !== undefined &&
           opaque.size > 0 &&
-          (opaque.has(head) || (foldCase(basename(head)) === "git" && hidesGit(args, opaque)))
+          (opaque.has(head) || (commandName(head) === "git" && hidesGit(args, opaque)))
         )
           pieces.push([UNRECOGNISED_WRAPPER, ...words]);
         // What a shell reads from a pipe is a script nobody can see here.
@@ -527,7 +531,7 @@ function expands(seen: string): boolean {
 
 /** Whether a shell started with `args` takes its script from standard input. */
 function readsScriptFromStdin(head: string, args: readonly string[]): boolean {
-  const name = foldCase(basename(head));
+  const name = commandName(head);
   if (name === "." || name === "source") return STDIN_FILE.test(args[0] ?? "");
   if (!SHELLS.has(name) || scriptsOf(name, args).scripts.length > 0) return false;
   for (let i = 0; i < args.length; i++) {
@@ -674,7 +678,7 @@ function normalizePiece(piece: readonly string[], wrapped?: string[][]): string[
       words.splice(0, 2);
       continue;
     }
-    const name = foldCase(basename(head));
+    const name = commandName(head);
     if (!Object.hasOwn(WRAPPER_OPTIONS, name)) break;
     wrapped?.push(words);
     const skipped = skipWrapperOptions(words.slice(1), WRAPPER_OPTIONS[name] as WrapperOptions);
@@ -691,7 +695,7 @@ function normalizePiece(piece: readonly string[], wrapped?: string[][]): string[
 /** A piece with git's global options (`-C dir`, `-c k=v`) removed, so `git -C x push` reads as `git push`. */
 export function withoutGitGlobals(piece: readonly string[]): readonly string[] {
   const [head, ...tail] = piece;
-  return head !== undefined && foldCase(basename(head)) === "git"
+  return head !== undefined && commandName(head) === "git"
     ? [head, ...gitArguments(tail).rest]
     : piece;
 }
@@ -766,7 +770,7 @@ function piecesOf(
 ): string[][] {
   const direct = normalizePiece([executable, ...argv], budget.wrapped);
   const [head = executable, ...args] = direct;
-  const name = foldCase(basename(head));
+  const name = commandName(head);
   const own = SHELLS.has(name) ? name : shell;
   const { scripts, operands } = scriptsOf(name, args);
   const unread =
@@ -857,14 +861,24 @@ export function resolveProgram(
   env: Readonly<Record<string, string | undefined>>,
   workspaceRoot?: string,
 ): string | undefined {
+  const windows = runsWindows();
+  const bare = !name.includes("/") && !(windows && name.includes("\\"));
+  // A bare `sh` or `bash` is the trusted shell, never a PATH entry such as WSL's.
+  if (windows && bare && ["sh", "bash"].includes(programName(name))) {
+    const shell = commandShell();
+    // With no shell, `canonicalExecutable` says why `/bin/sh` cannot run.
+    return "path" in shell ? shell.path : "/bin/sh";
+  }
+  // Windows calls every file executable; only these start without a shell.
+  const files = windows && extname(name) === "" ? [`${name}.exe`, `${name}.com`] : [name];
   const candidates = isAbsolute(name)
     ? [name]
-    : name.includes("/")
-      ? []
-      : (env["PATH"] ?? "")
+    : bare
+      ? (env["PATH"] ?? "")
           .split(delimiter)
           .filter((dir) => isAbsolute(dir))
-          .map((dir) => join(dir, name));
+          .flatMap((dir) => files.map((file) => join(dir, file)))
+      : [];
   for (const candidate of candidates) {
     try {
       const real = realpathSync(candidate);

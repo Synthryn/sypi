@@ -1,7 +1,7 @@
 import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { DENIED_PATH_REASON, isDeniedPath } from "../tools/denied-paths.ts";
 import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
-import { basename, delimiter, isAbsolute, relative, resolve, sep } from "node:path";
+import { delimiter, isAbsolute, relative, resolve, sep } from "node:path";
 import { matchedDenyPattern } from "../commands/command-deny.ts";
 import {
   commandPieces,
@@ -21,6 +21,15 @@ import {
 } from "../service/grants.ts";
 import { criticalCommandReason } from "../commands/critical-command.ts";
 import { sandboxRefusal } from "../commands/sandbox.ts";
+import {
+  commandShell,
+  NO_GIT_BASH,
+  programName,
+  runsWindows,
+  startsWsl,
+  windowsEnvironment,
+  windowsProgramName,
+} from "../commands/command-platform.ts";
 import { gitGuardRefusal, type GitGuardConfig } from "../commands/git-guard.ts";
 import {
   normalizeCommandReviewCriteria,
@@ -117,7 +126,7 @@ export function passedCommandEnvironment(
   workspaceRoot?: string,
   host: Readonly<Record<string, string | undefined>> = process.env,
 ): Record<string, string> {
-  const passed: Record<string, string> = {};
+  const passed = windowsEnvironment(host);
   const path = searchPath(host["PATH"] ?? "", workspaceRoot);
   if (path !== "") passed["PATH"] = path;
   for (const name of passedVariables) {
@@ -250,11 +259,43 @@ const LOADER = /^ld(?:-linux[-\w.]*)?\.so(?:\.\d+)*$/u;
 const HARMLESS_GIT_CONFIG =
   /^(?:user\.(?:name|email)|color\.[\w.]+|core\.(?:quotepath|autocrlf|safecrlf|filemode|abbrev|precomposeunicode)|advice\.\w+|init\.defaultbranch|commit\.gpgsign|tag\.gpgsign|log\.showsignature|diff\.(?:renames|noprefix|mnemonicprefix)|pull\.(?:rebase|ff)|merge\.(?:ff|conflictstyle)|rebase\.autostash)(?:=|$)/iu;
 
+/** Windows programs that ask for more rights, besides the POSIX ones. */
+const WINDOWS_ELEVATION = new Set(["runas", "gsudo"]);
+/** Interpreters whose lines the safety checks cannot read. */
+const WINDOWS_INTERPRETERS = new Set(["cmd", "powershell", "powershell_ise", "pwsh"]);
+/** `runas`, `gsudo`, `sudo` or `-Verb RunAs` as a word anywhere in an interpreter's line. */
+const ELEVATION_WORD = /(?:^|[\s;&|({"'`:\\/])(?:runas|gsudo|sudo)(?:\.exe)?(?=$|[\s"'`)};&|])/iu;
+/**
+ * Programs that start other programs from arguments, or from outside the command's own processes:
+ * a person reads these.
+ */
+const WINDOWS_STARTERS = new Set(
+  "wscript cscript mshta schtasks wmic sc forfiles start explorer rundll32 conhost".split(" "),
+);
+
 /** The privilege program a piece starts, if it starts one. */
 function elevation(piece: readonly string[]): string | undefined {
   const head = piece[0] === UNRECOGNISED_WRAPPER ? piece[1] : piece[0];
-  const name = head === undefined ? undefined : basename(head).toLowerCase();
-  return name !== undefined && PRIVILEGE_ELEVATION_EXECUTABLES.has(name) ? name : undefined;
+  if (head === undefined) return undefined;
+  const name = programName(head).toLowerCase();
+  if (PRIVILEGE_ELEVATION_EXECUTABLES.has(name)) return name;
+  if (!runsWindows()) return undefined;
+  if (WINDOWS_ELEVATION.has(name)) return name;
+  if (!WINDOWS_INTERPRETERS.has(name)) return undefined;
+  const found = ELEVATION_WORD.exec(piece.slice(1).join(" "))?.[0];
+  return found === undefined ? undefined : found.replace(/^[^a-z]+/iu, "").toLowerCase();
+}
+
+/** A command word Windows runs in a way its words do not show. */
+function unreadableOnWindows(head: string): boolean {
+  const name = windowsProgramName(head);
+  return (
+    WINDOWS_INTERPRETERS.has(name) ||
+    WINDOWS_STARTERS.has(name) ||
+    /\.(?:bat|cmd|ps1|vbs|js)$/u.test(name) ||
+    // A short (8.3) name hides which program this is.
+    /~\d/u.test(name)
+  );
 }
 
 /** Whether what `piece` really runs cannot be told from its words. */
@@ -264,7 +305,8 @@ function unreadable(piece: readonly string[]): boolean {
     return false;
   // A program name the shell builds at run time (a variable, a substitution, a glob).
   if (/[$`*?[]/u.test(head.replace(/^\$(?:HOME|\{HOME\})(?=\/)/u, ""))) return true;
-  const name = basename(head);
+  if (runsWindows() && unreadableOnWindows(head)) return true;
+  const name = programName(head);
   if (EXEC_WRAPPERS.has(name) || LOADER.test(name)) return true;
   if (name === "find") return args.some((arg) => /^-(?:exec|execdir|ok|okdir)$/u.test(arg));
   if (name !== "git") return false;
@@ -297,6 +339,10 @@ export function commandSafety(action: {
   const read = commandPieces(action.executable, action.argv);
   // A heredoc that only feeds a file or a message is text: it neither elevates nor hides a program.
   const run = runPieces(action.executable, action.argv);
+  if (run.some(([head]) => head !== undefined && startsWsl(head)))
+    return {
+      refusal: "The command starts WSL, whose processes cannot be ended here. Use Git bash itself.",
+    };
   for (const piece of run) {
     const elevated = elevation(piece);
     if (elevated !== undefined)
@@ -440,9 +486,15 @@ export function captureLimits(value: unknown): NormalizedLimits {
  * followed here and the program it reaches is what gets granted, asked about and run.
  */
 export function canonicalExecutable(executable: string): string | { readonly why: string } {
+  // Windows has no `/bin/sh`: the name stands for the trusted shell.
+  if (runsWindows() && /^\/(?:usr\/)?bin\/(?:ba)?sh$/u.test(executable)) {
+    const shell = commandShell();
+    return "path" in shell ? shell.path : { why: `needs a shell. ${NO_GIT_BASH.slice(0, -1)}` };
+  }
   let resolved: string;
   try {
-    resolved = realpathSync(executable);
+    // `native` also undoes letter case and short names on Windows.
+    resolved = runsWindows() ? realpathSync.native(executable) : realpathSync(executable);
   } catch {
     return { why: `${executable} does not exist` };
   }

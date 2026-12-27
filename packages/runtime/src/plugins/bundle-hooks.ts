@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { commandShell, windowsEnvironment } from "../commands/command-platform.ts";
 import { runOwnedCommand } from "../commands/process-runner.ts";
 import {
   SandboxRefused,
@@ -34,10 +34,15 @@ export async function runBundleHooks(
 ): Promise<BundleHookRun[]> {
   const input = JSON.stringify({ event, cwd: where.workspace, ...payload });
   const results: BundleHookRun[] = [];
+  const shell = commandShell();
   for (const hook of hooks.filter((h) => h.event === event)) {
     // The runner takes only canonical paths; merged-usr Linux links /bin to usr/bin.
+    if ("why" in shell) {
+      results.push({ command: hook.command, ok: false, detail: shell.why });
+      continue;
+    }
     const plain = {
-      executable: realpathSync("/bin/sh"),
+      executable: shell.path,
       argv: ["-c", hook.command],
       cwd: where.workspace,
     };
@@ -61,8 +66,9 @@ export async function runBundleHooks(
       cwd: where.workspace,
       env: sandboxedEnvironment(
         {
+          ...windowsEnvironment(),
           PATH: process.env["PATH"] ?? "/usr/bin:/bin",
-          HOME: process.env["HOME"] ?? "",
+          HOME: process.env["HOME"] ?? process.env["USERPROFILE"] ?? "",
           LANG: process.env["LANG"] ?? "C.UTF-8",
         },
         where.sandbox,

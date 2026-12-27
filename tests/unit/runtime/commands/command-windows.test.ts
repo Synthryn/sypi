@@ -1,0 +1,210 @@
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  commandShell,
+  setCommandHost,
+  windowsEnvironment,
+} from "../../../../packages/runtime/src/commands/command-platform.ts";
+import {
+  commandPieces,
+  shellScript,
+} from "../../../../packages/runtime/src/commands/compound-command.ts";
+import { criticalCommandReason } from "../../../../packages/runtime/src/commands/critical-command.ts";
+import { runOwnedCommand } from "../../../../packages/runtime/src/commands/process-runner.ts";
+import {
+  jobHelper,
+  setProcessJobs,
+  type ProcessJobs,
+} from "../../../../packages/runtime/src/commands/windows-job.ts";
+import {
+  canonicalExecutable,
+  commandSafety,
+  passedCommandEnvironment,
+} from "../../../../packages/runtime/src/sessions/command-policy.ts";
+
+const GIT_BASH = "C:\\Program Files\\Git\\bin\\bash.exe";
+const windows = (files: string[] = [GIT_BASH], registry?: string) =>
+  setCommandHost({
+    platform: "win32",
+    env: { SystemRoot: "C:\\Windows", ProgramFiles: "C:\\Program Files", PATHEXT: ".EXE" },
+    file: (path) => (files.includes(path) ? path : undefined),
+    output: () => {
+      if (registry === undefined) throw new Error("no key");
+      return `\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\GitForWindows\r\n    InstallPath    REG_SZ    ${registry}\r\n\r\n`;
+    },
+  });
+const safety = (line: string) =>
+  commandSafety({ executable: GIT_BASH, argv: ["-c", line], cwd: tmpdir() });
+const folder = mkdtempSync(join(tmpdir(), "sypi-job-"));
+
+beforeEach(() => windows());
+afterEach(() => {
+  setCommandHost();
+  setProcessJobs();
+});
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+describe("the Windows shell", () => {
+  it("is Git bash from Program Files, else from the path Git registered", () => {
+    expect(commandShell()).toEqual({ path: GIT_BASH });
+    windows(["D:\\Tools\\Git\\bin\\bash.exe"], "D:\\Tools\\Git");
+    expect(commandShell()).toEqual({ path: "D:\\Tools\\Git\\bin\\bash.exe" });
+    expect(canonicalExecutable("/bin/sh")).toBe("D:\\Tools\\Git\\bin\\bash.exe");
+  });
+
+  it("is never WSL, and without Git nothing runs", () => {
+    windows(["C:\\Windows\\System32\\bin\\bash.exe"], "C:\\Windows\\System32");
+    expect(commandShell()).toEqual({ why: expect.stringContaining("Install it") });
+    expect(canonicalExecutable("/bin/sh")).toEqual({
+      why: expect.stringContaining("Git for Windows was not found"),
+    });
+    expect(safety("C:/Windows/System32/bash.exe -c id").refusal).toContain("WSL");
+    expect(safety("wsl rm -rf /").refusal).toContain("WSL");
+  });
+
+  it("turns off Git bash's argument rewriting and keeps what programs need to start", () => {
+    expect(windowsEnvironment()).toEqual({
+      SystemRoot: "C:\\Windows",
+      PATHEXT: ".EXE",
+      MSYS_NO_PATHCONV: "1",
+      MSYS2_ARG_CONV_EXCL: "*",
+      MSYS: "noglob",
+    });
+    expect(passedCommandEnvironment(undefined, {})["MSYS_NO_PATHCONV"]).toBe("1");
+    setCommandHost({ platform: "linux" });
+    expect(passedCommandEnvironment(undefined, {})).toEqual({});
+  });
+});
+
+describe("what the approval reads", () => {
+  it.each(["bash.exe", "SH.EXE", "C:\\Program Files\\Git\\bin\\Bash.EXE", "C:/git/bin/sh.exe."])(
+    "reads the script of %s",
+    (shell) => {
+      expect(shellScript(shell, ["-c", "a && b"])).toBe("a && b");
+      expect(criticalCommandReason(commandPieces(shell, ["-c", "RM.EXE -rf /c"]))).toContain(
+        "recursively deletes",
+      );
+    },
+  );
+
+  it.each([
+    "cmd /c dir",
+    "CMD.EXE /c dir",
+    "powershell -Command ls",
+    "'C:/Program Files/PowerShell/7/pwsh.exe' -c ls",
+    "./build.bat",
+    "npm.cmd test",
+    "/c/Windows/System32/WINDOW~1/v1.0/POWERS~1.EXE -c ls",
+  ])("asks every time for %s", (line) => {
+    expect(safety(line).critical).toContain("cannot follow");
+  });
+
+  it.each([
+    "runas /user:admin cmd",
+    "RUNAS.EXE /user:admin x",
+    "'C:/Windows/System32/runas.exe' /user:a x",
+    "gsudo whoami",
+    "GSudo.EXE whoami",
+    "C:/tools/gsudo.exe whoami",
+    "sudo.exe whoami",
+    "SUDO.EXE whoami",
+    "C:/Windows/System32/sudo.exe whoami",
+    "powershell -Command 'Start-Process notepad -Verb RunAs'",
+    "pwsh.exe -c 'saps x -v:runas'",
+    "cmd /c runas /user:admin x",
+  ])("refuses the higher rights of %s", (line) => {
+    expect(safety(line).refusal).toContain("more privileges");
+  });
+
+  it("leaves these names alone elsewhere", () => {
+    setCommandHost({ platform: "linux" });
+    expect(safety("runas x; gsudo y; sudo.exe z")).toEqual({});
+  });
+});
+
+/** A stand-in helper: what the real one says, scripted. */
+const helper = (script: string) =>
+  jobHelper(() => spawn(process.execPath, ["-e", script], { stdio: ["pipe", "pipe", "ignore"] }), {
+    startMs: 2_000,
+    replyMs: 2_000,
+  });
+const serve = (answer: string) =>
+  `console.log("ready");require("node:readline").createInterface({input:process.stdin})` +
+  `.on("line",line=>{const [key,verb]=line.split(" ");${answer}})`;
+
+describe("the job helper", () => {
+  it("is not ready when it cannot start or says nothing", async () => {
+    await expect(helper("process.exit(1)").ready()).rejects.toThrow("exited");
+    await expect(
+      jobHelper(() => spawn(join(folder, "missing"), [], { stdio: "pipe" })).ready(),
+    ).rejects.toThrow("could not start");
+  });
+
+  it("refuses a failed assignment, and its death fails what it held", async () => {
+    await expect(helper(serve(`console.log(key+" fail denied")`)).add(1)).rejects.toThrow("denied");
+    const jobs = helper(serve(`if(verb==="add")console.log(key+" ok 0");else process.exit(1)`));
+    const job = await jobs.add(1);
+    await expect(job.count()).rejects.toThrow("exited");
+    await expect(jobs.add(2)).resolves.toBeDefined();
+  });
+});
+
+const failing = async () => {
+  throw new Error("no job");
+};
+
+describe("a Windows command", () => {
+  const run = (jobs: ProcessJobs, marker: string) => {
+    setProcessJobs(jobs);
+    return runOwnedCommand({
+      executable: process.execPath,
+      argv: ["-e", `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "")`],
+      cwd: folder,
+      env: {},
+      deadlineMs: 10_000,
+      maxStdoutBytes: 100,
+      maxStderrBytes: 100,
+    });
+  };
+  it.each([
+    ["the helper cannot start", { ready: failing, add: failing }],
+    ["assignment fails", { ready: async () => {}, add: failing }],
+  ])("does not start when %s", async (_, jobs) => {
+    const marker = join(folder, "started");
+    const result = await run(jobs, marker);
+    expect(result.stderr.toString()).toContain("no job");
+    expect(result.exitCode).toBeNull();
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("starts only once it is in its job, and ends the job with it", async () => {
+    const marker = join(folder, "ran");
+    const events: string[] = [];
+    let anchor = 0;
+    const result = await run(
+      {
+        ready: async () => {},
+        add: async (pid) => {
+          anchor = pid;
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          events.push(existsSync(marker) ? "ran early" : "assigned");
+          return {
+            count: async () => 0,
+            kill: async () => {
+              events.push("killed");
+              process.kill(anchor, "SIGKILL");
+            },
+            close: () => events.push("closed"),
+          };
+        },
+      },
+      marker,
+    );
+    expect(result).toMatchObject({ status: "exited", exitCode: 0 });
+    expect(existsSync(marker)).toBe(true);
+    expect(events).toEqual(["assigned", "killed", "closed"]);
+  });
+});

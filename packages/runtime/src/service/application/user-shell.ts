@@ -1,7 +1,7 @@
+import { commandShell } from "../../commands/command-platform.ts";
 import { sanitizeCommandOutput } from "../../commands/command-review.ts";
 import { completeLength } from "../../commands/job-output.ts";
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { MAX_SHELL_COMMAND } from "../../sessions/user-shell.ts";
 import { readableOutput } from "../../sessions/retained-call.ts";
 import { notify } from "./rpc-frames.ts";
@@ -38,7 +38,7 @@ export function installUserShell(ctx: RuntimeContext): void {
   /**
    * Runs the user's own shell line through the same command path as the model's commands: the
    * grants and the approval mode decide whether it runs, and output streams into the transcript.
-   * The line goes to `/bin/sh -c` with the empty environment every command here gets.
+   * The line goes to the command shell with `-c` and the empty environment every command here gets.
    */
   async function startUserShell(
     connectionId: string,
@@ -50,8 +50,10 @@ export function installUserShell(ctx: RuntimeContext): void {
   > {
     if (command.trim() === "" || command.length > MAX_SHELL_COMMAND || command.includes("\0"))
       return refusedShell("that is not a valid shell command");
-    if (ctx.options.commandPolicy === undefined || process.platform === "win32")
+    if (ctx.options.commandPolicy === undefined)
       return refusedShell("this runtime does not run commands");
+    const shell = commandShell();
+    if ("why" in shell) return refusedShell(shell.why);
     // The line runs in the window's folder, under that folder's grants.
     let folder: FolderOwners;
     try {
@@ -166,7 +168,7 @@ export function installUserShell(ctx: RuntimeContext): void {
             call: {
               kind: "command",
               callId: id,
-              executable: realpathSync("/bin/sh"),
+              executable: shell.path,
               argv: ["-c", command],
               cwd: ".",
               why: message.text,
