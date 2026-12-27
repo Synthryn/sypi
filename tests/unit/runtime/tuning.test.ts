@@ -24,9 +24,11 @@ import {
   MAX_FILE_READ_BYTES,
   setMaxFileReadBytes,
 } from "../../../packages/runtime/src/tools/file-read.ts";
+import { setCommandHost } from "../../../packages/runtime/src/commands/command-platform.ts";
 import { parseWaitArguments, setWaitSeconds } from "../../../packages/runtime/src/tools/wait.ts";
 
 afterEach(() => {
+  setCommandHost();
   setCommandEnvironmentPass([]);
   setMaxFileReadBytes(65536);
   setWaitSeconds(60, 600);
@@ -34,6 +36,8 @@ afterEach(() => {
 });
 
 it("a command starts with only the host variables the setting names, and never a credential-like one", () => {
+  // Without the names Windows adds itself, which `commands` tests cover.
+  setCommandHost({ platform: "linux", env: {} });
   const host = { PATH: "/bin", HOME: "/h", API_TOKEN: "t" };
   expect(passedCommandEnvironment(undefined, host)).toEqual({ PATH: "/bin" });
   setCommandEnvironmentPass(["HOME", "MISSING"]);
