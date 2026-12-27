@@ -5,6 +5,9 @@ dist/
 web/dist/
 web/.wrangler/
 plugins/*/pnpm-lock.yaml
+# Written into each plugin's archive by scripts/catalog.mjs.
+plugins/*/LICENSE
+plugins/*/THIRD-PARTY-NOTICES.md
 # Test output; plugins/coverage is a package.
 coverage/
 !plugins/coverage/

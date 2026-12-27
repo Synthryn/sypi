@@ -31,11 +31,12 @@ export function installRetainedOriginals(ctx: RuntimeContext): void {
     const effect = submission.effects.find((item) => item.effectId === effectId);
     if (!current() || !effect || (effect.outcome !== "completed" && effect.outcome !== null))
       return undefined;
-    const value = await createOriginalStore({
+    const store = createOriginalStore({
       directory: join(ctx.stateDirectory, "originals"),
       scope,
       journal: ctx.journal,
-    }).read(effect);
+    });
+    const value = await store.read(effect);
     if (!current() || value === undefined) return undefined;
     // The original is checked against the folder its run worked in, under that folder's grants.
     const folder = await ownersOfAdmitted(
@@ -93,7 +94,7 @@ export function installRetainedOriginals(ctx: RuntimeContext): void {
       const isCurrent = () => authorities.every((check) => check());
       if (!current() || !isCurrent()) return undefined;
       return {
-        bytes: Buffer.from(JSON.stringify(value), "utf8"),
+        bytes: await store.stored(effect, value),
         origin: workspace,
         reference: { submissionId: scope.submissionId, effectId: effect.effectId },
         selected,
@@ -138,7 +139,7 @@ export function installRetainedOriginals(ctx: RuntimeContext): void {
           (!consentBound || consentClaim?.current() === true)
       : command?.isCurrent;
     if (!origin || !isCurrent || !isCurrent()) return undefined;
-    const bytes = Buffer.from(JSON.stringify(value), "utf8");
+    const bytes = await store.stored(effect, value);
     if (!current() || !isCurrent()) return undefined;
     const storedResult =
       value !== null && typeof value === "object" && !Array.isArray(value)

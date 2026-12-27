@@ -6,6 +6,7 @@ import {
   withPrivateFileLock,
   writePrivateJsonAtomic,
 } from "../storage/private-files.ts";
+import { removeSpool } from "./output-spool.ts";
 import {
   MAX_CONTROL_FRAME_BYTES,
   type ControlValue,
@@ -76,6 +77,7 @@ export function expireOriginal(
       MAX_METADATA_BYTES,
     );
     unlinkSync(path);
+    removeSpool(path);
     return true;
   });
 }

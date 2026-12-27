@@ -1,6 +1,7 @@
 import { basename, relative } from "node:path";
 import { resolveProgram } from "../commands/compound-command.ts";
 import { isExpiredOriginal } from "../artifacts/originals.ts";
+import { cutMiddle } from "../artifacts/output-limits.ts";
 import { isRecord } from "../../../protocol/src/value-guards.ts";
 import {
   retainedFileEditOriginal,
@@ -16,6 +17,20 @@ import { passedCommandEnvironment } from "./command-policy.ts";
  */
 export function readableOutput(text: string): string {
   return text.replaceAll("\\u000a", "\n").replaceAll("\\u0009", "\t");
+}
+/** What a card is sent of one call, so a transcript of large outputs still fits a snapshot. */
+const CARD_BYTES = 64 * 1024;
+/** stderr is kept apart from stdout, so it is named when both printed. Both arrive escaped. */
+function cardOutput(stdout: string, stderr: string): string {
+  const gap = stdout === "" || stderr === "" ? "" : stdout.endsWith("\\u000a") ? "" : "\\u000a";
+  const name = stdout === "" || stderr === "" ? "" : "[stderr]\\u000a";
+  return cutMiddle(
+    `${stdout}${gap}${name}${stderr}`,
+    CARD_BYTES,
+    Number.MAX_SAFE_INTEGER,
+    "\\u000a",
+    (bytes) => `[${bytes} bytes not shown]`,
+  );
 }
 /** `package.tool`, without repeating the package when the tool's own id already starts with it. */
 export function pluginToolLabel(packageId: string, contributionId: string): string {
@@ -160,7 +175,7 @@ export function retainedCall(
           typeof action["cwd"] === "string" ? relative(original.root, action["cwd"]) || "." : ".",
       },
       ...(exitCode === undefined ? {} : { exitCode }),
-      ...(live ? { output: readableOutput(`${text("stdout")}${text("stderr")}`) } : {}),
+      ...(live ? { output: readableOutput(cardOutput(text("stdout"), text("stderr"))) } : {}),
     };
   }
 

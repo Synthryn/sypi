@@ -81,7 +81,12 @@ export function activityEvents(
         });
       }
     } else if (tool.elapsedMs > (timing?.elapsedMs ?? 0)) {
-      emit({ type: "tool.elapsed", callId: tool.callId, elapsedMs: tool.elapsedMs });
+      emit({
+        type: "tool.elapsed",
+        callId: tool.callId,
+        elapsedMs: tool.elapsedMs,
+        ...(tool.tail === undefined ? {} : { tail: tool.tail }),
+      });
     }
   }
 }

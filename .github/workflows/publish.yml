@@ -54,6 +54,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           registry-url: https://registry.npmjs.org
       - run: corepack enable pnpm
+      # Node 22 brings npm 10, which cannot publish through npm's trusted publishing.
+      - run: npm install --global npm@11.21.3
       - name: set the version
         id: version
         env:
@@ -79,9 +81,7 @@ jobs:
           echo "@synthryn/sytui@$VERSION is not on npm" >&2
           exit 1
       - name: depend on the published SyTUI
-        run: |
-          node scripts/release-pack.mjs --pin "$VERSION"
-          pnpm install --no-frozen-lockfile --ignore-scripts --config.minimumReleaseAge=0
+        run: node scripts/release-pack.mjs --pin "$VERSION"
       - name: pin the nightly's plugin archives
         if: inputs.version
         run: |

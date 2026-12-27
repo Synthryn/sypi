@@ -73,8 +73,9 @@ void test("the workflow retains bounded Linux checks", () => {
   assert.equal(github.env.npm_config_jobs, "1");
 
   const jobs = Object.values(github.jobs);
-  assert.equal(jobs.length, 8);
+  assert.equal(jobs.length, 9);
   assert.deepEqual(Object.keys(github.jobs).toSorted(), [
+    "audit",
     "check",
     "docs",
     "gate",

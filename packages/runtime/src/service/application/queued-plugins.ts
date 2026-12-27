@@ -136,7 +136,7 @@ export function installQueuedPlugins(ctx: RuntimeContext): void {
             if (!original || effect.offset > original.bytes.length || !original.isCurrent())
               return { status: "unavailable" };
             const end = Math.min(effect.offset + effect.length, original.bytes.length);
-            const bytes = original.bytes.subarray(effect.offset, end);
+            const bytes = await original.bytes.read(effect.offset, end);
             return {
               status: "available",
               format: "stored-json",

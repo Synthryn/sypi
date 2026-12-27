@@ -24,6 +24,8 @@ import {
   report,
   unsendableStrings,
 } from "./catalog-drift.mjs";
+import { writePluginNotices } from "./notices.mjs";
+import { pluginInstall } from "./plugin-deps.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCE_BASE = "https://github.com/Synthryn/sypi/tree";
@@ -199,6 +201,7 @@ async function pack(entry, artifact, log) {
   const files = [
     ...new Set([
       "package.json",
+      ...writePluginNotices(cwd),
       ...metadata.files.flatMap((file) =>
         statSync(join(cwd, file)).isDirectory()
           ? readdirSync(join(cwd, file), { recursive: true })
@@ -260,11 +263,7 @@ async function install(cwd, id, log) {
   const want = usesHost ? hostSha256 : "none";
   if (existsSync(stamp) && readFileSync(stamp, "utf8") === want) return;
   rmSync(join(cwd, "node_modules"), { recursive: true, force: true });
-  const result = await run(
-    "pnpm",
-    ["install", "--ignore-workspace", "--ignore-scripts", "--lockfile=false"],
-    cwd,
-  );
+  const result = await run("pnpm", pluginInstall(cwd), cwd);
   log.push(result.stdout, result.stderr);
   if (result.status !== 0) throw new BuildFailure(`pnpm install failed in plugins/${id}`);
   writeFileSync(stamp, want);

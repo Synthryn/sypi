@@ -49,6 +49,7 @@ export function ListRow({
   card = false,
   plain,
   tabStop = true,
+  reveal = true,
   disabled = false,
   testId,
   className = "",
@@ -83,6 +84,8 @@ export function ListRow({
   readonly plain?: "flush" | "inset";
   /** Whether Tab stops here; false for rows a list steers with the arrow keys. */
   readonly tabStop?: boolean;
+  /** Whether the row scrolls itself into view when selected; false in a list that mounts rows as they scroll by. */
+  readonly reveal?: boolean;
   readonly disabled?: boolean;
   /** The `data-testid`; defaults to `row-<title>`. */
   readonly testId?: string;
@@ -96,7 +99,7 @@ export function ListRow({
 }): ReactElement {
   const { theme } = useEnvironment();
   const metrics = useMetrics();
-  const self = useRevealSelf(selected);
+  const self = useRevealSelf(selected && reveal);
   const look = plain ?? (onPress === undefined ? "flush" : undefined);
   const lead = leading ?? (icon === undefined ? null : <Icon name={icon} />);
   const subtitleType = theme.typography.footnoteSize;

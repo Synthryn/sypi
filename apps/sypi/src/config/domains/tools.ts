@@ -156,6 +156,7 @@ const label = (key: string, value: string, name: string, description: string) =>
     description,
     ui: { tab: "Labels", group: "Tool cards", label: name },
   });
+const toolsRunningLabel = label("runningLabel", "Running", "Running", "While a call runs");
 const toolsJobButton = label(
   "jobButton",
   "Open in Jobs",
@@ -292,6 +293,7 @@ export const TOOLS_SETTINGS = [
   toolsMoreLabel,
   toolsLessLabel,
   toolsExitLabel,
+  toolsRunningLabel,
   toolsJobButton,
   toolsWaitPending,
   toolsWaitOne,
@@ -331,6 +333,7 @@ export interface ToolsConfig {
   readonly moreLabel: string;
   readonly lessLabel: string;
   readonly exitLabel: string;
+  readonly runningLabel: string;
   readonly jobButton: string;
   readonly waitPending: string;
   readonly waitOne: string;
@@ -352,7 +355,6 @@ export interface ToolsConfig {
   readonly commandRefused: string;
   readonly ranBy: string;
 }
-
 export function toolsConfig(get: ReadSetting): ToolsConfig {
   const read = <T>(table: Record<ToolKind, SettingDefinition<T>>) =>
     Object.fromEntries(TOOL_KINDS.map((kind) => [kind, get(table[kind])])) as Record<ToolKind, T>;
@@ -373,6 +375,7 @@ export function toolsConfig(get: ReadSetting): ToolsConfig {
     moreLabel: get(toolsMoreLabel),
     lessLabel: get(toolsLessLabel),
     exitLabel: get(toolsExitLabel),
+    runningLabel: get(toolsRunningLabel),
     jobButton: get(toolsJobButton),
     waitPending: get(toolsWaitPending),
     waitOne: get(toolsWaitOne),

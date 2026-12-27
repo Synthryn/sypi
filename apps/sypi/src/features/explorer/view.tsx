@@ -1,7 +1,7 @@
-import { useEffect, type ReactElement } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
+import { useRenderContext, VirtualFeed, type VirtualFeedHandle } from "@synthryn/sytui";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
-import { drawn } from "../library/order.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
   Button,
@@ -17,6 +17,16 @@ import { SearchSheet } from "../../ui/search-sheet.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import type { Explorer, ExplorerState } from "./model.ts";
 import type { Row } from "./tree.ts";
+
+/** Rows of the window the sheet's frame, title, field and summary take from its list. */
+const SHEET_ROWS = 14;
+/** Rows the selected file's card takes. */
+const FILE_CARD_ROWS = 5;
+/** Pages of rows kept drawn above and below the visible ones: each drawn row costs about half a megabyte. */
+const OVERSCAN = 0.25;
+
+/** More new rows than this at once (a filter, a big folder) start the list afresh. */
+const GROWTH_KEPT = 40;
 
 const ASCII_ONLY = /^[\x20-\x7e]*$/u;
 
@@ -91,6 +101,7 @@ function TreeRow({
       }
       selected={index === state.cursor || row.id === state.selected}
       dense
+      reveal={false}
       tabStop={false}
       onPress={() => explorer.activate(index)}
     />
@@ -157,7 +168,7 @@ function treeKeys(explorer: Explorer, onEscape: () => void): (event: TreeKey) =>
 /**
  * The tree itself, shared by the sheet and the sidebar: heading with refresh and collapse, the
  * filter (unless the sheet pins it), one line of summary, the selected file's actions and a
- * window of rows that follows the cursor.
+ * list that draws only the rows in view and follows the cursor.
  */
 function Tree({
   explorer,
@@ -184,17 +195,17 @@ function Tree({
   const searched = state.pending
     ? ui.searching
     : fill(ui.matches, { n: `${state.rows.length}${state.capped ? "+" : ""}` });
-  // Only the rows around the cursor are drawn: a few thousand of them grew memory with the tree.
-  const [first, end] = drawn(state.cursor, state.rows.length);
-  const hidden = (text: string, n: number, to: number): ReactElement | null =>
-    n > 0 ? (
-      <Button
-        size="compact"
-        tabStop={false}
-        label={fill(text, { n })}
-        onPress={() => explorer.move(to)}
-      />
-    ) : null;
+  const feed = useRef<VirtualFeedHandle>(null);
+  // A feed that shows the end of its list mounts every row added after it, so a short tree that becomes a
+  // long one would draw thousands of rows for a moment.
+  const grown = useRef({ count: 0, generation: 0 });
+  if (state.rows.length > grown.current.count + GROWTH_KEPT) grown.current.generation++;
+  grown.current.count = state.rows.length;
+  const feedKey = grown.current.generation;
+  // Follows the cursor and a new filter only: a refresh must not take the list from where the wheel left it.
+  useEffect(() => {
+    feed.current?.scrollToIndex(state.cursor, "nearest");
+  }, [state.cursor, state.filter, state.pending, feedKey]);
   const summary = [
     searching ? searched : fill(ui.summary, { root: state.root }),
     ...(state.noStatus && ui.markers ? [ui.noStatus] : []),
@@ -240,22 +251,36 @@ function Tree({
         />
       )}
       {state.selected !== undefined && <FileCard path={state.selected} explorer={explorer} />}
-      <div
-        className="flex flex-col shrink min-h-0 overflow-y-auto"
-        style={Number.isFinite(fit) ? { maxHeight: `${fit * rowRows}rem` } : undefined}
-      >
-        {state.rows.length === 0 && !state.pending && (
+      {state.rows.length > 0 ? (
+        <div
+          className="flex flex-col shrink-0"
+          style={{ height: `${Math.min(state.rows.length, Math.max(1, fit)) * rowRows}rem` }}
+        >
+          <VirtualFeed
+            key={feedKey}
+            ref={feed}
+            items={state.rows}
+            getKey={(row) => (row.left > 0 ? `${row.id}\0left` : row.id)}
+            renderItem={(row, index) => (
+              <TreeRow row={row} index={index} state={state} explorer={explorer} />
+            )}
+            initialPosition="head"
+            followTail={false}
+            overscan={OVERSCAN}
+            // More than fit: a feed whose first rows only just fill it has nothing to scroll, and mounts no more.
+            initialItems={Math.ceil(fit * 1.5)}
+            estimatedItemHeight={rowRows}
+            className="flex flex-col flex-1 min-w-0 min-h-0"
+          />
+        </div>
+      ) : (
+        !state.pending && (
           <EmptyState
             icon="workspace"
             title={searching ? fill(ui.noMatch, { filter: state.filter }) : ui.empty}
           />
-        )}
-        {hidden(ui.rowsAbove, first, first - 1)}
-        {state.rows.slice(first, end).map((row, at) => (
-          <TreeRow key={row.id} row={row} index={first + at} state={state} explorer={explorer} />
-        ))}
-        {hidden(ui.rowsBelow, state.rows.length - end, end)}
-      </div>
+        )
+      )}
     </div>
   );
 }
@@ -263,11 +288,16 @@ function Tree({
 /** `/files`: the tree in a sheet over the conversation (fullscreen on a phone). */
 export function ExplorerSheet({ explorer }: { readonly explorer: Explorer }): ReactElement | null {
   const { config } = useEnvironment();
+  const metrics = useMetrics();
+  const { rows } = useRenderContext().viewport;
   const open = useStore(explorer.sheet, (value) => value);
+  const carded = useStore(explorer.state, (state) => state.selected !== undefined);
   const filter = useStore(explorer.state, (state) => state.filter);
   if (!open) return null;
   const ui = config.explorer;
   const close = (): void => explorer.sheet.set(false);
+  const room = rows - SHEET_ROWS - (carded ? FILE_CARD_ROWS : 0);
+  const fit = Math.max(3, Math.floor(room / (metrics.touch ? metrics.buttonRows : 1)));
   return (
     <SearchSheet
       label={ui.title}
@@ -283,7 +313,7 @@ export function ExplorerSheet({ explorer }: { readonly explorer: Explorer }): Re
         onEscape: close,
       }}
     >
-      <Tree explorer={explorer} fit={Infinity} onEscape={close} heading={false} />
+      <Tree explorer={explorer} fit={fit} onEscape={close} heading={false} />
     </SearchSheet>
   );
 }

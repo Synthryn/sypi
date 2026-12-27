@@ -12,7 +12,7 @@ const lineEnd = (text: string, before = text.length): number =>
   Math.max(text.lastIndexOf("\n", before - 1), text.lastIndexOf("\r", before - 1)) + 1;
 
 /** Where a private key that `text` leaves open begins; `text.length` when it leaves none. */
-function openKeyAt(text: string): number {
+export function openKeyAt(text: string): number {
   const last = [...text.matchAll(PRIVATE_KEY_MARK)].at(-1);
   return last?.[1] === "BEGIN" ? last.index : text.length;
 }

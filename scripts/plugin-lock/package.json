@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "dependencies": {
+    "@types/node": "26.1.1",
+    "acorn": "8.17.0",
+    "esbuild": "0.28.1",
+    "typescript": "7.1.2",
+    "web-tree-sitter": "0.25.10",
+    "yaml": "2.9.0"
+  }
+}

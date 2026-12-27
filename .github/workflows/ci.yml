@@ -72,6 +72,28 @@ jobs:
           }
           node scripts/git-hooks/history.mjs --range "$merge_base" "$HEAD_SHA"
 
+  # Not part of the gate: an advisory can appear without a change here and must not stop other work.
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: corepack enable pnpm
+      - run: pnpm audit
+      - name: audit the docs site
+        if: success() || failure()
+        working-directory: web
+        run: pnpm audit
+      - name: audit the plugins
+        if: success() || failure()
+        working-directory: scripts/plugin-lock
+        run: pnpm audit --ignore-workspace
+
   check:
     name: check
     needs: [history]
@@ -514,37 +536,34 @@ jobs:
       - name: prepare the notifications local SDK and archive
         working-directory: plugins/notifications
         run: |
-          pnpm install --ignore-workspace --ignore-scripts --lockfile=false
+          node ../../scripts/plugin-deps.mjs notifications
           pnpm run build
           pnpm run pack
       - name: prepare the plan local SDK and archive
         working-directory: plugins/plan
         run: |
-          pnpm install --ignore-workspace --ignore-scripts --lockfile=false
+          node ../../scripts/plugin-deps.mjs plan
           pnpm run build
           pnpm run pack
       - name: prepare the subagents local SDK and archive
         working-directory: plugins/subagents
         run: |
-          pnpm install --ignore-workspace --ignore-scripts --lockfile=false
+          node ../../scripts/plugin-deps.mjs subagents
           pnpm run build
           pnpm run pack
       - name: prepare the search and fetch local SDK and archive
         working-directory: plugins/search-fetch
         run: |
-          pnpm install --ignore-workspace --ignore-scripts --lockfile=false
+          node ../../scripts/plugin-deps.mjs search-fetch
           pnpm run build
           pnpm run pack
       - name: prepare the code intelligence local SDK
         working-directory: plugins/code-intelligence
         run: |
-          pnpm install --ignore-workspace --ignore-scripts --lockfile=false
+          node ../../scripts/plugin-deps.mjs code-intelligence
           pnpm run build
       - name: prepare remaining official package build inputs
-        run: |
-          pnpm --dir plugins/goal install --ignore-workspace --ignore-scripts --lockfile=false
-          pnpm --dir plugins/memory install --ignore-workspace --ignore-scripts --lockfile=false
-          pnpm --dir plugins/reducer install --ignore-workspace --ignore-scripts --lockfile=false
+        run: node scripts/plugin-deps.mjs goal memory reducer
       - name: verify reproducible official catalog archives
         run: node scripts/catalog.mjs
       - name: prepare the selected runner input

@@ -25,7 +25,7 @@ const artifactPath = fileURLToPath(
 if (!existsSync(artifactPath))
   throw new Error(
     `missing ${artifactPath}\n` +
-      "Install each plugin's dependencies (pnpm --dir plugins/<id> install --ignore-workspace --ignore-scripts --lockfile=false) " +
+      "Install each plugin's dependencies (node scripts/plugin-deps.mjs <id>) " +
       "after `pnpm run build`, then run `node scripts/catalog.mjs`.",
   );
 const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;

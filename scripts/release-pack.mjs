@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
+import { appNotices, checkLicences, NOTICES } from "./notices.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const OUT = join(ROOT, ".cache", "release");
@@ -57,7 +58,7 @@ export function publishedManifest(root, sytuiSpec, commit) {
     repository: REPOSITORY,
     bin: root.bin,
     exports: root.exports,
-    files: root.files,
+    files: [...root.files, NOTICES],
     engines: root.engines,
     dependencies: { ...root.dependencies, [key]: sytuiSpec },
     publishConfig: { access: "public" },
@@ -132,6 +133,8 @@ function stageApp(root, sytuiSpec, commit) {
       cpSync(join(ROOT, file), join(directory, file), { recursive: true });
   rmSync(join(directory, "dist", "tests"), { recursive: true, force: true });
   checkDependencies(join(directory, "dist"), manifest);
+  writeFileSync(join(directory, NOTICES), appNotices());
+  checkLicences(directory, ["Lucide and Feather icons", "JetBrains Mono"]);
   // The installer reads catalog archives from disk and downloads nothing, so they ship here, in
   // the `.cache/catalog` layout it already looks for beside `dist/catalog/packages.json`.
   const archives = join(directory, "dist", ".cache", "catalog");
@@ -162,6 +165,7 @@ async function stagePlugins(root, release) {
       file: join(ROOT, ".cache", "catalog", `sypi-${entry.id}-${entry.version}.tgz`),
       cwd: directory,
     });
+    checkLicences(directory);
     const metadata = readJson(join(directory, "package.json"));
     if (release && metadata.version !== root.version)
       throw new Error(`${entry.id} is ${metadata.version}, not lockstep ${root.version}`);
@@ -172,6 +176,7 @@ async function stagePlugins(root, release) {
       ...metadata,
       name: `@synthryn/sypi-${entry.id}`,
       description: entry.description,
+      files: [...metadata.files, NOTICES],
       repository: { ...REPOSITORY, directory: `plugins/${entry.id}` },
       publishConfig: { access: "public" },
     });
@@ -190,6 +195,8 @@ function stageSdk(root, release) {
   }
   const directory = join(OUT, "sdk");
   mkdirSync(directory, { recursive: true });
+  cpSync(join(ROOT, "LICENSE"), join(directory, "LICENSE"));
+  checkLicences(directory);
   const manifest = readJson(source);
   if (release && manifest.version !== root.version)
     throw new Error(`the SDK is ${manifest.version}, not lockstep ${root.version}`);
@@ -295,6 +302,7 @@ async function main(args) {
       ...root,
       dependencies: { ...root.dependencies, [key]: spec },
     });
+    run("pnpm", ["install", "--no-frozen-lockfile", "--ignore-scripts"]);
     return;
   }
   const unknown = args.filter((arg) => arg !== "--release" && arg !== "--no-build");

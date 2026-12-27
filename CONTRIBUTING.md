@@ -47,7 +47,7 @@ SyPi tarball. From the repository root:
 
 ```sh
 pnpm run build
-pnpm --dir plugins/<id> install --ignore-workspace --ignore-scripts --lockfile=false
+node scripts/plugin-deps.mjs <id>
 pnpm --dir plugins/<id> run build
 pnpm test --files plugins/<id>/test/<name>.test.ts
 node scripts/catalog.mjs --package <id>

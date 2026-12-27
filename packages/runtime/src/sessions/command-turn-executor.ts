@@ -27,6 +27,8 @@ import {
 import type { JobManager } from "../commands/jobs.ts";
 import { SandboxRefused, sandboxed, sandboxedEnvironment } from "../commands/sandbox.ts";
 import { createHandover } from "./command-handover.ts";
+import { watchTail } from "./command-tail.ts";
+import { capturedStreams } from "./command-stream.ts";
 import { todoSessionKey } from "../tools/todo.ts";
 import { AGENT_REQUEST_ID } from "../acp/frames.ts";
 import { createOriginalStore } from "../artifacts/originals.ts";
@@ -469,6 +471,13 @@ export function createCommandTurnExecutor(
         ...(handover === undefined
           ? {}
           : { onStdout: handover.observe("stdout"), onStderr: handover.observe("stderr") }),
+        ...watchTail(
+          handover,
+          input.journal,
+          scope.submissionId,
+          inputCommand.callId,
+          owner.redact,
+        ),
         maxStdoutBytes: owner.limits.maxStdoutBytes,
         maxStderrBytes: owner.limits.maxStderrBytes,
         cleanupBudgetMs: owner.limits.cleanupBudgetMs,
@@ -528,13 +537,19 @@ export function createCommandTurnExecutor(
       if (active.size === 0) owner.active.delete(grantId);
     }
 
-    const completed = runResultValue(processResult, inputCommand.decision, limitMs, owner.redact);
+    const completed = await runResultValue(
+      processResult,
+      inputCommand.decision,
+      limitMs,
+      owner.redact,
+    );
     if (completed) {
       try {
-        await originalStore.capture(intent.effect, {
-          operation,
-          result: completed as unknown as ControlObject,
-        });
+        await originalStore.capture(
+          intent.effect,
+          { operation, result: completed.result as unknown as ControlObject },
+          completed.full,
+        );
         const receipt = await input.journal.recordResult(scope, inputCommand.callId, "completed");
         if (receipt.effect?.outcome !== "completed" || receipt.effect.resultSequence === null) {
           throw new Error("command result receipt is unavailable");
@@ -558,7 +573,7 @@ export function createCommandTurnExecutor(
       }
       return {
         kind: "command-result",
-        value: modelCommandResult(completed, scope.submissionId, inputCommand.callId),
+        value: modelCommandResult(completed.result, scope.submissionId, inputCommand.callId),
       };
     }
 
@@ -599,33 +614,26 @@ export function createCommandTurnExecutor(
         };
       }
     }
-    const stdout = sanitizeCommandOutput(processResult.stdout.toString("utf8"), true, owner.redact);
-    const stderr = sanitizeCommandOutput(processResult.stderr.toString("utf8"), true, owner.redact);
-    const captured = {
-      stdout: stdout.text,
-      stderr: stderr.text,
-      stdoutRedacted: stdout.redacted,
-      stderrRedacted: stderr.redacted,
-      stdoutTransformed: stdout.transformed,
-      stderrTransformed: stderr.transformed,
-      stdoutTruncated: processResult.stdoutTruncated || stdout.truncated,
-      stderrTruncated: processResult.stderrTruncated || stderr.truncated,
-    };
+    const { captured, full } = await capturedStreams(processResult, owner.redact);
     try {
-      await originalStore.capture(intent.effect, {
-        operation,
-        result: {
-          status: "partial",
-          operation: "command",
-          captureStatus: "partial",
-          reason: processResult.status,
-          exitCode: processResult.exitCode,
-          signal: processResult.signal,
-          ...captured,
-          cleanup: processResult.cleanup as unknown as ControlObject,
-          decision: decisionForTool(inputCommand.decision) as unknown as ControlObject,
+      await originalStore.capture(
+        intent.effect,
+        {
+          operation,
+          result: {
+            status: "partial",
+            operation: "command",
+            captureStatus: "partial",
+            reason: processResult.status,
+            exitCode: processResult.exitCode,
+            signal: processResult.signal,
+            ...captured,
+            cleanup: processResult.cleanup as unknown as ControlObject,
+            decision: decisionForTool(inputCommand.decision) as unknown as ControlObject,
+          },
         },
-      });
+        full,
+      );
       const claim = claims.get(inputCommand.callId)?.claim;
       if (claim) owner.originalClaims.set(intent.effect.operationDigest, claim);
     } catch {

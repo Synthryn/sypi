@@ -4,6 +4,7 @@
 
 import { execFileSync } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -16,6 +17,16 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const TYPECHECK_PLUGINS = ["code-intelligence"];
+
+// Every plugin installs from the one lockfile in scripts/plugin-lock, so a package listed there whose
+// contents changed after it was recorded is refused. The install is not frozen, so a package the
+// lock lacks is still installed: a plugin names only some of the listed packages, and the host
+// archive, which differs with each build, brings dependencies of its own. Returns the arguments for
+// pnpm.
+export function pluginInstall(cwd) {
+  copyFileSync(join(ROOT, "scripts", "plugin-lock", "pnpm-lock.yaml"), join(cwd, "pnpm-lock.yaml"));
+  return ["install", "--ignore-workspace", "--ignore-scripts", "--no-frozen-lockfile"];
+}
 
 export function preparePluginDependencies(root = ROOT, plugins = TYPECHECK_PLUGINS) {
   const prepared = [];
@@ -44,14 +55,22 @@ export function preparePluginDependencies(root = ROOT, plugins = TYPECHECK_PLUGI
     if (!current) {
       mkdirSync(target, { recursive: true });
       writeFileSync(manifestPath, manifest);
-      execFileSync(
-        "pnpm",
-        ["install", "--ignore-workspace", "--ignore-scripts", "--lockfile=false"],
-        { cwd: target, stdio: ["ignore", "ignore", "inherit"] },
-      );
+      execFileSync("pnpm", pluginInstall(target), {
+        cwd: target,
+        stdio: ["ignore", "ignore", "inherit"],
+      });
     }
     if (!isLink) symlinkSync(installed, modules);
     prepared.push(id);
   }
   return prepared;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const ids = process.argv.slice(2);
+  if (ids.length === 0) throw new Error("usage: node scripts/plugin-deps.mjs <plugin id>...");
+  for (const id of ids) {
+    const cwd = join(ROOT, "plugins", id);
+    execFileSync("pnpm", pluginInstall(cwd), { cwd, stdio: "inherit" });
+  }
 }
