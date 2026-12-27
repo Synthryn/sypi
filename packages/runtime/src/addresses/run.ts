@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import type { ChildWorkSnapshot } from "../../../protocol/src/child-work-contract.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { OriginalStore } from "../artifacts/originals.ts";
@@ -47,9 +48,17 @@ export function renderOriginal(value: ControlValue | undefined): string | undefi
   return asText(result["value"] ?? result);
 }
 
-/** A read grant that covers the whole workspace root, so the repository may be shown. */
+/**
+ * A read grant that covers the whole workspace root, so the repository may be shown. A relative
+ * grant never does: it would be measured from the runtime's own folder, not from this workspace.
+ */
 export const readsWorkspace = (policy: ManagedFileUserPolicy, root: string): boolean =>
-  policy.grants.some((grant) => grant.operations.includes("read") && inside(grant.directory, root));
+  policy.grants.some(
+    (grant) =>
+      grant.operations.includes("read") &&
+      isAbsolute(grant.directory) &&
+      inside(grant.directory, root),
+  );
 
 export function addressRunFor(input: {
   readonly services: AddressServices;
