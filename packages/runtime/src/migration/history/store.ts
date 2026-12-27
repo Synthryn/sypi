@@ -13,6 +13,7 @@ import {
   type UnresolvedToolCall,
 } from "./model.ts";
 import { isRecord } from "../../../../protocol/src/value-guards.ts";
+import { openToOthers } from "../../../../protocol/src/private-access.ts";
 
 /**
  * Durable imported-history store. Each import is a fresh, self-contained namespace of inert
@@ -108,7 +109,7 @@ export class ImportedHistoryStore {
     const stat = await lstat(this.root);
     if (!stat.isDirectory() || stat.isSymbolicLink())
       throw new Error("Imported-history root must be a real directory");
-    if ((stat.mode & 0o077) !== 0) throw new Error("Imported-history root must be owner-only");
+    if (openToOthers(stat)) throw new Error("Imported-history root must be owner-only");
   }
 
   async list(): Promise<ImportProvenance[]> {

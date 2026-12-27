@@ -13,6 +13,7 @@ import {
   type RpcCallEnvelope,
   type RpcId,
 } from "../../../protocol/src/rpc-envelope.ts";
+import { accessProblem, userId } from "../../../protocol/src/private-access.ts";
 import {
   createPrivateStreamReader,
   PRIVATE_PROTOCOL_VERSION,
@@ -79,39 +80,26 @@ function ownsPath(root: string, path: string): boolean {
   );
 }
 
-function userId(): number {
-  if (process.platform === "win32" || process.getuid === undefined) {
-    throw new Error("private local transport requires POSIX user ownership");
-  }
-  return process.getuid();
-}
-
 async function resolveDirectories(stateDirectory: string, workspaceDirectory: string) {
-  const uid = userId();
+  userId(); // refuse an unsupported system before touching the disk
   const canonicalWorkspace = await realpath(resolve(workspaceDirectory));
   const workspaceInfo = await lstat(canonicalWorkspace);
   if (!workspaceInfo.isDirectory()) throw new Error("model workspace must be a directory");
 
   const statePath = await realpath(resolve(stateDirectory));
   const stateInfo = await lstat(statePath);
-  if (
-    !stateInfo.isDirectory() ||
-    stateInfo.uid !== uid ||
-    (stateInfo.mode & 0o077) !== 0 ||
-    (stateInfo.mode & 0o700) !== 0o700
-  ) {
+  if (!stateInfo.isDirectory() || accessProblem(stateInfo, 0o700) !== undefined) {
     throw new Error("private runtime state directory must be user-owned and owner-only");
   }
   if (ownsPath(canonicalWorkspace, statePath)) {
     throw new Error("private runtime state directory must be outside the model workspace");
   }
-  return { statePath, canonicalWorkspace, uid };
+  return { statePath, canonicalWorkspace };
 }
 
 async function createCredential(
   path: string,
   principal: PrivateLocalPrincipal,
-  uid: number,
 ): Promise<OwnedCredential> {
   const token = randomBytes(32).toString("base64url");
   let handle;
@@ -126,12 +114,7 @@ async function createCredential(
   try {
     await handle.writeFile(`${token}\n`, "utf8");
     const info = await handle.stat();
-    if (
-      !info.isFile() ||
-      info.uid !== uid ||
-      (info.mode & 0o077) !== 0 ||
-      (info.mode & 0o600) !== 0o600
-    ) {
+    if (!info.isFile() || accessProblem(info, 0o600) !== undefined) {
       throw new Error("private runtime credential permissions are not owner-only");
     }
     return { path, token, principal, device: info.dev, inode: info.ino };
@@ -180,7 +163,6 @@ function listening(socketPath: string): Promise<boolean> {
 function reclaimCrashedEndpoint(
   socketPath: string,
   credentialPaths: Readonly<Record<PrivateLocalPrincipal, string>>,
-  uid: number,
 ): void {
   // Only the holder of the lifetime lease calls this, so no live runtime owns these files.
   const entries = [socketPath, ...Object.values(credentialPaths)].flatMap((path, index) => {
@@ -188,8 +170,8 @@ function reclaimCrashedEndpoint(
       const info = lstatSync(path);
       if (
         !(index === 0 ? info.isSocket() : info.isFile() && info.nlink === 1) ||
-        info.uid !== uid ||
-        (info.mode & 0o777) !== 0o600
+        accessProblem(info, 0o600) !== undefined ||
+        (info.mode & 0o100) !== 0
       )
         throw new Error(OWNER_CONFLICT);
       return [{ path, info }];
@@ -408,10 +390,7 @@ export async function startPrivateLocalService(input: {
     sendNotice: (frame: Uint8Array) => boolean,
   ) => void;
 }): Promise<PrivateLocalService> {
-  const { statePath, uid } = await resolveDirectories(
-    input.stateDirectory,
-    input.workspaceDirectory,
-  );
+  const { statePath } = await resolveDirectories(input.stateDirectory, input.workspaceDirectory);
   const socketPath = resolve(statePath, SOCKET_NAME);
   const maxSocketPathBytes =
     process.platform === "darwin" ? 103 : process.platform === "linux" ? 107 : undefined;
@@ -431,7 +410,7 @@ export async function startPrivateLocalService(input: {
   let lease: PrivateFileLease;
   try {
     lease = acquirePrivateFileLock(socketPath, () =>
-      reclaimCrashedEndpoint(socketPath, credentialPaths, uid),
+      reclaimCrashedEndpoint(socketPath, credentialPaths),
     );
   } catch (error) {
     if (error instanceof PrivateFileBusyError)
@@ -446,7 +425,7 @@ export async function startPrivateLocalService(input: {
   // With the lease held and nothing listening, leftover tokens are stale: a crash or a copied home.
   try {
     if (await listening(socketPath)) throw new Error(OWNER_CONFLICT);
-    reclaimCrashedEndpoint(socketPath, credentialPaths, uid);
+    reclaimCrashedEndpoint(socketPath, credentialPaths);
   } catch (error) {
     lease.release();
     throw error;
@@ -483,7 +462,7 @@ export async function startPrivateLocalService(input: {
   try {
     await input.onOwnershipAcquired?.();
     for (const principal of ["user", "model", "plugin"] as const) {
-      credentials.push(await createCredential(credentialPaths[principal], principal, uid));
+      credentials.push(await createCredential(credentialPaths[principal], principal));
     }
     // Published under the lease before listening, so no client can reach this endpoint
     // through a crashed predecessor's record.
@@ -716,13 +695,13 @@ export async function startPrivateLocalService(input: {
 
     await listen(activeServer, socketPath);
     const createdSocket = await lstat(socketPath);
-    if (!createdSocket.isSocket() || createdSocket.uid !== uid) {
+    if (!createdSocket.isSocket() || accessProblem(createdSocket) === "another-user") {
       throw new Error("private runtime endpoint ownership could not be verified");
     }
     ownedSocket = { path: socketPath, device: createdSocket.dev, inode: createdSocket.ino };
     await chmod(socketPath, 0o600);
     const socketInfo = await lstat(socketPath);
-    if (!socketInfo.isSocket() || socketInfo.uid !== uid || (socketInfo.mode & 0o077) !== 0) {
+    if (!socketInfo.isSocket() || accessProblem(socketInfo) !== undefined) {
       throw new Error("private runtime socket permissions are not owner-only");
     }
 

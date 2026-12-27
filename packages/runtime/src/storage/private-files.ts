@@ -1,3 +1,4 @@
+import { accessProblem } from "../../../protocol/src/private-access.ts";
 import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -66,17 +67,11 @@ function onDisk(path: string): string {
   }
 }
 
-function ownerId(): number {
-  if (typeof process.getuid !== "function")
-    throw new Error("private state requires a platform with user-owned file checks");
-  return process.getuid();
-}
-
 function privateDirectory(path: string): void {
   const stat = lstatSync(path);
   if (!stat.isDirectory() || stat.isSymbolicLink())
     throw new TypeError(`private state path is not a directory: ${path}`);
-  if (stat.uid !== ownerId() || (stat.mode & 0o077) !== 0)
+  if (accessProblem(stat) !== undefined)
     throw new TypeError(`private state directory must be owner-owned and mode 0700: ${path}`);
 }
 
@@ -125,7 +120,7 @@ export function openPrivateSubdirectory(
 /** A lock keeps a second name between its publication and the removal of its temporary one. */
 function privateRegularStat(path: string, stat: Stats, lock = false): void {
   const linked = lock ? stat.nlink > 2 : stat.nlink !== 1;
-  if (!stat.isFile() || stat.uid !== ownerId() || linked || (stat.mode & 0o077) !== 0)
+  if (!stat.isFile() || linked || accessProblem(stat) !== undefined)
     throw new TypeError(`private state file must be owner-owned regular mode 0600: ${path}`);
 }
 
