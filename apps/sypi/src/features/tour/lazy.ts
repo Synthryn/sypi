@@ -2,7 +2,6 @@ import { createElement } from "react";
 import type { Settings } from "../../config/settings.ts";
 import type { Feature } from "../feature.ts";
 import { lazyFeature } from "../lazy.ts";
-import { tourFeature } from "./index.tsx";
 import { TOUR_RUN } from "./model.ts";
 import { TipLine } from "./tip.tsx";
 
@@ -17,7 +16,7 @@ export function lazyTour(deps: { readonly settings: Settings }): Feature {
     actions: ({ config }) => [
       { id: TOUR_RUN, title: config.get().tour.text["runTitle"] ?? "Guided tour", slash: ["tour"] },
     ],
-    build: () => tourFeature({ ...deps, seed }),
+    build: async () => (await import("./index.tsx")).tourFeature({ ...deps, seed }),
     early({ slots, actions }) {
       slots.declare("empty.tip", () => createElement(TipLine, { actions, now: Date.now, seed }));
       return () => undefined;
