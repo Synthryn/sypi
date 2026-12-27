@@ -138,10 +138,29 @@ export function commandShell(): { readonly path: string } | { readonly why: stri
 const WINDOWS_VARIABLES = ["SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", "TEMP", "TMP"];
 
 /**
- * Git bash rewrites arguments that look like POSIX paths (`/c` becomes a folder) and expands the
- * ones a Windows program hands it, so what runs would differ from what was approved: all off.
+ * Git bash rewrites arguments that look like POSIX paths (`/c` becomes a folder), so what runs would
+ * differ from what was approved: off. `MSYS=noglob` is no part of this: it also stops Git bash
+ * reading escaped quotes. `gitBashArguments` keeps it from expanding what it is handed.
  */
-const AS_WRITTEN = { MSYS_NO_PATHCONV: "1", MSYS2_ARG_CONV_EXCL: "*", MSYS: "noglob" };
+const AS_WRITTEN = { MSYS_NO_PATHCONV: "1", MSYS2_ARG_CONV_EXCL: "*" };
+
+/**
+ * The arguments quoted for a program of Git for Windows' own runtime, which splits its command line
+ * by other rules than Windows programs do; undefined when Node's own quoting is right.
+ */
+export function gitBashArguments(
+  executable: string,
+  argv: readonly string[],
+): readonly string[] | undefined {
+  if (!runsWindows()) return undefined;
+  const path = executable.replaceAll("/", "\\");
+  if (!/(?:^|\\)(?:ba)?sh(?:\.exe)?$|\\usr\\bin\\[^\\]+$/iu.test(path)) return undefined;
+  return argv.map((value) => {
+    const quoted = `"${value.replaceAll(/["\\]/gu, "\\$&")}"`;
+    // After a drive letter in first place it would read backslashes literally; '' hides the letter.
+    return /^[a-z]:/iu.test(value) ? `''${quoted}` : quoted;
+  });
+}
 
 /** The variables Windows adds to a command's environment; nothing elsewhere. */
 export function windowsEnvironment(

@@ -6,7 +6,7 @@ import { constants as osConstants } from "node:os";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { runsWindows, startsWsl } from "./command-platform.ts";
+import { gitBashArguments, runsWindows, startsWsl } from "./command-platform.ts";
 import { registerSession } from "./session-registry.ts";
 import { processJobs, type ProcessJob, type ProcessJobs } from "./windows-job.ts";
 
@@ -39,7 +39,10 @@ process.once("message", message => {
   }
   const env = message.env;
   const child = spawn(process.argv[1], process.argv.slice(2), {
-    stdio: [0, 1, 2], env
+    stdio: [0, 1, 2], env,
+    ...(message.quoted && {
+      windowsVerbatimArguments: true, argv0: '"' + process.argv[1] + '"'
+    })
   });
   child.on("error", error => process.send({error: error.message}));
   child.on("exit", (code, signal) => process.send({code, signal}));
@@ -570,7 +573,12 @@ async function runProcess(
   // Windows puts the anchor in the job before it starts anything, so a one-shot command has one too.
   const anchored = session !== undefined || tree !== undefined;
   let bootstrap:
-    | { readonly type: "sypi.anchor.bootstrap"; readonly env: Record<string, string> }
+    | {
+        readonly type: "sypi.anchor.bootstrap";
+        readonly env: Record<string, string>;
+        /** The arguments are already quoted for the program that reads them. */
+        readonly quoted: boolean;
+      }
     | undefined;
   if (session) {
     const entries = Object.entries(validation.env);
@@ -583,11 +591,15 @@ async function runProcess(
         return notStartedResult("rejected", { reason: "bootstrap exceeds 65536 bytes" });
     }
   }
-  if (anchored) bootstrap = { type: "sypi.anchor.bootstrap", env: validation.env };
-  if (session) {
-    if (Buffer.byteLength(JSON.stringify(bootstrap)) > MAX_BOOTSTRAP_BYTES)
-      return notStartedResult("rejected", { reason: "bootstrap exceeds 65536 bytes" });
-  }
+  const quoted = gitBashArguments(input.executable, input.argv);
+  if (anchored)
+    bootstrap = {
+      type: "sypi.anchor.bootstrap",
+      env: validation.env,
+      quoted: quoted !== undefined,
+    };
+  if (session && Buffer.byteLength(JSON.stringify(bootstrap)) > MAX_BOOTSTRAP_BYTES)
+    return notStartedResult("rejected", { reason: "bootstrap exceeds 65536 bytes" });
   const abortSignal = input.signal;
   const maxStdoutBytes = input.maxStdoutBytes;
   const maxStderrBytes = input.maxStderrBytes;
@@ -611,7 +623,7 @@ async function runProcess(
             "-e",
             SESSION_ANCHOR,
             input.executable,
-            ...input.argv,
+            ...(quoted ?? input.argv),
           ]
         : [...input.argv],
       {

@@ -88,9 +88,10 @@ describe.skipIf(process.platform !== "win32")(
 
     it("runs a command, shows its output and keeps exit codes", async () => {
       const ok = await runOwnedCommand(input("echo out; echo err >&2"));
+      // First, because it says why a command was not started.
+      expect(ok.stderr.toString()).toBe("err\n");
       expect(ok).toMatchObject({ status: "exited", exitCode: 0 });
       expect(ok.stdout.toString()).toBe("out\n");
-      expect(ok.stderr.toString()).toBe("err\n");
       expect(await runOwnedCommand(input("exit 7"))).toMatchObject({
         status: "exited",
         exitCode: 7,
@@ -107,6 +108,14 @@ describe.skipIf(process.platform !== "win32")(
       ["a quoted separator", "echo';'x || echo 'no such;'", ["no such;"]],
       ["a trailing backslash", String.raw`echo 'a\'`, ["a\\"]],
       ["a star", "echo '*' \"?\"", ["* ?"]],
+      ["two backslashes", String.raw`echo 'a\\b'`, [String.raw`a\\b`]],
+      ["several lines", "echo one\necho 'two  three'", ["one", "two  three"]],
+      [
+        "a drive letter first",
+        `${process.execPath.replaceAll("\\", "/").replaceAll(" ", "\\ ")} -p '"a b"'`,
+        ["a b"],
+      ],
+      ["a long script", `echo ${"x".repeat(9_000)} | wc -c; echo 'end'`, ["9001", "end"]],
     ])("runs %s as the approval showed it", async (_, line, lines) => {
       expect(commandPieces(shell(), ["-c", line]).length).toBeGreaterThan(0);
       const result = await runOwnedCommand(input(line));

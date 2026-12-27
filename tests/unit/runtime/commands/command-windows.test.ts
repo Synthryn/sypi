@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   commandShell,
+  gitBashArguments,
   setCommandHost,
   windowsEnvironment,
 } from "../../../../packages/runtime/src/commands/command-platform.ts";
@@ -74,12 +75,24 @@ describe("the Windows shell", () => {
       PATHEXT: ".EXE",
       MSYS_NO_PATHCONV: "1",
       MSYS2_ARG_CONV_EXCL: "*",
-      MSYS: "noglob",
       NoDefaultCurrentDirectoryInExePath: "1",
     });
     expect(passedCommandEnvironment(undefined, {})["MSYS_NO_PATHCONV"]).toBe("1");
     setCommandHost({ platform: "linux" });
     expect(passedCommandEnvironment(undefined, {})).toEqual({});
+  });
+
+  it("gets its arguments quoted the way it reads them, and other programs do not", () => {
+    expect(gitBashArguments(GIT_BASH, ["-c", String.raw`echo "a\b"`, ""])).toEqual([
+      '"-c"',
+      String.raw`"echo \"a\\b\""`,
+      '""',
+    ]);
+    expect(gitBashArguments(GIT_BASH, ["C:/x.exe *"])).toEqual([`''"C:/x.exe *"`]);
+    expect(gitBashArguments("C:\\Program Files\\Git\\usr\\bin\\ls.exe", ["*"])).toEqual(['"*"']);
+    expect(gitBashArguments("C:\\Program Files\\nodejs\\node.exe", ["*"])).toBeUndefined();
+    setCommandHost({ platform: "linux" });
+    expect(gitBashArguments("/bin/sh", ["-c", "ls"])).toBeUndefined();
   });
 });
 

@@ -253,6 +253,8 @@ async function readBounded(path: string): Promise<Buffer | undefined> {
 }
 
 async function syncDirectory(directory: string): Promise<void> {
+  // Windows refuses to sync a folder; NTFS journals the new name itself.
+  if (process.platform === "win32") return;
   const handle = await open(directory, "r");
   try {
     await handle.sync();
