@@ -52,7 +52,8 @@ jobs:
           node-version: "22.23.2"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: packed
+          name: sypi
+          path: packed/sypi
       - name: install as a user would
         run: |
           mkdir consumer && cd consumer
