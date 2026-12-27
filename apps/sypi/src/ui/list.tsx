@@ -177,7 +177,7 @@ export function ListRow({
         // Rows sit on cards and menus as often as on the canvas: hover takes the selection tint (a step on
         // every ground) rather than the kit's `secondary`, which is darker than a menu and read as a black bar.
         const states = contentSized(defaultClassName).replace(
-          "data-[hovered]:bg-secondary",
+          /data-\[hovered\]:bg-\S+/u,
           "data-[hovered]:bg-selected",
         );
         // Centred: under NO_COLOR SyTUI wraps the content in "[ " and " ]", which must meet the words, not a card's padding row.

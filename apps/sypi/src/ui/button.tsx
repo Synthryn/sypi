@@ -43,34 +43,27 @@ const ICON_INK: Readonly<Record<ButtonVariant, string>> = {
   close: "text-ink",
 };
 
-/** The colours a kit variant swaps into its base's classes (hover and pressed states included). */
-function recolor(classes: string, variant: ButtonVariant): string {
+/** The resting, hover and pressed colours of the variants SyTUI does not have. */
+const OWN_COLORS: Readonly<Partial<Record<ButtonVariant, string>>> = {
+  cancel:
+    "bg-danger-soft text-danger data-[hovered]:bg-danger data-[hovered]:text-on-accent data-[pressed]:bg-danger/80 data-[pressed]:text-on-accent",
+  close:
+    "text-foreground data-[hovered]:bg-danger data-[hovered]:text-on-accent data-[pressed]:bg-danger/80 data-[pressed]:text-on-accent",
+};
+
+const LIBRARY_COLOR = /^(?:data-\[(?:hovered|pressed)\]:)?(?:bg|text)-/u;
+
+/**
+ * A variant's colours in place of its base's. The base's are dropped by kind, never by name: SyTUI
+ * renames its fills between releases, and a missed name would leave Cancel without its red.
+ */
+export function recolor(classes: string, variant: ButtonVariant): string {
   // A quiet button has no surface: disabled, its words dim but no muted pill appears out of nowhere.
   if (BASE[variant] === "quiet") classes = classes.replace(/\bdata-\[disabled\]:bg-\S+/u, "");
-  if (variant === "cancel")
-    return classes
-      .replaceAll(
-        "data-[hovered]:bg-secondary/80",
-        "data-[hovered]:bg-danger data-[hovered]:text-on-accent",
-      )
-      .replaceAll(
-        "data-[pressed]:bg-secondary/60",
-        "data-[pressed]:bg-danger/80 data-[pressed]:text-on-accent",
-      )
-      .replaceAll("data-[hovered]:text-secondary-foreground", "")
-      .replaceAll("data-[pressed]:text-secondary-foreground", "")
-      .replace("bg-secondary text-secondary-foreground", "bg-danger-soft text-danger");
-  if (variant === "close")
-    return classes
-      .replace(
-        "data-[hovered]:bg-secondary",
-        "data-[hovered]:bg-danger data-[hovered]:text-on-accent",
-      )
-      .replace(
-        "data-[pressed]:bg-muted",
-        "data-[pressed]:bg-danger/80 data-[pressed]:text-on-accent",
-      );
-  return classes;
+  const own = OWN_COLORS[variant];
+  if (own === undefined) return classes;
+  const kept = classes.split(" ").filter((name) => !LIBRARY_COLOR.test(name));
+  return `${kept.join(" ")} ${own}`;
 }
 
 /**
