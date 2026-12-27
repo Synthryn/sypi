@@ -128,7 +128,7 @@ it("a window's instruction preview offers @git only where its folder is readable
 
 it("a request names the folder's skills by place, not their text, until the list is off", async () => {
   await withFolders(async ({ folders, requests, window }) => {
-    const place = join(".agents", "skills", "reader", "SKILL.md");
+    const place = ".agents/skills/reader/SKILL.md";
     mkdirSync(dirname(join(folders.a, place)), { recursive: true });
     writeFileSync(join(folders.a, place), skill("Read a carefully."));
     const a = await window("folder-a", folders.a);

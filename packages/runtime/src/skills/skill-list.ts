@@ -43,7 +43,8 @@ export async function skillList(input: {
       if (!isSkillName(name) || listed.has(name) || input.omit(name)) continue;
       if ((await inspectSkillDocument(real, name)).status !== "available") continue;
       listed.add(name);
-      const line = `- ${name}: ${join(folder, name, "SKILL.md")}`;
+      // The model is given workspace paths with forward slashes on every platform.
+      const line = `- ${name}: ${join(folder, name, "SKILL.md").split(sep).join("/")}`;
       const size = Buffer.byteLength(line) + 1;
       if (bytes + size > MAX_SKILL_LIST_BYTES) unlisted += 1;
       else {
