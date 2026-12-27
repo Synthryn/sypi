@@ -11,9 +11,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import * as privateFiles from "../../../../packages/runtime/src/storage/private-files.ts";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import { openSessionViewStore } from "../../../../packages/runtime/src/storage/session-views.ts";
+
+vi.mock(import("../../../../packages/runtime/src/storage/private-files.ts"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    readPrivateJson: vi.fn<typeof actual.readPrivateJson>(actual.readPrivateJson),
+  };
+});
 
 it("direct recorded view reads preserve scope and existing records", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-direct-view-"));
@@ -297,6 +306,57 @@ it("loading a session's views reads only its own files and still refuses an unsa
     rmSync(otherView);
     expect(store.loadSessionView(mine)).toEqual([]);
   } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("loading a session again reads only the view files that changed", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-view-reload-"));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+  try {
+    const store = openSessionViewStore({ stateDirectory, workspaceDirectory });
+    const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+    const save = async (submissionId: string, text: string) => {
+      const scope = { identity, clientId: "private-user", submissionId };
+      await journal.admit({ scope, payload: { text } });
+      const submission = await journal.readSubmission(scope);
+      if (!submission) throw new Error("missing admission");
+      store.saveSessionView({
+        ...scope,
+        profileId: "profile",
+        sequence: submission.admissionSequence,
+        status: "completed",
+        text,
+        journal: submission,
+      });
+    };
+    await save("one", "first");
+    await save("two", "second");
+    const directory = join(stateDirectory, "session-views");
+    const texts = () => store.loadSessionView(identity).map((view) => view.text);
+    expect(texts()).toEqual(["first", "second"]);
+    const reads = vi.mocked(privateFiles.readPrivateJson);
+    reads.mockClear();
+    expect(texts()).toEqual(["first", "second"]);
+    expect(reads).not.toHaveBeenCalled();
+    // Another writer changes one file, and another removes it.
+    const file = readdirSync(directory)
+      .map((name) => join(directory, name))
+      .find((path) => readFileSync(path, "utf8").includes('"first"'));
+    if (!file) throw new Error("missing saved view");
+    writeFileSync(file, readFileSync(file, "utf8").replace('"first"', '"rewritten"'), {
+      mode: 0o600,
+    });
+    expect(texts()).toEqual(["rewritten", "second"]);
+    expect(reads.mock.calls.map(([path]) => path)).toEqual([file]);
+    rmSync(file);
+    expect(texts()).toEqual(["second"]);
+  } finally {
+    await journal.close();
     rmSync(root, { recursive: true, force: true });
   }
 });
