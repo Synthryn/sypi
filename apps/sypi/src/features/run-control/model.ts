@@ -244,8 +244,10 @@ export function createRunControl(deps: {
             view().phase === "running" &&
             control.steer !== undefined
           ) {
+            const sentDraft = client.get().ui[sessionId]?.draft ?? "";
             const steered = await control.steer(draft);
-            if (steered.ok) client.setDraft(sessionId, "");
+            if (steered.ok && (client.get().ui[sessionId]?.draft ?? "") === sentDraft)
+              client.setDraft(sessionId, "");
             return steered;
           }
           // Interrupt: the answer in progress stops first, then this message goes as the next turn.

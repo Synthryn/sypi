@@ -34,6 +34,8 @@ export type TurnMetas = Readonly<Record<string, TurnMeta>>;
 
 /** A batch of this many new messages or fewer is somebody typing or a reply streaming, not a history load. */
 const LIVE_BATCH = 4;
+/** Receipts read at once while a saved session is hydrated. */
+const RECEIPT_READERS = 8;
 
 const sum = (values: readonly (number | null)[]): number | undefined =>
   values.every((value) => value !== null)
@@ -193,6 +195,8 @@ export function createTurnMeta(deps: {
 
   /** Saved replies take the time, duration and tokens their receipts recorded. */
   const hydrated = new Map<string, readonly string[]>();
+  // One hydration at a time, so its readers are the only receipt reads open.
+  let hydrating = Promise.resolve();
   const hydrate = async (messages: readonly string[]): Promise<void> => {
     const page = deps.requests?.();
     const read = deps.receipt();
@@ -231,13 +235,16 @@ export function createTurnMeta(deps: {
     });
     const model = app.get().runtime?.model;
     const added: Record<string, TurnMeta> = {};
-    await Promise.all(
-      turns.map(async (turn) => {
-        if (turn.replies.length === 0) return;
+    // A long session has thousands of turns and the connection refuses more than 64 open requests.
+    const waiting = turns
+      .filter((turn) => turn.replies.some((id) => store.get()[id]?.at === undefined))
+      .values();
+    const reader = async (): Promise<void> => {
+      for (const turn of waiting) {
         const receipt = await read(turn.request).catch(() => undefined);
-        if (receipt === undefined) return;
+        if (receipt === undefined) continue;
         const { start, end } = spanOf(receipt);
-        if (end === undefined) return;
+        if (end === undefined) continue;
         if (turn.user !== undefined) added[turn.user] = { at: start ?? end };
         // The receipt keeps one entry per model call, not per message: each reply takes its share of the calls, in order.
         const calls = receipt.calls.filter((call) => call.reviewer === undefined);
@@ -258,8 +265,9 @@ export function createTurnMeta(deps: {
             ...speedOf(own),
           };
         });
-      }),
-    );
+      }
+    };
+    await Promise.all(Array.from({ length: RECEIPT_READERS }, reader));
     if (Object.keys(added).length === 0) return;
     store.set((all) => {
       const next = { ...all };
@@ -308,7 +316,8 @@ export function createTurnMeta(deps: {
       );
       if (!running && untimed) {
         hydrated.set(active, current.messageIds);
-        void hydrate(current.messageIds).catch(() => undefined); // no receipts, no facts
+        const ids = current.messageIds;
+        hydrating = hydrating.then(() => hydrate(ids)).catch(() => undefined); // no receipts, no facts
       }
     }
     for (const session of Object.values(state.entities.sessions)) {

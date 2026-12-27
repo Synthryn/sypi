@@ -1,4 +1,5 @@
 import type { SypiConfig } from "../../config/schema.ts";
+import { afterAdoption } from "../../runtime/adoption-gate.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { ModelsSource } from "../../runtime/models.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -28,8 +29,11 @@ export function composerSendChain(deps: {
   readonly sources: Pick<ComposerSources, "paths">;
   readonly intake: ImageIntake;
   readonly hars: HarIntake;
+  /** The attach still under way: a send made on the stand-in session waits for the real one. */
+  readonly ready?: Promise<unknown> | undefined;
 }) {
-  const { control, client, config, intake } = deps;
+  const { client, config, intake, ready } = deps;
+  const control = ready === undefined ? deps.control : afterAdoption(deps.control, client, ready);
   const references = createReferences(control, () => config.get().composer);
   const referenced = withReferences(control, { config: () => config.get().composer, references });
   const hared = withHars(referenced, { client, intake: deps.hars });

@@ -128,8 +128,7 @@ async function main(): Promise<void> {
       : await (
           await import("./cli/plugin-run.ts")
         ).installForRun(args.pluginFolders, () => open(workspace));
-  // The screen is drawn at once on a stand-in session. The attach (its code, the handshake, the
-  // first snapshot) starts once the first frame is painted, so it does not compete with drawing.
+  // Drawn at once on a stand-in session; the attach waits for the first frame, not to slow it down.
   const [drawn, startConnecting] = signal();
   const [committed, firstCommit] = signal();
   setTimeout(startConnecting, 1000).unref(); // never wait on a frame that does not come
@@ -194,6 +193,7 @@ async function main(): Promise<void> {
       sources,
       intake,
       hars,
+      ready,
     });
     const privates = privateSessions(() => configStore.get().privacy.private);
     const control = privates.track(effort.wrap(chain.control));

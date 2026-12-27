@@ -138,26 +138,35 @@ export function Composer(props: ComposerProps): ReactElement {
     return sources.shell(line.command, { addToContext: line.addToContext });
   };
 
-  const submitNow = (): Promise<void> =>
-    submitDraft({
-      client,
-      sessionId,
-      editing,
-      remembered,
-      intake,
-      app,
-      appStore: context.app,
-      actions,
-      catalog,
-      sources,
-      workspace,
-      cursor,
-      setDraft,
-      setNotice,
-      runShell,
-    });
-  /** Enter is acted on once, in order, in the session shown when its turn comes. */
-  const submit = useSubmit(client, sessionId, submitNow);
+  const submitNow = (taken: string | undefined): Promise<boolean> =>
+    submitDraft(
+      {
+        client,
+        sessionId,
+        editing,
+        remembered,
+        intake,
+        app,
+        appStore: context.app,
+        actions,
+        catalog,
+        sources,
+        workspace,
+        cursor,
+        setDraft,
+        setNotice,
+        runShell,
+      },
+      taken,
+    );
+  const submit = useSubmit({
+    client,
+    sessionId,
+    editing: editing !== undefined,
+    cursor,
+    setDraft,
+    submitNow,
+  });
 
   const pasteMenu = usePasteMenu({
     client,
