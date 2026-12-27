@@ -193,7 +193,7 @@ export function TourView({
           <TextArea
             data-testid="tour-keys"
             ref={field}
-            className="h-full w-full text-ink caret-surface"
+            className={() => "h-full w-full text-ink caret-surface"}
             onKeyDown={onKeyDown}
           />
         </div>
@@ -216,8 +216,8 @@ export function TourView({
   );
   return (
     <ModalOverlay isOpen onOpenChange={(next) => !next && tour.close()}>
-      <Modal className="w-full h-full">
-        <Dialog aria-label={text[`${id}Title`] ?? ""} className="w-full h-full">
+      <Modal className={() => "w-full h-full"}>
+        <Dialog aria-label={text[`${id}Title`] ?? ""} className={() => "w-full h-full"}>
           <Refocus.Provider value={() => field.current?.focus()}>
             <div
               className={`relative flex flex-col w-full h-full ${edges[anchor].cls} ${theme.typography.body}`}

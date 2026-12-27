@@ -60,7 +60,7 @@ export function Field({
                 ? { autoFocus }
                 : {}
               : { autoFocus: editing, onBlur: () => setEditing(false) })}
-            className="h-[1rem] w-full text-ink"
+            className={() => "h-[1rem] w-full text-ink"}
             value={value}
             onChange={onChange}
             onKeyDown={onKeyDown}

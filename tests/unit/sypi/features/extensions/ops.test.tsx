@@ -1,3 +1,4 @@
+import { showFocus } from "../../../../helpers/sytui-version.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { eventually } from "../../../../helpers/eventually.ts";
 import {
@@ -150,6 +151,7 @@ describe("update progress", () => {
     await press(m, /^Drain old work$/u);
     expect(held.settled).toEqual(["drain"]);
     // Keyboard: the pointer press left focus on Drain; Tab moves to Cancel and Enter presses it.
+    await showFocus(m.view.user);
     await m.view.user.keyboard("{Tab}{Enter}");
     await m.settle();
     expect(held.settled.at(-1)).toBe("cancel");
@@ -284,6 +286,7 @@ describe("plugin order and layout", () => {
     const n = await mount(source(), {}, available);
     expect(n.view.frame()).toContain("No order conflicts");
     // Moves the first row later by keyboard: the draft holds the new order, nothing is saved.
+    await showFocus(n.view.user);
     await n.view.user.keyboard("{Tab}{Tab}{Tab}{Enter}");
     await n.settle();
     expect(n.view.frame()).toContain("Resolved order: fixture/second → fixture/first");

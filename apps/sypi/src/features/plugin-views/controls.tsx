@@ -288,7 +288,7 @@ export function InputControl({
           <TextArea
             data-testid={`plugin-input-${testIdKey(label)}`}
             {...(handle === undefined ? {} : { ref: handle })}
-            className="h-[1rem] w-full text-ink"
+            className={() => "h-[1rem] w-full text-ink"}
             onFocus={(event) => reveal(box.current ?? event.target)}
             onKeyDown={(event) => {
               if (event.key !== "Enter") return;

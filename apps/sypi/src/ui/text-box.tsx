@@ -74,7 +74,7 @@ export function TextBox({
           ref={own}
           aria-label={label}
           data-testid={testId ?? `textbox-${testIdKey(label)}`}
-          className={`h-[1rem] w-full ${fieldInk(value)}`}
+          className={() => `h-[1rem] w-full ${fieldInk(value)}`}
           autoFocus={autoFocus}
           {...(placeholder === undefined ? {} : { placeholder })}
           value={value}

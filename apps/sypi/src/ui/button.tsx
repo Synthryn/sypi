@@ -15,6 +15,7 @@ import { Refocus, Reveal } from "./page-focus.ts";
 import { px } from "./space.ts";
 import { useMetrics } from "./metrics.ts";
 import { testIdKey } from "./test-id.ts";
+import { REGULAR_CONTROL, SMALL_CONTROL } from "./control-size.ts";
 
 /**
  * `cancel` is the soft red of a Cancel/Deny; `close` is a quiet round control that turns red on hover
@@ -168,12 +169,17 @@ export function Button(props: ButtonProps): ReactElement {
     (icon !== undefined &&
       (props.iconOnly ?? (words === "none" || (words === "primary" && variant !== "primary"))));
   const large = iconOnly && config.ui.iconSize === "large";
-  const size = props.size === undefined ? metrics.button : props.size === "regular" ? "md" : "sm";
-  const drawn = metrics.touch || large ? "md" : size;
+  const size =
+    props.size === undefined
+      ? metrics.button
+      : props.size === "regular"
+        ? REGULAR_CONTROL
+        : SMALL_CONTROL;
+  const drawn = metrics.touch || large ? REGULAR_CONTROL : size;
   // `ui.iconSize`: compact squeezes an icon-only button to its glyph, regular keeps the button's padding, large adds height and width.
   const side = iconOnly
     ? iconPadding[config.ui.iconSize]
-    : drawn === "md"
+    : drawn === REGULAR_CONTROL
       ? "px-button-x"
       : "px-button-compact-x";
   const squeeze = (classes: string): string => padded(classes, side);

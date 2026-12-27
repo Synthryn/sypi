@@ -1,3 +1,4 @@
+import { CHOICE_ROLE } from "../../../../helpers/sytui-version.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import type { SettingDefinition } from "../../../../../apps/sypi/src/config/registry.ts";
@@ -16,7 +17,6 @@ import {
   GRANTS_OPEN,
   grantsFeature,
 } from "../../../../../apps/sypi/src/features/grants/index.tsx";
-
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
   await unmount?.();
@@ -98,12 +98,12 @@ type Mounted = Awaited<ReturnType<typeof mount>>;
 /** A cell in the middle of the page body, where the wheel scrolls it. */
 const BODY = { nodeId: null, role: null, name: null, text: "", column: 50, row: 35 } as const;
 /** Presses a button as a person would: wheel the page down until it is on screen, then click it. */
-const press = async (m: Mounted, name: RegExp) => {
-  for (let notch = 0; notch < 40 && m.view.getByRole("button", { name }).row === null; notch++) {
+const press = async (m: Mounted, name: RegExp, role: typeof CHOICE_ROLE = "button") => {
+  for (let notch = 0; notch < 40 && m.view.getByRole(role, { name }).row === null; notch++) {
     await m.view.user.scroll(BODY, 1);
     await m.settle();
   }
-  await m.view.user.press(m.view.getByRole("button", { name }));
+  await m.view.user.press(m.view.getByRole(role, { name }));
   await m.settle();
 };
 
@@ -327,7 +327,7 @@ describe("effective grants", () => {
     });
     expect(m.view.frame()).toContain("Scheduled and heartbeat runs");
     expect(m.view.frame()).not.toContain("Warning: with pre-approved on");
-    await press(m, /^Pre-approved$/u);
+    await press(m, /^Pre-approved$/u, CHOICE_ROLE);
     expect(m.view.frame()).toContain("Warning: with pre-approved on");
     expect(m.view.frame()).toContain("Saved. Runs that start from now on follow it.");
     await press(m, /^Allow src\/note in scheduled runs$/u);
@@ -347,7 +347,7 @@ describe("effective grants", () => {
       value: { packages: ["local:sypi-scheduler/scheduler"] },
     });
     await press(m, /^Stop allowing src\/note$/u);
-    await press(m, /^Read only$/u);
+    await press(m, /^Read only$/u, CHOICE_ROLE);
     expect(await source.unattended("main")).toMatchObject({
       value: { mode: "read-only", grantIds: [] },
     });
@@ -359,7 +359,7 @@ describe("effective grants", () => {
       grants: { unattendedTitle: "While you are away", unattendedPreApproved: "Pre-agreed" },
     });
     expect(m.view.frame()).toContain("While you are away");
-    await press(m, /^Pre-agreed$/u);
+    await press(m, /^Pre-agreed$/u, CHOICE_ROLE);
     expect(m.view.frame()).toContain("Allow src/note in scheduled runs");
   });
 });

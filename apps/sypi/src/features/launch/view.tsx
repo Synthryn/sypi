@@ -29,8 +29,12 @@ export function Launch({ done }: { readonly done: () => void }): ReactElement | 
       style={{ pointerEvents: "none" }}
     >
       <div className="absolute inset-0 bg-canvas" style={{ opacity: now.scrim }} />
-      {now.markRows > 0 && <GemMark rows={now.markRows} />}
-      <div style={{ paddingTop: `${now.titleRise + 1}rem` }}>
+      {now.markRows > 0 && (
+        <div className="relative">
+          <GemMark rows={now.markRows} />
+        </div>
+      )}
+      <div className="relative" style={{ paddingTop: `${now.titleRise + 1}rem` }}>
         <span
           className={`${theme.typography.title} ${theme.typography.strong}`}
           style={{ color: mix(ink, canvas, now.titleOpacity) }}

@@ -1,3 +1,4 @@
+import { CHOICE_ROLE, RENAMED_SYTUI } from "../../../../helpers/sytui-version.ts";
 import { setPluginNames } from "../../../../../apps/sypi/src/features/tool-cards/plugin-names.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
@@ -32,8 +33,8 @@ async function mount(fake: FakeViews, settings: Record<string, Record<string, un
   return m;
 }
 type Mounted = Awaited<ReturnType<typeof mount>>;
-const press = async (m: Mounted, name: RegExp) => {
-  await m.view.user.press(m.view.getByRole("button", { name }));
+const press = async (m: Mounted, name: RegExp, role: typeof CHOICE_ROLE = "button") => {
+  await m.view.user.press(m.view.getByRole(role, { name }));
   await m.settle();
 };
 
@@ -81,7 +82,7 @@ describe("portable plugin views", () => {
     await m.view.user.keyboard("{End} Lovelace");
     await m.settle();
     await press(m, /^Apply$/u);
-    await press(m, /^Red$/u);
+    await press(m, /^Red$/u, CHOICE_ROLE);
     await press(m, /^Save$/u);
     expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
       ["name", { kind: "input", text: "Ada Lovelace" }],
@@ -203,8 +204,11 @@ describe("portable plugin views", () => {
       return sent;
     };
     // Two choices with the same label are two different choices.
+    // The renamed build makes the group one Tab stop that the arrows move in.
     expect(await send("{Enter}")).toEqual([{ kind: "choice", optionId: "once-a" }]);
-    expect(await send("{Tab}{Enter}")).toEqual([{ kind: "choice", optionId: "once-b" }]);
+    expect(await send(RENAMED_SYTUI ? "{ArrowRight}{Enter}" : "{Tab}{Enter}")).toEqual([
+      { kind: "choice", optionId: "once-b" },
+    ]);
   });
 
   it("the header names the package and the view once, with no generic label", async () => {

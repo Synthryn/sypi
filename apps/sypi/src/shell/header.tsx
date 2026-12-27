@@ -30,6 +30,7 @@ import { regionsFor } from "./regions.ts";
 import { barBox } from "./responsive.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 import { PanelsButton, SIDEBAR_TOGGLE, useDrawn } from "./sidebars.tsx";
+import { SMALL_CONTROL } from "../ui/control-size.ts";
 
 /**
  * The header is 2.44 rows around a line of text. Pixels keep the fraction with the text centred;
@@ -182,7 +183,7 @@ export function Header({
         ) : (
           <Pressable
             variant="quiet"
-            size="sm"
+            size={SMALL_CONTROL}
             aria-label={`Rename session: ${displayTitle}`}
             data-testid="header-session-title"
             onPress={() => {
@@ -212,7 +213,7 @@ export function Header({
         {!narrow && model !== undefined && model.head !== "" && (
           <Pressable
             variant="quiet"
-            size="sm"
+            size={SMALL_CONTROL}
             aria-label={`Model: ${model.head}`}
             data-testid="header-model"
             onPress={() => void actions.run("model.pick")}
@@ -234,7 +235,7 @@ export function Header({
         (columns >= LABELLED_COLUMNS ? (
           <Pressable
             variant="quiet"
-            size="sm"
+            size={SMALL_CONTROL}
             aria-label={config.header.settingsLabel}
             data-testid="header-settings"
             onPress={() => void actions.run("settings.open")}
@@ -269,10 +270,10 @@ export function Header({
             testId="header-overflow"
             onPress={() => undefined}
           />
-          <Popover placement="bottom end" className="flex flex-col rounded-card">
+          <Popover placement="bottom end" className={() => "flex flex-col rounded-card"}>
             <Menu
               aria-label={config.responsive.overflowLabel}
-              className={`flex flex-col bg-overlay ${px(1)}`}
+              className={() => `flex flex-col bg-overlay ${px(1)}`}
               onAction={(key) => void actions.run(String(key))}
             >
               {overflowItems.map((item) => (
@@ -281,7 +282,9 @@ export function Header({
                   id={item.action}
                   data-testid={`header-overflow-${item.action}`}
                   textValue={item.label}
-                  className="flex flex-row items-center px-2 text-ink data-[hovered]:bg-selected data-[focus-visible]:bg-selected"
+                  className={() =>
+                    "flex flex-row items-center px-2 text-ink data-[hovered]:bg-selected data-[focus-visible]:bg-selected"
+                  }
                 >
                   {item.label}
                 </MenuItem>

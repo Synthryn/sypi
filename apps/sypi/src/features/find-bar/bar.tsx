@@ -57,7 +57,7 @@ export function FindBar({ finder }: { readonly finder: Finder }): ReactElement |
       ref={field}
       data-testid="find-input"
       aria-label={words.placeholder}
-      className={`flex-1 min-w-0 ${fieldInk(state.query.text)}`}
+      className={() => `flex-1 min-w-0 ${fieldInk(state.query.text)}`}
       placeholder={words.placeholder}
       value={state.query.text}
       onChange={(text) => finder.setText(text)}

@@ -22,13 +22,7 @@ import { gap, gapY, px, py } from "./space.ts";
 import { testIdKey } from "./test-id.ts";
 import { useRevealSelf } from "./reveal-on-select.ts";
 import { fill } from "../text/template.ts";
-
-/** The focus states of the kit's button, without its sizes and fills. */
-const focusClasses = (classes: string): string =>
-  classes
-    .split(" ")
-    .filter((name) => name.startsWith("data-[focus"))
-    .join(" ");
+import { SMALL_CONTROL, contentSized, focusClasses } from "./control-size.ts";
 
 /**
  * The one row of a list or menu: an icon in a column of its own (so titles align), a title with an
@@ -170,7 +164,7 @@ export function ListRow({
       {...(title === undefined ? {} : { "aria-label": title })}
       {...attributes}
       variant="quiet"
-      size={look !== undefined || (dense && !metrics.touch) ? "sm" : metrics.button}
+      size={look !== undefined || (dense && !metrics.touch) ? SMALL_CONTROL : metrics.button}
       isDisabled={disabled}
       excludeFromTabOrder={!tabStop}
       onPress={onPress}
@@ -182,12 +176,12 @@ export function ListRow({
         }
         // Rows sit on cards and menus as often as on the canvas: hover takes the selection tint (a step on
         // every ground) rather than the kit's `secondary`, which is darker than a menu and read as a black bar.
-        const states = defaultClassName.replace(
+        const states = contentSized(defaultClassName).replace(
           "data-[hovered]:bg-secondary",
           "data-[hovered]:bg-selected",
         );
         // Centred: under NO_COLOR SyTUI wraps the content in "[ " and " ]", which must meet the words, not a card's padding row.
-        const own = `${selected ? "bg-selected" : card ? "bg-raised" : ""} ${states} w-full items-center`;
+        const own = `${selected ? "bg-selected" : card ? "bg-raised" : ""} ${states} w-full items-center text-left`;
         return `${own} ${px(tight ? 1 : 2)} ${card ? `rounded-card ${py(1)}` : ""} ${ROW_FOCUS} ${className}`;
       }}
     >
@@ -287,16 +281,18 @@ export function SearchField({
           // An Escape the page already used (close a prompt, drop a capture) keeps the focus here.
         } else if (value === "" && !event.defaultPrevented) event.target.blur();
       }}
-      className="flex flex-col w-full"
+      className={() => "flex flex-col w-full"}
     >
       <Group
-        className={`flex flex-row items-center gap-1 px-2 ${rows} bg-canvas rounded-field border border-hair focus-within:border-focus`}
+        className={() =>
+          `flex flex-row items-center gap-1 px-2 ${rows} bg-canvas rounded-field border border-hair focus-within:border-focus`
+        }
       >
         <Icon name={icon} className="text-subtle" />
         <Input
           {...(fieldRef === undefined ? {} : { ref: fieldRef })}
           data-testid={testId}
-          className={`flex-1 min-w-[8ch] px-2 py-0 text-foreground ${fieldInk(value)}`}
+          className={() => `flex-1 min-w-[8ch] px-2 py-0 text-foreground ${fieldInk(value)}`}
           {...(placeholder === undefined ? {} : { placeholder })}
         />
       </Group>
@@ -376,7 +372,9 @@ export function Segmented({
               const next = [...keys][0];
               if (next !== undefined) onChange(next);
             }}
-            className={`flex flex-row shrink-0 self-start ${track} rounded-control ${compact ? `${gap(1)} ring-1 ring-inset ring-border` : ""}`}
+            className={() =>
+              `flex flex-row shrink-0 self-start ${track} rounded-control ${compact ? `${gap(1)} ring-1 ring-inset ring-border` : ""}`
+            }
           >
             {line.map((segment) => (
               <ToggleButton
@@ -384,7 +382,7 @@ export function Segmented({
                 id={segment.id}
                 aria-label={segment.label}
                 data-testid={`${testId ?? `segment-${testIdKey(label)}`}-${testIdKey(segment.id)}`}
-                className={segmentClass}
+                className={() => segmentClass}
               >
                 <>
                   {segment.icon === undefined ? null : <Icon name={segment.icon} />}

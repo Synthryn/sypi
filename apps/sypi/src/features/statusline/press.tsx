@@ -4,6 +4,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { ROW_FOCUS } from "../../ui/surfaces.tsx";
 import type { Placed } from "./layout.ts";
+import { SMALL_CONTROL } from "../../ui/control-size.ts";
 
 /** A desktop segment drops the kit's column of padding, so the separator alone spaces the bar.
  * Its rounded corners go too: with no padding they cut the first and last letters on pixels. */
@@ -31,7 +32,7 @@ function PressSegment({
       aria-label={label}
       data-testid={`statusline-${action}`}
       variant="quiet"
-      size={metrics.touch ? metrics.button : "sm"}
+      size={metrics.touch ? metrics.button : SMALL_CONTROL}
       onPress={() => void actions.run(action)}
       className={({ defaultClassName }) =>
         `${metrics.touch ? defaultClassName : bareSegment(defaultClassName ?? "")} ${className} ${ROW_FOCUS}`

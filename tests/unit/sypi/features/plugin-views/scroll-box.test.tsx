@@ -1,3 +1,4 @@
+import { showFocus } from "../../../../helpers/sytui-version.ts";
 import { Fragment, type ReactNode } from "react";
 import { render } from "@synthryn/sytui/testing";
 import { describe, expect, it } from "vitest";
@@ -92,6 +93,7 @@ async function mountLong(
   /** From the message box, Tab passes the header's controls; stops at the panel's first control. */
   const enter = async (): Promise<void> => {
     await view.user.press(view.getByRole("textbox"));
+    await showFocus(view.user);
     for (let at = 0; at < 12 && store.get().panelFocused !== true; at += 1) {
       await view.user.keyboard("{Tab}");
     }

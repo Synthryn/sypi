@@ -1,3 +1,4 @@
+import { showFocus } from "../../../../helpers/sytui-version.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { mountFeature } from "../testing.tsx";
@@ -118,6 +119,7 @@ describe("a field that is partly out of view", () => {
         { settings: { pluginViews: { focusSharePhone: 10 } } },
       );
       // The first field, its Apply button, then the second field.
+      await showFocus(m.view.user);
       await m.view.user.keyboard("{Tab}{Tab}");
       await m.settle();
       // The focused field wears its ring: the frame's top and bottom edges are both on screen.
@@ -168,6 +170,7 @@ describe("the keyboard after a press that makes new content", () => {
         button("send", "Send the request"),
       ),
     );
+    await m.settle();
     expect(m.view.frame()).toContain("Approve and send");
     await m.view.user.keyboard("{Enter}");
     await m.settle();

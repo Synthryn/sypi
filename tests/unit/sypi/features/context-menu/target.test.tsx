@@ -44,6 +44,11 @@ describe("a menu target", () => {
   it("opens the menu at the pointer on the secondary button and ignores the primary one", async () => {
     const { m } = await mountTarget();
     await press(m, "primary");
+    await m.view.user.pointer({
+      target: m.view.getByText("probe", { exact: false }),
+      action: "up",
+      button: "primary",
+    });
     expect(contextMenus.open.get()).toBeUndefined();
     await press(m, "secondary");
     const open = contextMenus.open.get();

@@ -178,7 +178,7 @@ export function OnboardingView({
         ref={field}
         aria-label=""
         isReadOnly
-        className="h-[1rem] w-full"
+        className={() => "h-[1rem] w-full"}
         value=""
         onFocusChange={setKeysHere}
         onKeyDown={onKeyDown}

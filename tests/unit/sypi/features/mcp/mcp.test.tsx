@@ -1,3 +1,4 @@
+import { showFocus } from "../../../../helpers/sytui-version.ts";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -186,6 +187,7 @@ describe("MCP settings", () => {
     const m = await mount(inMemoryMcp([DOCS]));
     await press(m, /^Show details$/u);
     await press(m, /^Edit$/u);
+    await showFocus(m.view.user);
     await next(m, 3);
     await type(m, "2");
     await press(m, /^Save$/u);
@@ -218,6 +220,7 @@ describe("MCP settings", () => {
     await press(m, /^Show details$/u);
     await press(m, /^Edit$/u);
     // name, URL choice buttons, URL field, token field
+    await showFocus(m.view.user);
     await next(m, 4);
     await type(m, "s3cret");
     expect(m.view.frame()).toContain("\u2022\u2022\u2022\u2022\u2022\u2022");
@@ -230,6 +233,7 @@ describe("MCP settings", () => {
     const m = await mount(inMemoryMcp([{ ...WEB, hasSecret: false }]));
     await press(m, /^Show details$/u);
     await press(m, /^Edit$/u);
+    await showFocus(m.view.user);
     await next(m, 4);
     await type(m, "s3cret");
     expect(m.view.frame()).toContain("\u2022\u2022\u2022\u2022\u2022\u2022");

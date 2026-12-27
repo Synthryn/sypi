@@ -172,7 +172,9 @@ export function Toolbar({
   return (
     <Strip
       aria-label={label}
-      className={`flex flex-row items-center shrink-0 ${gap(1)} min-h-[${buttonRows}rem] ${className}`}
+      className={() =>
+        `flex flex-row items-center shrink-0 ${gap(1)} min-h-[${buttonRows}rem] ${className}`
+      }
     >
       {children}
     </Strip>

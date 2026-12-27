@@ -1,3 +1,4 @@
+import { showFocus } from "../../../../helpers/sytui-version.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { mountFeature } from "../testing.tsx";
@@ -50,6 +51,7 @@ describe("the panel's scroll while the view above the focused field changes heig
     release(m);
     unmount = () => m.view.unmount();
     await m.settle();
+    await showFocus(m.view.user);
     await m.view.user.keyboard("{Tab}");
     await m.settle();
 

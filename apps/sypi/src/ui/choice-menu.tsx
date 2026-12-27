@@ -45,20 +45,20 @@ export function ChoiceMenu({
       {...(open === undefined ? {} : { isOpen: open })}
       {...(onOpenChange === undefined ? {} : { onOpenChange })}
     >
-      <Button className="flex flex-col shrink-0" aria-label={label} data-testid={testId}>
+      <Button className={() => "flex flex-col shrink-0"} aria-label={label} data-testid={testId}>
         {children}
       </Button>
       <Popover
         placement="bottom end"
         offset={0}
-        className="flex flex-col rounded-card"
+        className={() => "flex flex-col rounded-card"}
         style={{ width: width ?? `${widest + 8}ch`, maxWidth: "100%" }}
       >
         <div className="flex flex-col bg-overlay rounded-card border border-hair px-1 w-full">
           <Appear size="micro" rise={1}>
             <Menu
               aria-label={label}
-              className="flex flex-col w-full"
+              className={() => "flex flex-col w-full"}
               autoFocus
               selectionMode="single"
               disallowEmptySelection
@@ -74,7 +74,9 @@ export function ChoiceMenu({
                   id={option.id}
                   textValue={option.label}
                   data-testid={`choice-${testIdKey(option.id)}`}
-                  className={`flex flex-row items-center w-full px-2 gap-2 text-ink rounded-control data-[hovered]:bg-selected data-[focus-visible]:bg-selected`}
+                  className={() =>
+                    `flex flex-row items-center w-full px-2 gap-2 text-ink rounded-control data-[hovered]:bg-selected data-[focus-visible]:bg-selected`
+                  }
                 >
                   <>
                     <span className="flex-1 truncate">{option.label}</span>

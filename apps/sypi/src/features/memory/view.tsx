@@ -35,7 +35,7 @@ function Row({ memory, item }: { readonly memory: Memory; readonly item: MemoryI
           <TextArea
             data-testid={"memory-edit"}
             autoFocus
-            className="h-full w-full text-ink"
+            className={() => "h-full w-full text-ink"}
             value={edited.text}
             onChange={memory.setEditText}
           />

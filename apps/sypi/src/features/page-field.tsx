@@ -68,7 +68,7 @@ export function PageField({
         data-testid={testId}
         key={fieldKey}
         ref={fieldRef}
-        className={`flex-1 min-w-0 ${multiline ? "h-full" : "h-[1rem]"} ${fieldInk(value)}`}
+        className={() => `flex-1 min-w-0 ${multiline ? "h-full" : "h-[1rem]"} ${fieldInk(value)}`}
         placeholder={placeholder}
         value={value}
         onChange={onChange}

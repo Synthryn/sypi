@@ -1,3 +1,4 @@
+import { showFocus } from "../../../helpers/sytui-version.ts";
 import { useState } from "react";
 import { eventually } from "../../../helpers/eventually.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -100,6 +101,7 @@ describe("modal sheet focus", () => {
   it("closing a sheet gives the keys back to the control that opened it, not the first control", async () => {
     const t = await mountKit(<Page />, settings, { columns: 120, rows: 30 });
     try {
+      await showFocus(t.view.user);
       await t.view.user.keyboard("{Tab}{Enter}");
       expect(t.view.frame()).toContain("Pick one");
       await t.view.user.keyboard("{Escape}");

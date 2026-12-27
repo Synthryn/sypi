@@ -83,7 +83,7 @@ export function ContextMenuView({
       placement="bottom start"
       crossOffset={rect === null ? 0 : open.column - rect.column}
       offset={rect === null ? 0 : open.row + 1 - (rect.row + rect.height)}
-      className="flex flex-col rounded-card"
+      className={() => "flex flex-col rounded-card"}
       style={{ width: `${ui.width}ch`, maxWidth: "100%" }}
       aria-label={ui.ariaLabel}
     >
@@ -92,17 +92,17 @@ export function ContextMenuView({
           <Menu
             aria-label={ui.ariaLabel}
             onAction={choose}
-            className="flex flex-col w-full"
+            className={() => "flex flex-col w-full"}
             renderEmptyState={() => <span className="px-3 text-subtle">{ui.empty}</span>}
           >
             {sections(items).map((group, at) => (
               <MenuSection
                 key={group[0]?.group ?? at}
                 aria-label={group[0]?.heading ?? group[0]?.group ?? ""}
-                className={`flex flex-col w-full ${at === 0 ? "" : "pt-1"}`}
+                className={() => `flex flex-col w-full ${at === 0 ? "" : "pt-1"}`}
               >
                 {group[0]?.heading === undefined ? null : (
-                  <Header className={`px-2 truncate ${theme.typography.footnote}`}>
+                  <Header className={() => `px-2 truncate ${theme.typography.footnote}`}>
                     {group[0].heading}
                   </Header>
                 )}
@@ -115,7 +115,9 @@ export function ContextMenuView({
                       data-testid={`context-menu-item-${item.key}`}
                       {...(danger ? { "data-tone": "danger" } : {})}
                       textValue={item.label}
-                      className={`${danger ? DANGER_ITEM : ITEM} ${tall} rounded-control gap-2`}
+                      className={() =>
+                        `${danger ? DANGER_ITEM : ITEM} ${tall} rounded-control gap-2`
+                      }
                     >
                       <>
                         {icons && (

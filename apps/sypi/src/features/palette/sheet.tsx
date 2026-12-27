@@ -200,7 +200,9 @@ export function PaletteSheet({
       // The pointer chose a row: Enter runs that one, not the first result type-ahead would run.
       onHoverStart={() => typeAhead.release()}
       {...(item.isDisabled === true ? { isDisabled: true } : {})}
-      className={`flex flex-row ${aside || item.description === undefined ? "items-center" : "items-start"} gap-2 ${spaced ? `pl-3 pr-2 ${item.description === undefined ? "" : "pb-row-1"}` : "px-2"} ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`}
+      className={() =>
+        `flex flex-row ${aside || item.description === undefined ? "items-center" : "items-start"} gap-2 ${spaced ? `pl-3 pr-2 ${item.description === undefined ? "" : "pb-row-1"}` : "px-2"} ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`
+      }
     >
       {spotlight === undefined && icons ? (
         <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
@@ -270,7 +272,7 @@ export function PaletteSheet({
           aria-label={title}
           data-testid="palette-list"
           shouldFocusOnHover
-          className={`flex flex-col overflow-y-auto ${spaced ? "-ml-1" : ""}`}
+          className={() => `flex flex-col overflow-y-auto ${spaced ? "-ml-1" : ""}`}
           style={
             fullscreen
               ? { maxHeight: `${listRows}rem` }
@@ -291,7 +293,9 @@ export function PaletteSheet({
             ) : (
               <ListBoxSection key={group.title} id={group.title}>
                 <Header
-                  className={`${spaced ? "pl-3 pr-2" : "px-2"} ${spotlight === undefined ? "pt-row-1" : ""} ${spaced || airy ? "pb-row-1" : ""} ${theme.typography.footnote}`}
+                  className={() =>
+                    `${spaced ? "pl-3 pr-2" : "px-2"} ${spotlight === undefined ? "pt-row-1" : ""} ${spaced || airy ? "pb-row-1" : ""} ${theme.typography.footnote}`
+                  }
                 >
                   {group.title}
                 </Header>
@@ -307,7 +311,9 @@ export function PaletteSheet({
               aria-label={loadMore}
               data-testid="palette-load-more"
               onHoverStart={() => typeAhead.release()}
-              className={`flex flex-row items-center gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected`}
+              className={() =>
+                `flex flex-row items-center gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected`
+              }
             >
               <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">
                 <Icon name="more" />
