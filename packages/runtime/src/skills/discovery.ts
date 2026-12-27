@@ -1,6 +1,7 @@
-import { constants, type BigIntStats } from "node:fs";
+import { type BigIntStats } from "node:fs";
 import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
+import { safeReadFlags } from "../tools/windows-paths.ts";
 import { readFrontmatterFields } from "./frontmatter.ts";
 
 // Discovery limits are SyPi implementation policy; they are not Skills-format requirements.
@@ -220,10 +221,13 @@ export async function inspectSkillDocument(
   }
 }
 
+/** Undefined where the platform should have the flags and does not. */
 function safeOpenFlags(): number | undefined {
-  const { O_NOFOLLOW, O_NONBLOCK, O_RDONLY } = constants;
-  if (!O_NOFOLLOW || !O_NONBLOCK) return undefined;
-  return O_RDONLY | O_NOFOLLOW | O_NONBLOCK;
+  try {
+    return safeReadFlags();
+  } catch {
+    return undefined;
+  }
 }
 
 function delimiter(bytes: Uint8Array, start: number, end: number): boolean {

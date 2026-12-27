@@ -252,6 +252,9 @@ it("a configured command source not revoked can still be moved in another folder
 });
 
 it("a shell line typed in a window runs in its folder, under the grants kept for that folder", async () => {
+  // Git Bash prints `/c/...` for `pwd`; `-W` gives the Windows folder, with forward slashes.
+  const windows = process.platform === "win32";
+  const printFolder = windows ? "pwd -W > shell.txt" : "pwd > shell.txt";
   await withFolders(async ({ folders, commandAsked, window }) => {
     const b = await window("window-b", folders.b);
     const shell = async (line: string) => {
@@ -259,18 +262,20 @@ it("a shell line typed in a window runs in its folder, under the grants kept for
         b.rpc("client.session.shell", { command: line, addToContext: false }),
       ).resolves.toMatchObject({ status: "started" });
     };
-    await shell("pwd > shell.txt");
+    await shell(printFolder);
     const raised = await commandAsked();
     expect(raised).toMatchObject({ action: { cwd: folders.b } });
     await remember(b, raised, "workspace");
     await eventually(() =>
-      expect(readFileSync(join(folders.b, "shell.txt"), "utf8")).toBe(`${folders.b}\n`),
+      expect(readFileSync(join(folders.b, "shell.txt"), "utf8")).toBe(
+        `${windows ? folders.b.replaceAll("\\", "/") : folders.b}\n`,
+      ),
     );
     expect(existsSync(join(folders.a, "shell.txt"))).toBe(false);
     // Kept for that folder, the same line runs there again without asking.
     rmSync(join(folders.b, "shell.txt"));
     await eventually(async () => {
-      await shell("pwd > shell.txt");
+      await shell(printFolder);
     });
     await eventually(() => expect(existsSync(join(folders.b, "shell.txt"))).toBe(true));
   });

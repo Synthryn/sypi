@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import type * as runner from "../../../../packages/runtime/src/commands/process-runner.ts";
 import { startAdmitted } from "../../../helpers/service-provider-rpc.ts";
 import type { CommandToolCall } from "../../../../packages/runtime/src/agent/file-tool-prepare.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
@@ -12,6 +13,19 @@ import { createGrantService } from "../../../../packages/runtime/src/service/gra
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import { RuntimeCommandExecutionOwner } from "../../../../packages/runtime/src/sessions/command-execution.ts";
 import { RuntimeFileExecutionOwner } from "../../../../packages/runtime/src/sessions/file-execution.ts";
+
+/** What each command was launched with. */
+const launched = vi.hoisted((): runner.OwnedCommandInput[] => []);
+vi.mock("../../../../packages/runtime/src/commands/process-runner.ts", async (original) => {
+  const real = await original<typeof runner>();
+  return {
+    ...real,
+    runOwnedCommand: (input: runner.OwnedCommandInput) => {
+      launched.push(input);
+      return real.runOwnedCommand(input);
+    },
+  };
+});
 
 const touch = realpathSync("/usr/bin/touch");
 const profileId = "profile-command-cwd";
@@ -119,6 +133,19 @@ it("runs a command whose working directory is the workspace's absolute path, in 
     expect(existsSync(join(h.workspace, "sub", "linked.txt"))).toBe(true);
     // The relative spelling the tool asks for still works.
     expect((await h.touch(".", "relative.txt")).status).toBe("completed");
+  } finally {
+    await h.close();
+  }
+});
+
+it("never lets an agent's own command start a batch file", async () => {
+  const h = await harness();
+  try {
+    launched.length = 0;
+    expect((await h.touch(".", "own.txt")).status).toBe("completed");
+    // Only servers a person configured may: cmd.exe would read an agent's arguments as commands.
+    expect(launched).toHaveLength(1);
+    expect(launched[0]?.batchFiles).toBeUndefined();
   } finally {
     await h.close();
   }

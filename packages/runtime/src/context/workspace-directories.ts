@@ -10,6 +10,8 @@ import { setAside } from "../storage/set-aside.ts";
 import { MAX_ADDED_DIRECTORIES, parseDirectories } from "./added-directories.ts";
 import { broadRootWarning, real, refuseAddedRoot } from "./added-root-policy.ts";
 import { realPath } from "../../../protocol/src/real-path.ts";
+import { runsWindows } from "../commands/command-platform.ts";
+import { windowsPathRefusal } from "../tools/windows-paths.ts";
 
 /**
  * The directories added to one workspace, kept in the runtime's private state: keyed by the
@@ -54,6 +56,8 @@ export async function addWorkspaceDirectory(
   context: { readonly workspace: string; readonly stateDirectory: string },
 ): Promise<readonly string[] | string> {
   if (!isAbsolute(path)) return `${path} is not an absolute path`;
+  const refusal = runsWindows() ? windowsPathRefusal(path) : undefined;
+  if (refusal !== undefined) return refusal;
   const physical = await realpath(path).catch(() => undefined);
   if (physical === undefined) return `${path} does not exist`;
   if (!(await lstat(physical)).isDirectory()) return `${path} is not a directory`;

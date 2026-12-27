@@ -156,7 +156,9 @@ function model(body: string, results: string[]): Response {
         content: "made\n",
       },
     });
-  const path = decodeURIComponent(/read:([%\w./-]+)/.exec(last)?.[1] ?? "missing");
+  // `last` is JSON, so a Windows path arrives with each backslash doubled.
+  const asked = /read:((?:\\\\|[%\w./:~-])+)/.exec(last)?.[1]?.replaceAll("\\\\", "\\");
+  const path = decodeURIComponent(asked ?? "missing");
   return reply({ type: "tool_use", id: `read-${results.length}`, name: "read", input: { path } });
 }
 
@@ -399,3 +401,6 @@ export async function remember(
     highRiskConfirmed: offer?.["highRisk"] === true,
   });
 }
+
+/** `text` as it reads inside the JSON of a failed reply, where a Windows path's backslashes double. */
+export const wired = (text: string): string => JSON.stringify(text).slice(1, -1);

@@ -28,7 +28,7 @@ import {
   type AddressRun,
 } from "../../addresses/types.ts";
 import type { CommandOwner, HostScope } from "../../plugins/dispatch.ts";
-import { profileSettings } from "../../addresses/run.ts";
+import { profileSettings, readsWorkspace } from "../../addresses/run.ts";
 import { openPrivateSubdirectory } from "../../storage/private-files.ts";
 import type { HistoryPart, HistoryPosition } from "../../sessions/history-page.ts";
 import type { ChildWorkSnapshot } from "../../../../protocol/src/child-work-contract.ts";
@@ -589,11 +589,7 @@ export function userAddressRun(ctx: RuntimeContext, connectionId: string): Addre
     writes: false,
     sessionSearch: { ...ctx.runTools.addresses.sessionSearch },
     workspaceRoot: folder,
-    workspaceReadable: ctx.filePolicy.grants.some(
-      (grant) =>
-        grant.operations.includes("read") &&
-        (folder === grant.directory || folder.startsWith(`${grant.directory}/`)),
-    ),
+    workspaceReadable: readsWorkspace(ctx.filePolicy, folder),
     settings: [...profileSettings(admitted.snapshot), ...ctx.runTools.addresses.policySettings],
     skills: [],
     rules: async () => undefined,

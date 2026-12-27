@@ -1,3 +1,4 @@
+import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   captureFileToolDescriptions,
@@ -38,10 +39,11 @@ afterEach(() => {
 it("a command starts with only the host variables the setting names, and never a credential-like one", () => {
   // Without the names Windows adds itself, which `commands` tests cover.
   setCommandHost({ platform: "linux", env: {} });
-  const host = { PATH: "/bin", HOME: "/h", API_TOKEN: "t" };
-  expect(passedCommandEnvironment(undefined, host)).toEqual({ PATH: "/bin" });
+  const bin = tmpdir(); // PATH entries that do not exist are left out
+  const host = { PATH: bin, HOME: "/h", API_TOKEN: "t" };
+  expect(passedCommandEnvironment(undefined, host)).toEqual({ PATH: bin });
   setCommandEnvironmentPass(["HOME", "MISSING"]);
-  expect(passedCommandEnvironment(undefined, host)).toEqual({ PATH: "/bin", HOME: "/h" });
+  expect(passedCommandEnvironment(undefined, host)).toEqual({ PATH: bin, HOME: "/h" });
   expect(() => setCommandEnvironmentPass(["API_TOKEN"])).toThrow(/./u);
   expect(() => setCommandEnvironmentPass(["bad name"])).toThrow(/./u);
 });

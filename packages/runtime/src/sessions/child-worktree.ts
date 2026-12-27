@@ -146,7 +146,8 @@ export class ChildWorktrees {
       this.live.add(path);
       return { root: path, path, branch: name, repository: workspace, cow: name };
     }
-    const top = (await checked(workspace, ["rev-parse", "--show-toplevel"])).trim();
+    // Git for Windows writes `/`: the checkout is named in this platform's spelling.
+    const top = resolve((await checked(workspace, ["rev-parse", "--show-toplevel"])).trim());
     const prefix = (await checked(workspace, ["rev-parse", "--show-prefix"])).trim();
     await checked(top, ["rev-parse", "--verify", "HEAD"]);
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
@@ -157,7 +158,7 @@ export class ChildWorktrees {
     await writeFile(checkoutRecord(path), `${top}\n`);
     const gitDirectory = (await checked(path, ["rev-parse", "--absolute-git-dir"])).trim();
     await writeFile(join(gitDirectory, OWNER), `${process.pid}\n`);
-    return { root: join(path, prefix).replace(/\/$/u, ""), path, branch, repository: top };
+    return { root: resolve(path, prefix), path, branch, repository: top };
   }
   /**
    * Refuses a worktree whose git directory no longer leads back to its own repository: `commondir`
@@ -168,10 +169,9 @@ export class ChildWorktrees {
     worktree: Pick<ChildWorktree, "path" | "repository">,
   ): Promise<void> {
     const common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
-    const [ours, theirs] = await Promise.all([
-      checked(worktree.repository, common),
-      checked(worktree.path, common),
-    ]);
+    // One at a time: a refusal must not leave the other git running inside a checkout.
+    const ours = await checked(worktree.repository, common);
+    const theirs = await checked(worktree.path, common);
     if ((await realpath(ours.trim())) !== (await realpath(theirs.trim())))
       throw new WorktreeError("the child's worktree no longer belongs to this repository");
   }

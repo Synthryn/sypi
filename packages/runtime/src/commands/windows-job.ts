@@ -12,6 +12,10 @@ import { commandHost, systemRoot } from "./command-platform.ts";
  */
 const HELPER = String.raw`
 $ErrorActionPreference = 'Stop'
+[Console]::Out.WriteLine('step load')
+# Named by path, so that a cold machine does not search every module for Add-Type first.
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility"
+[Console]::Out.WriteLine('step compile')
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -93,7 +97,8 @@ public static class SyPiJobs {
 [SyPiJobs]::Serve()
 `;
 
-const START_TIMEOUT_MS = 30_000;
+/** How long the helper may stay silent while starting: each step it reports starts this again. */
+const START_STEP_TIMEOUT_MS = 30_000;
 const REPLY_TIMEOUT_MS = 10_000;
 
 /** One command's processes. */
@@ -114,6 +119,7 @@ export interface ProcessJobs {
 interface Waiting {
   readonly resolve: (value: string) => void;
   readonly reject: (error: Error) => void;
+  readonly timer: NodeJS.Timeout;
 }
 
 /** Windows PowerShell running `script`, with modules loaded from the Windows folder only. */
@@ -153,7 +159,12 @@ function startHelper(): ChildProcess {
 /** The client of one helper process; a helper that dies is replaced at the next `ready`. */
 export function jobHelper(
   start: () => ChildProcess = startHelper,
-  timeouts: { readonly startMs?: number; readonly replyMs?: number } = {},
+  options: {
+    readonly startStepMs?: number;
+    readonly replyMs?: number;
+    /** Each step of a start as it is reported, with the time since the start began. */
+    readonly onStep?: (step: string, elapsedMs: number) => void;
+  } = {},
 ): ProcessJobs {
   type Helper = {
     readonly started: Promise<void>;
@@ -164,6 +175,12 @@ export function jobHelper(
 
   function launch(): Helper {
     const child = start();
+    const startedAt = performance.now();
+    let step = "";
+    const reached = (name: string): void => {
+      step = name;
+      options.onStep?.(name, Math.round(performance.now() - startedAt));
+    };
     const waiting = new Map<string, Waiting>();
     let requests = 0;
     let dead: Error | undefined;
@@ -176,7 +193,8 @@ export function jobHelper(
     };
     const fail = (reason: string): void => {
       if (dead !== undefined) return;
-      dead = new Error(`the job helper ${reason}`);
+      const during = waiting.has("ready") && step !== "" ? ` (during its ${step} step)` : "";
+      dead = new Error(`the job helper ${reason}${during}`);
       if (helper === current) helper = undefined;
       child.kill();
       for (const entry of waiting.values()) entry.reject(dead);
@@ -193,7 +211,7 @@ export function jobHelper(
             settle(value);
           };
         };
-        waiting.set(key, { resolve: done(resolve), reject: done(reject) });
+        waiting.set(key, { resolve: done(resolve), reject: done(reject), timer });
         hold();
       });
     child.on("error", (error) => fail(`could not start: ${error.message}`));
@@ -202,18 +220,24 @@ export function jobHelper(
     if (child.stdout)
       createInterface({ input: child.stdout }).on("line", (line) => {
         const [key = "", status, ...rest] = line.trim().split(" ");
+        if (key === "step") {
+          reached(status ?? "");
+          waiting.get("ready")?.timer.refresh();
+          return;
+        }
         const entry = waiting.get(key);
         if (entry === undefined) return;
+        if (key === "ready") reached(key);
         waiting.delete(key);
         hold();
         if (key === "ready" || status === "ok") entry.resolve(rest.join(" "));
         else entry.reject(new Error(rest.join(" ")));
       });
     const current: Helper = {
-      started: wait("ready", timeouts.startMs ?? START_TIMEOUT_MS).then(() => undefined),
+      started: wait("ready", options.startStepMs ?? START_STEP_TIMEOUT_MS).then(() => undefined),
       ask(request) {
         const key = String(++requests);
-        const reply = wait(key, timeouts.replyMs ?? REPLY_TIMEOUT_MS);
+        const reply = wait(key, options.replyMs ?? REPLY_TIMEOUT_MS);
         if (dead === undefined) child.stdin?.write(`${key} ${request}\n`);
         return reply;
       },

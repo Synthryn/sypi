@@ -6,7 +6,7 @@ import { eventually } from "../../../helpers/eventually.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import type { AgentAccess } from "../../../../packages/runtime/src/providers/antigravity/agent.ts";
 import { gate } from "../sessions/child-work.fixture.ts";
-import { withFolders } from "./folder-runs.fixture.ts";
+import { wired, withFolders } from "./folder-runs.fixture.ts";
 
 // A run works with files in the folder of the window that sent it, though the runtime started in
 // another.
@@ -283,7 +283,7 @@ it("a message from the launch folder wakes a session in the folder its first run
     await expect(b.run("read:f.txt")).resolves.toBe("completed");
     // A window of the launch folder cannot show the session, so the message cannot reach it there.
     await expect(a.rpc("client.session.open", { sessionId: created["id"] })).rejects.toThrow(
-      `That chat works in ${folders.b}.`,
+      wired(`That chat works in ${folders.b}.`),
     );
     await a.rpc("client.runtime.policy.set", {
       resumeJitterSeconds: 15,

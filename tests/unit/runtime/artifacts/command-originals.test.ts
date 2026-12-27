@@ -138,9 +138,14 @@ it.each(["preview", "range"] as const)(
           why: "Capture controlled output once.",
         };
         const result = await executor.execute({ call, requestId: `request-${mode}` });
+        // Windows has no signals: a program ending itself with one reports exit code 1.
+        const killed =
+          process.platform === "win32"
+            ? { status: "completed", signal: null, exitCode: 1 }
+            : { status: "completed", signal: "SIGTERM", note: "ended by signal SIGTERM." };
         expect(result).toMatchObject(
           mode === "killed"
-            ? { status: "completed", signal: "SIGTERM", note: "ended by signal SIGTERM." }
+            ? killed
             : {
                 status: "completed",
                 stdoutTruncated: true,

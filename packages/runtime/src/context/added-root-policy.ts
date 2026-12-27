@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
-import { isAbsolute, join, parse, relative, sep } from "node:path";
+import { dirname, isAbsolute, join, parse, relative, sep } from "node:path";
 import { realPath } from "../../../protocol/src/real-path.ts";
+import { runsWindows } from "../commands/command-platform.ts";
 
 export const inside = (root: string, path: string): boolean => {
   const rest = relative(root, path);
@@ -29,6 +30,19 @@ const SYSTEM_TREES = [
 ] as const;
 /** Folders that only contain other people's or the system's data: broad themselves, not what is below. */
 const SYSTEM_FOLDERS = ["/Users", "/home", "/Volumes", "/var", "/private", "/private/var", "/opt"];
+
+function systemDirectory(physical: string, env: NodeJS.ProcessEnv): boolean {
+  const windows = runsWindows();
+  const trees = windows
+    ? [env["SystemRoot"], env["ProgramFiles"], env["ProgramFiles(x86)"], env["ProgramData"]]
+    : SYSTEM_TREES;
+  // Windows compares names without case, which `relative` does and `===` does not.
+  const folders = windows ? [dirname(real(homedir()))] : SYSTEM_FOLDERS;
+  return (
+    folders.some((folder) => relative(folder, physical) === "") ||
+    trees.some((tree) => tree && inside(windows ? real(tree) : tree, physical))
+  );
+}
 
 export const real = (path: string): string => {
   try {
@@ -86,7 +100,7 @@ export function broadRootWarning(physical: string, context: AddedRootContext): s
   if (physical === parse(physical).root) return `${physical} is the filesystem root: ${reach}`;
   if (physical === real(homedir())) return `${physical} is your home directory: ${reach}`;
   if (inside(physical, context.workspace)) return `${physical} contains the workspace: ${reach}`;
-  if (SYSTEM_FOLDERS.includes(physical) || SYSTEM_TREES.some((tree) => inside(tree, physical)))
+  if (systemDirectory(physical, context.env ?? process.env))
     return `${physical} is a system directory: ${reach}`;
   return undefined;
 }

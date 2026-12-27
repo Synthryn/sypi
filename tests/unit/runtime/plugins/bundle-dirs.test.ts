@@ -9,14 +9,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { scanBundles } from "../../../../packages/runtime/src/plugins/bundle-dirs.ts";
+import { hookRoot, scanBundles } from "../../../../packages/runtime/src/plugins/bundle-dirs.ts";
 import {
   createBundleHost,
   type BundleMcpSink,
 } from "../../../../packages/runtime/src/plugins/bundle-host.ts";
 
+/** Windows finds a bare name only by a program ending. */
+const SERVER_FILE = process.platform === "win32" ? "server-bin.exe" : "server-bin";
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -39,7 +41,18 @@ function fixture(root: string, name = "demo", marker = join(root, "hook-ran")) {
   put(join(dir, "commands", "ship.md"), "Ship it");
   put(join(dir, "rules", "style.md"), "Be terse");
   put(join(dir, "hooks", "hooks.json"), {
-    hooks: { SessionStart: [{ hooks: [{ type: "command", command: `touch ${marker}` }] }] },
+    hooks: {
+      SessionStart: [
+        {
+          hooks: [
+            {
+              type: "command", // bash reads the hook line, so a Windows path is written with `/`.
+              command: `touch '${marker.replaceAll(sep, "/")}'`,
+            },
+          ],
+        },
+      ],
+    },
   });
   put(join(dir, ".mcp.json"), { mcpServers: { files: { command: "server-bin", args: ["--x"] } } });
   return { dir, marker };
@@ -47,8 +60,8 @@ function fixture(root: string, name = "demo", marker = join(root, "hook-ran")) {
 
 function host(root: string, directories: string[]) {
   const bin = join(root, "bin");
-  put(join(bin, "server-bin"), "#!/bin/sh\n");
-  chmodSync(join(bin, "server-bin"), 0o755);
+  put(join(bin, SERVER_FILE), "#!/bin/sh\n");
+  chmodSync(join(bin, SERVER_FILE), 0o755);
   let stored: Record<string, string> = {};
   const saved: string[] = [];
   const mcp: BundleMcpSink = {
@@ -81,7 +94,7 @@ it("lists a bundle disabled, runs nothing before consent and offers everything a
     commands: ["ship"],
     rules: ["style"],
     skills: [{ name: "lint", description: "Lints" }],
-    hooks: [{ event: "SessionStart", command: `touch ${marker}` }],
+    hooks: [{ event: "SessionStart", command: `touch '${marker.replaceAll(sep, "/")}'` }],
     mcpServers: [{ name: "files", kind: "stdio", command: "server-bin", argv: ["--x"] }],
   });
 
@@ -174,8 +187,8 @@ it("keeps a bundle's server only while its folder is loaded and unchanged", asyn
   const root = temp();
   const { dir } = fixture(root);
   const bin = join(root, "bin");
-  put(join(bin, "server-bin"), "#!/bin/sh\n");
-  chmodSync(join(bin, "server-bin"), 0o755);
+  put(join(bin, SERVER_FILE), "#!/bin/sh\n");
+  chmodSync(join(bin, SERVER_FILE), 0o755);
   let stored: Record<string, string> = {};
   const saved: string[] = [];
   const mcp: BundleMcpSink = {
@@ -368,7 +381,11 @@ it("replaces either spelling of the plugin-root variable with the bundle's folde
     name: "claude-style",
     mcpServers: { s: { command: "${CLAUDE_PLUGIN_ROOT}/run", args: ["${PLUGIN_ROOT}/a"] } },
   });
-  const text = JSON.stringify(scanBundles([dir]).bundles[0]?.mcpServers);
-  expect(text).toContain(`${dir}/run`);
-  expect(text).not.toContain("PLUGIN_ROOT}");
+  const [server] = scanBundles([dir]).bundles[0]?.mcpServers ?? [];
+  expect(server).toMatchObject({ command: `${dir}/run`, argv: [`${dir}/a`] });
+});
+
+it("writes a Windows bundle folder into a hook line with slashes bash keeps", () => {
+  expect(hookRoot("C:\\Users\\me\\demo", "win32")).toBe("C:/Users/me/demo");
+  expect(hookRoot("/home/me/a\\b", "linux")).toBe("/home/me/a\\b");
 });

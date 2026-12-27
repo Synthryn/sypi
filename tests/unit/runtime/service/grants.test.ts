@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { expect, it } from "vitest";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
@@ -209,7 +209,7 @@ it("two clients resolve one exact approval and cannot grant for another profile"
     });
     await expect(a.revokeProfileGrant(authority, grant)).rejects.toThrow(/consent|grant/u);
     const selectors = commandConsentSelectors(
-      { executable: "/usr/bin/grep", argv: ["src/input.ts"], cwd: root, environment: {} },
+      { executable: resolve("/usr/bin/grep"), argv: ["src/input.ts"], cwd: root, environment: {} },
       root,
     );
     const command = {

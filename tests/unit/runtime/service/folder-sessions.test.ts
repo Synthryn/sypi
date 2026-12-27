@@ -6,7 +6,7 @@ import { eventually } from "../../../helpers/eventually.ts";
 import { DEFAULT_SESSION_CATALOG_QUERY } from "../../../../packages/protocol/src/session-catalog.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { gate } from "../sessions/child-work.fixture.ts";
-import { withFolders, type Window } from "./folder-runs.fixture.ts";
+import { wired, withFolders, type Window } from "./folder-runs.fixture.ts";
 
 // Each folder keeps its own profile choice and its own chats; a window in one never lands in a chat
 // of another, and a queued run comes back in the folder it was sent from.
@@ -86,7 +86,7 @@ it("a chat made in another folder belongs to it after a restart, though nothing 
     await restart(folders.a);
     const a = await window("window-a", folders.a);
     await expect(a.rpc("client.session.open", { sessionId })).rejects.toThrow(
-      `That chat works in ${folders.b}.`,
+      wired(`That chat works in ${folders.b}.`),
     );
     const later = await window("window-b-later", folders.b);
     const opened = await later.rpc("client.session.open", { sessionId });
@@ -125,7 +125,7 @@ it("a chat from before folders were recorded is offered in every folder until on
     expect(sessionOf(await later.rpc("client.session.open", { sessionId: legacy }))).toBe(legacy);
     expect(await listed(inA)).not.toContain(legacy);
     await expect(inA.rpc("client.session.open", { sessionId: legacy })).rejects.toThrow(
-      `That chat works in ${folders.b}. Open SyPi in that folder to continue it.`,
+      wired(`That chat works in ${folders.b}. Open SyPi in that folder to continue it.`),
     );
   });
 });
@@ -140,12 +140,12 @@ it("a window lists, opens and changes only its folder's chats", async () => {
     const inB = sessionOf(b.opened);
     expect(await listed(b)).toEqual([inB]);
     expect(await listed(a)).toEqual([inA]);
-    const refused = `That chat works in ${folders.a}.`;
+    const refused = wired(`That chat works in ${folders.a}.`);
     await expect(b.rpc("client.session.open", { sessionId: inA })).rejects.toThrow(refused);
     await expect(b.rpc("client.session.metadata.get", { sessionId: inA })).rejects.toThrow(refused);
     await expect(b.rpc("client.session.delete", { sessionId: inA })).rejects.toThrow(refused);
     await expect(a.rpc("client.session.open", { sessionId: inB })).rejects.toThrow(
-      `That chat works in ${folders.b}.`,
+      wired(`That chat works in ${folders.b}.`),
     );
     const other = await window("window-a-other", folders.a);
     await other.rpc("client.session.create", { profileId: profileOf(other.opened) });

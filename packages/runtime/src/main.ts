@@ -13,6 +13,8 @@ import type {
 import type { ProfileDefinition } from "./profiles/resolve.ts";
 import { createHeadlessProviderBindings } from "./service/provider-launch.ts";
 import { sandboxNotice, setSandboxStateDirectory } from "./commands/sandbox.ts";
+import { runsWindows } from "./commands/command-platform.ts";
+import { processJobs } from "./commands/windows-job.ts";
 import { installNetworkProxy } from "./network-proxy.ts";
 import { addStartupNotice } from "./storage/startup-notices.ts";
 import { makePrivateDirectory } from "../../protocol/src/private-access.ts";
@@ -517,6 +519,12 @@ async function main(): Promise<void> {
   installNetworkProxy(parsed.tuning?.networkProxy ?? "");
   if (parsed.tuning !== undefined) applyRuntimeTuning(parsed.tuning, parsed.workspaceDirectory);
   setSandboxStateDirectory(parsed.stateDirectory);
+  // Started ahead of the first command, which otherwise pays for a cold compile. Nothing runs
+  // without it, so a failure is reported by the command that asks next.
+  if (runsWindows())
+    void processJobs()
+      .ready()
+      .catch(() => {});
   const unsandboxed = sandboxNotice();
   if (unsandboxed !== undefined) {
     makePrivateDirectory(parsed.stateDirectory);

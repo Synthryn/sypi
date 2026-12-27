@@ -216,12 +216,16 @@ describe("what the approval reads", () => {
 /** A stand-in helper: what the real one says, scripted. */
 const helper = (script: string) =>
   jobHelper(() => spawn(process.execPath, ["-e", script], { stdio: ["pipe", "pipe", "ignore"] }), {
-    startMs: 2_000,
+    startStepMs: 2_000,
     replyMs: 2_000,
   });
 const serve = (answer: string) =>
   `console.log("ready");require("node:readline").createInterface({input:process.stdin})` +
   `.on("line",line=>{const [key,verb]=line.split(" ");${answer}})`;
+
+/** One step reported late, and `rest` later still: each wait alone is under the limit. */
+const slow = (rest: string) =>
+  `setTimeout(()=>{console.log("step load");setTimeout(()=>{${rest}},1500)},1500)`;
 
 describe("the job helper", () => {
   it("is not ready when it cannot start or says nothing", async () => {
@@ -230,6 +234,11 @@ describe("the job helper", () => {
       jobHelper(() => spawn(join(folder, "missing"), [], { stdio: "pipe" })).ready(),
     ).rejects.toThrow("could not start");
   });
+
+  it("gives each reported step of a start its own time, and names the step it stopped in", async () => {
+    await expect(helper(slow(`console.log("ready")`)).ready()).resolves.toBeUndefined();
+    await expect(helper(slow(`setInterval(()=>{},1000)`)).ready()).rejects.toThrow("load step");
+  }, 15_000);
 
   it("refuses a failed assignment, and its death fails what it held", async () => {
     await expect(helper(serve(`console.log(key+" fail denied")`)).add(1)).rejects.toThrow("denied");
