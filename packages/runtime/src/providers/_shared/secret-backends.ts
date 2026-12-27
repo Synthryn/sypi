@@ -31,8 +31,8 @@ export interface SecretBackend {
 const KEYCHAIN_SERVICE = "sypi-credentials";
 export const HEADLESS_WARNING =
   "No OS secret store is available (macOS Keychain or Secret Service/libsecret); " +
-  "credentials are stored unencrypted in an owner-only (0600) file. " +
-  "Anyone with access to this user account or its backups can read them.";
+  "credentials are stored unencrypted in a file only this account can open. " +
+  "Anyone with access to the account or its backups can read them.";
 
 type Spawn = (
   command: string,
