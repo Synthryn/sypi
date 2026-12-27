@@ -109,6 +109,14 @@ function paths(value: unknown): string[] | undefined {
 /** The plugin-root variable some bundles write in a command; it becomes the bundle's folder. */
 const ROOT_VARIABLE = /\$\{(?:CLAUDE_)?PLUGIN_ROOT\}/gu;
 
+/**
+ * A hook line is read by bash, which on Windows would take the backslashes of the bundle's folder
+ * as escapes. Git bash and Windows programs both accept `/`.
+ */
+export function hookRoot(root: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" ? root.replaceAll("\\", "/") : root;
+}
+
 function textFile(path: string): string | undefined {
   try {
     const stat = statSync(path);
@@ -197,7 +205,7 @@ function readHooks(root: string, value: unknown, notes: string[]): BundleHook[] 
           const timeout = hook["timeout"];
           hooks.push({
             event: event as BundleHookEvent,
-            command: hook["command"].replace(ROOT_VARIABLE, root),
+            command: hook["command"].replace(ROOT_VARIABLE, hookRoot(root)),
             timeoutSeconds:
               typeof timeout === "number" && timeout >= 1 && timeout <= 60
                 ? Math.floor(timeout)
