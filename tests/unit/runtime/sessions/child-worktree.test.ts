@@ -35,6 +35,8 @@ function repository() {
   const workspace = join(base, "repo");
   mkdirSync(join(workspace, "pkg"), { recursive: true });
   git(base, "init", "-q", "repo");
+  // Git for Windows converts line endings by default; these tests state their bytes.
+  git(workspace, "config", "core.autocrlf", "false");
   writeFileSync(join(workspace, "pkg", "a.txt"), "one\n");
   writeFileSync(join(workspace, "pkg", "b.txt"), "keep\n");
   git(workspace, "add", "-A");
@@ -73,6 +75,19 @@ test("apply merges only the child's changes into the files and removes the workt
   // The merge is left uncommitted for the person to review.
   expect(git(workspace, "log", "--oneline")).not.toContain("child");
 });
+
+test.each(["\n", "\r\n"])(
+  "apply keeps a file's %j line endings under core.autocrlf",
+  async (end) => {
+    const { workspace, worktrees } = repository();
+    git(workspace, "config", "core.autocrlf", "true");
+    writeFileSync(join(workspace, "pkg", "a.txt"), `one${end}`);
+    const tree = await worktrees.create("abababab-eol");
+    writeFileSync(join(tree.root, "a.txt"), "one\r\ntwo\r\n");
+    await worktrees.apply(tree);
+    expect(readFileSync(join(workspace, "pkg", "a.txt"), "utf8")).toBe(`one${end}two${end}`);
+  },
+);
 
 test("discard drops the worktree and branch and leaves the files untouched", async () => {
   const { workspace, worktrees } = repository();

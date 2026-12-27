@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rm, writeFile, lstat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { changedPaths, CowError, ovnfs } from "./child-cow.ts";
 import { safeGit } from "../commands/safe-git.ts";
@@ -190,11 +190,24 @@ export class ChildWorktrees {
     await checked(worktree.path, ["add", "-A"]);
     const flags = ["--cached", "--no-ext-diff", "--no-textconv", "--no-color"];
     const [names, stat, patch] = await Promise.all([
-      checked(worktree.path, ["diff", ...flags, "--name-only", base]),
+      checked(worktree.path, ["diff", ...flags, "--name-only", "-z", base]),
       checked(worktree.path, ["diff", ...flags, "--stat", base]),
       checked(worktree.path, ["diff", ...flags, "--binary", base]),
     ]);
-    return { files: names.split("\n").filter(Boolean), stat: stat.trim(), patch };
+    return { files: names.split("\0").filter(Boolean), stat: stat.trim(), patch };
+  }
+  /** The text files among `files` whose lines all end without a carriage return. */
+  private async unixEnded(repository: string, files: readonly string[]): Promise<string[]> {
+    const top = (await checked(repository, ["rev-parse", "--show-toplevel"])).trim();
+    const found: string[] = [];
+    for (const name of files) {
+      const file = join(top, name);
+      // A link's target is not the child's to rewrite, and a deleted or new file has nothing to keep.
+      if (!(await lstat(file).catch(() => undefined))?.isFile()) continue;
+      const bytes = await readFile(file);
+      if (!bytes.includes(0) && !bytes.includes("\r\n")) found.push(file);
+    }
+    return found;
   }
   /** Applies the child's changes to the workspace's files, leaving them uncommitted; refuses on a conflict. */
   async apply(worktree: ChildWorktree, base = "HEAD"): Promise<ChildWorktreeDiff> {
@@ -225,7 +238,15 @@ export class ChildWorktrees {
         );
       },
     );
+    // Git's line-ending conversion (core.autocrlf, the Windows default) rewrites a whole file.
+    const unixEnded = diff.patch.includes("\r")
+      ? []
+      : await this.unixEnded(worktree.repository, diff.files);
     await checked(worktree.repository, flags, diff.patch);
+    for (const file of unixEnded) {
+      const text = await readFile(file, "latin1").catch(() => undefined);
+      if (text?.includes("\r\n")) await writeFile(file, text.replaceAll("\r\n", "\n"), "latin1");
+    }
     return diff;
   }
   async remove(worktree: ChildWorktree): Promise<void> {
