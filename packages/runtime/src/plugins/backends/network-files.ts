@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { isUnrefusedLink } from "../../../../protocol/src/private-access.ts";
 import { isDeniedPath } from "../../tools/denied-paths.ts";
 import { realDirectory, refusedSpelling } from "../../tools/windows-paths.ts";
 
@@ -71,6 +72,7 @@ export function openUpload(
 /** A new file for a response body; an existing path (or symlink) is never opened. */
 export function createDownload(path: string): number | undefined {
   try {
+    if (isUnrefusedLink(path)) return undefined;
     return openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
   } catch {
     return undefined;

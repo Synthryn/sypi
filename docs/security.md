@@ -2,7 +2,8 @@
 
 Native Windows support is **not yet available**: on Windows, run SyPi inside WSL2, where everything
 on this page applies as it does on Linux. When native Windows arrives, commands there will run with
-approvals only, with no OS sandbox.
+approvals only, with no OS sandbox. An installed plugin's files are then marked read-only but its
+folder is not, so another program running as you could add files to it after it was checked.
 
 SyPi enforces permissions in the runtime, not in the interface: the client asks, shows and
 records, and the runtime decides. This is managed enforcement and **not an OS sandbox**; packages

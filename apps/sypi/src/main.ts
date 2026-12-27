@@ -22,6 +22,17 @@ takeResumeToken(); // before any child process (the runtime first) can inherit i
 setFlagsFromString("--no-lazy-feedback-allocation");
 setFlagsFromString("--no-memory-reducer"); // no heap-shrinking collections while idle
 process.env["NODE_ENV"] ??= "production";
+if (process.platform === "win32") {
+  // The mode the cache folder is created with means nothing there, and settings in a home that
+  // others can write to choose what runs. Outside the `try`: a home left open is no mere slow start.
+  const access = await import("../../../packages/protocol/src/private-access.ts");
+  try {
+    access.makePrivateDirectory(sypiHome());
+  } catch (error) {
+    process.stderr.write(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(1);
+  }
+}
 try {
   const cache = join(sypiHome(), "cache", "compile");
   startCompileCache(cache);

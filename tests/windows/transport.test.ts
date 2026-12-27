@@ -1,14 +1,23 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
-import { makePrivateDirectory } from "../../packages/protocol/src/private-access.ts";
+import { accessProblem, makePrivateDirectory } from "../../packages/protocol/src/private-access.ts";
 import { encodeRpcRequest } from "../../packages/protocol/src/rpc-envelope.ts";
 
+const entry = fileURLToPath(new URL("../../apps/sypi/src/main.ts", import.meta.url));
 const fixture = fileURLToPath(new URL("../fixtures/local-service-process.ts", import.meta.url));
 
 interface Ready {
@@ -126,6 +135,21 @@ describe.skipIf(process.platform !== "win32")("the runtime transport on Windows"
     const ready = await start(later);
     openToEveryone(later);
     await expect(connect(ready)).rejects.toThrow("not owner-only");
+  });
+
+  it("makes a new SyPi home private when its parent is open to others", () => {
+    const open = join(root, "open");
+    mkdirSync(open);
+    openToEveryone(open);
+    const home = join(open, "home");
+    const started = spawnSync(
+      process.execPath,
+      ["--experimental-strip-types", entry, "--version"],
+      { encoding: "utf8", env: { ...process.env, SYPI_HOME: home } },
+    );
+    expect(started.status, started.stderr).toBe(0);
+    expect(accessProblem(home, lstatSync(home))).toBeUndefined();
+    expect(accessProblem(open, lstatSync(open))).toBe("open-to-others");
   });
 
   it("starts again after the runtime was killed, on a new pipe", async () => {
