@@ -37,3 +37,17 @@ it("says Running, with the command line, while the call runs", async () => {
   expect(frame).toContain("Running");
   expect(frame).toContain("make all");
 });
+
+it("masks a key that a colour code or a carriage return splits, and leaves no code behind", async () => {
+  const [head, tail] = ["ghp_AbCdEfGhIjKlMnOp", "QrStUvWxYz0123456789"];
+  const frame = await card(
+    [
+      `a ${head}${esc("1b")}[31m${tail}`,
+      `b ${head}${esc("1b")}(B${tail}`,
+      `xxxx${head}${esc("0d")}c ${head}${tail}`,
+      `${esc("1b")}[32mplain${esc("1b")}(B end`,
+    ].join("\n"),
+  );
+  expect(frame).not.toContain(tail);
+  expect(frame).toContain("plain end");
+});

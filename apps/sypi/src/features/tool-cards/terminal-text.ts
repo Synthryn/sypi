@@ -6,7 +6,7 @@ const STORED = /\\u00([01][0-9a-f]|7f)/gu;
 // One drawn character with the escape sequences ahead of it, or the sequences left at the end.
 const CELL =
   // oxlint-disable-next-line no-control-regex -- terminal escape bytes are what is matched
-  /((?:\u001b(?:\[[0-9;:?]*[\u0040-\u007e]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_]))*)([^\u001b]|$)/gu;
+  /((?:\u001b(?:\[[0-9;:?]*[\u0040-\u007e]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[ -/]+[0-~]|[@-Z\\-_]))*)([^\u001b]|$)/gu;
 // oxlint-disable-next-line no-control-regex -- erase-line
 const ERASE_LINE = /^\u001b\[[02]?K/u;
 // oxlint-disable-next-line no-control-regex -- every control but tab, line feed, return and escape

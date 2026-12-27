@@ -13,8 +13,7 @@ import {
 import type { ClientStore } from "../../state/client-store.ts";
 import { Rows, type RowsProps } from "./rows.tsx";
 import { useStore } from "../../state/store.ts";
-import { ansiSpans } from "./ansi-spans.ts";
-import { terminalText } from "./terminal-text.ts";
+import { ansiSpans, maskedTerminalText } from "./ansi-spans.ts";
 import { AddressLink } from "./address-link.tsx";
 import { Arguments } from "./arguments.tsx";
 import { PluginBody } from "./plugin-body.tsx";
@@ -171,7 +170,8 @@ export function Body(props: BodyProps): ReactElement | null {
     };
   // Secrets in a call's text are masked as drawn; the call the runtime ran is untouched.
   const mask = (text: string): string => showSmuggled(maskForDisplay(text, config));
-  const output = showSmuggled(maskResultForDisplay(props.output, config));
+  const maskResult = (text: string): string => showSmuggled(maskResultForDisplay(text, config));
+  const output = maskResult(props.output);
   const rows = (
     lines: readonly string[],
     render: RowsProps["render"],
@@ -305,7 +305,7 @@ export function Body(props: BodyProps): ReactElement | null {
             <JobLink client={client} toolCallId={cardId} output={output} />
           )}
           {rows(
-            linesOf(terminalText(output)),
+            linesOf(maskedTerminalText(props.output, maskResult)),
             printed(status !== undefined && status !== 0 ? "text-danger" : "text-ink"),
             true,
           )}

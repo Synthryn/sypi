@@ -1,3 +1,5 @@
+import { terminalText } from "./terminal-text.ts";
+
 /** A run of printed text and the theme classes its colour codes ask for (`""` for plain). */
 export interface AnsiPiece {
   readonly text: string;
@@ -16,10 +18,10 @@ const COLOURS = [
   "text-ink",
 ] as const;
 
-// Every control sequence (CSI, OSC, two-byte escapes); only SGR (`m`) is drawn, the rest is dropped.
+// Every control sequence (CSI, OSC, short escapes, a lone escape); only SGR (`m`) is drawn, the rest is dropped.
 const ESCAPES =
   // oxlint-disable-next-line no-control-regex -- matching terminal escape bytes is the purpose
-  /\u001b(?:\[([0-9;:?]*)([\u0040-\u007e])|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/gu;
+  /\u001b(?:\[([0-9;:?]*)([\u0040-\u007e])|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[ -/]+[0-~]|[@-Z\\-_])?/gu;
 
 interface Look {
   colour: string;
@@ -78,3 +80,21 @@ export function ansiSpans(text: string, colours: boolean): AnsiPiece[] {
   push(text.length);
   return pieces;
 }
+
+/**
+ * Stored command output as a terminal would show it, masked by `mask`. A colour code inside a secret
+ * hides it from the patterns, so the text is also masked without its codes; when that finds more, the
+ * plain masked text is drawn.
+ */
+export function maskedTerminalText(stored: string, mask: (text: string) => string): string {
+  const drawn = terminalText(stored);
+  const masked = mask(drawn);
+  if (!drawn.includes("\u001b")) return masked;
+  const plain = mask(withoutCodes(drawn));
+  return withoutCodes(masked) === plain ? masked : plain;
+}
+
+const withoutCodes = (text: string): string =>
+  ansiSpans(text, false)
+    .map((piece) => piece.text)
+    .join("");
