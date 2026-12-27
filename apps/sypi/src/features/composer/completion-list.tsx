@@ -7,6 +7,7 @@ import { useGraphics } from "../../shell/graphics.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 import { CliCompletionList } from "./completion-cli.tsx";
 import { slashCandidates, type Candidate, type ProviderKind, type Trigger } from "./providers.ts";
+import { SMALL_CONTROL, contentSized } from "../../ui/control-size.ts";
 
 /** The rows of the popover for `trigger`: commands at once, files and skills once loaded. */
 export function completionMatches(
@@ -77,11 +78,11 @@ function FullCompletionList({
           aria-label={item.label}
           data-testid={`completion-item-${item.key}`}
           variant="quiet"
-          size="sm"
+          size={SMALL_CONTROL}
           excludeFromTabOrder
           onPress={() => onPick(first + offset)}
           className={({ defaultClassName }) =>
-            `${defaultClassName} flex flex-row items-center gap-2 ${pixels ? "px-4 min-h-[2rem] rounded-row" : "px-2"} w-full text-ink ${
+            `${contentSized(defaultClassName)} flex flex-row items-center gap-2 ${pixels ? "px-4 min-h-[2rem] rounded-row" : "px-2"} w-full text-ink ${
               first + offset === selected ? "bg-selected" : ""
             }`
           }

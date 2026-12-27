@@ -100,7 +100,7 @@ export function ProfilesView({
               key={creating ? "name" : "keys"}
               ref={field}
               autoFocus
-              className={`h-full w-full ${fieldInk(state.creating ?? "")}`}
+              className={() => `h-full w-full ${fieldInk(state.creating ?? "")}`}
               placeholder={creating ? text.namePlaceholder : ""}
               value={state.creating ?? ""}
               onChange={(value) => creating && page.setName(value)}

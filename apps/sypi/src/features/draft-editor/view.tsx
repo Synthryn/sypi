@@ -37,10 +37,10 @@ export function DraftEditorView({
     <ModalOverlay
       isOpen
       isKeyboardDismissDisabled
-      className="w-full h-full flex flex-col bg-canvas"
+      className={() => "w-full h-full flex flex-col bg-canvas"}
     >
-      <Modal className="w-full h-full">
-        <Dialog aria-label="Edit draft" className="flex flex-col w-full h-full">
+      <Modal className={() => "w-full h-full"}>
+        <Dialog aria-label="Edit draft" className={() => "flex flex-col w-full h-full"}>
           <span className="text-subtle px-1">{title}</span>
           <TerminalSurface
             ref={surface}

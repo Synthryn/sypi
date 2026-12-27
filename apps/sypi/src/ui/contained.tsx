@@ -90,11 +90,11 @@ class Boundary extends Component<ContainedProps & { readonly attempt: number }, 
         <span className="text-danger">{`${what} could not be drawn`}</span>
         <span className="text-subtle break-words">{messageOf(failure.error)}</span>
         <div className="flex flex-row gap-2">
-          <Button className="text-accent" onPress={this.#retry}>
+          <Button className={() => "text-accent"} onPress={this.#retry}>
             Try again
           </Button>
           {closes && (
-            <Button className="text-ink" autoFocus onPress={this.#close}>
+            <Button className={() => "text-ink"} autoFocus onPress={this.#close}>
               Close
             </Button>
           )}
@@ -107,10 +107,10 @@ class Boundary extends Component<ContainedProps & { readonly attempt: number }, 
         isOpen
         isDismissable
         onOpenChange={(open) => !open && this.#close()}
-        className="w-full h-full flex flex-col items-center justify-center"
+        className={() => "w-full h-full flex flex-col items-center justify-center"}
       >
         <Modal>
-          <Dialog aria-label={`${what} failed`} className="flex flex-col bg-overlay p-1">
+          <Dialog aria-label={`${what} failed`} className={() => "flex flex-col bg-overlay p-1"}>
             {card}
           </Dialog>
         </Modal>

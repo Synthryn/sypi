@@ -345,7 +345,7 @@ export function Composer(props: ComposerProps): ReactElement {
             data-testid="composer-input"
             wordWrap
             {...fieldFocus(config.autoFocus)}
-            className={`h-full w-full ${theme.typography.body} ${fieldInk(draft)}`}
+            className={() => `h-full w-full ${theme.typography.body} ${fieldInk(draft)}`}
             placeholder={placeholder}
             value={draft}
             onChange={(value) => {

@@ -9,7 +9,7 @@ export function useReveal({
   tab,
   move,
   form,
-  choosing,
+  busy,
   atTop,
   indexOf,
 }: {
@@ -18,8 +18,8 @@ export function useReveal({
   readonly move: string;
   /** The row's own content: its field and its error line. */
   readonly form: string;
-  /** A choice menu is open. */
-  readonly choosing: boolean;
+  /** A choice menu or a row's field is open. */
+  readonly busy: boolean;
   /** The tab's first setting is the selected one. */
   readonly atTop: boolean;
   /** The feed index of the selected row, for one that is not mounted. */
@@ -63,7 +63,7 @@ export function useReveal({
     const delta = top < 0 || rect.height > box.height ? top : Math.max(0, overflow);
     // Done only once the row is in place: a rect read while an earlier scroll is still landing is stale, and the next layout checks again.
     if (delta === 0) pending.current = false;
-    else feed.current?.scrollBy(delta, "row");
+    else row.current?.scrollIntoView({ block: rect.height > box.height ? "start" : "nearest" });
   };
   const now = useRef({ reveal, move, form, indexOf });
   now.current = { reveal, move, form, indexOf };
@@ -89,15 +89,15 @@ export function useReveal({
     if (at >= 0) feed.current?.scrollToIndex(at, "nearest");
     now.current.reveal();
   }, []);
-  // A closed menu hands the focus back to the search field and the host scrolls the list to it, away from the row.
+  // A closed menu or field hands the focus back to the search field and the host scrolls the list to it, away from the row.
   // That lands after this commit, and the row's handle can still answer with its old rect: ask the feed again.
-  const wasChoosing = useRef(false);
+  const wasBusy = useRef(false);
   useEffect(() => {
-    const closed = wasChoosing.current && !choosing;
-    wasChoosing.current = choosing;
+    const closed = wasBusy.current && !busy;
+    wasBusy.current = busy;
     if (!closed) return;
     const timer = setTimeout(rearm, 0);
     return () => clearTimeout(timer);
-  }, [choosing, rearm]);
+  }, [busy, rearm]);
   return { body, feed, row, onPlaced };
 }

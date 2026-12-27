@@ -3,6 +3,7 @@ import { Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { Chevron, Collapse } from "./collapse.tsx";
 import { gap, px, py, type Cols } from "./space.ts";
+import { SMALL_CONTROL } from "./control-size.ts";
 
 export { List, ListHeading, ListItem } from "./list-item.tsx";
 
@@ -53,7 +54,7 @@ export function Disclosure({
     >
       <Pressable
         variant="quiet"
-        size="sm"
+        size={SMALL_CONTROL}
         aria-expanded={isOpen}
         aria-label={title}
         onPress={toggle}

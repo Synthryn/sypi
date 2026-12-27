@@ -3,6 +3,7 @@ import { Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import type { Placed } from "./layout.ts";
+import { SMALL_CONTROL } from "../../ui/control-size.ts";
 
 /**
  * A segment that runs an action when pressed: a quiet button, so hover, focus and Tab come from
@@ -26,7 +27,7 @@ function PressSegment({
       aria-label={label}
       data-testid={`statusline-${action}`}
       variant="quiet"
-      size={metrics.touch ? metrics.button : "sm"}
+      size={metrics.touch ? metrics.button : SMALL_CONTROL}
       onPress={() => void actions.run(action)}
       // A desktop segment drops the kit's column of padding: the separator alone spaces the bar.
       className={({ defaultClassName }) =>

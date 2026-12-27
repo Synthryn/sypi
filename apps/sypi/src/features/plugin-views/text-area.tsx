@@ -59,7 +59,7 @@ export function TextAreaControl({
         <TextArea
           data-testid={`plugin-textarea-${testIdKey(label)}`}
           {...(handle === undefined ? {} : { ref: handle })}
-          className="h-full w-full text-ink"
+          className={() => "h-full w-full text-ink"}
           onFocus={(event) => reveal(box.current ?? event.target)}
           onKeyDown={(event) => {
             if (!sendsText(submitKey, event)) return;

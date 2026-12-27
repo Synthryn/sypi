@@ -42,13 +42,13 @@ export function MoreMenu({
       />
       <Popover
         placement="top end"
-        className="flex flex-col rounded-card"
+        className={() => "flex flex-col rounded-card"}
         style={{ maxWidth: "100%" }}
       >
         <div className="flex flex-col bg-raised rounded-card px-1 w-full">
           <Menu
             aria-label={settings.moreLabel}
-            className="flex flex-col"
+            className={() => "flex flex-col"}
             onAction={(key) => more.find((item) => item.id === key)?.run()}
           >
             {more.map((item) => (
@@ -57,7 +57,9 @@ export function MoreMenu({
                 id={item.id}
                 data-testid={`approval-more-${item.testKey ?? item.id}`}
                 textValue={item.text}
-                className={`flex flex-col px-2 rounded-row text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected ${touch ? `justify-center min-h-[${buttonRows}rem]` : ""}`}
+                className={() =>
+                  `flex flex-col px-2 rounded-row text-ink data-[hovered]:bg-surface data-[focus-visible]:bg-selected ${touch ? `justify-center min-h-[${buttonRows}rem]` : ""}`
+                }
               >
                 <span>{item.text}</span>
                 {item.note === undefined ? null : (

@@ -324,7 +324,7 @@ function AskCard({
           <TextArea
             data-testid={"ask-answer"}
             ref={field}
-            className={`h-full w-full ${fieldInk(ui.text)}`}
+            className={() => `h-full w-full ${fieldInk(ui.text)}`}
             placeholder={text ? settings.textPlaceholder : settings.otherPlaceholder}
             value={ui.text}
             onChange={(value) => asks.setText(value)}
@@ -343,7 +343,7 @@ function AskCard({
             <TextArea
               data-testid={"ask-keys"}
               ref={keys}
-              className="h-full w-full text-ink caret-surface"
+              className={() => "h-full w-full text-ink caret-surface"}
               onKeyDown={onChoiceKey}
             />
           </div>

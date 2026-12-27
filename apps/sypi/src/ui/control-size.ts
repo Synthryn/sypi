@@ -1,0 +1,22 @@
+import type { ComponentProps } from "react";
+import * as sytui from "@synthryn/sytui";
+
+export type ControlSize = NonNullable<ComponentProps<typeof sytui.Button>["size"]>;
+
+// SyTUI renamed `sm` and `md` to `small` and `default`; only the renamed build has this export.
+const renamed = "ControlSizeContext" in sytui;
+
+/** SyTUI's one-row control. */
+export const SMALL_CONTROL = (renamed ? "small" : "sm") as ControlSize;
+/** SyTUI's ordinary button height. */
+export const REGULAR_CONTROL = (renamed ? "default" : "md") as ControlSize;
+
+/**
+ * A button's default classes for content that sets its own height (a row with a subtitle). The
+ * renamed build fixes each size's height; the published one pads instead, and has nothing to strip.
+ */
+export function contentSized(classes = ""): string {
+  return classes
+    .replace(/(?<=^|\s)(?:h-4|mt-4)(?=\s|$)/gu, "")
+    .replace(/(?<=^|\s)(?:h-8|h-12)(?=\s|$)/gu, "py-[16px]");
+}

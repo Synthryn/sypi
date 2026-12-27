@@ -70,13 +70,13 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
       isDismissable
       {...(invokerId === undefined ? {} : { invokerId })}
       onOpenChange={(next) => !next && close()}
-      className="w-full h-full flex flex-col items-center justify-center px-2 py-row-1"
+      className={() => "w-full h-full flex flex-col items-center justify-center px-2 py-row-1"}
     >
-      <Modal className="max-h-full">
+      <Modal className={() => "max-h-full"}>
         <Dialog
           aria-label={ui.placeholder}
           data-testid="outline-popover"
-          className={`flex flex-col max-h-full rounded-card ${theme.typography.chrome}`}
+          className={() => `flex flex-col max-h-full rounded-card ${theme.typography.chrome}`}
           style={{ width: `${Math.min(config.palette.width, columns - 2)}ch` }}
         >
           <div className="flex flex-col min-h-0 bg-raised rounded-card px-1 w-full max-h-full">
@@ -89,7 +89,7 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
                 const chosen = rows.find((entry) => entry.key === key);
                 if (chosen !== undefined) reveal(chosen);
               }}
-              className="flex flex-col w-full min-h-0 overflow-y-auto"
+              className={() => "flex flex-col w-full min-h-0 overflow-y-auto"}
               renderEmptyState={() => <span className="px-2 text-subtle">{ui.empty}</span>}
             >
               {rows.map((entry) => (
@@ -98,7 +98,7 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
                   id={entry.key}
                   data-testid={`outline-row-${entry.key}`}
                   textValue={entry.label}
-                  className={`${ROW} rounded-control`}
+                  className={() => `${ROW} rounded-control`}
                 >
                   <>
                     <span

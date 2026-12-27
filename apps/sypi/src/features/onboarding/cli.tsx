@@ -177,7 +177,7 @@ export function CliOnboarding({
             ref={field}
             aria-label=""
             isReadOnly
-            className="h-[1rem] w-full"
+            className={() => "h-[1rem] w-full"}
             value=""
             onKeyDown={onKeyDown}
           />

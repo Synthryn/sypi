@@ -74,7 +74,9 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
         maxWidth: "100%",
         ...(edge === 0 || slide >= 1 ? {} : { left: `${edge * lerpCells(12, 0, slide)}ch` }),
       }}
-      className={`relative flex flex-row items-start ${config.toasts.placement.startsWith("top") ? "mb-1" : "mt-1"} rounded-card ${theme.typography.body}`}
+      className={() =>
+        `relative flex flex-row items-start ${config.toasts.placement.startsWith("top") ? "mb-1" : "mt-1"} rounded-card ${theme.typography.body}`
+      }
     >
       <div
         className={`flex flex-row items-start ${gap} bg-overlay rounded-card ring-1 ring-inset ${TONE_RING[tone]} px-4 ${metrics.touch ? "py-0" : "py-row-1"} w-full`}

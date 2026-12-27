@@ -62,9 +62,13 @@ export function AboveSheets({
     [],
   );
   return (
-    <ModalOverlay isOpen initialFocus={catcher} className="w-full h-full flex flex-col justify-end">
-      <Modal className="w-full">
-        <Dialog aria-label={label} className="flex flex-col w-full">
+    <ModalOverlay
+      isOpen
+      initialFocus={catcher}
+      className={() => "w-full h-full flex flex-col justify-end"}
+    >
+      <Modal className={() => "w-full"}>
+        <Dialog aria-label={label} className={() => "flex flex-col w-full"}>
           <div
             className="flex flex-col w-full"
             onKeyDown={(event) => {
@@ -76,7 +80,7 @@ export function AboveSheets({
               <TextArea
                 data-testid="approval-sheet-keys"
                 ref={catcher}
-                className="h-full w-full text-ink"
+                className={() => "h-full w-full text-ink"}
                 onKeyDown={(event) => {
                   // Typed letters and Enter must not pile up in it; chords bubble to the card.
                   if (event.key.length === 1 || event.key === "Enter") event.preventDefault();

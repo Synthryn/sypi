@@ -3,6 +3,7 @@ import { Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { asciiSafe } from "../tool-cards/card.tsx";
 import type { Candidate } from "./providers.ts";
+import { SMALL_CONTROL, contentSized } from "../../ui/control-size.ts";
 
 const bare = (label: string): string => (label.startsWith("/") ? label.slice(1) : label);
 
@@ -42,11 +43,11 @@ export function CliCompletionList({
             aria-label={item.label}
             data-testid={`completion-item-${item.key}`}
             variant="quiet"
-            size="sm"
+            size={SMALL_CONTROL}
             excludeFromTabOrder
             onPress={() => onPick(top + offset)}
             className={({ defaultClassName }) =>
-              `${defaultClassName} flex flex-row items-center w-full px-0 ${
+              `${contentSized(defaultClassName)} flex flex-row items-center w-full px-0 ${
                 chosen ? "bg-selected text-ink" : "text-ink"
               }`
             }

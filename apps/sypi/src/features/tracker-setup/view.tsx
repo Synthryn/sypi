@@ -58,7 +58,9 @@ function Form({ setup }: { readonly setup: TrackerSetup }): ReactElement {
           <FieldFrame fill="bg-canvas" className="flex-1" style={{ height: "1rem" }}>
             <TextArea
               data-testid="tracker-key"
-              className={`h-full w-full ${fieldInk(mask.repeat(graphemes(state.form.key).length))}`}
+              className={() =>
+                `h-full w-full ${fieldInk(mask.repeat(graphemes(state.form.key).length))}`
+              }
               placeholder={labels.keyPlaceholder}
               value={mask.repeat(graphemes(state.form.key).length)}
               onChange={(display) =>

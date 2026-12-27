@@ -6,6 +6,7 @@ import type { IconId } from "../theme/tokens.ts";
 import { Kbd } from "./kbd.tsx";
 import { useGraphics } from "../shell/graphics.tsx";
 import { gap, px } from "./space.ts";
+import { SMALL_CONTROL, contentSized } from "./control-size.ts";
 
 interface ChromeButtonProps {
   readonly icon: IconId;
@@ -34,13 +35,13 @@ export function ChromeButton(props: ChromeButtonProps): ReactElement {
   return (
     <Pressable
       variant="quiet"
-      size="sm"
+      size={SMALL_CONTROL}
       excludeFromTabOrder={props.skipTab === true}
       aria-label={props.ariaLabel ?? props.label}
       data-testid={props.testId}
       onPress={props.onPress}
       className={({ defaultClassName, isHovered }) =>
-        `${defaultClassName ?? ""} flex flex-row items-center ${size} rounded-button ring-1 ring-inset ring-hair ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+        `${contentSized(defaultClassName)} flex flex-row items-center ${size} rounded-button ring-1 ring-inset ring-hair ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
           isHovered ? "bg-mist" : "bg-raised"
         }`
       }

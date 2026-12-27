@@ -90,7 +90,7 @@ export function FilterChips({
                 aria-label={item.label}
                 data-testid={item.testId ?? `filter-chip-${item.id}`}
                 onPress={() => onSelect(item.id)}
-                className={CHIP_CLASS}
+                className={() => CHIP_CLASS}
               >
                 <span className={theme.typography.chrome}>{item.label}</span>
               </ToggleButton>

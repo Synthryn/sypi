@@ -2,13 +2,14 @@ import { useRenderContext } from "@synthryn/sytui";
 import type { SypiConfig } from "../config/schema.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import type { Cols } from "./space.ts";
+import { REGULAR_CONTROL, SMALL_CONTROL, type ControlSize } from "./control-size.ts";
 
 /** The sizes every control and region of the kit follows, resolved from the settings and the window. */
 interface Metrics {
   /** The window is narrow (a phone) or the setting asks for large targets: controls are tall and wide. */
   readonly touch: boolean;
   /** SyTUI's button size: `md` is three rows, `sm` one. */
-  readonly button: "md" | "sm";
+  readonly button: ControlSize;
   /** Rows a button occupies. */
   readonly buttonRows: number;
   /** Columns a tap target keeps at least. */
@@ -42,7 +43,7 @@ export function metricsFor(config: SypiConfig, columns: number, rows: number): M
     ui.headerSize === "compact" || (ui.headerSize === "auto" && rows < responsive.compactBelowRows);
   return {
     touch,
-    button: buttonRows > FLOOR_ROWS ? "md" : "sm",
+    button: buttonRows > FLOOR_ROWS ? REGULAR_CONTROL : SMALL_CONTROL,
     buttonRows,
     minColumns: touch ? ui.minTargetColumns : FLOOR_COLUMNS,
     headerRows: compactHeader || config.gem.mark === "none" ? FLOOR_ROWS : config.gem.rows,

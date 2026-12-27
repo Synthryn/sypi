@@ -48,7 +48,9 @@ function TokenRow({
         <TextArea
           data-testid="plugin-credential"
           autoFocus={autoFocus}
-          className={`h-full w-full ${fieldInk(labels.maskGlyph.repeat(graphemes(draft).length))}`}
+          className={() =>
+            `h-full w-full ${fieldInk(labels.maskGlyph.repeat(graphemes(draft).length))}`
+          }
           placeholder={labels.placeholder}
           value={labels.maskGlyph.repeat(graphemes(draft).length)}
           onChange={(display) => credentials.edit(row.reference, display.replaceAll("\n", ""))}

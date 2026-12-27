@@ -126,7 +126,7 @@ export function Field({
       <TextArea
         data-testid={testId ?? `field-${testIdKey(placeholder)}`}
         autoFocus={autoFocus}
-        className={`flex-1 min-w-0 h-full ${rows > 1 ? "py-field-y" : ""} ${fieldInk(value)}`}
+        className={() => `flex-1 min-w-0 h-full ${rows > 1 ? "py-field-y" : ""} ${fieldInk(value)}`}
         placeholder={ellipsize(placeholder, width)}
         value={value}
         // A handler changes how Escape leaves a field, so only a field that has something to do (a

@@ -105,7 +105,7 @@ export function SettingsView({
     tab: state.tab,
     move: `${state.tab}:${state.query}:${state.selected}`,
     form: `${editing}:${error ?? ""}`,
-    choosing: state.choosing,
+    busy: state.choosing || editing,
     atTop: list[0]?.id === state.selected,
     indexOf: () =>
       items.findIndex((item) => item.kind === "slice" && item.rows.some((d) => d === selected)),
@@ -248,7 +248,8 @@ export function SettingsView({
             initialPosition="head"
             followTail={false}
             overscan={4}
-            className="flex flex-col flex-1 min-w-0 min-h-0"
+            // The renamed build adds this to the feed's defaults, whose focus bar would take a column.
+            className="flex flex-col flex-1 min-w-0 min-h-0 border-l-0"
             renderItem={(item) => {
               if (item.kind === "search")
                 return (

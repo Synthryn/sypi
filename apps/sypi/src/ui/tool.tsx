@@ -9,6 +9,7 @@ import { OnCardProvider } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { gap, px, py } from "./space.ts";
 import { isDangerTone, TONE_TEXT, type Tone } from "./tone.ts";
+import { SMALL_CONTROL } from "./control-size.ts";
 
 function statusIcon(status: Tone): IconId | undefined {
   if (isDangerTone(status)) return "danger";
@@ -118,7 +119,7 @@ export function ToolCardFrame({
         {collapsible ? (
           <Pressable
             variant="quiet"
-            size="sm"
+            size={SMALL_CONTROL}
             aria-expanded={isOpen}
             aria-label={title}
             onPress={toggle}

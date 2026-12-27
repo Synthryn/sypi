@@ -157,16 +157,18 @@ export function ModalSheet({
       {...(invokerId === undefined ? {} : { invokerId })}
       isDismissable={!covered}
       onOpenChange={(next) => !next && !covered && onClose()}
-      className={`w-full h-full flex flex-col items-center ${spotlight === undefined ? "justify-center" : "justify-start"} ${fullscreen ? "bg-canvas" : "px-2 py-row-1"}`}
+      className={() =>
+        `w-full h-full flex flex-col items-center ${spotlight === undefined ? "justify-center" : "justify-start"} ${fullscreen ? "bg-canvas" : "px-2 py-row-1"}`
+      }
       {...(spotlight === undefined || fullscreen
         ? {}
         : { style: { paddingTop: `${spotlight.top}rem` } })}
     >
-      <Modal className={fullscreen ? "w-full h-full" : "max-h-full"}>
+      <Modal className={() => (fullscreen ? "w-full h-full" : "max-h-full")}>
         <Dialog
           aria-label={label}
           data-testid={testId ?? `modal-${testIdKey(label)}`}
-          className={`flex flex-col ${fullscreen ? `w-modal-full h-full` : "max-h-full"}`}
+          className={() => `flex flex-col ${fullscreen ? `w-modal-full h-full` : "max-h-full"}`}
           {...(fullscreen ? {} : { style: { width: `${Math.min(width, columns - 2)}ch` } })}
         >
           {/* No rise-in: a dialog must already be where it stays, or a click or a measure just after it opens lands a row off. */}

@@ -10,6 +10,7 @@ import type { ClientStore } from "../state/client-store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { Icon, MoreBelow, Muted, gap, px, py, useMoreBelow, type TabItem } from "../ui/index.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
+import { SMALL_CONTROL } from "../ui/control-size.ts";
 
 export interface RightRailProps {
   readonly app: AppStore;
@@ -176,7 +177,7 @@ export function RightRail({
         </div>
         <Pressable
           variant="quiet"
-          size="sm"
+          size={SMALL_CONTROL}
           excludeFromTabOrder
           aria-label={config.responsive.closeLabel}
           data-testid="right-rail-close"

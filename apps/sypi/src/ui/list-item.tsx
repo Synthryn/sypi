@@ -8,6 +8,7 @@ import { gap, px, py } from "./space.ts";
 import { PRESSED } from "./surfaces.tsx";
 import { testIdKey } from "./test-id.ts";
 import { TONE_TEXT, type Tone } from "./tone.ts";
+import { SMALL_CONTROL } from "./control-size.ts";
 
 interface ListProps {
   readonly box?: boolean;
@@ -162,7 +163,7 @@ export function ListItem({
     <Pressable
       ref={self}
       variant="quiet"
-      size="sm"
+      size={SMALL_CONTROL}
       isDisabled={disabled}
       {...(labelText === undefined ? {} : { "aria-label": labelText })}
       {...(resolvedTestId === undefined ? {} : { "data-testid": resolvedTestId })}

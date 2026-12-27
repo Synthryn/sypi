@@ -70,7 +70,9 @@ function Form({ setup }: { readonly setup: ForgeSetup }): ReactElement {
           <FieldFrame fill="bg-canvas" className="flex-1" style={{ height: "1rem" }}>
             <TextArea
               data-testid={"forge-token"}
-              className={`h-full w-full ${fieldInk(mask.repeat(graphemes(state.form.token).length))}`}
+              className={() =>
+                `h-full w-full ${fieldInk(mask.repeat(graphemes(state.form.token).length))}`
+              }
               placeholder={labels.tokenPlaceholder}
               value={mask.repeat(graphemes(state.form.token).length)}
               onChange={(display) =>

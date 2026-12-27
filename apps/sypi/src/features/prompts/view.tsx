@@ -44,7 +44,7 @@ function Field({
           data-testid={"prompts-field"}
           aria-label={label}
           autoFocus={autoFocus === true}
-          className="h-full w-full text-ink"
+          className={() => "h-full w-full text-ink"}
           value={value}
           onChange={onChange}
           onKeyDown={onKeyDown}
@@ -106,7 +106,7 @@ function Editor({ library, edit, error }: { library: Library; edit: Edit; error?
         <TextArea
           data-testid={"prompts-body"}
           aria-label={ui.bodyLabel}
-          className="h-full w-full text-ink"
+          className={() => "h-full w-full text-ink"}
           value={edit.body}
           onChange={(body) => library.change({ body })}
           onKeyDown={(e) => keys(e, false)}

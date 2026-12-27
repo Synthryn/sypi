@@ -64,7 +64,7 @@ function RewriteField({
       <TextArea
         data-testid={"approval-review-edit"}
         ref={field}
-        className="h-full w-full text-ink"
+        className={() => "h-full w-full text-ink"}
         value={text}
         onChange={(value) => review.type(value)}
         onKeyDown={onKeyDown}
@@ -243,7 +243,7 @@ export function ReviewKeys({
           data-testid={"approval-review-keys"}
           ref={keys}
           autoFocus={!floating}
-          className="h-full w-full text-ink"
+          className={() => "h-full w-full text-ink"}
           onKeyDown={onKeyDown}
         />
       </div>

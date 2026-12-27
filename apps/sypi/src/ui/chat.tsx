@@ -6,6 +6,7 @@ import { Chevron, Collapse } from "./collapse.tsx";
 import { gap, px, py } from "./space.ts";
 import { ProgressBar } from "./spinner.tsx";
 import { TONE_TEXT, type Tone } from "./tone.ts";
+import { SMALL_CONTROL } from "./control-size.ts";
 
 interface ThinkingProps {
   readonly secs?: number;
@@ -37,7 +38,7 @@ export function Thinking({
     >
       <Pressable
         variant="quiet"
-        size="sm"
+        size={SMALL_CONTROL}
         aria-expanded={open}
         aria-label={heading}
         onPress={() => setOpen((prev) => !prev)}
@@ -116,7 +117,7 @@ export function ContextGauge({
   return (
     <Pressable
       variant="quiet"
-      size="sm"
+      size={SMALL_CONTROL}
       aria-label={`${label} ${clamped}%`}
       data-testid={testId}
       data-tone={tone}

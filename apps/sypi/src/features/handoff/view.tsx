@@ -67,7 +67,7 @@ export function HandoffView({
             <TextArea
               data-testid={"handoff-text"}
               autoFocus
-              className={`h-full w-full ${fieldInk(current.text)}`}
+              className={() => `h-full w-full ${fieldInk(current.text)}`}
               placeholder={current.phase === "generating" ? ui.generating : ui.placeholder}
               value={current.text}
               onChange={onChange}

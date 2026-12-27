@@ -175,7 +175,7 @@ export function RuntimeProfilesView({
       data-testid={typing ? "profile-editor-input" : "profile-editor-keys"}
       ref={field}
       autoFocus
-      className={`h-full w-full ${fieldInk(state.input?.text ?? "")}`}
+      className={() => `h-full w-full ${fieldInk(state.input?.text ?? "")}`}
       placeholder={state.input === undefined ? "" : placeholder(state.input.target, text)}
       value={state.input?.text ?? ""}
       onChange={(value) => typing && page.setInput(value.replaceAll("\n", ""))}
