@@ -13,7 +13,8 @@ export default defineConfig({
     // A runtime socket under the default macOS TMPDIR overflows the socket path limit.
     globalSetup: ["scripts/short-temp.mjs"],
     // Tests write fake keys; the default macOS store would put them in the real keychain.
-    env: { SYPI_CREDENTIAL_STORE: "file" },
+    // The icon tier follows the locale; views are asserted with their unicode glyphs.
+    env: { SYPI_CREDENTIAL_STORE: "file", LC_ALL: "en_US.UTF-8" },
     // A test must not drive the tmux or rex it happens to run in.
     setupFiles: [
       "tests/unit/sypi/testing/no-multiplexer.ts",

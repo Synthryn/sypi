@@ -4,8 +4,9 @@ import { useEnvironment } from "../theme/context.tsx";
 import { Icon, IconSlot } from "./icon.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { Kbd } from "./kbd.tsx";
-import { useGraphics } from "../shell/graphics.tsx";
 import { gap, px } from "./space.ts";
+import { useMetrics, useRowHeights } from "./metrics.ts";
+import { ROW_FOCUS } from "./surfaces.tsx";
 import { SMALL_CONTROL, contentSized } from "./control-size.ts";
 
 interface ChromeButtonProps {
@@ -15,28 +16,25 @@ interface ChromeButtonProps {
   readonly onPress: () => void;
   /** Key chord shown as a flat key cap after the label; omitted when undefined. */
   readonly keys?: string;
-  /** Full width with centred content, two rows tall on pixels and three on cells (the outline's
-   * rows, kept in ASCII mode too so the label sits centred and the rows below stay put). */
+  /** Full width with centred content, as tall as the density's control rows (kept in ASCII mode
+   * too, so the label sits centred and the rows below stay put). */
   readonly block?: boolean;
-  /** Left out of the Tab order (a header shortcut that has its own key). */
-  readonly skipTab?: boolean;
   /** Accessible name when it differs from the visible label. */
   readonly ariaLabel?: string;
 }
 
 /** The chrome's secondary button (header Commands, sidebar New session). */
 export function ChromeButton(props: ChromeButtonProps): ReactElement {
-  const { theme } = useEnvironment();
-  const cells = !useGraphics();
-  const size =
-    props.block === true
-      ? `w-full justify-center ${cells ? "min-h-[3rem]" : "min-h-[2rem]"}`
-      : "shrink-0";
+  const { theme, config } = useEnvironment();
+  const { controlRows } = useRowHeights();
+  const { touch } = useMetrics();
+  // Below comfortable the button is one row, where the focus ring has no room to draw.
+  const focus = touch || config.density === "comfortable" ? "" : ROW_FOCUS;
+  const size = props.block === true ? `w-full justify-center ${controlRows} ${focus}` : "shrink-0";
   return (
     <Pressable
       variant="quiet"
       size={SMALL_CONTROL}
-      excludeFromTabOrder={props.skipTab === true}
       aria-label={props.ariaLabel ?? props.label}
       data-testid={props.testId}
       onPress={props.onPress}

@@ -15,6 +15,8 @@ export interface MenuServices {
   readonly config: SypiConfig;
   /** Puts text on the terminal's clipboard. */
   readonly copy: (text: string) => void;
+  /** Reads the terminal's clipboard as text; absent where nothing can be read. */
+  readonly readText?: () => Promise<string>;
 }
 
 /** One item the menu may offer. `id` is what the "hidden items" setting names. */

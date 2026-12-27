@@ -6,7 +6,7 @@ import { useMetrics } from "../../ui/metrics.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useCopy } from "../tool-cards/copy.ts";
+import { useClipboardText, useCopy } from "../tool-cards/copy.ts";
 import { runItem } from "./run.ts";
 import type { ContextMenus } from "./controller.ts";
 import type { ResolvedItem } from "./registry.ts";
@@ -51,12 +51,18 @@ export function ContextMenuView({
   const open = useStore(menus.open, (state) => state);
   const { config, theme } = useEnvironment();
   const copy = useCopy();
+  const read = useClipboardText();
+  const readText = async (): Promise<string> => {
+    const answer = await read("clipboard");
+    if (!answer.ok) throw new Error(answer.reason);
+    return answer.text;
+  };
   const metrics = useMetrics();
   // A touch window gets rows as tall as a tap target.
   const tall = metrics.touch ? "py-row-1" : "";
   if (open === undefined) return null;
   const ui = config.contextMenu;
-  const items = menus.registry.resolve(open.targets, { config, copy });
+  const items = menus.registry.resolve(open.targets, { config, copy, readText });
   const close = (): void => menus.open.set(undefined);
   const choose = (key: unknown): void => {
     const item = items.find((candidate) => candidate.key === key);

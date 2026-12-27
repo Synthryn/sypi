@@ -86,18 +86,20 @@ export function App({
   );
   return (
     <ThemeProvider theme={themeVariables(theme, { cell: !graphics })} mode={theme.scheme}>
-      <SlotsProvider value={slotRegistry}>
-        {/* Zen is the Full shell without its sidebars: every surface draws as Full does. */}
-        <UiModeProvider value={config.ui.mode === "zen" ? "full" : config.ui.mode}>
-          <EnvironmentProvider value={environment}>
-            {keyBindings(config).map((binding) => (
-              <KeyBinding key={binding.id} id={binding.id} actions={actions} />
-            ))}
-            <SuspendKey actions={actions} />
-            {config.ui.mode === "minimal" ? <CliShell app={store} /> : <Shell app={store} />}
-          </EnvironmentProvider>
-        </UiModeProvider>
-      </SlotsProvider>
+      <div data-route={graphics ? "pixel" : "cell"} className="flex flex-col h-full w-full">
+        <SlotsProvider value={slotRegistry}>
+          {/* Zen is the Full shell without its sidebars: every surface draws as Full does. */}
+          <UiModeProvider value={config.ui.mode === "zen" ? "full" : config.ui.mode}>
+            <EnvironmentProvider value={environment}>
+              {keyBindings(config).map((binding) => (
+                <KeyBinding key={binding.id} id={binding.id} actions={actions} />
+              ))}
+              <SuspendKey actions={actions} />
+              {config.ui.mode === "minimal" ? <CliShell app={store} /> : <Shell app={store} />}
+            </EnvironmentProvider>
+          </UiModeProvider>
+        </SlotsProvider>
+      </div>
     </ThemeProvider>
   );
 }

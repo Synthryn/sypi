@@ -1,9 +1,11 @@
-import { useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import type { DirectHandle } from "@synthryn/sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { liveSessionId } from "../../runtime/pending.ts";
 import { selectDraft } from "../../state/selectors.ts";
+import { useStore } from "../../state/store.ts";
+import { modalsOpen } from "../../ui/modals-open.ts";
 import type { PasteOutcome } from "../images/intake.ts";
 import { ATTACH_OPTIONS, type AttachChoice } from "./attach-menu.tsx";
 import { COMPOSER_PASTE_IMAGE } from "./use-paste-image.ts";
@@ -24,6 +26,10 @@ export function useAttachMenu(view: {
 }) {
   const { images, actions, input, client, sessionId, cursor, setDraft, setNotice } = view;
   const [at, setAt] = useState<number | undefined>(undefined);
+  const sheet = useStore(modalsOpen, (count) => count > 0);
+  useEffect(() => {
+    if (sheet) setAt(undefined);
+  }, [sheet]);
   const options = ATTACH_OPTIONS.filter((option) => option.id === "file" || images);
 
   const pick = (choice: AttachChoice): void => {
@@ -87,7 +93,10 @@ export function applyDropped(
   const { client, cursor, setNotice } = view;
   const sessionId = liveSessionId(client, outcome.session ?? view.sessionId);
   if (outcome.strip !== undefined) {
-    const next = selectDraft(client.get(), sessionId).replace(outcome.strip, "");
+    const next = selectDraft(client.get(), sessionId).replace(
+      outcome.strip,
+      () => outcome.keep ?? "",
+    );
     cursor.current = Math.min(cursor.current, next.length);
     client.setDraft(sessionId, next);
   }

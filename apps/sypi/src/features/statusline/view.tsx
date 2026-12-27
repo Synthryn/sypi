@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore, type ReactElement } from "react";
+import { useEffect, useRef, useSyncExternalStore, type ReactElement } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import { useHostFacts } from "./host-facts.ts";
 import { Gap } from "./gap.tsx";
@@ -40,7 +40,7 @@ import {
   Draw,
   OVERFLOW_ACTIONS,
   OVERFLOW_ID,
-  PADDING,
+  barPadding,
 } from "./view-parts.tsx";
 
 export function StatusLine({
@@ -123,7 +123,7 @@ export function StatusLine({
     ? "   "
     : separatorOf(sc.separatorStyle, sc.separator, config.appearance.ascii);
   const side = (settings === undefined ? placement(sc, columns) : sc.position) === "side";
-  const [pad, padClass] = PADDING[sc.density];
+  const [pad, padClass] = barPadding(sc.density, config.density);
   const narrow =
     columns < sc.narrowBelow &&
     sc.narrowLeft.length + sc.narrowCenter.length + sc.narrowRight.length > 0;
@@ -217,6 +217,20 @@ export function StatusLine({
   // The machine segments read only while listed, and load and battery again at each minute.
   const listed = lists.flat().join(",");
   useProbes(owner, listed, tick);
+  // Only the live bar reports; a preview (`settings`) is not what the frame repeats.
+  const drawn = (side ? [...leftItems, ...centerItems, ...rightItems] : fit.flat())
+    .map((item) => item.id)
+    .join(",");
+  const live = settings === undefined;
+  useEffect(() => {
+    if (live) app.set((s) => (s.statusDrawn === drawn ? s : { ...s, statusDrawn: drawn }));
+  }, [app, live, drawn]);
+  useEffect(
+    () => () => {
+      if (live) app.set((s) => ({ ...s, statusDrawn: undefined }));
+    },
+    [app, live],
+  );
   const draw = (items: readonly Placed[]): ReactElement => (
     <Draw items={items} chips={chips} separator={separator} touch={touch} />
   );

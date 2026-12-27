@@ -13,6 +13,7 @@ import {
   type Edit,
   type SessionMemory,
 } from "./model.ts";
+import { fitsField } from "./field-limit.ts";
 import { PASTE_OPTIONS, pasteReplacement, type PasteChoice } from "./paste-menu.ts";
 import { CONNECTING_SESSION, liveSessionId } from "../../runtime/pending.ts";
 
@@ -26,7 +27,12 @@ interface Pending {
   readonly sessionId: string;
   readonly edit: Edit;
   readonly picked: number;
+  readonly cut: boolean;
 }
+
+const STAYS_CHIP = "Too long for the message box, so it stays a chip";
+const PASTE_CUT =
+  "Only the first 16 KB of this paste arrived. Save it as a file and attach that to send it all.";
 
 /**
  * The paste menu over a large paste and the raw paste key. A paste that reaches the menu threshold
@@ -53,23 +59,28 @@ export function usePasteMenu(view: {
   /** Puts the held paste into the draft as `choice`; a file is written only now. */
   const pick = async (choice: PasteChoice): Promise<void> => {
     if (pending === undefined) return;
-    const { edit } = pending;
+    const { edit, cut } = pending;
     // The paste may have been held for the stand-in session; the draft it belongs to is the opened one.
     const live = liveSessionId(client, sessionId);
     setHeld(undefined);
     try {
       const replacement = await pasteReplacement(choice, edit.inserted, live);
       const now = selectDraft(client.get(), live);
+      const put = (shown: string): string =>
+        now.slice(0, edit.start) + shown + now.slice(edit.start + edit.removed);
       let shown = replacement ?? edit.inserted;
-      if (replacement === undefined || choice === "file") {
+      const tooLong = replacement !== undefined && !fitsField(put(replacement));
+      if (replacement === undefined || choice === "file" || tooLong) {
         // A saved file stays a chip named by its short file name; the full `@` path goes out on send.
         const label =
-          replacement === undefined
-            ? pasteLabel(edit.inserted, config)
-            : `Saved ${basename(replacement)}`;
-        shown = addChip(now, memory.pastes, replacement ?? edit.inserted, label);
+          choice === "file" && replacement !== undefined
+            ? `Saved ${basename(replacement)}`
+            : pasteLabel(edit.inserted, config, cut);
+        shown = addChip(now, memory.pastes, replacement ?? edit.inserted, label, cut);
       }
-      setDraft(now.slice(0, edit.start) + shown + now.slice(edit.start + edit.removed));
+      setDraft(put(shown));
+      if (tooLong) setNotice(STAYS_CHIP);
+      if (cut) setNotice(PASTE_CUT);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error));
     }
@@ -111,20 +122,28 @@ export function usePasteMenu(view: {
     return true;
   };
 
-  /** The draft after the edit to `value`; a menu-sized paste is held back until the menu answers. */
-  const edit = (value: string, inserted: string): string => {
+  /**
+   * Puts the edit to `value` into the draft; a menu-sized paste is held back until the menu
+   * answers. `cut`: the field dropped the end of the paste, which is said now and on its chip.
+   */
+  const edit = (value: string, inserted: string, cut: boolean): void => {
+    setDraft(edited(value, inserted, cut));
+    if (cut) setNotice(PASTE_CUT);
+  };
+
+  const edited = (value: string, inserted: string, cut: boolean): string => {
     // The menu is modal: typing waits for the answer instead of racing it.
     if (pending !== undefined) return draft;
     if (rawNext.current && inserted.length > 1) {
       rawNext.current = false;
-      return value;
+      return fitsField(value) ? value : collapsePaste(draft, value, memory.pastes, config, cut);
     }
     const paste = bigPaste(draft, value, config);
     if (paste !== undefined && pasteMenuOffered(paste.inserted, config)) {
-      setHeld({ sessionId, edit: paste, picked: 0 });
+      setHeld({ sessionId, edit: paste, picked: 0, cut });
       return draft;
     }
-    return collapsePaste(draft, value, memory.pastes, config);
+    return collapsePaste(draft, value, memory.pastes, config, cut);
   };
 
   /** The chips still in the draft, each expandable back into its text. */
@@ -133,9 +152,12 @@ export function usePasteMenu(view: {
     .map((paste) => ({
       token: paste.token,
       label: paste.label,
+      cut: paste.cut === true,
       expand: () => {
+        const expanded = draft.replace(paste.token, () => paste.text);
+        if (!fitsField(expanded)) return setNotice(STAYS_CHIP);
         memory.pastes = memory.pastes.filter((p) => p !== paste);
-        setDraft(draft.replace(paste.token, () => paste.text));
+        setDraft(expanded);
       },
     }));
 

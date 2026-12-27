@@ -3,7 +3,7 @@ import type { SavedResetsConfig } from "../../config/domains/saved-resets.ts";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Card, List, ListItem, Loading, SectionHeader } from "../../ui/index.ts";
+import { Card, List, ListRow, Loading, SectionHeader } from "../../ui/index.ts";
 import {
   choicesOf,
   confirmText,
@@ -69,7 +69,7 @@ export function ResetsSection({ model }: { readonly model: ResetsModel }): React
       {state.mode === "pick" && (
         <List label={ui.heading}>
           {choices.map((choice, at) => (
-            <ListItem
+            <ListRow
               key={`${choice.row.account.accountId}:${choice.credit.id}`}
               selected={at === state.selected}
               title={fill(ui.pickLine, {

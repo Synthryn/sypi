@@ -1,7 +1,7 @@
 import { boolSetting, choiceSetting, intSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
-const BOARD_DENSITIES = ["compact", "comfortable"] as const;
+const BOARD_DENSITIES = ["auto", "compact", "comfortable"] as const;
 
 const UI = { tab: "Appearance", group: "Todo board" } as const;
 
@@ -31,9 +31,10 @@ const boardShowElapsed = boolSetting({
 });
 const boardDensity = choiceSetting({
   id: "todoBoard.density",
-  default: "comfortable",
+  default: "auto",
   options: BOARD_DENSITIES,
-  description: "Compact cards are one line; comfortable cards add the phase and elapsed time.",
+  description:
+    "Compact cards are one line; comfortable cards add the phase and elapsed time. Auto follows the layout density.",
   ui: { ...UI, label: "Card density" },
 });
 const boardMinColumns = intSetting({

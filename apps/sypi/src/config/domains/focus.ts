@@ -41,6 +41,7 @@ const TEXT = textTable(
       "Toast shown on entering focus mode; {key} is the toggle key. Empty shows none.",
     ],
     leaveToast: ["", "Left toast", "Toast shown on leaving focus mode. Empty shows none."],
+    leaveLabel: ["Leave focus mode", "Leave button", "The button in focus mode that leaves it."],
   },
 );
 

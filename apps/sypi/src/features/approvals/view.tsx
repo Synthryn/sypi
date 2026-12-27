@@ -1,3 +1,4 @@
+import { hintKey } from "../../actions/hint-keys.ts";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import type { AppStore } from "../../state/app-state.ts";
@@ -159,7 +160,7 @@ export function ApprovalDock({
     <DetailToggle open={!unseen && !clipped} onPress={() => open(setArgsOpen, unseen || clipped)} />
   );
   const chordLabel = (choice: ApprovalChoice): string => {
-    const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
+    const chord = hintKey(chords.get(APPROVAL_ACTIONS[choice]) ?? []);
     return settings.showKeys && !narrow && chord !== undefined
       ? `${settings[choice]} (${chord})`
       : settings[choice];
@@ -351,7 +352,7 @@ export function ApprovalDock({
           <span className="min-w-0 text-warning break-words">
             {(loading ? inlineChoices : choices)
               .map(([choice]) => {
-                const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
+                const chord = hintKey(chords.get(APPROVAL_ACTIONS[choice]) ?? []);
                 return chord === undefined ? choice : `${chord.toLowerCase()} ${choice}`;
               })
               .join(" \u00b7 ")}

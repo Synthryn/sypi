@@ -44,6 +44,7 @@ const FULL_KIT: PreviewKit = {
       running={false}
       onSend={() => undefined}
       onStop={() => undefined}
+      boxProps={{}}
     />
   ),
   tools: () => <ToolCardPreview />,

@@ -16,15 +16,16 @@ import type { IconId } from "../theme/tokens.ts";
 import { Icon, IconSlot } from "./icon.tsx";
 import { fieldInk } from "./text-box.tsx";
 import { useMetrics } from "./metrics.ts";
+import { PRESSED, ROW_FOCUS } from "./surfaces.tsx";
 import { graphemes } from "../text/graphemes.ts";
 import { gap, gapY, px, py } from "./space.ts";
 import { testIdKey } from "./test-id.ts";
 import { useRevealSelf } from "./reveal-on-select.ts";
 import { fill } from "../text/template.ts";
-import { SMALL_CONTROL, contentSized } from "./control-size.ts";
+import { SMALL_CONTROL, contentSized, focusClasses } from "./control-size.ts";
 
 /**
- * One row of a list or menu: an icon in a column of its own (so titles align), a title with an
+ * The one row of a list or menu: an icon in a column of its own (so titles align), a title with an
  * optional subtitle, an accessory (a chip, a check) and the shortcut as a footnote at the end.
  */
 export function ListRow({
@@ -40,14 +41,18 @@ export function ListRow({
   tight = false,
   centred = false,
   card = false,
+  plain,
   tabStop = true,
   reveal = true,
   disabled = false,
   testId,
+  className = "",
   onPress,
   onHover,
+  children,
 }: {
-  readonly title: string;
+  /** The words and the accessible name; a row that draws its own `children` has none. */
+  readonly title?: string;
   readonly subtitle?: string;
   readonly icon?: IconId;
   /** Drawn in the icon column instead of `icon`, for a glyph the person's settings chose. */
@@ -65,6 +70,12 @@ export function ListRow({
   readonly centred?: boolean;
   /** A card of its own (raised, card radius) rather than a row on a list's ground: a recent session on the home. */
   readonly card?: boolean;
+  /**
+   * A row of a sidebar or a read-out: always one text row per line, no icon column unless it has an
+   * icon, square at the list's edge (`flush`) or rounded with one column of padding (`inset`).
+   * A row without `onPress` is plain.
+   */
+  readonly plain?: "flush" | "inset";
   /** Whether Tab stops here; false for rows a list steers with the arrow keys. */
   readonly tabStop?: boolean;
   /** Whether the row scrolls itself into view when selected; false in a list that mounts rows as they scroll by. */
@@ -72,50 +83,97 @@ export function ListRow({
   readonly disabled?: boolean;
   /** The `data-testid`; defaults to `row-<title>`. */
   readonly testId?: string;
-  readonly onPress: () => void;
+  readonly className?: string;
+  /** Without it the row only reads: it takes no focus and no click. */
+  readonly onPress?: () => void;
   /** Called when the pointer starts hovering the row, so a list can move its highlight with the mouse. */
   readonly onHover?: () => void;
+  /** Drawn in place of the icon column and the words. */
+  readonly children?: ReactNode;
 }): ReactElement {
   const { theme } = useEnvironment();
   const metrics = useMetrics();
-  const size = dense && !metrics.touch ? SMALL_CONTROL : metrics.button;
   const self = useRevealSelf(selected && reveal);
+  const look = plain ?? (onPress === undefined ? "flush" : undefined);
+  const lead = leading ?? (icon === undefined ? null : <Icon name={icon} />);
+  const subtitleType = theme.typography.footnoteSize;
   const content = (
-    <div className={`flex flex-row items-center w-full min-w-0 ${gap(tight ? 1 : 2)}`}>
-      <IconSlot top={subtitle !== undefined && !centred}>
-        {leading ?? (icon === undefined ? null : <Icon name={icon} />)}
-      </IconSlot>
-      <div className="flex flex-col flex-1 min-w-0">
-        {marks === undefined ? (
-          <span className={`truncate text-ink ${theme.typography.body}`}>{title}</span>
-        ) : (
-          <div className={`flex flex-row items-center min-w-0 ${gap(1)}`}>
-            <span className={`truncate text-ink ${theme.typography.body}`}>{title}</span>
-            {marks}
+    <div
+      className={`flex flex-row items-center w-full min-w-0 ${gap(look !== undefined || tight ? 1 : 2)}`}
+    >
+      {children ?? (
+        <>
+          {look !== undefined && lead === null ? null : (
+            <IconSlot top={subtitle !== undefined && !centred}>{lead}</IconSlot>
+          )}
+          <div className="flex flex-col flex-1 min-w-0">
+            {marks === undefined ? (
+              <span className={`truncate text-ink ${theme.typography.body}`}>{title}</span>
+            ) : (
+              <div className={`flex flex-row items-center min-w-0 ${gap(1)}`}>
+                <span className={`truncate text-ink ${theme.typography.body}`}>{title}</span>
+                {marks}
+              </div>
+            )}
+            {subtitle === undefined ? null : (
+              <span className={`truncate ${subtitleType} ${selected ? "text-ink" : "text-subtle"}`}>
+                {subtitle}
+              </span>
+            )}
           </div>
-        )}
-        {subtitle === undefined ? null : (
-          <span className={`truncate ${theme.typography.footnote}`}>{subtitle}</span>
-        )}
-      </div>
+        </>
+      )}
       {accessory}
       {shortcut === undefined ? null : (
-        <span className={`shrink-0 ${theme.typography.footnote}`}>{shortcut}</span>
+        <span className={`shrink-0 text-right ${theme.typography.footnote}`}>{shortcut}</span>
       )}
     </div>
   );
+  const id = testId ?? (title === undefined ? undefined : `row-${testIdKey(title)}`);
+  const attributes = {
+    ...(id === undefined ? {} : { "data-testid": id }),
+    "data-selected": selected ? "true" : undefined,
+  };
+  const pressable = onPress !== undefined && !disabled;
+  const plainClasses =
+    look === undefined
+      ? ""
+      : `flex flex-row items-center w-full min-w-0 ${look === "inset" ? "rounded-control" : ""} ${
+          selected ? "bg-selected text-ink" : pressable ? `hover:bg-mist ${PRESSED}` : ""
+        } ${disabled ? "text-subtle" : ""} ${className}`;
+  const body =
+    look === undefined ? (
+      content
+    ) : (
+      <div
+        className={`flex flex-row items-center self-stretch w-full min-w-0 ${px(look === "inset" ? 1 : 2)} ${py(0)}`}
+      >
+        {content}
+      </div>
+    );
+  if (onPress === undefined) {
+    return (
+      <div ref={self} role="listitem" {...attributes} className={plainClasses}>
+        {body}
+      </div>
+    );
+  }
   return (
     <Pressable
       ref={self}
-      aria-label={title}
-      data-testid={testId ?? `row-${testIdKey(title)}`}
+      {...(title === undefined ? {} : { "aria-label": title })}
+      {...attributes}
       variant="quiet"
-      size={size}
+      size={look !== undefined || (dense && !metrics.touch) ? SMALL_CONTROL : metrics.button}
       isDisabled={disabled}
       excludeFromTabOrder={!tabStop}
       onPress={onPress}
       {...(onHover === undefined ? {} : { onHoverStart: onHover })}
       className={({ defaultClassName = "" }) => {
+        // The library's focus classes stay; a plain row's sizes and fills are its own.
+        if (look !== undefined) {
+          return `${focusClasses(defaultClassName)} ${plainClasses} ${ROW_FOCUS} text-left`;
+        }
         // Rows sit on cards and menus as often as on the canvas: hover takes the selection tint (a step on
         // every ground) rather than the kit's `secondary`, which is darker than a menu and read as a black bar.
         const states = contentSized(defaultClassName).replace(
@@ -124,10 +182,10 @@ export function ListRow({
         );
         // Centred: under NO_COLOR SyTUI wraps the content in "[ " and " ]", which must meet the words, not a card's padding row.
         const own = `${selected ? "bg-selected" : card ? "bg-raised" : ""} ${states} w-full items-center text-left`;
-        return `${own} ${px(tight ? 1 : 2)} ${card ? `rounded-card ${py(1)}` : ""}`;
+        return `${own} ${px(tight ? 1 : 2)} ${card ? `rounded-card ${py(1)}` : ""} ${ROW_FOCUS} ${className}`;
       }}
     >
-      {content}
+      {body}
     </Pressable>
   );
 }

@@ -59,6 +59,12 @@ export function findTrigger(
       return { kind: "argument", query, start: draft.length - query.length, argument };
     }
   }
+  // `@"two words` is one mention until its quote closes.
+  const open = config.fileEnabled ? draft.lastIndexOf(`${config.filePrefix}"`) : -1;
+  if (open === 0 || (open > 0 && /\s/u.test(draft.charAt(open - 1)))) {
+    const query = draft.slice(open + config.filePrefix.length + 1);
+    if (!/["\n]/u.test(query)) return { kind: "file", query, start: open };
+  }
   const word = /\S*$/u.exec(draft)?.[0] ?? "";
   const start = draft.length - word.length;
   if (start > 0 && !/\s/u.test(draft.charAt(start - 1))) return undefined;
@@ -123,6 +129,61 @@ export function slashCandidates(
 
 const basename = (path: string): string => /[^/]*\/?$/u.exec(path)?.[0] ?? path;
 
+/** Whether a word begins at `at`: after a separator, or at a capital following a small letter. */
+const wordStart = (path: string, at: number): boolean =>
+  at === 0 ||
+  /[/_\-. ]/u.test(path.charAt(at - 1)) ||
+  (/\p{Lu}/u.test(path.charAt(at)) && /\p{Ll}/u.test(path.charAt(at - 1)));
+
+/**
+ * The rank of letters scattered through `path`, a jump to the start of a word costing 1 however far
+ * it is. `word` must be a subsequence of the lower-cased path.
+ */
+function scatteredRank(path: string, word: string): number {
+  const lower = path.toLowerCase();
+  // The latest place each letter can sit with the letters after it still to come.
+  const latest: number[] = [];
+  for (let k = word.length - 1, from = lower.length; k >= 0; k -= 1) {
+    from = lower.lastIndexOf(word.charAt(k), from - 1);
+    latest[k] = from;
+  }
+  let cursor = -1;
+  let cost = 0;
+  for (let k = 0; k < word.length; k += 1) {
+    const letter = word.charAt(k);
+    let next = lower.indexOf(letter, cursor + 1);
+    if (cursor < 0 || next !== cursor + 1) {
+      let at = next;
+      while (at >= 0 && at <= (latest[k] ?? -1) && !wordStart(path, at))
+        at = lower.indexOf(letter, at + 1);
+      const jumped = at >= 0 && at <= (latest[k] ?? -1);
+      if (cursor >= 0) cost += jumped ? 1 : next - cursor - 1;
+      if (jumped) next = at;
+    }
+    cursor = next;
+  }
+  return 100 + cost;
+}
+
+/** Lower is better: the whole path or its name, every word of the query matching somewhere. */
+function pathRank(
+  path: string,
+  words: readonly string[],
+  mode: ComposerConfig["completionMatch"],
+): number | undefined {
+  let total = 0;
+  for (const word of words) {
+    const whole = matchRank(path, word, mode);
+    const name = word.includes("/") ? undefined : matchRank(basename(path), word, mode);
+    let rank = Math.min(whole ?? Infinity, name ?? Infinity);
+    if (rank === Infinity) return undefined;
+    if (rank >= 100) rank = Math.min(rank, scatteredRank(path, word));
+    total += rank;
+  }
+  // Each folder level counts a little, so a file near the root beats a deep one of a like match.
+  return total + (path.split("/").length - (path.endsWith("/") ? 2 : 1)) / 4;
+}
+
 /**
  * Workspace paths for the typed text: a query ending in `/` (or empty) lists that folder's own
  * entries, anything else is matched against whole paths and, without a `/`, against names too.
@@ -141,13 +202,10 @@ export function pathCandidates(
       .toSorted((a, b) => Number(b.endsWith("/")) - Number(a.endsWith("/")) || a.localeCompare(b));
   } else {
     const ranked: { path: string; rank: number }[] = [];
+    const words = needle.split(" ").filter((word) => word !== "");
     for (const path of paths) {
-      const whole = matchRank(path, needle, config.fileMatch);
-      const name = needle.includes("/")
-        ? undefined
-        : matchRank(basename(path), needle, config.fileMatch);
-      const rank = Math.min(whole ?? Infinity, name ?? Infinity);
-      if (rank !== Infinity) ranked.push({ path, rank });
+      const rank = pathRank(path, words, config.fileMatch);
+      if (rank !== undefined) ranked.push({ path, rank });
     }
     hits = ranked
       .toSorted(

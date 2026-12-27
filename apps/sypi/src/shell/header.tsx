@@ -119,15 +119,22 @@ export function Header({
     undefined,
   );
 
-  const model = config.header.showModel
-    ? modelParts(runtime, config.modelRoles.effortFormat)
-    : undefined;
+  // Once on screen: the status line's model segment, when drawn, is the model picker.
+  const modelInStatus = useStore(app, (state) => state.statusDrawn?.split(",").includes("model"));
+  const model =
+    config.header.showModel && modelInStatus !== true
+      ? modelParts(runtime, config.modelRoles.effortFormat)
+      : undefined;
 
   const { menuButton, menuLabel } = config.responsive;
   const showMenu = menuButton === "always" || (menuButton === "narrow" && narrow);
   const commandsKey = useShortcut("palette.open") ?? formatChord("ctrl+k");
   const titleClass = theme.typography.body;
-  const showSessionTitle = pageTitle !== undefined || activeSessionTitle !== undefined;
+  // A docked sidebar already shows the selected session; the title would repeat it.
+  const paneCovers = useStore(app, (state) => state.paneFullscreen === true);
+  const sessionListed = !zen && show.left && !paneCovers && client !== undefined;
+  const showSessionTitle =
+    pageTitle !== undefined || (!sessionListed && activeSessionTitle !== undefined);
   const displayTitle = pageTitle ?? activeSessionTitle ?? "";
 
   // Folded: Sessions, the model, Settings and Plugins share one menu; the panels toggle and Commands stay.
@@ -156,7 +163,6 @@ export function Header({
           icon="panels"
           variant={show.drawer === "left" ? "secondary" : "quiet"}
           size="compact"
-          tabStop={false}
           label="Sessions"
           testId="header-sessions"
           onPress={() => void actions.run(SIDEBAR_TOGGLE.left)}
@@ -178,7 +184,6 @@ export function Header({
           <Pressable
             variant="quiet"
             size={SMALL_CONTROL}
-            excludeFromTabOrder
             aria-label={`Rename session: ${displayTitle}`}
             data-testid="header-session-title"
             onPress={() => {
@@ -209,7 +214,6 @@ export function Header({
           <Pressable
             variant="quiet"
             size={SMALL_CONTROL}
-            excludeFromTabOrder
             aria-label={`Model: ${model.head}`}
             data-testid="header-model"
             onPress={() => void actions.run("model.pick")}
@@ -232,7 +236,6 @@ export function Header({
           <Pressable
             variant="quiet"
             size={SMALL_CONTROL}
-            excludeFromTabOrder
             aria-label={config.header.settingsLabel}
             data-testid="header-settings"
             onPress={() => void actions.run("settings.open")}
@@ -252,7 +255,6 @@ export function Header({
             icon="settings"
             variant="quiet"
             size="compact"
-            tabStop={false}
             label={config.header.settingsLabel}
             testId="header-settings"
             onPress={() => void actions.run("settings.open")}
@@ -264,7 +266,6 @@ export function Header({
             icon="more"
             variant="quiet"
             size="compact"
-            tabStop={false}
             label={config.responsive.overflowLabel}
             testId="header-overflow"
             onPress={() => undefined}
@@ -299,7 +300,6 @@ export function Header({
             icon="menu"
             variant="quiet"
             size="compact"
-            tabStop={false}
             label={menuLabel}
             testId="header-commands"
             onPress={() => void actions.run("palette.open")}
@@ -311,7 +311,6 @@ export function Header({
               label="Commands"
               ariaLabel={menuLabel}
               testId="header-commands"
-              skipTab
               onPress={() => void actions.run("palette.open")}
               {...(columns >= LABELLED_COLUMNS ? { keys: commandsKey.toLowerCase() } : {})}
             />
@@ -322,7 +321,6 @@ export function Header({
           icon="settings"
           variant="quiet"
           size="compact"
-          tabStop={false}
           label="Open settings"
           testId="header-gear"
           onPress={() => void actions.run("settings.open")}

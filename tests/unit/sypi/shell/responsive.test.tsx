@@ -99,6 +99,16 @@ describe("sidebars without room beside the conversation", () => {
     expect(t.view.frame()).toContain("TRANSCRIPT");
   });
 
+  it("draws the session drawer with one edge, as wide as its setting", async () => {
+    const t = await mount({ columns: 60, rows: 16 });
+    await t.actions.run("sidebar.left.toggle");
+    await t.settle();
+    const lines = t.view.frame().split("\n");
+    expect(lines[0]).not.toMatch(/^╭/u);
+    const row = lines.find((line) => line.includes("Sessions")) ?? "";
+    expect(row.split("│")).toHaveLength(2);
+  });
+
   it("opens a right panel that fits only when asked, and closes it again", async () => {
     const t = await mount({ columns: 140, rows: 30 });
     await t.settle();

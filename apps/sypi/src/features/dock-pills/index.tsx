@@ -44,9 +44,12 @@ function Pills({ app, client }: { readonly app: AppStore; readonly client: Clien
   const pills = pillsOf(segmentsOf(slots), data);
   if (pills.length === 0) return null;
   return (
-    <div className={`flex flex-row gap-1 px-1 truncate ${theme.typography.chrome} text-subtle`}>
+    <div className="flex flex-row gap-1 px-1 truncate text-subtle">
       {pills.map((pill) => (
-        <span key={pill.id} className="whitespace-pre">{`[${pill.text}]`}</span>
+        <span
+          key={pill.id}
+          className={`${theme.typography.chrome} whitespace-pre`}
+        >{`[${pill.text}]`}</span>
       ))}
     </div>
   );

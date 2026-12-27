@@ -108,7 +108,7 @@ function ValueControl({
       </div>
     ) : (
       <ValueBox
-        frame="w-[22ch] shrink-0"
+        frame="w-[12ch] shrink-0"
         bg="bg-canvas"
         className={`text-ink ${theme.typography.chrome}`}
         data-testid={`settings-value-${definition.id}`}
@@ -332,8 +332,8 @@ export function SettingCard({
   return (
     <>
       {first && (
-        <div className={`${theme.typography.caption} font-medium`} {...textPress}>
-          {title(definition)}
+        <div {...textPress}>
+          <span className={`${theme.typography.caption} font-medium`}>{title(definition)}</span>
         </div>
       )}
       <div

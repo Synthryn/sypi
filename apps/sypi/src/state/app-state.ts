@@ -57,6 +57,8 @@ export interface AppState {
   readonly signedIn?: string;
   /** The name of the model the person chose from the picker, for screens that opened it. */
   readonly modelChosen?: string;
+  /** Segment ids the status line draws now, comma separated, so the frame does not say them twice. */
+  readonly statusDrawn?: string | undefined;
   /** A pane fills the conversation area; kept by the panes feature, read by the shell. */
   readonly paneFullscreen?: boolean;
   /** Focus mode: no header, sidebars or status line, the conversation centred; kept by the focus feature, read by the shell. */

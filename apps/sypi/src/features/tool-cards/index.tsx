@@ -26,7 +26,7 @@ export const toolCards: Feature = {
     declareCards(slots, client);
     return actions.provide({
       id: "tool.expandLast",
-      keys: ["ctrl+e"],
+      keys: ["ctrl+e", "alt+shift+c"],
       run() {
         const state = client.get();
         const sessionId = state.activeSessionId;

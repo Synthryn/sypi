@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
 
 function words(hints: string, scopes: readonly string[]): readonly string[] {
   return hints
@@ -33,9 +34,11 @@ export function PaletteHints({
   quiet?: boolean;
 }): ReactElement {
   const { theme } = useEnvironment();
+  // The sheet insets its content by the border and padding, `page` cells: the rule ends at its edge.
+  const out = useMetrics().page === 1 ? "-mx-col-1" : "-mx-col-2";
   return (
     <div
-      className={`${quiet ? "-mt-1 px-col-2" : "-mb-row-1 px-col-3"} -mx-col-3 flex flex-row flex-wrap items-center gap-x-col-1 min-h-[1rem] border-t border-hair ${theme.typography.footnote}`}
+      className={`${quiet ? "-mt-1 px-col-2" : "-mb-row-1 px-col-3"} ${out} flex flex-row flex-wrap items-center gap-x-col-1 min-h-[1rem] border-t border-hair ${theme.typography.footnote}`}
     >
       {words(hints, scopes).map((word, index) => (
         <span key={`${index}${word}`}>{word}</span>

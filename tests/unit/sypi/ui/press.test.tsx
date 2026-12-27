@@ -1,10 +1,16 @@
 import { showFocus } from "../../../helpers/sytui-version.ts";
 import { describe, expect, it } from "vitest";
+import { Button as Pressable } from "@synthryn/sytui";
 import { contrast, flatten } from "../../../../apps/sypi/src/theme/color.ts";
 import { MINIMUM_LAYER_STEP } from "../../../../apps/sypi/src/theme/derive.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
-import { PRESSED, PRESSED_ON_CARD, ROW_SURFACE } from "../../../../apps/sypi/src/ui/surfaces.tsx";
+import {
+  PRESSED,
+  PRESSED_ON_CARD,
+  ROW_FOCUS,
+  ROW_SURFACE,
+} from "../../../../apps/sypi/src/ui/surfaces.tsx";
 import { mountKit } from "./testing.tsx";
 import { eventually } from "../../../helpers/eventually.ts";
 
@@ -63,6 +69,31 @@ describe("a row that is itself the click surface", () => {
       await t.view.user.keyboard("{Tab}");
       await eventually(() => expect(indented(t.view.frame(), "Beta")).toBe(true));
       expect(indented(t.view.frame(), "Alpha")).toBe(false);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
+describe("keyboard focus on a row", () => {
+  it("shows on a row that is already selected, with a fill that is not the selected one", async () => {
+    // The frame shows text, not colour: the focus fill is probed with an indent in its place.
+    const probe = ROW_FOCUS.replace(/bg-\[.*\]/u, "pl-4");
+    expect(ROW_FOCUS).not.toContain("bg-selected");
+    const t = await mountKit(
+      <div className="flex flex-col">
+        <Pressable variant="quiet" size="sm" className={probe}>
+          Alpha
+        </Pressable>
+        <Pressable variant="quiet" size="sm" className={probe}>
+          Beta
+        </Pressable>
+      </div>,
+      {},
+    );
+    try {
+      await t.view.user.keyboard("{Tab}");
+      await eventually(() => expect(indented(t.view.frame(), "Beta")).toBe(true));
     } finally {
       await t.view.unmount();
     }

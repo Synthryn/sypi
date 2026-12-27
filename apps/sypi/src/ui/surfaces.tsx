@@ -22,6 +22,10 @@ export const PRESSED_ON_CARD = "active:bg-surface";
 /** The states of a row that is itself the click surface (not a button): the selection tint under the pointer and under keyboard focus, a step on every ground, and the pressed fill while held. */
 export const ROW_SURFACE = `hover:bg-selected focus-visible:bg-selected ${PRESSED}`;
 
+/** Keyboard focus on a row or segment: stronger than the selected fill, so Tab shows on a selected row too. */
+export const ROW_FOCUS =
+  "data-[focus-visible]:bg-[color-mix(in_srgb,var(--color-primary)_45%,var(--color-surface))]";
+
 /**
  * A raised surface with the card radius and padding; compact is the dense form. No border of its own.
  * The one card of the app: a card on the page's ground (`fill="bg-surface"`) or one that must stand

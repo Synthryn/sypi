@@ -173,7 +173,7 @@ const paletteChordFirst = textSetting({
   default: "session.new cheatsheet.open settings.open",
   empty: true,
   description:
-    "Action ids, space separated, whose key chord is shown beside them in the palette; every other action shows its slash command first.",
+    "Action ids, space separated, whose key chord the palette shows before the slash command; other actions show the slash command first. A narrow window shows only the first.",
   ui: ui("Commands shown by their key"),
 });
 

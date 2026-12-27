@@ -25,7 +25,7 @@ export function Badge({
 }: BadgeProps): ReactElement {
   const { theme } = useEnvironment();
   const ink = isMutedTone(tone) || tone === "accent" ? "text-ink" : TONE_TEXT[tone];
-  const caption = theme.typography.caption.replace(/\btext-subtle\b/gu, "").trim();
+  const caption = theme.typography.captionSize;
   return (
     <div
       {...(testId === undefined ? {} : { "data-testid": testId })}

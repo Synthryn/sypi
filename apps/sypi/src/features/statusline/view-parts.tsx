@@ -1,18 +1,24 @@
 import type { ReactElement } from "react";
 import { Prose } from "../../text/prose.tsx";
-import { graphemes } from "../../text/graphemes.ts";
+import { cells, graphemes } from "../../text/graphemes.ts";
 import { StatusDot, gap, px } from "../../ui/index.ts";
 import type { Placed, PlacedDot } from "./layout.ts";
 import type { SegmentData } from "./segments.ts";
+import type { SypiConfig } from "../../config/schema.ts";
 import { press } from "./press.tsx";
 import { FILL, QUIET_SEGMENTS, TEXT } from "./tones.ts";
 
-/** Horizontal padding of the bar by `density`: the cells at each end and the class that draws them. */
-export const PADDING = {
+const PADDING = {
   compact: [1, px(1)],
   comfortable: [2, px(2)],
   spacious: [3, px(3)],
 } as const;
+
+/** Horizontal padding of the bar: the cells at each end and the class that draws them. `auto` follows the layout density. */
+export const barPadding = (
+  density: SypiConfig["statusline"]["density"],
+  layout: SypiConfig["density"],
+) => PADDING[density !== "auto" ? density : layout === "compact" ? "compact" : "comfortable"];
 
 export const OVERFLOW_ACTIONS: readonly string[] = [
   "extensions.open",
@@ -123,7 +129,13 @@ export function Draw({
 
 /** `text` cut to `max` cells with `ellipsis` as the last one(s). */
 export function clip(text: string, max: number, ellipsis: string): string {
-  const cells = graphemes(text);
-  if (cells.length <= max) return text;
-  return `${cells.slice(0, Math.max(1, max - graphemes(ellipsis).length)).join("")}${ellipsis}`;
+  if (cells(text) <= max) return text;
+  let room = max - cells(ellipsis);
+  let kept = "";
+  for (const part of graphemes(text)) {
+    room -= cells(part);
+    if (room < 0 && kept !== "") break;
+    kept += part;
+  }
+  return `${kept}${ellipsis}`;
 }

@@ -1,5 +1,4 @@
-import { graphemes } from "../../text/graphemes.ts";
-const width = (text: string): number => graphemes(text).length;
+import { cells as width } from "../../text/graphemes.ts";
 
 /** Cells a pressable segment's button adds around its text on a desktop (none: the separator alone spaces segments). */
 export const PRESS_PAD = 0;

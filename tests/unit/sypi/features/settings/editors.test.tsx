@@ -148,7 +148,7 @@ describe("key binding editor", () => {
   it("names the action that holds a chord and stages nothing until the user swaps", async () => {
     const m = await mountEditors();
     await m.open();
-    await m.keys(ALT("k"));
+    await m.keys(ALT_SHIFT("k"));
     await m.keys(DOWN(keymapRow(m, "theme.next")));
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Press the new keys");
@@ -165,13 +165,13 @@ describe("key binding editor", () => {
     await m.keys(CTRL_S);
     const bound = m.config.get().actions;
     expect(bound.keymap["theme.next"]?.keys).toEqual(["ctrl+n"]);
-    expect(bound.keymap["session.new"]?.keys).toEqual(["ctrl+t"]);
+    expect(bound.keymap["session.new"]?.keys).toEqual(["alt+shift+n", "ctrl+t"]);
   });
 
   it("a free chord rebinds the action and the new chord runs it", async () => {
     const m = await mountEditors();
     await m.open();
-    await m.keys(ALT("k"));
+    await m.keys(ALT_SHIFT("k"));
     await m.keys(DOWN(keymapRow(m, "theme.next")));
     await m.keys("{Enter}");
     await m.keys(CTRL("y"));
@@ -193,7 +193,7 @@ describe("key binding editor", () => {
   it("resets an action to its default keys", async () => {
     const m = await mountEditors();
     await m.open();
-    await m.keys(ALT("k"));
+    await m.keys(ALT_SHIFT("k"));
     await m.keys(DOWN(keymapRow(m, "theme.next")));
     await m.keys("{Enter}");
     await m.keys(CTRL("y"));

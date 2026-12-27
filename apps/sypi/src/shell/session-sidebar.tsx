@@ -5,11 +5,13 @@ import { Slot } from "../slots/slot.tsx";
 import type { AppStore } from "../state/app-state.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { useEnvironment } from "../theme/context.tsx";
+import { useRowHeights } from "../ui/metrics.ts";
+import { useProportionalText } from "./pixel-text.ts";
 import {
   ChromeButton,
   Disclosure,
   ListHeading,
-  ListItem,
+  ListRow,
   MoreBelow,
   Muted,
   formatChord,
@@ -87,6 +89,8 @@ export function SessionSidebar({
   now,
 }: SessionSidebarProps): ReactElement {
   const { config, actions } = useEnvironment();
+  const proportional = useProportionalText();
+  const { rowNav } = useRowHeights();
   const { columns } = useRenderContext().viewport;
   const narrow = columns < config.responsive.narrowColumns;
   const notifications = config.notifications;
@@ -179,7 +183,9 @@ export function SessionSidebar({
 
   const handleSelectSession = (id: string): void => {
     if (id === resolvedActiveId) {
-      onClose?.();
+      // Docked, the header carries no title, so pressing the current session renames it.
+      if (onClose !== undefined) onClose();
+      else if (actions.get("session.rename") !== undefined) void actions.run("session.rename");
       return;
     }
     if (actions.get("session.resume") !== undefined) {
@@ -208,6 +214,8 @@ export function SessionSidebar({
       </div>
 
       <ListHeading>Sessions</ListHeading>
+      {/* Drawn as pixels, the lifted selected row covers half of a heading right above it. */}
+      {proportional && <div className="h-row-1 shrink-0" />}
 
       <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto pl-col-1">
         {entries.map((entry) => {
@@ -215,13 +223,21 @@ export function SessionSidebar({
           const age = formatRelativeAge(entry.updatedAt, referenceNow);
           return (
             <div key={entry.id} className="flex flex-col">
-              <ListItem
-                inset
-                className="px-col-1 min-h-[2rem]"
+              <ListRow
+                plain="inset"
+                className={rowNav}
                 selected={isSelected}
                 title={entry.title}
                 testId={`sidebar-session-${entry.id}`}
-                {...(age === "" ? {} : { end: <Muted size="xs">{age}</Muted> })}
+                {...(age === ""
+                  ? {}
+                  : {
+                      accessory: (
+                        <Muted size="xs" align="end">
+                          {age}
+                        </Muted>
+                      ),
+                    })}
                 onPress={() => handleSelectSession(entry.id)}
               />
             </div>

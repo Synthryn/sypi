@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { buildCatalog, type ActionCatalog } from "../actions/catalog.ts";
+import { hintKey } from "../actions/hint-keys.ts";
 import type { ActionRegistry, ActionSpec } from "../actions/registry.ts";
 import type { SypiConfig } from "../config/schema.ts";
 import { useEnvironment } from "../theme/context.tsx";
@@ -32,10 +33,16 @@ function catalogOf(actions: ActionRegistry, overrides: SypiConfig["actions"]): A
   return catalog;
 }
 
-/** The first key bound to an action under the user's keymap, ready to show; `undefined` when unbound. */
-export function useShortcut(id: string): string | undefined {
+/**
+ * The key to show for an action, ready to print: the first bound one that arrives in this terminal.
+ * `builtIn` are keys that also work while the user has not rebound it. `undefined` when unbound.
+ */
+export function useShortcut(id: string, builtIn: readonly string[] = []): string | undefined {
   const { actions, config } = useEnvironment();
   const catalog = useMemo(() => catalogOf(actions, config.actions), [actions, config.actions]);
-  const key = catalog.actions.find((action) => action.id === id)?.keys[0];
+  const action = catalog.actions.find((candidate) => candidate.id === id);
+  if (action === undefined) return undefined;
+  const extra = action.keySource === "default" ? builtIn.filter((chord) => chord !== "") : [];
+  const key = hintKey([...action.keys, ...extra]);
   return key === undefined ? undefined : formatChord(key);
 }

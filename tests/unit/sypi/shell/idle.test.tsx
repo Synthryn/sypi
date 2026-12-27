@@ -34,6 +34,7 @@ afterEach(async () => {
   // A frame still queued on the fake clock would stall every later draw.
   await vi.runOnlyPendingTimersAsync();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 /**
@@ -42,6 +43,9 @@ afterEach(async () => {
  * `tools` fixture's scripted turn to its end.
  */
 async function mountCounted(turn: boolean) {
+  // The newline hint follows the terminal.
+  vi.stubEnv("TERM_PROGRAM", "ghostty");
+  vi.stubEnv("TMUX", "");
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"],
     // The status line repaints on each new minute: start on one, so none falls in the window.

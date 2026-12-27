@@ -90,21 +90,27 @@ async function mountLong(
     tailwind: { theme: tailwindThemeCss(first) },
   });
   await view.rerender(app);
-  return { view, pressed, settle: () => view.rerender(app) };
+  /** From the message box, Tab passes the header's controls; stops at the panel's first control. */
+  const enter = async (): Promise<void> => {
+    await view.user.press(view.getByRole("textbox"));
+    await showFocus(view.user);
+    for (let at = 0; at < 12 && store.get().panelFocused !== true; at += 1) {
+      await view.user.keyboard("{Tab}");
+    }
+  };
+  return { view, pressed, enter, settle: () => view.rerender(app) };
 }
 
 const visible = (frame: string, text: string): boolean => frame.includes(text);
 
 describe("a long plugin panel", () => {
-  it("shows part of the panel by default and the first Tab enters at the top", async () => {
+  it("shows part of the panel by default and Tab enters the panel at its top", async () => {
     const m = await mountLong(40);
     const rowsShown = (m.view.frame().match(/panel-row-\d+/gu) ?? []).length;
     // The default share is half the window: 20 of these 40 rows.
     expect(rowsShown).toBeGreaterThan(12);
     expect(visible(m.view.frame(), "Last action")).toBe(false);
-    await m.view.user.press(m.view.getByRole("textbox"));
-    await showFocus(m.view.user);
-    await m.view.user.keyboard("{Tab}");
+    await m.enter();
     await m.settle();
     // The first control is the one reached first, and the panel stays at its top.
     expect(visible(m.view.frame(), "panel-row-0")).toBe(true);
@@ -116,9 +122,8 @@ describe("a long plugin panel", () => {
 
   it("Tab walks down to the bottom button and brings it into view; Shift+Tab walks back up", async () => {
     const m = await mountLong(40);
-    await m.view.user.press(m.view.getByRole("textbox"));
-    await showFocus(m.view.user);
-    await m.view.user.keyboard("{Tab}{Tab}");
+    await m.enter();
+    await m.view.user.keyboard("{Tab}");
     await m.settle();
     expect(visible(m.view.frame(), "Last action")).toBe(true);
     expect(visible(m.view.frame(), "panel-row-0")).toBe(false);
@@ -139,9 +144,8 @@ describe("a long plugin panel", () => {
 
   it("walking back up to a control near the top shows the rows above it", async () => {
     const m = await mountLong(40, {}, true);
-    await m.view.user.press(m.view.getByRole("textbox"));
-    await showFocus(m.view.user);
-    await m.view.user.keyboard("{Tab}{Tab}{Tab}");
+    await m.enter();
+    await m.view.user.keyboard("{Tab}{Tab}");
     await m.settle();
     expect(visible(m.view.frame(), "Last action")).toBe(true);
     await m.view.user.keyboard("{Shift>}{Tab}{/Shift}");
@@ -167,9 +171,7 @@ describe("a long plugin panel", () => {
 describe("the more-below cue", () => {
   it.each([24, 30, 36, 40])("shows while the keyboard is in the panel (%i rows)", async (rows) => {
     const m = await mountLong(rows);
-    await m.view.user.press(m.view.getByRole("textbox"));
-    await showFocus(m.view.user);
-    await m.view.user.keyboard("{Tab}");
+    await m.enter();
     await m.settle();
     expect(visible(m.view.frame(), "More below")).toBe(true);
     await m.view.unmount();
@@ -178,9 +180,8 @@ describe("the more-below cue", () => {
   it("shows while rows wait below the panel's frame and goes at the end", async () => {
     const m = await mountLong(40);
     expect(visible(m.view.frame(), "More below")).toBe(true);
-    await m.view.user.press(m.view.getByRole("textbox"));
-    await showFocus(m.view.user);
-    await m.view.user.keyboard("{Tab}{Tab}");
+    await m.enter();
+    await m.view.user.keyboard("{Tab}");
     await m.settle();
     expect(visible(m.view.frame(), "Last action")).toBe(true);
     expect(visible(m.view.frame(), "More below")).toBe(false);

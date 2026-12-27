@@ -20,3 +20,10 @@ export function contentSized(classes = ""): string {
     .replace(/(?<=^|\s)(?:h-4|mt-4)(?=\s|$)/gu, "")
     .replace(/(?<=^|\s)(?:h-8|h-12)(?=\s|$)/gu, "py-[16px]");
 }
+
+/** The focus states of the kit's button, without its sizes and fills. */
+export const focusClasses = (classes: string): string =>
+  classes
+    .split(" ")
+    .filter((name) => name.startsWith("data-[focus"))
+    .join(" ");

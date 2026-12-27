@@ -1,9 +1,11 @@
 import { useState, type ReactElement, type ReactNode } from "react";
 import { useRenderContext, type DirectLayoutEvent } from "@synthryn/sytui";
 import { Slot } from "../../slots/slot.tsx";
+import type { ContextTargetProps } from "../context-menu/target.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useProportionalText } from "../../shell/pixel-text.ts";
 import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { Badge } from "../../ui/badge.tsx";
 import { Button, ICON_INSET, IconButton } from "../../ui/button.tsx";
@@ -14,6 +16,8 @@ import { gap, px, py } from "../../ui/space.ts";
 import { useHintText } from "./hint.ts";
 
 export interface FrameProps {
+  /** The box's own handlers: its menu target, and focus on a press anywhere in it. */
+  readonly boxProps: ContextTargetProps;
   /** The completion popover, floating over what is above the card. */
   readonly list: ReactNode;
   /** The app state: the model button, mode badges, and context gauge read from it. */
@@ -24,6 +28,8 @@ export interface FrameProps {
   readonly pastes: readonly {
     readonly token: string;
     readonly label: string;
+    /** Its end is missing. */
+    readonly cut: boolean;
     readonly expand: () => void;
   }[];
   readonly notice: string | undefined;
@@ -71,11 +77,17 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   const context = useStore(props.app, (s) => s.context);
   // The meter belongs to the conversation: the landing composer has no context to measure yet.
   const landing = useStore(props.app, (s) => s.stage !== undefined);
-  const meter = !landing && !narrow && config.session.contextShow ? context?.percent : undefined;
+  // The status line's context segment already says it; the meter stands in when that is not drawn.
+  const proportional = useProportionalText();
+  const inStatus = useStore(props.app, (s) => s.statusDrawn?.split(",").includes("context"));
+  const meter =
+    !landing && !narrow && !inStatus && config.session.contextShow ? context?.percent : undefined;
+  const focused = useStore(props.app, (s) => s.focus === true);
   const vimNormal = useStore(props.app, (s) => s.vimNormal);
   const vimActive = vimNormal !== undefined || config.keyPresets.preset === "vim";
   const outline = props.shell !== undefined ? "border-warning" : OUTLINE[composer.border];
-  const enterGlyph = ascii ? "Enter" : "\u23ce";
+  // Drawn as pixels, the return sign is a smear and makes the engine load installed fonts.
+  const enterGlyph = ascii || proportional ? "Enter" : "\u23ce";
 
   return (
     <div
@@ -93,6 +105,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
         )}
       </div>
       <div
+        {...props.boxProps}
         className={`flex flex-col bg-surface rounded-card ${outline === undefined ? "" : `border ${outline}`} ${px(2)} ${py(metrics.tight ? 0 : 1)}`}
       >
         <Slot id="composer.banner" />
@@ -164,6 +177,17 @@ export function ComposerFrame(props: FrameProps): ReactElement {
             </Badge>
           )}
           <div className="flex-1" />
+          {focused && (
+            <Button
+              icon="close"
+              variant="quiet"
+              size="compact"
+              iconOnly={false}
+              label={config.focus.leaveLabel}
+              testId="composer-leave-focus"
+              onPress={() => void actions.run("focus.toggle")}
+            />
+          )}
           {meter === undefined || meter === null ? null : (
             <ContextGauge
               pct={meter}
@@ -174,7 +198,11 @@ export function ComposerFrame(props: FrameProps): ReactElement {
           )}
           {showInlineHint && (
             <span className="min-w-0 truncate text-subtle text-sm">
-              {props.pastes.length > 0 ? "chips are sent in full" : hint}
+              {props.pastes.length === 0
+                ? hint
+                : props.pastes.some((paste) => paste.cut)
+                  ? "a cut paste is not sent in full"
+                  : "chips are sent in full"}
             </span>
           )}
           {props.running ? (

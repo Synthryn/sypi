@@ -9,7 +9,7 @@ export { Banner, ErrorState, Loading, Skeleton } from "./feedback.tsx";
 export { Card, Divider, EmptyState, Notice } from "./card.tsx";
 export { Sheet } from "./dialog.tsx";
 export { SearchField, Segmented } from "./fields.tsx";
-export { Disclosure, List, ListHeading, ListItem, type TabItem } from "./nav.tsx";
+export { Disclosure, List, ListHeading, type TabItem } from "./nav.tsx";
 export { KeyValue, Stats } from "./key-value.tsx";
 export { ContextGauge, Output, Thinking, contextGaugeTone } from "./chat.tsx";
 export { ApproveCard, ToolCardFrame } from "./tool.tsx";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildKeymap } from "../../../../../apps/sypi/src/actions/keymap.ts";
-import { ALT, CTRL_S, mountEditors, SEED } from "./editors-harness.tsx";
+import { ALT_SHIFT, CTRL_S, mountEditors, SEED } from "./editors-harness.tsx";
 import { catalogFor } from "../../../../../apps/sypi/src/features/settings/panels/keymap-model.ts";
 
 const CTRL = (key: string): string => `{Control>}${key}{/Control}`;
@@ -17,7 +17,7 @@ const lineWith = (frame: string, text: string): string =>
 
 async function openKeys(m: Awaited<ReturnType<typeof mountEditors>>, id: string): Promise<void> {
   await m.open();
-  await m.keys(ALT("k"));
+  await m.keys(ALT_SHIFT("k"));
   await m.keys("{ArrowDown}".repeat(rowOf(m, id)));
 }
 

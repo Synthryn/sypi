@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import { useGraphics } from "../shell/graphics.tsx";
+import { useProportionalText } from "../shell/pixel-text.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { formatChord, useShortcut } from "./shortcut.ts";
 import { px } from "./space.ts";
@@ -37,7 +37,8 @@ export function Kbd({
   children,
 }: KbdProps): ReactElement | null {
   const { theme } = useEnvironment();
-  const graphics = useGraphics();
+  // Monospace glyphs keep the full cell pitch at caption size, which reads as letter spacing.
+  const face = useProportionalText() ? "" : theme.typography.mono;
   const bound = useShortcut(action ?? "");
   const resolved =
     action !== undefined
@@ -51,19 +52,13 @@ export function Kbd({
           : children;
   if (resolved === undefined || resolved === null || resolved === "") return null;
   // Cells have no room for a cap: the chord is dim text.
-  const surface = !graphics
-    ? on
-      ? "text-on-accent"
-      : "text-subtle"
-    : on
-      ? "rounded-sm bg-on-accent/15 text-on-accent"
-      : flat
-        ? "rounded-sm ring-1 ring-hair text-subtle"
-        : "rounded-sm border border-hair text-subtle";
+  const surface = on
+    ? "text-on-accent pixel:rounded-sm pixel:bg-on-accent/15"
+    : `text-subtle pixel:rounded-sm ${flat ? "pixel:ring-1 pixel:ring-hair" : "pixel:border pixel:border-hair"}`;
   return (
     <span
       {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={`shrink-0 ${px(1)} ${theme.typography.mono} ${theme.typography.caption.replace(/\btext-subtle\b/gu, "").trim()} ${surface} ${className}`}
+      className={`shrink-0 ${px(1)} ${face} ${theme.typography.captionSize} ${surface} ${className}`}
     >
       {resolved}
     </span>

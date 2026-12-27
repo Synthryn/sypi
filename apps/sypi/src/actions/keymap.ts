@@ -1,7 +1,7 @@
 import { compileKeymap, type SytuiCompiledKeymap } from "@synthryn/sytui";
 import type { SypiConfig } from "../config/schema.ts";
 import type { ActionOverrides } from "./catalog.ts";
-import { keyBindings } from "./defaults.ts";
+import { keyBindings, shippedCatalog } from "./defaults.ts";
 
 export function buildKeymap(config: SypiConfig, overrides?: ActionOverrides): SytuiCompiledKeymap {
   const compiled = compileKeymap(
@@ -13,3 +13,7 @@ export function buildKeymap(config: SypiConfig, overrides?: ActionOverrides): Sy
   if (!compiled.ok) throw new Error(`invalid keys setting: ${compiled.error.code}`);
   return compiled.value;
 }
+
+/** The key settings SyPi could not read, one line per chord, naming the action. */
+export const keyProblems = (config: SypiConfig): readonly string[] =>
+  shippedCatalog(config).diagnostics.filter((line) => line.startsWith("key setting of "));

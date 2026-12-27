@@ -7,13 +7,18 @@ icons from the active theme, so a theme changes the whole interface at once.
 
 ## Built-in themes
 
-Sixty-eight themes ship with the client, 37 dark and 31 light. Every one passes the contrast audit
+Sixty-nine themes ship with the client, 37 dark, 31 light and `terminal`, which follows your
+terminal. Every one passes the contrast audit
 (text roles at WCAG AA on canvas, surface and raised; layers at least a visible step apart; the
 focus ring at 3:1). `synthryn` (Synthryn Dark) is the default.
 
 **Dark:** Synthryn Dark (`synthryn`), Midnight (`midnight`), Monochrome (`mono`), Forest (`forest`), Ember (`ember`), Slate (`slate`), GitHub Dark (`github-dark`), Nord (`nord`), Catppuccin Mocha (`catppuccin-mocha`), Tokyo Night (`tokyo-night`), Gruvbox Dark (`gruvbox-dark`), Rosé Pine (`rose-pine`), Dracula (`dracula`), Solarized Dark (`solarized-dark`), One Dark (`one-dark`), Kanagawa Wave (`kanagawa-wave`), Everforest Dark (`everforest-dark`), Ayu Mirage (`ayu-mirage`), Monokai (`monokai`), Nightfox (`nightfox`), Material Palenight (`material-palenight`), Obsidian (`obsidian`), Plum Dusk (`plum-dusk`), Catppuccin Macchiato (`catppuccin-macchiato`), Catppuccin Frappé (`catppuccin-frappe`), Tokyo Night Storm (`tokyo-night-storm`), Rosé Pine Moon (`rose-pine-moon`), Kanagawa Dragon (`kanagawa-dragon`), GitHub Dark Dimmed (`github-dark-dimmed`), Monokai Pro (`monokai-pro`), Ayu Dark (`ayu-dark`), Material (`material`), Night Owl (`night-owl`), Poimandres (`poimandres`), Synthwave '84 (`synthwave-84`), High Contrast Dark (`high-contrast-dark`), Colorblind Safe Dark (`colorblind-safe-dark`).
 
 **Light:** Synthryn Paper (`paper`), GitHub Light (`github-light`), Catppuccin Latte (`catppuccin-latte`), Tokyo Night Day (`tokyo-night-day`), Gruvbox Light (`gruvbox-light`), Rosé Pine Dawn (`rose-pine-dawn`), Solarized Light (`solarized-light`), One Light (`one-light`), Kanagawa Lotus (`kanagawa-lotus`), Everforest Light (`everforest-light`), Monochrome Light (`mono-light`), Harbor (`harbor`), Indigo Paper (`indigo-paper`), High Contrast Light (`high-contrast-light`), Daylight (`daylight`), Sand Dune (`sand-dune`), Mint Cream (`mint-cream`), Lavender Mist (`lavender-mist`), Rose Quartz (`rose-quartz`), Sky Glass (`sky-glass`), Lagoon (`lagoon`), Citrus (`citrus`), High Contrast Cream (`high-contrast-cream`), Colorblind Safe Light (`colorblind-safe-light`), Apricot (`apricot`), Dayfox (`dayfox`), Ayu Light (`ayu-light`), Material Lighter (`material-lighter`), Light Owl (`light-owl`), Monokai Pro Light (`monokai-pro-light`), Dracula Alucard (`dracula-alucard`).
+
+**Terminal** (`terminal`) is made from your terminal's own background, text and ANSI colours, each
+moved only as far as it takes to stay readable. It looks like Synthryn Dark until the terminal
+answers, and stays so where the terminal does not tell its background.
 
 The palettes beyond the first seven are parsed the first time a list of themes is needed, so a
 start does not pay for them. Colour palettes that recreate another project's are written from
@@ -51,8 +56,8 @@ Fields (anything else is refused, with the file name in the message):
 | `extends`         | Id of the theme to start from                                                                                                                                                          |
 | `scheme`          | `"dark"` or `"light"`; guessed from the canvas when omitted                                                                                                                            |
 | `colors`          | `#rrggbb` or `#rrggbbaa` per role (below)                                                                                                                                              |
-| `typography`      | Class names: `chrome`, `body`, `title`, `strong`, `mono`                                                                                                                               |
-| `spacing`         | `comfortable` and `compact`, each with `gap`, `pad`, `padCard`                                                                                                                         |
+| `typography`      | Class names: `chrome`, `body`, `title`, `strong`, `mono`, `headline`, `callout`, `footnote`, `caption`                                                                                 |
+| `spacing`         | `comfortable`, `default` and `compact`, each with `gap`, `pad`, `padCard` and the row heights `rowNav`, `rowMenu`, `controlRows`                                                       |
 | `radius`          | CSS lengths (`0.5rem`, `12px`): `control` (fields, rows, nested blocks), `card`, `dialog`, `pill` (buttons, chips)                                                                     |
 | `componentRadius` | Optional CSS lengths that split a kind off its base radius: `button`, `chip`, `tooltip`, `field`, `row`, `block`, `bubble`. Each follows its base radius until stated                  |
 | `space`           | CSS lengths of the spacing scale: `col1` to `col4` (a column is `0.5rem`), `row1`, `row2` (a row is `1rem`). Views ask for cells, so changing one step resizes everything that uses it |
@@ -97,10 +102,12 @@ switches while the app runs; the defaults are Synthryn Dark and GitHub Light. Yo
 
 Where the appearance comes from:
 
-- **macOS:** the system appearance, read with `defaults read -g AppleInterfaceStyle` every five
-  seconds (no shell, one short process). A terminal whose own scheme differs from the system's is
-  not detected.
-- **Elsewhere:** the terminal's `COLORFGBG` variable, read once at start; terminals that do not set
+- **The terminal,** where it reports its background colour and the installed SyTUI passes that on:
+  followed as it changes, on every system, and ahead of the two below.
+- **macOS otherwise:** the system appearance, read with `defaults read -g AppleInterfaceStyle` every five
+  seconds (no shell, one short process). A terminal that does not report its
+  background is assumed to match.
+- **Elsewhere otherwise:** the terminal's `COLORFGBG` variable, read once at start; terminals that do not set
   it leave the theme as chosen. The scheme cannot change while the app runs.
 
 A `theme.dark` or `theme.light` that names no theme is reported on stderr and ignored.
@@ -152,7 +159,8 @@ accent = "#ff8800"
 prompt = ">"
 ```
 
-`layout.density` (`comfortable` or `compact`) picks which spacing set applies. The theme editor on
+`layout.density` (`comfortable`, `compact` or `default`) picks which spacing set applies; a touch
+window keeps the comfortable row heights. The theme editor on
 the settings page previews a theme before you keep it.
 
 ## Icon packs

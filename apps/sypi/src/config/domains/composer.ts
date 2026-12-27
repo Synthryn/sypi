@@ -208,6 +208,13 @@ export const composerNoFilesLabel = textSetting({
   ui: { tab: "Labels", group: "Composer", label: "No files label" },
 });
 
+export const composerQuitArmedLabel = textSetting({
+  id: "composer.quitArmedLabel",
+  default: "Turn stopped. Press Ctrl+C again to quit",
+  description: "Toast shown when Ctrl+C stopped a turn and a second press would quit.",
+  ui: { tab: "Labels", group: "Composer", label: "Quit armed label" },
+});
+
 export const composerNoSkillsLabel = textSetting({
   id: "composer.noSkillsLabel",
   default: "No matching skills",

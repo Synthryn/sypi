@@ -40,6 +40,7 @@ import {
   RUN_STOP,
   type ComposerSources,
 } from "../../../../../apps/sypi/src/features/composer/index.ts";
+import { contextMenuFeature } from "../../../../../apps/sypi/src/features/context-menu/index.tsx";
 import { localSources } from "../../../../../apps/sypi/src/features/composer/sources.ts";
 
 const temporaryRoots: string[] = [];
@@ -58,9 +59,10 @@ interface RootProps {
   readonly slots: SlotRegistry;
   readonly actions: ActionRegistry;
   readonly graphics: boolean;
+  readonly menus: boolean;
 }
 
-function Root({ configStore, slots, actions, graphics }: RootProps) {
+function Root({ configStore, slots, actions, graphics, menus }: RootProps) {
   const config = useStore(configStore, (c) => c);
   // The app remounts on an interface switch; the key stands in for that, so only the stores keep a draft.
   return (
@@ -68,9 +70,10 @@ function Root({ configStore, slots, actions, graphics }: RootProps) {
       <SlotsProvider value={slots}>
         <UiModeProvider value={config.ui.mode}>
           <EnvironmentProvider value={{ theme, config, actions, graphics }}>
-            <div className="flex flex-col h-full w-full bg-canvas text-ink">
+            <div data-route="cell" className="flex flex-col h-full w-full bg-canvas text-ink">
               <div className="flex-1" />
               <Slot id="composer" />
+              {menus && <Slot id="palette" />}
             </div>
           </EnvironmentProvider>
         </UiModeProvider>
@@ -91,6 +94,8 @@ interface MountOptions {
   readonly graphics?: boolean;
   readonly workspace?: string;
   readonly columns?: number;
+  /** Installs the context menus before the composer is drawn, so right-clicks open them. */
+  readonly contextMenu?: boolean;
 }
 
 export async function mount(
@@ -150,6 +155,7 @@ export async function mount(
     config: configStore,
     actions,
   };
+  if (options.contextMenu === true) contextMenuFeature.install(context);
   feature.install(context);
   if (intake !== undefined) imagesFeature(intake).install(context);
   if (hars !== undefined) harFeature(hars).install(context);
@@ -159,6 +165,7 @@ export async function mount(
       slots={slots}
       actions={actions}
       graphics={options.graphics ?? false}
+      menus={options.contextMenu === true}
     />,
     { columns: options.columns ?? 50, rows: 34, tailwind: { theme: tailwindThemeCss(theme) } },
   );

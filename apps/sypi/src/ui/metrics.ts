@@ -1,6 +1,7 @@
 import { useRenderContext } from "@synthryn/sytui";
 import type { SypiConfig } from "../config/schema.ts";
 import { useEnvironment } from "../theme/context.tsx";
+import type { Theme } from "../theme/tokens.ts";
 import type { Cols } from "./space.ts";
 import { REGULAR_CONTROL, SMALL_CONTROL, type ControlSize } from "./control-size.ts";
 
@@ -51,6 +52,13 @@ export function metricsFor(config: SypiConfig, columns: number, rows: number): M
     page: narrow ? 1 : 2,
     tight: rows < AIRY_MIN_ROWS,
   };
+}
+
+/** The row-height tokens of the density. A touch window keeps the tall ones: targets never shrink. */
+export function useRowHeights(): Theme["spacing"]["comfortable"] {
+  const { config, theme } = useEnvironment();
+  const { touch } = useMetrics();
+  return theme.spacing[touch ? "comfortable" : config.density];
 }
 
 export function useMetrics(): Metrics {

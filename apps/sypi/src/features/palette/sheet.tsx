@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type ReactElement, type ReactNode } from "react";
 import { Header, ListBox, ListBoxItem, ListBoxSection, useRenderContext } from "@synthryn/sytui";
-import { useUiMode } from "../../slots/slot.tsx";
 import { useNarrow } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { clip } from "../../text/graphemes.ts";
@@ -9,7 +8,7 @@ import { EmptyState } from "../../ui/card.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { useSearchRows } from "../../ui/list.tsx";
 import { fieldChromeRows, SearchSheet } from "../../ui/search-sheet.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
+import { useMetrics, useRowHeights } from "../../ui/metrics.ts";
 import { typeAhead } from "../../ui/type-ahead.ts";
 import { useFullscreen } from "../modal-sheet.tsx";
 import { chipRows, FilterChips, type FilterChipItem } from "./filter-chips.tsx";
@@ -112,7 +111,6 @@ export function PaletteSheet({
   const narrow = useNarrow();
   const { rows: viewportRows, columns } = useRenderContext().viewport;
   const narrowWindow = useFullscreen();
-  const mode = useUiMode();
   const airy = airyRows !== undefined;
   const fullscreen = narrowWindow && !airy;
   // The field shows no ellipsis of its own: a placeholder wider than the box is cut here.
@@ -130,7 +128,10 @@ export function PaletteSheet({
     activeScopeWord === undefined
       ? undefined
       : scopeChips?.find((chip) => chip.label.toLowerCase() === activeScopeWord)?.id;
-  const topRows = spotlight === undefined ? 0 : Math.round((viewportRows * spotlight.top) / 100);
+  // Below 30 rows the list needs the space: no top offset, one-row entries.
+  const short = viewportRows < 30;
+  const topRows =
+    spotlight === undefined || short ? 0 : Math.round((viewportRows * spotlight.top) / 100);
   const bodyRows = airy
     ? Math.max(
         10,
@@ -154,6 +155,7 @@ export function PaletteSheet({
           : // The quiet row pads two cells in from the card's own border.
             hintRows(hints, scopeWordsList, innerCols - 2);
   const fieldRows = useSearchRows();
+  const { rowNav } = useRowHeights();
   // The field and its gap: the sheet takes them off its height before the list gets the rest.
   const chromeRows =
     fieldChromeRows(fieldRows) +
@@ -186,8 +188,8 @@ export function PaletteSheet({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- runs the render that follows Enter, with its results
   }, [submits]);
   // Rows are as tall as a tap target on a touch window; dense on a desktop.
-  // Airy rows are two rows tall, their one line centred: SyTUI lifts the highlight half a row on pixels.
-  const tall = airy ? "min-h-[2rem]" : metrics.touch ? "py-row-1" : "";
+  // Airy rows are as tall as a navigable row, their one line centred: SyTUI lifts the highlight half a row on pixels.
+  const tall = airy && !short ? rowNav : metrics.touch && !short ? "py-row-1" : "";
   const row = ({ key, testId, item }: Result): ReactElement => (
     <ListBoxItem
       key={key}
@@ -227,10 +229,13 @@ export function PaletteSheet({
         </span>
       )}
       {item.owner === undefined || metrics.touch ? null : (
-        <span className={`shrink-0 ${theme.typography.footnote}`}>{item.owner}</span>
+        <span className={`shrink-0 text-right ${theme.typography.footnote}`}>{item.owner}</span>
+      )}
+      {item.alternate === undefined || narrow ? null : (
+        <span className={`shrink-0 text-right ${theme.typography.footnote}`}>{item.alternate}</span>
       )}
       {item.shortcut === undefined ? null : (
-        <span className={`shrink-0 ${theme.typography.footnote}`}>{item.shortcut}</span>
+        <span className={`shrink-0 text-right ${theme.typography.footnote}`}>{item.shortcut}</span>
       )}
     </ListBoxItem>
   );
@@ -333,9 +338,7 @@ export function PaletteSheet({
             }}
           />
         ) : hints === "" ? null : (
-          <MinimalInset on={mode === "minimal"}>
-            <PaletteHints hints={hints} scopes={scopeWordsList} quiet={spotlight !== undefined} />
-          </MinimalInset>
+          <PaletteHints hints={hints} scopes={scopeWordsList} quiet={spotlight !== undefined} />
         )}
         {footer}
       </div>
@@ -344,6 +347,3 @@ export function PaletteSheet({
 }
 
 /** Minimal: the hint rule reaches the card's own edges, not a cell past them; other modes draw it as is. */
-function MinimalInset({ on, children }: { on: boolean; children: ReactNode }): ReactElement {
-  return on ? <div className="mx-col-1">{children}</div> : <>{children}</>;
-}

@@ -712,6 +712,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `environment.mouse` (enum, default `"auto"`; one of `"auto"`, `"capture"`, `"passthrough"`): Whether the app takes the mouse (clicks, wheel, selection in the transcript) or leaves it to the terminal for its own selection. auto decides from the terminal. Applies after the client remounts, which happens on change.
 - `environment.hyperlinks` (enum, default `"auto"`; one of `"auto"`, `"on"`, `"off"`): Write links as clickable terminal hyperlinks (OSC 8). auto enables them for terminals known to support them. Applies after the client remounts, which happens on change.
 - `environment.textSizing` (boolean, default `false`): Draw top-level headings in replies at twice the size with Kitty's text sizing (OSC 66), when Headings is sized. Kitty only, outside tmux and Mosh; elsewhere headings keep their size. Applies after the client remounts, which happens on change.
+- `environment.textFont` (enum, default `"terminal"`; one of `"terminal"`, `"proportional"`): Where Kitty graphics draw, proportional sets prose, sidebar and headers in the bundled sans face and keeps code monospace. It sends about four times the bytes of terminal text. Applies after the client remounts, which happens on change.
 - `environment.frameBudgetMs` (integer, default `16`; 4 to 100): Target milliseconds per frame: a higher value repaints less often and saves CPU. Applies after the client remounts, which happens on change.
 - `environment.renderer` (enum, default `"auto"`; one of `"auto"`, `"kitty"`, `"cell"`): How frames are drawn: cell always uses terminal cells, kitty also opts in to Kitty graphics behind tmux, auto detects. Applies after the client remounts, which happens on change.
 - `environment.colorDepth` (enum, default `"auto"`; one of `"auto"`, `"monochrome"`, `"ansi16"`, `"ansi256"`, `"truecolor"`): Caps the colours the terminal reports; auto uses what it reports. NO\_COLOR always wins. Applies after the client remounts, which happens on change.
@@ -901,7 +902,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Plugins: Package text areas
 
-- `pluginViews.submitKey` (enum, default `"ctrl+enter"`; one of `"ctrl+enter"`, `"alt+enter"`, `"shift+enter"`, `"ctrl+s"`, `"never"`): The key that sends a package's multi-line text field (Enter always starts a new line); The Enter chords need a terminal that reports modified Enter (Kitty, Ghostty, WezTerm); Ctrl+S works in every terminal. Never leaves only the Apply button.
+- `pluginViews.submitKey` (enum, default `"ctrl+enter"`; one of `"ctrl+enter"`, `"alt+enter"`, `"shift+enter"`, `"ctrl+s"`, `"never"`): The key that sends a package's multi-line text field (Enter always starts a new line); The Enter chords need a terminal that reports modified Enter (Kitty, Ghostty, WezTerm); Ctrl+S works in every terminal. With ctrl+enter, Alt+Enter sends too. Never leaves only the Apply button.
 - `pluginViews.textAreaMaxRows` (integer, default `12`; 2 to 16): Most lines a package's multi-line text field shows at once; longer text scrolls.
 
 ### Plugins: Plugin panel
@@ -1047,7 +1048,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `contextMenu.enabled` (boolean, default `true`): Right-click (or the context menu key) on a message, tool card or file path opens a menu of actions. Off removes the menu and its key.
 - `contextMenu.focusMessages` (boolean, default `false`): Let Tab stop on each message so the context menu key can open its menu without the pointer. Off keeps Tab for the composer and cards.
 - `contextMenu.rightClick` (boolean, default `true`): Open the menu with the secondary mouse button. Off leaves only the key, for terminals where the secondary button is taken by the terminal itself.
-- `contextMenu.hiddenItems` (string, default `""`): Menu items to leave out, as a comma-separated list of item ids (message.copyText, message.copyMarkdown, message.quote, message.edit, message.fork, message.retry, message.pin, tool.copyInput, tool.copyOutput, tool.original, tool.rerun, code.copy, code.save, code.open, path.open, path.copy, path.attach, link.open, link.copy). Items added by plugins are listed by their own ids.
+- `contextMenu.hiddenItems` (string, default `""`): Menu items to leave out, as a comma-separated list of item ids (message.copyText, message.copyMarkdown, message.quote, message.edit, message.fork, message.retry, message.pin, tool.copyInput, tool.copyOutput, tool.original, tool.rerun, code.copy, code.save, code.open, path.open, path.copy, path.attach, link.open, link.copy, composer.cut, composer.copy, composer.paste, composer.clear, composer.newline). Items added by plugins are listed by their own ids.
 - `contextMenu.width` (integer, default `34`; 16 to 80): Width of the menu in columns.
 - `contextMenu.maxLinks` (integer, default `4`; 0 to 20): How many links found in a message get their own open and copy items. 0 leaves link items out.
 - `contextMenu.maxPaths` (integer, default `4`; 0 to 20): How many file paths found in a message that exist in the workspace get their own open, copy and attach items. 0 leaves path items out.
@@ -1230,7 +1231,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `theme.directory` (string, default `""`): Folder of user themes, one .json file per theme; empty means \<home\>/themes.
 - `theme.overrides` (object, default `{}`): Token overrides laid over the active theme: colours, fonts, spacing, icons.
-- `theme.auto` (boolean, default `false`): Follow the light or dark appearance: the dark theme in dark mode, the light theme in light mode, switching while the app runs. On macOS the system appearance is read every few seconds; elsewhere the terminal's COLORFGBG variable is read once at start. Off keeps the theme you chose.
+- `theme.auto` (boolean, default `false`): Follow the light or dark appearance: the dark theme in dark mode, the light theme in light mode, switching while the app runs. A terminal that reports its own background decides; otherwise macOS's system appearance is read every few seconds, and elsewhere the terminal's COLORFGBG variable once at start. Off keeps the theme you chose.
 
 ### Theme: Brand mark
 
@@ -1342,7 +1343,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `todoBoard.showDropped` (boolean, default `true`): Give dropped and skipped tasks a column of their own.
 - `todoBoard.collapseDone` (boolean, default `false`): Start with the done column folded to its heading and count.
 - `todoBoard.showElapsed` (boolean, default `true`): Show how long a task has been, or was, in progress on its card.
-- `todoBoard.density` (enum, default `"comfortable"`; one of `"compact"`, `"comfortable"`): Compact cards are one line; comfortable cards add the phase and elapsed time.
+- `todoBoard.density` (enum, default `"auto"`; one of `"auto"`, `"compact"`, `"comfortable"`): Compact cards are one line; comfortable cards add the phase and elapsed time. Auto follows the layout density.
 - `todoBoard.minColumns` (integer, default `90`; 20 to 400): Below this terminal width the board falls back to one stacked list.
 - `todoBoard.clearDoneSeconds` (integer, default `0`; 0 to 3600): Seconds a finished task stays in the done column before it leaves the board; 0 keeps it. The agent's own list is untouched.
 
@@ -1394,7 +1395,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Tool cards: Tool cards
 
-- `chat.toolDensity` (enum, default `"normal"`; one of `"compact"`, `"normal"`): Padding of tool cards: normal (default) pads the header by a row; compact draws them flush.
+- `chat.toolDensity` (enum, default `"compact"`; one of `"compact"`, `"normal"`): Padding of tool cards: compact (default) keeps the header to one row; normal pads it.
 - `chat.toolsOpen` (enum, default `"per-tool"`; one of `"per-tool"`, `"expanded"`, `"collapsed"`): Whether tool cards start open: as each tool's own setting says, all open, or all folded to their header line.
 - `chat.toolActivity` (enum, default `"detailed"`; one of `"detailed"`, `"concise"`, `"hidden"`): Tool calls in the transcript: detailed cards that open to their output, concise header rows that stay folded, or hidden. A failed call always shows, and approvals still appear in the approval panel.
 - `tools.collapsedRead` (boolean, default `true`): Read cards start collapsed to their header line.
@@ -1487,6 +1488,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `statusline.chips` (boolean, default `false`): Draw each segment as a small filled chip instead of text joined by the separator.
 - `statusline.tones` (boolean, default `true`): Colour a segment a package marked info, success, warning or danger with that theme colour.
 - `statusline.workspaceMax` (integer, default `28`; 4 to 200): Longest workspace path, in cells, before its leading folders are dropped.
+- `statusline.machineName` (enum, default `"full"`; one of `"full"`, `"short"`, `"hidden"`): How the host segment shows machine names, which often hold your account name: in full, cut to the first letter, or not at all. ssh, mosh and the multiplexer still show.
 - `statusline.gitBranch` (boolean, default `true`): Name the branch in the git segment; off leaves only the change and sync marks.
 - `statusline.gitDetail` (enum, default `"count"`; one of `"count"`, `"split"`, `"none"`): How the git segment counts changed paths: count (one ±n total), split (+staged ~unstaged ?untracked, as Oh My Pi shows them) or none.
 - `statusline.clockSeconds` (boolean, default `false`): Show seconds in the clock segment.
@@ -1496,7 +1498,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `statusline.narrowLeft` (string, default `""`): Left group on a narrow terminal. The three narrow lists are all empty to keep the wide layout.
 - `statusline.narrowCenter` (string, default `""`): Centre group on a narrow terminal.
 - `statusline.narrowRight` (string, default `""`): Right group on a narrow terminal.
-- `statusline.density` (enum, default `"comfortable"`; one of `"compact"`, `"comfortable"`, `"spacious"`): Cells of padding at each end of the bar: 1, 2 or 3.
+- `statusline.density` (enum, default `"auto"`; one of `"auto"`, `"compact"`, `"comfortable"`, `"spacious"`): Cells of padding at each end of the bar: 1, 2 or 3. Auto follows the layout density (1 when compact, else 2).
 - `statusline.segmentTones` (string, default `""`): Colour of a segment, as `id=tone` or `id=#rrggbb` pairs. Tones are neutral, info, success, warning, danger and accent; a pair wins over the colour a segment asks for.
 - `statusline.segmentIcons` (string, default `""`): A glyph drawn before a segment's text, as `id=glyph` pairs.
 - `statusline.focusMinutes` (integer, default `25`; 1 to 180): Length of a focus session started without a number of minutes.
@@ -1515,7 +1517,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Layout: Spacing
 
-- `layout.density` (enum, default `"comfortable"`; one of `"comfortable"`, `"compact"`): Spacing between and inside surfaces.
+- `layout.density` (enum, default `"comfortable"`; one of `"comfortable"`, `"compact"`, `"default"`): Spacing and row heights: comfortable is roomiest; default gives one-row lists and controls on a character grid; compact gives one-row lists everywhere.
 - `layout.hintsOneRow` (boolean, default `true`): Keep the key hints of a page on one row: when they do not fit, the least important are left out (Esc and Enter stay). Off: they wrap onto more rows.
 
 ### Layout: Sidebars
@@ -1968,7 +1970,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `editors.keyStatusline` (string, default `"alt+s"`): Opens the status line editor.
 - `editors.keyThemes` (string, default `"alt+t"`): Opens the themes and appearance editor.
-- `editors.keyKeymap` (string, default `"alt+k"`): Opens the key binding editor.
+- `editors.keyKeymap` (string, default `"alt+shift+k"`): Opens the key binding editor.
 - `editors.titleKeymap` (string, default `"Key bindings"`): Heading of the key binding editor.
 - `editors.priority` (string, default `"priority"`): Names a segment's truncation priority.
 - `editors.keyMoveLeft` (string, default `"shift+left"`): Moves a segment toward Left.
@@ -2320,7 +2322,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Accessibility: Icons
 
-- `appearance.icons` (default `"unicode"`): Icon pack
+- `appearance.icons` (default `"auto"`): Icon pack
 
 ### Chat and tool text: Labels
 
@@ -2552,6 +2554,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `images.chipRemove` (default `"x"`): Chip remove
 - `images.notFound` (default `"{path} does not exist on this machine."`): Missing path
 - `images.clipboardEmpty` (default `"No image on the clipboard, or your terminal did not send it (that needs the Kitty clipboard protocol)."`): Empty clipboard
+- `images.clipboardRefused` (default `"The clipboard read was refused. Allow it at your terminal's prompt and paste again."`): Clipboard refused
+- `images.clipboardTimedOut` (default `"The terminal did not answer the clipboard read in time. Answer its prompt and paste again."`): Clipboard timed out
 - `images.clipboardTooLarge` (default `"The image from your terminal is over the {limit} limit."`): Terminal image too large
 - `images.remoteMissing` (default `"{path} is not on {host}, and your terminal did not send the file (that needs the Kitty clipboard protocol). Copy it over first (scp {path} {host}:) and paste the remote path."`): Missing over SSH
 - `images.tooLarge` (default `"{name} is {size}; the limit is {limit}."`): Too large
@@ -4536,6 +4540,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `composer.sendLabel` (default `"Send"`): Send label
 - `composer.stopLabel` (default `"Stop"`): Stop label
 - `composer.noFilesLabel` (default `"No matching files"`): No files label
+- `composer.quitArmedLabel` (default `"Turn stopped. Press Ctrl+C again to quit"`): Quit armed label
 - `composer.noSkillsLabel` (default `"No matching skills"`): No skills label
 - `composer.cutFilesLabel` (default `"File list cut: not every file is offered"`): Cut file list label
 
@@ -4544,6 +4549,11 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `contextMenu.ariaLabel` (default `"Actions"`): Menu name
 - `contextMenu.empty` (default `"Nothing to do here"`): Empty menu
 - `contextMenu.disabled` (default `"Context menus are turned off in the settings"`): Disabled notice
+- `contextMenu.cutDraft` (default `"Cut draft"`): Cut draft item
+- `contextMenu.copyDraft` (default `"Copy draft"`): Copy draft item
+- `contextMenu.pasteDraft` (default `"Paste"`): Paste item
+- `contextMenu.clearDraft` (default `"Clear draft"`): Clear draft item
+- `contextMenu.newLine` (default `"New line"`): New line item
 - `contextMenu.nothingHere` (default `"Point at a message or focus a card, then open the menu"`): Nothing to open on
 - `contextMenu.messageCopyText` (default `"Copy text"`): Copy text item
 - `contextMenu.messageCopyMarkdown` (default `"Copy as Markdown"`): Copy Markdown item
@@ -4713,6 +4723,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Panel and dialog text: Focus mode
 
 - `focus.enterToast` (default `"Focus mode on. Press {key} to leave."`): Entered toast
+- `focus.leaveLabel` (default `"Leave focus mode"`): Leave button
 
 ### Panel and dialog text: Full-screen sheets
 

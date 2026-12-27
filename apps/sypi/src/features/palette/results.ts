@@ -11,6 +11,8 @@ export interface PaletteItem extends CommandPaletteItem {
   readonly icon?: IconId;
   /** Zen marks a row of a choice (a model): set, it gets a mark column, filled for the one in use. */
   readonly current?: boolean;
+  /** The action's other name (key or slash command), drawn beside `shortcut` where there is room. */
+  readonly alternate?: string;
   /** Stable key for its test id when `id` is volatile (e.g. carries a credential id). */
   readonly testKey?: string;
 }

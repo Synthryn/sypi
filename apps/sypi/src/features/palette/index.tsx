@@ -1,3 +1,4 @@
+import { hintKey } from "../../actions/hint-keys.ts";
 import { matchesChord } from "../composer/model.ts";
 import { slashPosition } from "../composer/slash-menu.ts";
 import { typeAhead } from "../../ui/type-ahead.ts";
@@ -17,6 +18,7 @@ import type { Feature } from "../feature.ts";
 import { RECENT, choose } from "./choose.ts";
 import { testIdKey } from "../../ui/test-id.ts";
 import { actionIconId, actionIconOf } from "../../actions/action-icons.ts";
+import { formatChord } from "../../ui/shortcut.ts";
 import type { PaletteItem, PaletteSource } from "./results.ts";
 import { PaletteSheet } from "./sheet.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
@@ -56,8 +58,6 @@ export interface PaletteDeps {
 }
 
 /** A chord as the palette shows it: `ctrl+n`, with function keys as `F1`. */
-const chordLabel = (chord: string): string => chord.replace(/\bf(\d+)$/u, "F$1");
-
 const SETTING_ITEMS: readonly PaletteItem[] = SETTINGS.definitions.map((definition) => ({
   id: definition.id,
   label: definition.ui.label,
@@ -149,14 +149,14 @@ export function paletteSources(
           .list()
           .filter((action) => resolved.has(action.id) && action.id !== PALETTE_OPEN)
           .map((action) => {
-            const key = chords.get(action.id)?.[0] ?? action.keys?.[0];
+            const key = hintKey(chords.get(action.id) ?? []) ?? action.keys?.[0];
             const slash = action.slash?.[0];
-            const shortcut =
-              key !== undefined && (slash === undefined || chordFirst.has(action.id))
-                ? chordLabel(key)
-                : slash === undefined
-                  ? undefined
-                  : `/${slash}`;
+            const names = [
+              ...(key === undefined ? [] : [formatChord(key)]),
+              ...(slash === undefined ? [] : [`/${slash}`]),
+            ];
+            if (!chordFirst.has(action.id)) names.reverse();
+            const [shortcut, alternate] = names;
             const unavailable = actions.inapplicable(action);
             return {
               id: action.id,
@@ -168,6 +168,7 @@ export function paletteSources(
                   : { description: action.subtitle }),
               icon: actionIconId(actionIconOf(action.id, action.icon)),
               ...(shortcut === undefined ? {} : { shortcut }),
+              ...(alternate === undefined ? {} : { alternate }),
               ...(action.slash === undefined && action.subtitle === undefined
                 ? {}
                 : { keywords: [...(action.slash ?? []), action.subtitle ?? ""].join(" ") }),

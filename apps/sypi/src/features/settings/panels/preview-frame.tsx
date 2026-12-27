@@ -25,7 +25,9 @@ export function CardFrame({
       className="overflow-hidden bg-canvas rounded-card border border-hair"
     >
       {part === "theme" ? null : (
-        <div className={`bg-surface text-subtle ${theme.typography.footnote} px-1`}>{title}</div>
+        <div className="bg-surface text-subtle px-1">
+          <span className={theme.typography.footnote}>{title}</span>
+        </div>
       )}
       {children}
     </div>

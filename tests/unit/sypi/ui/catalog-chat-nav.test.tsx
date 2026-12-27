@@ -3,7 +3,7 @@ import {
   ContextGauge,
   Kbd,
   List,
-  ListItem,
+  ListRow,
   Output,
   Spinner,
   StatusDot,
@@ -117,7 +117,7 @@ describe("ContextGauge", () => {
   });
 });
 
-describe("ListItem and Tone mapping", () => {
+describe("ListRow and Tone mapping", () => {
   it("aliases error/danger and muted/neutral tone tokens consistently", () => {
     expect(TONE_TEXT.error).toBe(TONE_TEXT.danger);
     expect(TONE_FILL.error).toBe(TONE_FILL.danger);
@@ -128,23 +128,32 @@ describe("ListItem and Tone mapping", () => {
     expect(TONE_RING.muted).toBe(TONE_RING.neutral);
   });
 
-  it("invokes onPress on a ListItem", async () => {
+  it("presses a plain row and lets a read-only row stand", async () => {
     const chosen: string[] = [];
     const t = await mountKit(
       <List box>
-        <ListItem
+        <ListRow
+          plain="flush"
           icon="session"
           title="Active session"
           shortcut="Enter"
           selected
           onPress={() => chosen.push("active")}
         />
-        <ListItem icon="settings" title="Preferences" onPress={() => chosen.push("prefs")} />
+        <ListRow
+          plain="flush"
+          icon="settings"
+          title="Preferences"
+          onPress={() => chosen.push("prefs")}
+        />
+        <ListRow title="Read only" />
       </List>,
     );
     try {
       await t.view.user.press(t.view.getByRole("button", { name: "Preferences" }));
       expect(chosen).toEqual(["prefs"]);
+      expect(t.view.queryByRole("button", { name: "Read only" })).toBeNull();
+      expect(t.view.frame()).toContain("Read only");
     } finally {
       await t.view.unmount();
     }

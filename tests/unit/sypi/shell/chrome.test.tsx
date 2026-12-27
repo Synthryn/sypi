@@ -14,7 +14,8 @@ const lineOf = (frame: string, needle: string): number =>
 describe("shell header, sidebars, right rail and banner", () => {
   it("the header shows the session title, plugin items, model, Settings, Panels and Commands", async () => {
     const ran: string[] = [];
-    const t = await mountShell([sidebarsFeature], {}, { columns: 140, rows: 36 });
+    // The title shows while the sidebar is not there to say it.
+    const t = await mountShell([sidebarsFeature], {}, { columns: 140, rows: 36 }, { left: false });
     mounted = t;
     t.app.set((state) => ({
       ...state,

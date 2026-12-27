@@ -82,9 +82,10 @@ const statuslineNarrowRight = ids(
 );
 const statuslineDensity = choiceSetting({
   id: "statusline.density",
-  default: "comfortable",
-  options: ["compact", "comfortable", "spacious"] as const,
-  description: "Cells of padding at each end of the bar: 1, 2 or 3.",
+  default: "auto",
+  options: ["auto", "compact", "comfortable", "spacious"] as const,
+  description:
+    "Cells of padding at each end of the bar: 1, 2 or 3. Auto follows the layout density (1 when compact, else 2).",
   ui: ui("Density"),
 });
 const statuslineSegmentTones = textSetting({
@@ -251,7 +252,7 @@ export interface StatuslineStyleConfig {
   readonly narrowLeft: readonly string[];
   readonly narrowCenter: readonly string[];
   readonly narrowRight: readonly string[];
-  readonly density: "compact" | "comfortable" | "spacious";
+  readonly density: "auto" | "compact" | "comfortable" | "spacious";
   readonly segmentTones: Readonly<Record<string, string>>;
   readonly segmentIcons: Readonly<Record<string, string>>;
   readonly focusMinutes: number;

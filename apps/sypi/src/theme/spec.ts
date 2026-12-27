@@ -38,7 +38,7 @@ const SECTION_KEYS: Record<string, readonly string[]> = {
   colors: COLOR_ROLES,
   icons: ICON_IDS,
 };
-const SPACING_KEYS = ["gap", "pad", "padCard"];
+const SPACING_KEYS = ["gap", "pad", "padCard", "rowNav", "rowMenu", "controlRows"];
 const TOP_KEYS = new Set([
   "id",
   "name",
@@ -115,7 +115,7 @@ export function parseThemeSpec(input: unknown): { spec: ThemeSpec } | { problems
     if (!isRecord(spacing)) problems.push("spacing must be an object");
     else {
       for (const [density, set] of Object.entries(spacing)) {
-        if (density !== "comfortable" && density !== "compact") {
+        if (density !== "comfortable" && density !== "default" && density !== "compact") {
           problems.push(`spacing.${density} is not a density`);
         } else if (!isRecord(set)) problems.push(`spacing.${density} must be an object`);
         else {

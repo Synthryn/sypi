@@ -1,14 +1,18 @@
+import { createElement } from "react";
 import type { ColorScheme } from "../../theme/tokens.ts";
 import type { ThemeCatalog } from "../../theme/registry.ts";
+import { TERMINAL_THEME_ID, terminalTheme } from "../../theme/terminal.ts";
 import { diagnostics } from "../../diagnostics.ts";
 import type { Feature } from "../feature.ts";
 import { systemScheme, type SchemeSource } from "./detect.ts";
+import { TerminalSchemeBridge, type AskColors } from "./terminal-bridge.tsx";
 
 const POLL_MS = 5000;
 
 /**
  * Theme follows light/dark: while `theme.auto` is on, the dark or light theme is shown for the
- * appearance in force. The chosen `theme.id` stays as it is; turning the setting off returns to it.
+ * appearance in force: the terminal's own answer, or the system's where it gives none. The chosen `theme.id` stays as it is; turning the setting off returns to it.
+ * While the Terminal theme shows, it takes the terminal's own colours, asked again when the terminal turns light or dark.
  */
 export function themeSchemeFeature(deps: {
   readonly catalog: ThemeCatalog;
@@ -21,8 +25,9 @@ export function themeSchemeFeature(deps: {
   const polls = deps.polls ?? system?.polls ?? false;
   return {
     id: "theme-scheme",
-    install: ({ app, config }) => {
+    install: ({ app, config, slots }) => {
       let scheme: ColorScheme | undefined;
+      let answered = false;
       let following = false;
       let timer: ReturnType<typeof setInterval> | undefined;
       let stopped = false;
@@ -38,7 +43,7 @@ export function themeSchemeFeature(deps: {
           return;
         }
         following = true;
-        if (polls && timer === undefined) {
+        if (polls && !answered && timer === undefined) {
           timer = setInterval(() => void read(), deps.pollMs ?? POLL_MS);
           timer.unref();
         }
@@ -52,10 +57,48 @@ export function themeSchemeFeature(deps: {
       };
       const read = async (): Promise<void> => {
         const next = await source();
-        if (stopped || next === undefined || next === scheme) return;
+        if (stopped || answered || next === undefined || next === scheme) return;
         scheme = next;
         apply();
       };
+      let ask: AskColors | undefined;
+      let asked = 0;
+      const readColors = async (): Promise<void> => {
+        if (ask === undefined || app.get().themeId !== TERMINAL_THEME_ID) return;
+        const turn = ++asked;
+        const colors = await ask().catch(() => null);
+        if (stopped || turn !== asked) return;
+        // No answer keeps what an earlier one gave.
+        if (colors !== null) deps.catalog.replaceBuiltin?.(terminalTheme(colors));
+      };
+      const onAsk = (next: AskColors | undefined): void => {
+        if (stopped || next === ask) return;
+        ask = next;
+        void readColors();
+      };
+      let shown = app.get().themeId;
+      const stopApp = app.subscribe(() => {
+        const next = app.get().themeId;
+        if (next === shown) return;
+        shown = next;
+        void readColors();
+      });
+      const onScheme = (next: ColorScheme | undefined): void => {
+        if (stopped || next === undefined) return;
+        answered = true;
+        clearInterval(timer);
+        timer = undefined;
+        if (next === scheme) return;
+        scheme = next;
+        apply();
+        void readColors();
+      };
+      const bridge = slots.register({
+        slot: "stop",
+        owner: "theme-scheme",
+        op: { kind: "add", placement: "before" },
+        render: () => createElement(TerminalSchemeBridge, { onScheme, onAsk }),
+      });
       let seen = JSON.stringify(config.get().scheme);
       const stopConfig = config.subscribe(() => {
         const key = JSON.stringify(config.get().scheme);
@@ -68,6 +111,8 @@ export function themeSchemeFeature(deps: {
       if (config.get().scheme.auto) void read();
       return () => {
         stopped = true;
+        if (bridge.ok) bridge.registration.dispose();
+        stopApp();
         stopConfig();
         clearInterval(timer);
       };

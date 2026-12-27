@@ -1,16 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import {
-  Button,
-  Chip,
-  Disclosure,
-  List,
-  ListItem,
-  SearchField,
-  gap,
-  gapY,
-} from "../../ui/index.ts";
+import { Button, Chip, Disclosure, List, ListRow, SearchField, gap, gapY } from "../../ui/index.ts";
 import { capabilitiesForPlugins } from "./capabilities.ts";
 import { CapabilityList } from "./capability-list.tsx";
 import type { Bundles } from "./bundles.ts";
@@ -126,12 +117,13 @@ function CustomPluginPicker({ bundles }: { readonly bundles: Bundles }): ReactEl
                 ? (config.onboarding.text["optionOn"] ?? "●")
                 : (config.onboarding.text["optionOff"] ?? "○");
               return (
-                <ListItem
+                <ListRow
+                  plain="flush"
                   key={offer.id}
                   testId={`bundle-custom-option-${offer.id}`}
                   selected={picked}
                   title={`${marker} ${offer.id}`}
-                  sub={offer.description}
+                  subtitle={offer.description}
                   onPress={() => bundles.toggleCustom(offer.id)}
                 />
               );

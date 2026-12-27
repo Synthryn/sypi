@@ -33,10 +33,10 @@ export function ChangesList({
       <Card>
         <button
           data-testid={"changes-summary"}
-          className={`${tall} text-left ${PRESSED_ON_CARD} ${theme.typography.strong} text-ink`}
+          className={`${tall} text-left ${PRESSED_ON_CARD} text-ink`}
           onClick={() => review()}
         >
-          {fill(text.title, totalsOf(changes))}
+          <span className={theme.typography.strong}>{fill(text.title, totalsOf(changes))}</span>
         </button>
         {shown.map((change) => (
           <button

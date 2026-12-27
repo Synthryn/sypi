@@ -4,7 +4,7 @@ import { useStore } from "../../state/store.ts";
 import { Prose } from "../../text/prose.tsx";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { List, ListItem, Refocus } from "../../ui/index.ts";
+import { List, ListRow, Refocus } from "../../ui/index.ts";
 import { formatElapsed } from "../intent/model.ts";
 import { Bar } from "./bar.tsx";
 import type { TimelineEvent } from "./model.ts";
@@ -36,10 +36,10 @@ const Row = memo(function Row({
   const tone = toneOf(t, event.kind);
   const opens = event.kind === "message" && event.role === "user";
   return (
-    <ListItem
+    <ListRow
       testId={`replay-event-${event.id}`}
       selected={selected}
-      inset
+      plain="inset"
       onPress={() => {
         select(event.id);
         refocus();
@@ -61,7 +61,7 @@ const Row = memo(function Row({
       {t.barWidth > 0 && timing !== undefined && (
         <Bar ms={timing.elapsedMs} longest={longest} width={t.barWidth} tone={tone} />
       )}
-    </ListItem>
+    </ListRow>
   );
 });
 

@@ -1,7 +1,7 @@
 import { useContext, type ReactElement } from "react";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Badge, List, ListItem, Refocus, testIdKey } from "../../ui/index.ts";
+import { Badge, List, ListRow, Refocus, testIdKey } from "../../ui/index.ts";
 import type { ReviewFile } from "./model.ts";
 import type { Decision } from "./review.ts";
 
@@ -40,11 +40,11 @@ export function FileList({
           const done = file.hunks.every((hunk) => decisions[hunk.id]?.kind === "kept");
           const isSelected = file.path === selected;
           return (
-            <ListItem
+            <ListRow
               key={file.path}
               testId={`changes-file-${testIdKey(file.path)}`}
               selected={isSelected}
-              inset
+              plain="inset"
               onPress={() => {
                 pick(file.path);
                 refocus();
@@ -57,7 +57,7 @@ export function FileList({
                 {fill(ui.fileCounts, { added: file.added, removed: file.removed })}
               </span>
               {done && doneMark !== "" && <Badge tone="success">{doneMark}</Badge>}
-            </ListItem>
+            </ListRow>
           );
         })}
       </List>

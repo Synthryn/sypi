@@ -30,6 +30,9 @@ const SEMANTIC_HUES = {
   info: "#58a6ff",
 } as const;
 
+/** How much of a semantic colour its soft chip takes over the surface. */
+const SOFT_TINT = 0.14;
+
 /** A placeholder is a hint, not content: the large-text floor of WCAG (3:1), below the 4.5:1 of text. */
 const MINIMUM_PLACEHOLDER_CONTRAST = 3;
 
@@ -53,6 +56,13 @@ export const CELL_COLOR_ROLES = [
 ] as const satisfies readonly ColorRole[];
 
 export type CellColorRole = (typeof CELL_COLOR_ROLES)[number];
+
+/** A type token minus its `text-<colour>` classes; sizes (`text-sm`, `text-[13px]`) stay. */
+const withoutColour = (token: string): string =>
+  token
+    .split(/\s+/u)
+    .filter((word) => !/^text-(?!(?:xs|sm|base|lg|[2-9]?xl)$|\[[\d.])/u.test(word))
+    .join(" ");
 
 /** Pre-blended opaque `#rrggbb` variants for cell terminals that cannot alpha-blend. */
 export function deriveCellColors(
@@ -100,7 +110,7 @@ function selectedOn(
 }
 
 /** A layer above `surface`: the faintest wash of `ink` that is still a visible step. */
-function layerAbove(ink: string, surface: string): string {
+export function layerAbove(ink: string, surface: string): string {
   let layer = mix(ink, surface, 0.05);
   for (
     let alpha = 0.05;
@@ -110,6 +120,21 @@ function layerAbove(ink: string, surface: string): string {
     layer = mix(ink, surface, alpha);
   }
   return layer;
+}
+
+/** `color` moved until it reads on every ground and on its own tinted chip (`tint`, else the usual wash of it). */
+export function readableTone(
+  color: string,
+  grounds: readonly string[],
+  surface: string,
+  tint: (color: string) => string = (tone) => mix(tone, surface, SOFT_TINT),
+): string {
+  let tone = color;
+  // The tint follows the colour, so repeat until it settles.
+  for (let pass = 0; pass < 3; pass += 1) {
+    tone = ensureContrast(tone, [...grounds, tint(tone)], MINIMUM_TEXT_CONTRAST);
+  }
+  return tone;
 }
 
 /** The specs from `id` back to its root, root first; throws on a missing parent or a cycle. */
@@ -204,14 +229,10 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
   };
   for (const [role, hue] of Object.entries(SEMANTIC_HUES)) {
     const soft = `${role}Soft` as ColorRole;
-    const tinted = (color: string): string => authored[soft] ?? mix(color, surface, 0.14);
+    const tinted = (color: string): string => authored[soft] ?? mix(color, surface, SOFT_TINT);
     let color = authored[role as keyof typeof SEMANTIC_HUES] ?? hue;
     if (authored[role as keyof typeof SEMANTIC_HUES] === undefined) {
-      // The word on its own tinted chip must read too: the tint follows the colour, so repeat until it settles.
-      for (let pass = 0; pass < 3; pass += 1) {
-        const chip = flatten(tinted(color), canvas);
-        color = ensureContrast(color, [...grounds, chip], MINIMUM_TEXT_CONTRAST);
-      }
+      color = readableTone(color, grounds, surface, (tone) => flatten(tinted(tone), canvas));
     }
     colors[role as ColorRole] = color;
     colors[soft] = tinted(color);
@@ -239,16 +260,25 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     BASE_DESIGN.space,
     layers.map((spec) => spec.space),
   );
+  const typography = pick(
+    BASE_DESIGN.typography,
+    layers.map((spec) => spec.typography),
+  );
   return {
     id,
     name: own.name,
     scheme,
     colors: complete as Theme["colors"],
-    typography: pick(
-      BASE_DESIGN.typography,
-      layers.map((spec) => spec.typography),
-    ),
-    spacing: { comfortable: density("comfortable"), compact: density("compact") },
+    typography: {
+      ...typography,
+      footnoteSize: withoutColour(typography.footnote),
+      captionSize: withoutColour(typography.caption),
+    },
+    spacing: {
+      comfortable: density("comfortable"),
+      default: density("default"),
+      compact: density("compact"),
+    },
     radius,
     componentRadius: pick(
       componentRadiusDefaults(radius),

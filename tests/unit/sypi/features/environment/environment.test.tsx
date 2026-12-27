@@ -41,6 +41,19 @@ describe("host segment", () => {
     expect(view.frame()).toContain("mbp+build-host");
   });
 
+  it.each([
+    ["short", "m…+b…"],
+    ["hidden", ""],
+  ])("keeps the account name out of a shared picture: %s", async (machineName, shown) => {
+    stub({});
+    const { view } = await mount({
+      statusline: { right: "host,theme", machineName, localHost: "mbp", runtimeHost: "build-host" },
+    });
+    expect(view.frame()).not.toContain("mbp");
+    expect(view.frame()).not.toContain("build-host");
+    expect(view.frame()).toContain(shown);
+  });
+
   it("over SSH survives a narrow bar that drops the theme name", async () => {
     stub({ SSH_TTY: "/dev/pts/3" });
     const narrow = await mountFeature(statusline, ["statusline"], {

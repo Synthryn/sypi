@@ -1,9 +1,14 @@
+import { hintKey } from "../../actions/hint-keys.ts";
 import { testIdKey } from "../../ui/test-id.ts";
 import { useContext, useRef, type ReactElement, type RefCallback } from "react";
 import { TextArea, type DirectHandle } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Reveal } from "../../ui/page-focus.ts";
 import { ViewButton } from "./controls.tsx";
+
+/** Ghostty on Linux keeps Ctrl+Enter for full screen, so Alt+Enter sends too. */
+const sendKeys = (submitKey: string): readonly string[] =>
+  submitKey === "ctrl+enter" ? [submitKey, "alt+enter"] : [submitKey];
 
 /** Whether this key press sends the field: the key the setting names, with exactly its modifier. */
 const sendsText = (
@@ -47,7 +52,7 @@ export function TextAreaControl({
   const reveal = useContext(Reveal);
   // The whole box is brought into view, not the one text row the caret is on.
   const box = useRef<DirectHandle>(null);
-  const hint = textAreaHint.replaceAll("{key}", submitKey);
+  const hint = textAreaHint.replaceAll("{key}", hintKey(sendKeys(submitKey)) ?? submitKey);
   return (
     <div className="flex flex-col">
       <span className={theme.typography.footnote}>{label}</span>
@@ -62,7 +67,7 @@ export function TextAreaControl({
           className={() => "h-full w-full text-ink"}
           onFocus={(event) => reveal(box.current ?? event.target)}
           onKeyDown={(event) => {
-            if (!sendsText(submitKey, event)) return;
+            if (!sendKeys(submitKey).some((chord) => sendsText(chord, event))) return;
             event.preventDefault();
             if (!disabled) onApply();
           }}

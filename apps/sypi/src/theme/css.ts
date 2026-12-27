@@ -71,5 +71,11 @@ export function tailwindThemeCss(theme: Theme, options?: ThemeVariableOptions): 
   const body = Object.entries(themeVariables(theme, options))
     .map(([name, value]) => `  ${name}: ${value};`)
     .join("\n");
-  return `@theme {\n${body}\n}`;
+  // `cell:` and `pixel:` pick by the `data-route` the app root sets. SyTUI ignores `:not()`, so both
+  // need the attribute.
+  const routes = [
+    "@custom-variant cell (&:is([data-route=cell] *));",
+    "@custom-variant pixel (&:is([data-route=pixel] *));",
+  ].join("\n");
+  return `${routes}\n@theme {\n${body}\n}`;
 }

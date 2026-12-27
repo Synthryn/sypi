@@ -6,7 +6,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useStatusParts } from "./parts.ts";
 import { StatusRow } from "./row.tsx";
-import { PADDING } from "./view-parts.tsx";
+import { barPadding } from "./view-parts.tsx";
 
 /** The minimal status row: the shared statusline settings, full width, the density's padding in from each edge. */
 export function CliStatusLine({
@@ -24,7 +24,7 @@ export function CliStatusLine({
   const { config } = useEnvironment();
   const viewport = useRenderContext().viewport;
   const columns = width ?? viewport.columns;
-  const [pad, padClass] = PADDING[(settings ?? config.statusline).density];
+  const [pad, padClass] = barPadding((settings ?? config.statusline).density, config.density);
   const parts = useStatusParts(app, client, columns - 2 * pad, "minimal", settings);
   return <StatusRow parts={parts} className={padClass} />;
 }

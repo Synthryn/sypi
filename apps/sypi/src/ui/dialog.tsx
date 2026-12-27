@@ -52,25 +52,22 @@ export function Sheet({
         if (!next) onClose();
       }}
       {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={({ defaultClassName }) => `${defaultClassName ?? ""} bg-scrim`}
+      // This panel is the sheet's one frame: the library's border and half-window width are replaced.
+      className={`flex flex-col bg-overlay text-ink ${SHEET_EDGE[side]} ${px(2)} ${py(1)} ${className}`}
+      {...(horizontal
+        ? { style: ({ defaultStyle }) => ({ ...defaultStyle, width: `${clampedWidth}ch` }) }
+        : {})}
     >
       <OnCardProvider value>
-        <div
-          className={`flex flex-col h-full bg-overlay ${SHEET_EDGE[side]} ${px(2)} ${py(1)} ${className}`}
-          {...(horizontal ? { style: { width: `${clampedWidth}ch` } } : {})}
-        >
-          {title === undefined ? null : (
-            <div
-              className={`pb-row-1 ${theme.typography.body} ${theme.typography.strong} text-ink`}
-            >
-              {title}
-            </div>
-          )}
-          <div className="flex flex-col flex-1 min-h-0">
-            <Contained what={title ?? "Panel"} onClose={onClose}>
-              {children}
-            </Contained>
+        {title === undefined ? null : (
+          <div className={`pb-row-1 ${theme.typography.body} ${theme.typography.strong} text-ink`}>
+            {title}
           </div>
+        )}
+        <div className="flex flex-col flex-1 min-h-0">
+          <Contained what={title ?? "Panel"} onClose={onClose}>
+            {children}
+          </Contained>
         </div>
       </OnCardProvider>
     </SytuiSheet>

@@ -61,7 +61,7 @@ function CardView({
   const { config } = useEnvironment();
   const refocus = useContext(Refocus);
   const ui = config.todoBoard;
-  const compact = ui.density === "compact" || stacked;
+  const compact = (ui.density === "auto" ? config.density : ui.density) === "compact" || stacked;
   const elapsed =
     ui.showElapsed && card.elapsedMs !== undefined ? formatElapsed(card.elapsedMs) : undefined;
   const tone = card.status === "done" || card.status === "dropped" ? "text-subtle" : "text-ink";

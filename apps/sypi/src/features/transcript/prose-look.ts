@@ -5,7 +5,6 @@ import {
   type MarkdownProps,
   type RenderContext,
 } from "@synthryn/sytui";
-import { useGraphics } from "../../shell/graphics.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { ADDRESS_VIEW } from "../addresses/model.ts";
 import { useAddressKinds } from "../addresses/use-kinds.ts";
@@ -47,11 +46,11 @@ export function useProseLook(): ProseLook {
 
 /** The edits made to a reply's prose before it is drawn: commit chips, addresses, link targets. */
 export function useProseSource(): (prose: string) => string {
-  const { config, actions } = useEnvironment();
+  const { config, actions, graphics } = useEnvironment();
   const kinds = useAddressKinds();
   const links = config.addresses.links && actions.get(ADDRESS_VIEW) !== undefined;
   const terminal = useTerminalEnvironment();
-  const clickable = linksOpen(config.environment.hyperlinks, terminal, useGraphics());
+  const clickable = linksOpen(config.environment.hyperlinks, terminal, graphics);
   const { chat } = config;
   const { commitChips } = config.transcript;
   return useCallback(

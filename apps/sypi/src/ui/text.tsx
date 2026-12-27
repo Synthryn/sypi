@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { Heading as SytuiHeading } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
-import type { Typography } from "../theme/tokens.ts";
+import type { Theme } from "../theme/tokens.ts";
 import { TONE_TEXT, type Tone } from "./tone.ts";
 
 type TextSize = "xs" | "sm" | "base" | "md" | "lg" | "xl";
@@ -24,12 +24,14 @@ interface TextProps {
   readonly children?: ReactNode;
 }
 
-function sizeClass(typography: Typography, size: TextSize | undefined, hasTone: boolean): string {
+function sizeClass(
+  typography: Theme["typography"],
+  size: TextSize | undefined,
+  hasTone: boolean,
+): string {
   switch (size) {
     case "xs":
-      return hasTone
-        ? typography.caption.replace(/\btext-subtle\b/gu, "").trim()
-        : typography.caption;
+      return hasTone ? typography.captionSize : typography.caption;
     case "sm":
       return typography.chrome;
     case "md":
@@ -44,7 +46,7 @@ function sizeClass(typography: Typography, size: TextSize | undefined, hasTone: 
   }
 }
 
-function weightClass(typography: Typography, weight: TextWeight): string {
+function weightClass(typography: Theme["typography"], weight: TextWeight): string {
   switch (weight) {
     case "strong":
       return typography.strong;

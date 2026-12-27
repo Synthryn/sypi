@@ -24,10 +24,13 @@ import {
 } from "../../ui/index.ts";
 import { PANES_FULLSCREEN, PANE_ESCAPE, type PaneHost, type PaneInstance } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { cells } from "../../text/graphemes.ts";
 
 /** Row of the tab strip, its rule, and the border above and below the pane. */
 const CHROME_ROWS = 4;
 const MAX_CELLS = 512;
+/** Fewer program rows than this and a pane opens full screen instead. */
+const MIN_PROGRAM_ROWS = 5;
 const FOCUS_RETRY_MS = 40;
 const FOCUS_TRIES = 10;
 
@@ -145,27 +148,57 @@ export function PaneTerminal({
   );
 }
 
-function Tabs({ host, app }: { host: PaneHost; app: AppStore }): ReactElement {
+/** A button's padding (two) and the gap after it; a tab's close button adds three. */
+const BUTTON_CELLS = 3;
+const TAB_CELLS = BUTTON_CELLS + 3;
+
+function Tabs({
+  host,
+  app,
+  width,
+}: {
+  host: PaneHost;
+  app: AppStore;
+  /** Cells the strip has; undefined before the first layout. */
+  width: number | undefined;
+}): ReactElement {
   const { config, theme } = useEnvironment();
   const { columns } = useRenderContext().viewport;
   const state = useStore(host.store, (s) => s);
   const fullscreen = useStore(app, (s) => s.paneFullscreen === true);
   const p = config.panes;
   const fullscreenKey = useShortcut(PANES_FULLSCREEN) ?? formatChord("alt+shift+f");
-  const showChord = columns >= config.responsive.narrowColumns;
+  const fullscreenText = fullscreen ? p.restoreLabel : p.fullscreenLabel;
+  // Narrowing order: the key hint, then the other tabs (a count cycles them), then the button's words.
+  const tabCells = (panes: typeof state.panes): number =>
+    panes.reduce((sum, pane) => sum + cells(pane.title) + TAB_CELLS, 0);
+  const labelled = cells(fullscreenText) + BUTTON_CELLS + 2;
+  const room = width ?? Infinity;
+  const showChord =
+    columns >= config.responsive.narrowColumns &&
+    tabCells(state.panes) + labelled + cells(fullscreenKey) + BUTTON_CELLS <= room;
+  const compact = state.panes.length > 1 && tabCells(state.panes) + labelled > room;
+  // Compact: one tab, the active one, with how many wait behind it; pressing it shows the next.
+  const rest = compact ? ` +${state.panes.length - 1}` : "";
+  const shown = compact
+    ? state.panes
+        .filter((pane) => pane.id === state.active)
+        .map((pane) => ({ ...pane, title: pane.title + rest }))
+    : state.panes;
+  const iconOnly = tabCells(shown) + labelled > room;
   return (
     <div
       data-testid="pane-tabs"
-      className={`flex flex-row items-center border-b border-hair ${gap(1)} ${px(2)} bg-surface ${theme.typography.body}`}
+      className={`flex flex-row items-center border-b border-hair ${iconOnly ? "" : `${gap(1)} ${px(2)}`} bg-surface ${theme.typography.body}`}
     >
-      {state.panes.map((pane) => (
+      {shown.map((pane) => (
         <div key={pane.id} className="flex flex-row items-center">
           <Button
             testId={`pane-tab-${pane.id}`}
             label={pane.title}
             variant={pane.id === state.active ? "primary" : "secondary"}
             size="compact"
-            onPress={() => host.activate(pane.id)}
+            onPress={() => (compact ? host.next() : host.activate(pane.id))}
           />
           <IconButton
             icon="close"
@@ -178,15 +211,26 @@ function Tabs({ host, app }: { host: PaneHost; app: AppStore }): ReactElement {
       ))}
       <span className="flex-1" />
       <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
-        <Button
-          testId="pane-fullscreen"
-          label={fullscreen ? p.restoreLabel : p.fullscreenLabel}
-          icon="fullscreen"
-          iconOnly={false}
-          variant="quiet"
-          size="compact"
-          onPress={() => host.toggleFullscreen()}
-        />
+        {iconOnly ? (
+          <IconButton
+            testId="pane-fullscreen"
+            label={fullscreenText}
+            icon="fullscreen"
+            variant="quiet"
+            size="compact"
+            onPress={() => host.toggleFullscreen()}
+          />
+        ) : (
+          <Button
+            testId="pane-fullscreen"
+            label={fullscreenText}
+            icon="fullscreen"
+            iconOnly={false}
+            variant="quiet"
+            size="compact"
+            onPress={() => host.toggleFullscreen()}
+          />
+        )}
         {showChord && (
           <span className={`shrink-0 ${theme.typography.mono} ${theme.typography.footnote}`}>
             {fullscreenKey}
@@ -219,17 +263,26 @@ export function PaneArea({
   const viewport = useRenderContext().viewport;
   const [size, setSize] = useState<{ columns: number; rows: number } | undefined>(undefined);
   const open = state.panes.length > 0;
+  // Judged once per opening, on the rows the holder really got: a restore afterwards stands.
+  const judged = useRef(false);
+  useEffect(() => {
+    if (!open) judged.current = false;
+  }, [open]);
   const measured = ({ contentRect }: DirectLayoutEvent): void => {
     const width = Math.min(MAX_CELLS, Math.max(1, contentRect.width));
     const height = Math.min(MAX_CELLS, Math.max(1, contentRect.height));
+    if (!judged.current) {
+      judged.current = true;
+      if (height < MIN_PROGRAM_ROWS && !fullscreen) host.toggleFullscreen();
+    }
     setSize((was) =>
       was?.columns === width && was.rows === height ? was : { columns: width, rows: height },
     );
   };
-  if (!open) return null;
-
   const p = config.panes;
   const bottom = !panesBeside(config, viewport.columns);
+  if (!open) return null;
+
   const columns = Math.max(
     10,
     Math.min(p.rightColumns, viewport.columns - reservedColumns - p.minMainColumns),
@@ -244,7 +297,7 @@ export function PaneArea({
     <div
       className={`flex flex-col ${shape} bg-surface ${fullscreen ? "" : "rounded-card"} border border-border`}
     >
-      <Tabs host={host} app={app} />
+      <Tabs host={host} app={app} width={size?.columns} />
       <div className="flex-1 min-h-0 min-w-0 overflow-hidden" onLayoutChange={measured}>
         {size !== undefined &&
           state.panes.map((pane) => (

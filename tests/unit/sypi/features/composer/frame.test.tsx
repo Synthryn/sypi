@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mount } from "./harness.tsx";
 
 const rowWith = (frame: string, text: string): number =>
@@ -7,6 +7,8 @@ const outline = (frame: string): number =>
   frame.split("\n").filter((line) => /[\u2500-\u257f]/u.test(line)).length;
 
 describe("the composer card", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it("sends with the Send button", async () => {
     const { view, sent } = await mount();
     try {
@@ -34,6 +36,8 @@ describe("the composer card", () => {
   });
 
   it("keeps one quiet hint in a wide window, with the keys bound now", async () => {
+    vi.stubEnv("TERM_PROGRAM", "ghostty");
+    vi.stubEnv("TMUX", "");
     const hinted = await mount({}, { columns: 120 });
     const hidden = await mount({ ui: { hints: false } }, { columns: 120 });
     const custom = await mount({ ui: { hintText: "{send} sends" } }, { columns: 120 });
@@ -45,6 +49,16 @@ describe("the composer card", () => {
       expect(phone.view.frame()).not.toContain("new line");
     } finally {
       for (const t of [hinted, hidden, custom, phone]) await t.view.unmount();
+    }
+  });
+
+  it("in VS Code names a newline key that arrives there", async () => {
+    vi.stubEnv("TERM_PROGRAM", "vscode");
+    const { view } = await mount({}, { columns: 120 });
+    try {
+      expect(view.frame()).toContain("alt+enter newline");
+    } finally {
+      await view.unmount();
     }
   });
 

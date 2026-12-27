@@ -8,10 +8,11 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import {
   absolutePath,
   describeImage,
-  droppedImagePaths,
   extensionSet,
   isImagePath,
   jpegName,
+  pastedPaths,
+  quotedPath,
   shrinkSide,
   type ImageData,
   type Shrinker,
@@ -146,6 +147,8 @@ export interface PasteOutcome {
   /** The session the attachments went to, when the stand-in handed its drafts on while the paste loaded. */
   readonly session?: string;
   readonly strip?: string;
+  /** What takes the stripped text's place: the paths of a mixed paste that are not images. */
+  readonly keep?: string;
   readonly notice?: string;
 }
 
@@ -211,8 +214,9 @@ export interface ImageIntake {
    */
   move(from: string, to: string): void;
   /**
-   * A paste into the composer. `undefined` when it is not a list of image paths (the caller keeps
-   * it as text); otherwise resolves once the images are attached or refused. Over SSH a dropped
+   * A paste into the composer. `undefined` when it names no image file (the caller keeps
+   * it as text); otherwise resolves once the images are attached or refused, and the other paths
+   * of the paste stay as text. Over SSH a dropped
    * path names a file on the terminal's machine: `receive` asks the terminal for its bytes.
    */
   paste(
@@ -311,6 +315,8 @@ export function createImageIntake(deps: {
       const receipt = await receive("", limit);
       if (!receipt.ok && receipt.code === "SYTUI_CLIPBOARD_TOO_LARGE")
         return fill(t.clipboardTooLarge, { limit: formatSize(limit) });
+      if (!receipt.ok && receipt.code === "SYTUI_CLIPBOARD_DENIED") return t.clipboardRefused;
+      if (!receipt.ok && receipt.code === "SYTUI_CLIPBOARD_TIMEOUT") return t.clipboardTimedOut;
       const files = receipt.ok ? receipt.files.filter((file) => file.kind === "bytes") : [];
       if (files.length === 0) return t.clipboardEmpty;
       const failures: string[] = [];
@@ -329,8 +335,13 @@ export function createImageIntake(deps: {
     paste(sessionId, workspace, pasted, receive) {
       const t = settings();
       if (!t.attachOnPaste) return undefined;
-      const paths = droppedImagePaths(pasted, extensionSet(t.extensions));
-      if (paths === undefined) return undefined;
+      const extensions = extensionSet(t.extensions);
+      const all = pastedPaths(pasted);
+      const paths = all.filter((path) => isImagePath(path, extensions));
+      if (paths.length === 0) return undefined;
+      const others = all.filter((path) => !isImagePath(path, extensions));
+      // The terminal is asked about the images only.
+      const asked = others.length === 0 ? pasted : paths.map(quotedPath).join(" ");
       return (async () => {
         const failures: string[] = [];
         let attached = 0;
@@ -349,7 +360,7 @@ export function createImageIntake(deps: {
         const refused = (path: string): string => fill(t.remoteMissing, { path, host: host ?? "" });
         if (host !== undefined && receive !== undefined) {
           const limit = readLimit(SHRINKABLE_TERMINAL_BYTES);
-          const receipt = await receive(pasted, limit);
+          const receipt = await receive(asked, limit);
           const files = receipt.ok ? receipt.files : [];
           if (!receipt.ok && receipt.code === "SYTUI_CLIPBOARD_TOO_LARGE")
             failures.push(fill(t.clipboardTooLarge, { limit: formatSize(limit) }));
@@ -370,7 +381,10 @@ export function createImageIntake(deps: {
             take(await load(path, workspace));
           }
         }
-        return pasteOutcome(key(sessionId), pasted, attached, failures);
+        const outcome = pasteOutcome(key(sessionId), pasted, attached, failures);
+        return outcome.strip === undefined || others.length === 0
+          ? outcome
+          : { ...outcome, keep: others.map(quotedPath).join(" ") };
       })();
     },
   };

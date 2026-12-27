@@ -1,3 +1,4 @@
+import { hintKey } from "../../actions/hint-keys.ts";
 import { useState, type ReactElement } from "react";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { buildCatalog } from "../../actions/catalog.ts";
@@ -57,7 +58,7 @@ function HelpView({
   const [query, setQuery] = useState("");
   const all = buildCatalog(actions.list(), config.actions).actions;
   const chord = (id: string): string => {
-    const first = all.find((action) => action.id === id)?.keys[0];
+    const first = hintKey(all.find((action) => action.id === id)?.keys ?? []);
     return first === undefined ? "" : chordLabel(first);
   };
   const start: Row[] = [

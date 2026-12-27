@@ -5,7 +5,7 @@ import { Chevron, Collapse } from "./collapse.tsx";
 import { gap, px, py, type Cols } from "./space.ts";
 import { SMALL_CONTROL } from "./control-size.ts";
 
-export { List, ListHeading, ListItem } from "./list-item.tsx";
+export { List, ListHeading } from "./list-item.tsx";
 
 export interface TabItem {
   readonly id: string;

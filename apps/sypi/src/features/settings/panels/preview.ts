@@ -38,7 +38,7 @@ export function startPreview(
     drawing = wanted;
     const themeId = hovered ?? String(ctx.page.get(THEME));
     ctx.app.set((app) => (app.themeId === themeId ? app : { ...app, themeId }));
-    const density: Density = ctx.page.get(DENSITY) === "compact" ? "compact" : "comfortable";
+    const density = ctx.page.get(DENSITY) as Density;
     const ascii = ctx.page.get(ASCII) === true;
     const highContrast = ctx.page.get(CONTRAST) === true;
     ctx.config.set((config) =>

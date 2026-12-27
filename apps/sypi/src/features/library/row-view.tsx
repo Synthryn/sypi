@@ -191,6 +191,8 @@ export const LibraryRow = memo(function LibraryRow({
 export function GroupHeader({ text }: { readonly text: string | undefined }): ReactElement | null {
   const { theme } = useEnvironment();
   return text === undefined ? null : (
-    <div className={`px-col-2 py-row-0 text-muted ${theme.typography.strong}`}>{text}</div>
+    <div className="px-col-2 py-0 text-muted">
+      <span className={theme.typography.strong}>{text}</span>
+    </div>
   );
 }

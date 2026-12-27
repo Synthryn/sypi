@@ -38,13 +38,13 @@ function Lines({
   const { theme } = useEnvironment();
   // Cells must sit on the grid: the monospace face, never the proportional one.
   return (
-    <div className={`flex flex-col shrink-0 pointer-events-none ${theme.typography.mono}`}>
+    <div className="flex flex-col shrink-0 pointer-events-none">
       {lines.map((runs, row) => (
         <div key={row} className="flex flex-row shrink-0 whitespace-pre pointer-events-none">
           {runs.map(({ text, color }, at) => (
             <span
               key={at}
-              className="whitespace-pre text-ink pointer-events-none"
+              className={`${theme.typography.mono} whitespace-pre text-ink pointer-events-none`}
               {...(color === undefined
                 ? {}
                 : {
