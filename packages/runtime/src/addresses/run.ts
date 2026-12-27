@@ -2,6 +2,7 @@ import type { ChildWorkSnapshot } from "../../../protocol/src/child-work-contrac
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { OriginalStore } from "../artifacts/originals.ts";
 import type { RuleFiles } from "../context/rule-files.ts";
+import { inside } from "../context/added-root-policy.ts";
 import type { ProfileAdmissionSnapshot } from "../profiles/drafts/types.ts";
 import type { JournalEffect } from "../storage/journal/types.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
@@ -48,11 +49,7 @@ export function renderOriginal(value: ControlValue | undefined): string | undefi
 
 /** A read grant that covers the whole workspace root, so the repository may be shown. */
 export const readsWorkspace = (policy: ManagedFileUserPolicy, root: string): boolean =>
-  policy.grants.some(
-    (grant) =>
-      grant.operations.includes("read") &&
-      (root === grant.directory || root.startsWith(`${grant.directory}/`)),
-  );
+  policy.grants.some((grant) => grant.operations.includes("read") && inside(grant.directory, root));
 
 export function addressRunFor(input: {
   readonly services: AddressServices;

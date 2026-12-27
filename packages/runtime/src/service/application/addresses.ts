@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { inside } from "../../context/added-root-policy.ts";
 import { existsSync } from "node:fs";
 import { todoSessionKey } from "../../tools/todo.ts";
 import { fileURLToPath } from "node:url";
@@ -590,9 +591,7 @@ export function userAddressRun(ctx: RuntimeContext, connectionId: string): Addre
     sessionSearch: { ...ctx.runTools.addresses.sessionSearch },
     workspaceRoot: folder,
     workspaceReadable: ctx.filePolicy.grants.some(
-      (grant) =>
-        grant.operations.includes("read") &&
-        (folder === grant.directory || folder.startsWith(`${grant.directory}/`)),
+      (grant) => grant.operations.includes("read") && inside(grant.directory, folder),
     ),
     settings: [...profileSettings(admitted.snapshot), ...ctx.runTools.addresses.policySettings],
     skills: [],
