@@ -4,13 +4,9 @@ import { OutputWindow } from "../commands/job-output.ts";
 import { MAX_ACTIVITY_TEXT } from "../../../protocol/src/event-contract.ts";
 import type { OpenJournal } from "../storage/journal.ts";
 
-/**
- * What one stream of a command keeps: its start and its end. Everything kept is held several times
- * over while it is masked and stored, so this bounds the runtime's memory.
- * shortcut: the middle of a longer output is gone; spool it to disk if it must be paged.
- */
-export const KEPT_STREAM_BYTES = 1024 * 1024;
 const KEPT_BYTES = 8 * 1024;
+/** Kept before what is shown, so masking sees where a line or a private key in it began. */
+const CONTEXT_BYTES = 64 * 1024;
 const SHOWN_LINES = 20;
 const ESCAPED_LINE_FEED = "\\u000a";
 
@@ -31,10 +27,16 @@ export function watchTail(
 ): { onStdout?: (chunk: Buffer) => void; onStderr?: (chunk: Buffer) => void } {
   const flying = runToolsFor(journal)?.inFlight.get(inFlightKey(submissionId, callId));
   if (!flying) return {};
-  const kept = new OutputWindow(KEPT_BYTES);
+  const kept = new OutputWindow(CONTEXT_BYTES + KEPT_BYTES);
   flying.tail = () => {
-    const { bytes } = kept.page(kept.written - KEPT_BYTES, KEPT_BYTES, false);
-    const { text } = sanitizeCommandOutput(bytes.toString("utf8"), true, redact);
+    const { bytes } = kept.read(kept.start, CONTEXT_BYTES + KEPT_BYTES);
+    let from = 0;
+    if (kept.start > 0) {
+      // The first line's start is gone, and with it what would mask the rest of it.
+      const end = bytes.toString("latin1").search(/[\r\n]/u);
+      from = end < 0 ? bytes.length : end + 1;
+    }
+    const { text } = sanitizeCommandOutput(bytes.toString("utf8", from), true, redact);
     const last = text
       .split(ESCAPED_LINE_FEED)
       .slice(-SHOWN_LINES - 1)

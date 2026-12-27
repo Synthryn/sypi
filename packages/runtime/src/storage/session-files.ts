@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import { isRecord } from "../../../protocol/src/value-guards.ts";
+import { removeSpool } from "../artifacts/output-spool.ts";
 
 const sessionKey = (identity: Record<string, unknown>): string =>
   JSON.stringify([identity["runtimeId"], identity["historyId"], identity["sessionId"]]);
@@ -50,6 +51,8 @@ export function removeSessionFiles(
       const path = join(stateDirectory, area, name);
       const key = owner(path);
       if (key === undefined || !keys.has(key)) continue;
+      // The output files first: the record is what says whose they are.
+      if (area === "originals") removeSpool(path);
       rmSync(path, { force: true });
       rmSync(`${path}.lifetime`, { force: true });
     }

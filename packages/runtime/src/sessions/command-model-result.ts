@@ -1,4 +1,5 @@
 import { cutMiddle, outputLimits } from "../artifacts/output-limits.ts";
+import { previewOmitted } from "../artifacts/output-spool.ts";
 import type { CommandToolResult } from "../agent/file-tool-prepare.ts";
 
 // Output is stored with line feeds escaped, so a line ends at the escaped line feed.
@@ -6,8 +7,11 @@ const ESCAPED_LINE_FEED = "\\u000a";
 
 const inline = (text: string, address: string): string => {
   const { inlineBytes, inlineLines } = outputLimits();
-  const lines = text.split(ESCAPED_LINE_FEED).length;
-  const total = Buffer.byteLength(text) - (lines - 1) * (ESCAPED_LINE_FEED.length - 1);
+  const held = text.split(ESCAPED_LINE_FEED).length;
+  // A long output arrives with its middle already left out, which the size still counts.
+  const left = previewOmitted(text);
+  const lines = held + left.lines;
+  const total = Buffer.byteLength(text) - (held - 1) * (ESCAPED_LINE_FEED.length - 1) + left.bytes;
   return cutMiddle(
     text,
     inlineBytes,

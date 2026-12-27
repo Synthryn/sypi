@@ -15,6 +15,9 @@ import type { PeerContext } from "./peer-context.ts";
 import type { RemoteProfilePeerWithTransfer } from "../remote-profile-peer.ts";
 import { isRecord } from "../../../protocol/src/value-guards.ts";
 
+/** Above any stored result at the largest storage limit a launcher accepts; a larger total is bogus. */
+const MAX_ORIGINAL_BYTES = 1024 * 1024 * 1024;
+
 export function originalMethods(
   ctx: PeerContext,
 ): Pick<
@@ -113,7 +116,7 @@ export function originalMethods(
         typeof totalBytes !== "number" ||
         !Number.isSafeInteger(totalBytes) ||
         totalBytes < 2 ||
-        totalBytes > 1_048_576 ||
+        totalBytes > MAX_ORIGINAL_BYTES ||
         totalBytes < offset ||
         byteLength !== Math.min(length, totalBytes - offset) ||
         !Number.isSafeInteger(offset + byteLength) ||

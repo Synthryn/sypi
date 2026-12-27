@@ -79,10 +79,12 @@ export function addressRunFor(input: {
     ((await journal.readSubmission(scope))?.effects ?? []).filter(
       (effect) => effect.outcome === "completed",
     );
-  const saved = async (effect: JournalEffect | undefined) =>
-    effect === undefined || originals === undefined
-      ? undefined
-      : renderOriginal(await originals.read(effect));
+  const saved = async (effect: JournalEffect | undefined) => {
+    if (effect === undefined || originals === undefined) return undefined;
+    const value = await originals.read(effect);
+    if (value === undefined) return undefined;
+    return (await originals.fullText(effect, value)) ?? renderOriginal(value);
+  };
   return Object.freeze({
     sessionKey: input.sessionKey,
     sessionId: scope.identity.sessionId,

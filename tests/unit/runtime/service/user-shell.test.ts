@@ -86,6 +86,7 @@ interface Harness {
   readonly stateDirectory: string;
   readonly requests: string[];
   readonly asked: string[];
+  readonly peer: ReturnType<typeof createRemoteProfilePeer>;
   /** What the next command approval is answered with; `none` leaves it pending. */
   answer: Answer;
   call(method: string, params: ControlObject): Promise<ReturnType<typeof parseRpcEnvelope>>;
@@ -153,6 +154,7 @@ async function start(modelCall?: ControlObject): Promise<Harness> {
     workspace,
     stateDirectory,
     requests,
+    peer,
     asked: [],
     answer: "allow-once",
     call,
@@ -525,3 +527,35 @@ it("a command with a huge output keeps its start and its end, and the session st
   expect(card).toContain("bytes not shown");
   expect(card.length).toBeLessThan(100_000);
 });
+
+it("pages the middle of an output far larger than the card holds, after the session reopens", async () => {
+  const run = await start({
+    executable: process.execPath,
+    argv: [
+      "-e",
+      'const rows = (from) => { for (let i = from; i < from + 80000; i++) console.log(`row ${i} ${"x".repeat(56)}`); }; rows(0); console.log(["middle", "marker"].join("-")); rows(80000);',
+    ],
+    cwd: ".",
+    why: "print about 11 MB",
+  });
+  await submit(run, "huge-1", { text: "run it" });
+  await expect.poll(() => run.requests.length, { timeout: 90_000, interval: 200 }).toBe(2);
+  await run.until((snapshot) =>
+    snapshot.transcript.some((item) => item.tool === "command" && item.status === "completed"),
+  );
+  const page = async (offset: number) => {
+    const read = await run.peer.getSessionOriginalRange?.("huge-1", "model-command", offset, 8192);
+    if (read?.["status"] !== "available") throw new Error("expected a page of the original");
+    return read;
+  };
+  const total = Number((await page(0))["totalBytes"]);
+  expect(total).toBeGreaterThan(10_000_000);
+  // The marker is printed halfway, so it is within a percent of the middle.
+  let middle = "";
+  for (let offset = Math.floor(total * 0.49); offset < total * 0.51; offset += 8192) {
+    const { base64 } = await page(offset);
+    if (typeof base64 !== "string") throw new Error("expected bytes");
+    middle += Buffer.from(base64, "base64").toString("latin1");
+  }
+  expect(middle).toContain("\\\\u000amiddle-marker\\\\u000a");
+}, 120_000);

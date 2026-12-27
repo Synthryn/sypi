@@ -7,7 +7,8 @@ import {
   type CommandDecisionReceipt,
   type CommandReviewContext,
 } from "../commands/command-approval.ts";
-import { approvalDisplayAction, sanitizeCommandOutput } from "../commands/command-review.ts";
+import { approvalDisplayAction } from "../commands/command-review.ts";
+import { capturedStreams } from "./command-stream.ts";
 import type { OwnedCommandResult } from "../commands/process-runner.ts";
 import type { CommandToolCall, CommandToolResult } from "../agent/file-tool-prepare.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
@@ -378,28 +379,21 @@ export function runResultValue(
   decision: CommandDecisionReceipt,
   limitMs: number,
   redact: ((text: string) => string) | undefined,
-): Extract<CommandToolResult, { status: "completed" }> | undefined {
+) {
   const note = endNote(output, limitMs);
   if (note === undefined || output.cleanup.status === "not_started") return undefined;
-  const stdout = sanitizeCommandOutput(output.stdout.toString("utf8"), true, redact);
-  const stderr = sanitizeCommandOutput(output.stderr.toString("utf8"), true, redact);
-  return Object.freeze({
+  const { captured, full } = capturedStreams(output, redact);
+  const result: Extract<CommandToolResult, { status: "completed" }> = Object.freeze({
     status: "completed",
     operation: "command",
     exitCode: output.exitCode,
     signal: output.signal,
-    stdout: stdout.text,
-    stderr: stderr.text,
-    stdoutRedacted: stdout.redacted,
-    stderrRedacted: stderr.redacted,
-    stdoutTransformed: stdout.transformed,
-    stderrTransformed: stderr.transformed,
-    stdoutTruncated: output.stdoutTruncated || stdout.truncated,
-    stderrTruncated: output.stderrTruncated || stderr.truncated,
+    ...captured,
     ...(note === null ? {} : { note }),
     cleanup: output.cleanup,
     decision: decisionForTool(decision),
   });
+  return { result, full };
 }
 
 export function operationFor(
