@@ -17,12 +17,6 @@ export type AccessProblem = "another-user" | "open-to-others" | "owner-lacks-acc
 
 const othersHaveAccess = (mode: number): boolean => (mode & 0o077) !== 0;
 
-/** Whether group or world have any access; says nothing about who owns it. */
-export function openToOthers(stat: { readonly mode: number }): boolean {
-  userId();
-  return othersHaveAccess(stat.mode);
-}
-
 /**
  * The first reason `stat` is not private, or undefined. `ownerBits` are the mode bits the owner
  * must have. Links and file types are the caller's to check, on a stat that did not follow them.
