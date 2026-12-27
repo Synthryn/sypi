@@ -1,11 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { barPadding } from "../../../../apps/sypi/src/features/statusline/view-parts.tsx";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
 import { ChromeButton } from "../../../../apps/sypi/src/ui/chrome-button.tsx";
 import { GroupHeader } from "../../../../apps/sypi/src/features/library/row-view.tsx";
+import type * as Surfaces from "../../../../apps/sypi/src/ui/surfaces.tsx";
 import { mountKit } from "./testing.tsx";
+
+// The frame shows text, not colour: the focus fill is swapped for an indent the test can see.
+vi.mock("../../../../apps/sypi/src/ui/surfaces.tsx", async (original) => ({
+  ...(await original<typeof Surfaces>()),
+  ROW_FOCUS: "data-[focus-visible]:pl-8",
+}));
 
 /** Rows a block chrome button takes: the line a marker under it lands on. */
 async function blockRows(density: string, columns = 120): Promise<number> {
@@ -32,6 +39,33 @@ describe("layout.density", () => {
     expect(await blockRows("comfortable")).toBe(3);
     expect(await blockRows("default")).toBe(1);
     expect(await blockRows("compact")).toBe(1);
+  });
+
+  it("fills a one-row block button that has the keyboard, since its ring cannot draw", async () => {
+    const t = await mountKit(
+      <div className="flex flex-col">
+        <ChromeButton
+          block
+          icon="plus"
+          testId="new"
+          label="New session"
+          onPress={() => undefined}
+        />
+        <ChromeButton icon="menu" testId="other" label="Other" onPress={() => undefined} />
+      </div>,
+      { layout: { density: "compact" } },
+    );
+    try {
+      const column = (): number => (t.view.frame().split("\n")[0] ?? "").indexOf("New session");
+      const rest = column();
+      // The first Tab enters the window; the button takes the focus within a few presses.
+      for (let tab = 0; tab < 4 && column() <= rest; tab += 1) {
+        await t.view.user.keyboard("{Tab}");
+      }
+      expect(column()).toBeGreaterThan(rest);
+    } finally {
+      await t.view.unmount();
+    }
   });
 
   it("keeps tall targets on a touch window whatever the density", async () => {

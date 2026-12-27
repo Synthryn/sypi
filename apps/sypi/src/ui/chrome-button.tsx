@@ -6,6 +6,7 @@ import type { IconId } from "../theme/tokens.ts";
 import { Kbd } from "./kbd.tsx";
 import { gap, px } from "./space.ts";
 import { useRowHeights } from "./metrics.ts";
+import { ROW_FOCUS } from "./surfaces.tsx";
 
 interface ChromeButtonProps {
   readonly icon: IconId;
@@ -14,8 +15,8 @@ interface ChromeButtonProps {
   readonly onPress: () => void;
   /** Key chord shown as a flat key cap after the label; omitted when undefined. */
   readonly keys?: string;
-  /** Full width with centred content, as tall as the
-   * density's control rows (the outline's rows, kept in ASCII mode too so the label sits centred and the rows below stay put). */
+  /** Full width with centred content, as tall as the density's control rows (kept in ASCII mode
+   * too, so the label sits centred and the rows below stay put). */
   readonly block?: boolean;
   /** Accessible name when it differs from the visible label. */
   readonly ariaLabel?: string;
@@ -23,9 +24,11 @@ interface ChromeButtonProps {
 
 /** The chrome's secondary button (header Commands, sidebar New session). */
 export function ChromeButton(props: ChromeButtonProps): ReactElement {
-  const { theme } = useEnvironment();
+  const { theme, config } = useEnvironment();
   const { controlRows } = useRowHeights();
-  const size = props.block === true ? `w-full justify-center ${controlRows}` : "shrink-0";
+  // Below comfortable the button can be one row, where the focus ring has no room to draw.
+  const focus = config.density === "comfortable" ? "" : ROW_FOCUS;
+  const size = props.block === true ? `w-full justify-center ${controlRows} ${focus}` : "shrink-0";
   return (
     <Pressable
       variant="quiet"
