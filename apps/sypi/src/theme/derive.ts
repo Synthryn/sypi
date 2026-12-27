@@ -54,6 +54,13 @@ export const CELL_COLOR_ROLES = [
 
 export type CellColorRole = (typeof CELL_COLOR_ROLES)[number];
 
+/** A type token minus its `text-<colour>` classes; sizes (`text-sm`, `text-[13px]`) stay. */
+const withoutColour = (token: string): string =>
+  token
+    .split(/\s+/u)
+    .filter((word) => !/^text-(?!(?:xs|sm|base|lg|[2-9]?xl)$|\[[\d.])/u.test(word))
+    .join(" ");
+
 /** Pre-blended opaque `#rrggbb` variants for cell terminals that cannot alpha-blend. */
 export function deriveCellColors(
   colors: Readonly<
@@ -239,16 +246,25 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     BASE_DESIGN.space,
     layers.map((spec) => spec.space),
   );
+  const typography = pick(
+    BASE_DESIGN.typography,
+    layers.map((spec) => spec.typography),
+  );
   return {
     id,
     name: own.name,
     scheme,
     colors: complete as Theme["colors"],
-    typography: pick(
-      BASE_DESIGN.typography,
-      layers.map((spec) => spec.typography),
-    ),
-    spacing: { comfortable: density("comfortable"), compact: density("compact") },
+    typography: {
+      ...typography,
+      footnoteSize: withoutColour(typography.footnote),
+      captionSize: withoutColour(typography.caption),
+    },
+    spacing: {
+      comfortable: density("comfortable"),
+      default: density("default"),
+      compact: density("compact"),
+    },
     radius,
     componentRadius: pick(
       componentRadiusDefaults(radius),

@@ -221,8 +221,14 @@ export function ApproveCard({
       }
     >
       {children === undefined ? null : (
-        <div className={`${theme.typography.mono} ${theme.typography.chrome} text-ink`}>
-          {children}
+        <div className="text-ink">
+          {typeof children === "string" ? (
+            <span className={`${theme.typography.mono} ${theme.typography.chrome}`}>
+              {children}
+            </span>
+          ) : (
+            children
+          )}
         </div>
       )}
     </ToolCardFrame>

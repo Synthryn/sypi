@@ -99,7 +99,7 @@ export function ListRow({
   const self = useRevealSelf(selected);
   const look = plain ?? (onPress === undefined ? "flush" : undefined);
   const lead = leading ?? (icon === undefined ? null : <Icon name={icon} />);
-  const subtitleType = theme.typography.footnote.replace(/\btext-subtle\b/gu, "").trim();
+  const subtitleType = theme.typography.footnoteSize;
   const content = (
     <div
       className={`flex flex-row items-center w-full min-w-0 ${gap(look !== undefined || tight ? 1 : 2)}`}

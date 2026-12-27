@@ -20,9 +20,11 @@ export function Bar({
   const barEmpty = asciiGlyph(config.replay.barEmpty, ascii, "-");
   const filled = ms <= 0 || longest <= 0 ? 0 : Math.max(1, Math.round((ms / longest) * width));
   return (
-    <div className={`flex flex-row shrink-0 ${theme.typography.mono}`}>
-      <span className={tone}>{barFull.repeat(filled)}</span>
-      <span className="text-subtle">{barEmpty.repeat(width - filled)}</span>
+    <div className="flex flex-row shrink-0">
+      <span className={`${theme.typography.mono} ${tone}`}>{barFull.repeat(filled)}</span>
+      <span className={`${theme.typography.mono} text-subtle`}>
+        {barEmpty.repeat(width - filled)}
+      </span>
     </div>
   );
 }

@@ -8,7 +8,7 @@ import { EmptyState } from "../../ui/card.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { useSearchRows } from "../../ui/list.tsx";
 import { fieldChromeRows, SearchSheet } from "../../ui/search-sheet.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
+import { useMetrics, useRowHeights } from "../../ui/metrics.ts";
 import { typeAhead } from "../../ui/type-ahead.ts";
 import { useFullscreen } from "../modal-sheet.tsx";
 import { chipRows, FilterChips, type FilterChipItem } from "./filter-chips.tsx";
@@ -155,6 +155,7 @@ export function PaletteSheet({
           : // The quiet row pads two cells in from the card's own border.
             hintRows(hints, scopeWordsList, innerCols - 2);
   const fieldRows = useSearchRows();
+  const { rowNav } = useRowHeights();
   // The field and its gap: the sheet takes them off its height before the list gets the rest.
   const chromeRows =
     fieldChromeRows(fieldRows) +
@@ -187,8 +188,8 @@ export function PaletteSheet({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- runs the render that follows Enter, with its results
   }, [submits]);
   // Rows are as tall as a tap target on a touch window; dense on a desktop.
-  // Airy rows are two rows tall, their one line centred: SyTUI lifts the highlight half a row on pixels.
-  const tall = airy && !short ? "min-h-[2rem]" : metrics.touch && !short ? "py-row-1" : "";
+  // Airy rows are as tall as a navigable row, their one line centred: SyTUI lifts the highlight half a row on pixels.
+  const tall = airy && !short ? rowNav : metrics.touch && !short ? "py-row-1" : "";
   const row = ({ key, testId, item }: Result): ReactElement => (
     <ListBoxItem
       key={key}

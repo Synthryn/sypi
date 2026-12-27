@@ -4,15 +4,21 @@ import { cells, graphemes } from "../../text/graphemes.ts";
 import { StatusDot, gap, px } from "../../ui/index.ts";
 import type { Placed, PlacedDot } from "./layout.ts";
 import type { SegmentData } from "./segments.ts";
+import type { SypiConfig } from "../../config/schema.ts";
 import { press } from "./press.tsx";
 import { FILL, QUIET_SEGMENTS, TEXT } from "./tones.ts";
 
-/** Horizontal padding of the bar by `density`: the cells at each end and the class that draws them. */
-export const PADDING = {
+const PADDING = {
   compact: [1, px(1)],
   comfortable: [2, px(2)],
   spacious: [3, px(3)],
 } as const;
+
+/** Horizontal padding of the bar: the cells at each end and the class that draws them. `auto` follows the layout density. */
+export const barPadding = (
+  density: SypiConfig["statusline"]["density"],
+  layout: SypiConfig["density"],
+) => PADDING[density !== "auto" ? density : layout === "compact" ? "compact" : "comfortable"];
 
 export const OVERFLOW_ACTIONS: readonly string[] = [
   "extensions.open",

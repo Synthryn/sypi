@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useRowHeights } from "../../ui/metrics.ts";
 import type { ActionCatalog } from "../../actions/catalog.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { useUiMode } from "../../slots/slot.tsx";
@@ -59,6 +60,7 @@ function FullCompletionList({
   readonly onPick: (index: number) => void;
 }): ReactElement {
   const { theme, config } = useEnvironment();
+  const { rowMenu } = useRowHeights();
   // Command icons are theme icons; file and skill glyphs only have the settings table.
   const glyphOf = (key: string): string =>
     (theme.icons as Readonly<Record<string, string>>)[key] ?? config.icons[key] ?? "";
@@ -74,7 +76,7 @@ function FullCompletionList({
           excludeFromTabOrder
           onPress={() => onPick(first + offset)}
           className={({ defaultClassName }) =>
-            `${defaultClassName} flex flex-row items-center gap-2 px-2 pixel:px-4 pixel:min-h-[2rem] pixel:rounded-row w-full text-ink ${
+            `${defaultClassName} flex flex-row items-center gap-2 px-2 pixel:px-4 ${rowMenu} pixel:rounded-row w-full text-ink ${
               first + offset === selected ? "bg-selected" : ""
             }`
           }

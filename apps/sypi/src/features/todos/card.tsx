@@ -44,10 +44,8 @@ export function TodoUpdateCard({
     <div className={`flex flex-col bg-raised rounded-card ${padCard}`}>
       <div className={`flex flex-row items-center pb-col-1 ${gap} ${theme.typography.chrome}`}>
         <span className={`${theme.typography.strong} text-ink`}>{todos.title}</span>
-        <div
-          className={`min-w-0 truncate text-subtle ${theme.typography.footnote} bg-surface rounded-chip px-chip-x`}
-        >
-          {todos.card.labels[op]}
+        <div className="min-w-0 truncate text-subtle bg-surface rounded-chip px-chip-x">
+          <span className={theme.typography.footnote}>{todos.card.labels[op]}</span>
         </div>
         <span className="flex-1" />
         {failed && <span className="text-danger">{theme.icons.danger}</span>}

@@ -91,7 +91,7 @@ export function ContextGauge({
   const tone = contextGaugeTone(clamped);
   const barTone: Tone = tone === "muted" ? "accent" : tone;
   const activate = onPress ?? onClick;
-  const caption = theme.typography.caption.replace(/\btext-subtle\b/gu, "").trim();
+  const caption = theme.typography.captionSize;
 
   const content = (
     <div className={`flex flex-row items-center ${gap(1)} ${caption} ${TONE_TEXT[tone]}`}>

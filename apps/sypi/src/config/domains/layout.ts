@@ -5,8 +5,9 @@ const ui = (group: string, label: string) => ({ tab: "Layout", group, label });
 export const density = choiceSetting({
   id: "layout.density",
   default: "comfortable",
-  options: ["comfortable", "compact"] as const,
-  description: "Spacing between and inside surfaces.",
+  options: ["comfortable", "compact", "default"] as const,
+  description:
+    "Spacing and row heights: comfortable is roomiest; default gives one-row lists and controls on a character grid; compact gives one-row lists everywhere.",
   ui: ui("Spacing", "Density"),
 });
 

@@ -22,7 +22,7 @@ const Cell = memo(function Cell({
   readonly visible: Visible;
   readonly select: (id: string) => void;
 }): ReactElement {
-  const { config } = useEnvironment();
+  const { config, theme } = useEnvironment();
   const refocus = useContext(Refocus);
   const t = config.replay;
   const ascii = config.appearance.ascii;
@@ -38,7 +38,7 @@ const Cell = memo(function Cell({
         refocus();
       }}
     >
-      {active ? cursorGlyph : cellGlyph}
+      <span className={theme.typography.mono}>{active ? cursorGlyph : cellGlyph}</span>
     </button>
   );
 });
@@ -51,7 +51,7 @@ export function Scrubber({
   readonly frame: Frame;
   readonly select: (id: string) => void;
 }): ReactElement | null {
-  const { config, theme } = useEnvironment();
+  const { config } = useEnvironment();
   const t = config.replay;
   const { list } = frame.visible;
   if (t.scrubberCells === 0 || list.length === 0) return null;
@@ -59,7 +59,7 @@ export function Scrubber({
   const here = Math.floor((frame.at * kinds.length) / list.length);
   return (
     <div className="flex flex-row items-center gap-2 px-2">
-      <div className={`flex flex-row ${theme.typography.mono}`}>
+      <div className="flex flex-row">
         {kinds.map((kind, cell) => (
           // Cells have no identity but their place in the strip.
           <Cell

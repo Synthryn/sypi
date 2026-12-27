@@ -88,8 +88,10 @@ export function Detail({
             <p className="text-ink break-words">{maskForDisplay(approval.prompt, config)}</p>
             {approval.detail !== undefined && (
               <>
-                <p className={`text-subtle break-words ${theme.typography.mono}`}>
-                  {maskForDisplay(approval.detail.arguments, config)}
+                <p className="text-subtle break-words">
+                  <span className={theme.typography.mono}>
+                    {maskForDisplay(approval.detail.arguments, config)}
+                  </span>
                 </p>
                 <span className="text-subtle">{approval.detail.scope}</span>
                 {approval.detail.diff !== undefined && (

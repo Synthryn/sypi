@@ -40,7 +40,7 @@ import {
   Draw,
   OVERFLOW_ACTIONS,
   OVERFLOW_ID,
-  PADDING,
+  barPadding,
 } from "./view-parts.tsx";
 
 export function StatusLine({
@@ -123,7 +123,7 @@ export function StatusLine({
     ? "   "
     : separatorOf(sc.separatorStyle, sc.separator, config.appearance.ascii);
   const side = (settings === undefined ? placement(sc, columns) : sc.position) === "side";
-  const [pad, padClass] = PADDING[sc.density];
+  const [pad, padClass] = barPadding(sc.density, config.density);
   const narrow =
     columns < sc.narrowBelow &&
     sc.narrowLeft.length + sc.narrowCenter.length + sc.narrowRight.length > 0;

@@ -5,6 +5,7 @@ import { Slot } from "../slots/slot.tsx";
 import type { AppStore } from "../state/app-state.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { useEnvironment } from "../theme/context.tsx";
+import { useRowHeights } from "../ui/metrics.ts";
 import { useProportionalText } from "./pixel-text.ts";
 import {
   ChromeButton,
@@ -89,6 +90,7 @@ export function SessionSidebar({
 }: SessionSidebarProps): ReactElement {
   const { config, actions } = useEnvironment();
   const proportional = useProportionalText();
+  const { rowNav } = useRowHeights();
   const { columns } = useRenderContext().viewport;
   const narrow = columns < config.responsive.narrowColumns;
   const notifications = config.notifications;
@@ -223,7 +225,7 @@ export function SessionSidebar({
             <div key={entry.id} className="flex flex-col">
               <ListRow
                 plain="inset"
-                className="min-h-[2rem]"
+                className={rowNav}
                 selected={isSelected}
                 title={entry.title}
                 testId={`sidebar-session-${entry.id}`}

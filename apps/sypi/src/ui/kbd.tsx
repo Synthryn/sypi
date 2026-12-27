@@ -58,7 +58,7 @@ export function Kbd({
   return (
     <span
       {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={`shrink-0 ${px(1)} ${face} ${theme.typography.caption.replace(/\btext-subtle\b/gu, "").trim()} ${surface} ${className}`}
+      className={`shrink-0 ${px(1)} ${face} ${theme.typography.captionSize} ${surface} ${className}`}
     >
       {resolved}
     </span>

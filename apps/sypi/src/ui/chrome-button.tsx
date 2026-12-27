@@ -5,6 +5,7 @@ import { Icon, IconSlot } from "./icon.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { Kbd } from "./kbd.tsx";
 import { gap, px } from "./space.ts";
+import { useRowHeights } from "./metrics.ts";
 
 interface ChromeButtonProps {
   readonly icon: IconId;
@@ -13,8 +14,8 @@ interface ChromeButtonProps {
   readonly onPress: () => void;
   /** Key chord shown as a flat key cap after the label; omitted when undefined. */
   readonly keys?: string;
-  /** Full width with centred content, two rows tall on pixels and three on cells (the outline's
-   * rows, kept in ASCII mode too so the label sits centred and the rows below stay put). */
+  /** Full width with centred content, as tall as the
+   * density's control rows (the outline's rows, kept in ASCII mode too so the label sits centred and the rows below stay put). */
   readonly block?: boolean;
   /** Accessible name when it differs from the visible label. */
   readonly ariaLabel?: string;
@@ -23,10 +24,8 @@ interface ChromeButtonProps {
 /** The chrome's secondary button (header Commands, sidebar New session). */
 export function ChromeButton(props: ChromeButtonProps): ReactElement {
   const { theme } = useEnvironment();
-  const size =
-    props.block === true
-      ? "w-full justify-center cell:min-h-[3rem] pixel:min-h-[2rem]"
-      : "shrink-0";
+  const { controlRows } = useRowHeights();
+  const size = props.block === true ? `w-full justify-center ${controlRows}` : "shrink-0";
   return (
     <Pressable
       variant="quiet"

@@ -30,8 +30,8 @@ function MinimalFrame(props: {
       data-testid={`settings-preview-${props.part}`}
       className="bg-canvas rounded-card border border-hair"
     >
-      <div className={`bg-surface px-1 text-subtle ${theme.typography.footnote}`}>
-        {props.title}
+      <div className="bg-surface px-1 text-subtle">
+        <span className={theme.typography.footnote}>{props.title}</span>
       </div>
       <div className="pr-3">{props.children}</div>
     </div>

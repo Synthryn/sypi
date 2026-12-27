@@ -1343,7 +1343,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `todoBoard.showDropped` (boolean, default `true`): Give dropped and skipped tasks a column of their own.
 - `todoBoard.collapseDone` (boolean, default `false`): Start with the done column folded to its heading and count.
 - `todoBoard.showElapsed` (boolean, default `true`): Show how long a task has been, or was, in progress on its card.
-- `todoBoard.density` (enum, default `"comfortable"`; one of `"compact"`, `"comfortable"`): Compact cards are one line; comfortable cards add the phase and elapsed time.
+- `todoBoard.density` (enum, default `"auto"`; one of `"auto"`, `"compact"`, `"comfortable"`): Compact cards are one line; comfortable cards add the phase and elapsed time. Auto follows the layout density.
 - `todoBoard.minColumns` (integer, default `90`; 20 to 400): Below this terminal width the board falls back to one stacked list.
 - `todoBoard.clearDoneSeconds` (integer, default `0`; 0 to 3600): Seconds a finished task stays in the done column before it leaves the board; 0 keeps it. The agent's own list is untouched.
 
@@ -1498,7 +1498,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `statusline.narrowLeft` (string, default `""`): Left group on a narrow terminal. The three narrow lists are all empty to keep the wide layout.
 - `statusline.narrowCenter` (string, default `""`): Centre group on a narrow terminal.
 - `statusline.narrowRight` (string, default `""`): Right group on a narrow terminal.
-- `statusline.density` (enum, default `"comfortable"`; one of `"compact"`, `"comfortable"`, `"spacious"`): Cells of padding at each end of the bar: 1, 2 or 3.
+- `statusline.density` (enum, default `"auto"`; one of `"auto"`, `"compact"`, `"comfortable"`, `"spacious"`): Cells of padding at each end of the bar: 1, 2 or 3. Auto follows the layout density (1 when compact, else 2).
 - `statusline.segmentTones` (string, default `""`): Colour of a segment, as `id=tone` or `id=#rrggbb` pairs. Tones are neutral, info, success, warning, danger and accent; a pair wins over the colour a segment asks for.
 - `statusline.segmentIcons` (string, default `""`): A glyph drawn before a segment's text, as `id=glyph` pairs.
 - `statusline.focusMinutes` (integer, default `25`; 1 to 180): Length of a focus session started without a number of minutes.
@@ -1517,7 +1517,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Layout: Spacing
 
-- `layout.density` (enum, default `"comfortable"`; one of `"comfortable"`, `"compact"`): Spacing between and inside surfaces.
+- `layout.density` (enum, default `"comfortable"`; one of `"comfortable"`, `"compact"`, `"default"`): Spacing and row heights: comfortable is roomiest; default gives one-row lists and controls on a character grid; compact gives one-row lists everywhere.
 - `layout.hintsOneRow` (boolean, default `true`): Keep the key hints of a page on one row: when they do not fit, the least important are left out (Esc and Enter stay). Off: they wrap onto more rows.
 
 ### Layout: Sidebars

@@ -51,8 +51,8 @@ Fields (anything else is refused, with the file name in the message):
 | `extends`         | Id of the theme to start from                                                                                                                                                          |
 | `scheme`          | `"dark"` or `"light"`; guessed from the canvas when omitted                                                                                                                            |
 | `colors`          | `#rrggbb` or `#rrggbbaa` per role (below)                                                                                                                                              |
-| `typography`      | Class names: `chrome`, `body`, `title`, `strong`, `mono`                                                                                                                               |
-| `spacing`         | `comfortable` and `compact`, each with `gap`, `pad`, `padCard`                                                                                                                         |
+| `typography`      | Class names: `chrome`, `body`, `title`, `strong`, `mono`, `headline`, `callout`, `footnote`, `caption`                                                                                 |
+| `spacing`         | `comfortable`, `default` and `compact`, each with `gap`, `pad`, `padCard` and the row heights `rowNav`, `rowMenu`, `controlRows`                                                       |
 | `radius`          | CSS lengths (`0.5rem`, `12px`): `control` (fields, rows, nested blocks), `card`, `dialog`, `pill` (buttons, chips)                                                                     |
 | `componentRadius` | Optional CSS lengths that split a kind off its base radius: `button`, `chip`, `tooltip`, `field`, `row`, `block`, `bubble`. Each follows its base radius until stated                  |
 | `space`           | CSS lengths of the spacing scale: `col1` to `col4` (a column is `0.5rem`), `row1`, `row2` (a row is `1rem`). Views ask for cells, so changing one step resizes everything that uses it |
@@ -152,7 +152,8 @@ accent = "#ff8800"
 prompt = ">"
 ```
 
-`layout.density` (`comfortable` or `compact`) picks which spacing set applies. The theme editor on
+`layout.density` (`comfortable`, `compact` or `default`) picks which spacing set applies; a touch
+window keeps the comfortable row heights. The theme editor on
 the settings page previews a theme before you keep it.
 
 ## Icon packs

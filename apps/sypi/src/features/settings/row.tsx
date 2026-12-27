@@ -332,8 +332,8 @@ export function SettingCard({
   return (
     <>
       {first && (
-        <div className={`${theme.typography.caption} font-medium`} {...textPress}>
-          {title(definition)}
+        <div {...textPress}>
+          <span className={`${theme.typography.caption} font-medium`}>{title(definition)}</span>
         </div>
       )}
       <div

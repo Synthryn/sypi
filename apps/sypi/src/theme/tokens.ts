@@ -60,7 +60,7 @@ export const ICON_IDS = [
 ] as const;
 export type IconId = (typeof ICON_IDS)[number];
 
-export type Density = "comfortable" | "compact";
+export type Density = "comfortable" | "default" | "compact";
 export type ColorScheme = "dark" | "light";
 
 /** Tailwind class names per text role; the cell route keeps hierarchy through weight and colour. */
@@ -81,6 +81,12 @@ interface SpacingSet {
   readonly gap: string;
   readonly pad: string;
   readonly padCard: string;
+  /** Height classes of a navigable list row (sessions, airy palette), per route. */
+  readonly rowNav: string;
+  /** Height classes of a popup list row (completions). */
+  readonly rowMenu: string;
+  /** Height classes of a block control such as New session. */
+  readonly controlRows: string;
 }
 
 /**
@@ -269,7 +275,8 @@ export interface Theme {
   readonly name: string;
   readonly scheme: ColorScheme;
   readonly colors: Readonly<Record<ColorRole, string>>;
-  readonly typography: Typography;
+  /** `footnoteSize` and `captionSize` are those tokens without their colour, for text that has its own. */
+  readonly typography: Typography & { readonly footnoteSize: string; readonly captionSize: string };
   readonly spacing: Readonly<Record<Density, SpacingSet>>;
   readonly radius: Radius;
   readonly componentRadius: ComponentRadius;
@@ -294,8 +301,30 @@ export const BASE_DESIGN = {
     caption: "text-xs text-subtle",
   },
   spacing: {
-    comfortable: { gap: "gap-2", pad: "p-2", padCard: "p-3" },
-    compact: { gap: "gap-1", pad: "px-1", padCard: "px-2" },
+    comfortable: {
+      gap: "gap-2",
+      pad: "p-2",
+      padCard: "p-3",
+      rowNav: "min-h-[2rem]",
+      rowMenu: "pixel:min-h-[2rem]",
+      controlRows: "cell:min-h-[3rem] pixel:min-h-[2rem]",
+    },
+    default: {
+      gap: "gap-2",
+      pad: "p-2",
+      padCard: "px-col-2 py-row-1",
+      rowNav: "cell:min-h-[1rem] pixel:min-h-[2rem]",
+      rowMenu: "pixel:min-h-[2rem]",
+      controlRows: "cell:min-h-[1rem] pixel:min-h-[2rem]",
+    },
+    compact: {
+      gap: "gap-x-1 gap-y-0",
+      pad: "px-1",
+      padCard: "px-2",
+      rowNav: "min-h-[1rem]",
+      rowMenu: "min-h-[1rem]",
+      controlRows: "min-h-[1rem]",
+    },
   },
   radius: {
     sm: "0.25rem",
@@ -344,5 +373,5 @@ export const BASE_DESIGN = {
   },
 } as const satisfies Pick<
   Theme,
-  "typography" | "spacing" | "radius" | "space" | "modal" | "elevation" | "motion" | "icons"
->;
+  "spacing" | "radius" | "space" | "modal" | "elevation" | "motion" | "icons"
+> & { readonly typography: Typography };

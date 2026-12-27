@@ -85,7 +85,9 @@ export function EmptyState({
         {title}
       </span>
       {hint === undefined ? null : (
-        <div className={`max-w-[52ch] ${theme.typography.footnote}`}>{hint}</div>
+        <div className="max-w-[52ch]">
+          <span className={theme.typography.footnote}>{hint}</span>
+        </div>
       )}
       {resolvedAction === null ? null : <div className="pt-row-1">{resolvedAction}</div>}
     </div>
