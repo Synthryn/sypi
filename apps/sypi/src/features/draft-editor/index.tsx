@@ -2,10 +2,13 @@ import { createStore } from "../../state/create-store.ts";
 import { useStore } from "../../state/store.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import type { Feature } from "../feature.ts";
+import { showToast } from "../toasts/hub.ts";
 import { startEdit, type EditSession } from "./model.ts";
 import { DraftEditorView } from "./view.tsx";
 
 const EDIT_DRAFT = "composer.editDraft";
+/** An editor that ends sooner than this with nothing changed most likely opened a window of its own. */
+const AT_ONCE_MS = 1500;
 
 /**
  * Edit the draft in the person's own editor (`$VISUAL`, else `$EDITOR`): the draft goes to a
@@ -16,7 +19,9 @@ export function draftEditorFeature(): Feature {
   return {
     id: "draft-editor",
     install({ slots, actions, client, app }) {
-      const open = createStore<{ edit: EditSession; session: string } | undefined>(undefined);
+      const open = createStore<
+        { edit: EditSession; session: string; draft: string; at: number } | undefined
+      >(undefined);
       const close = (): void => {
         open.get()?.edit.dispose();
         open.set(undefined);
@@ -37,8 +42,14 @@ export function draftEditorFeature(): Feature {
             key={current.edit.file}
             edit={current.edit}
             done={() => {
-              client.setDraft(current.session, current.edit.result());
+              const text = current.edit.result();
+              client.setDraft(current.session, text);
               close();
+              if (text === current.draft && performance.now() - current.at < AT_ONCE_MS)
+                showToast(app, {
+                  tone: "warning",
+                  text: `${current.edit.command} closed at once, so the draft is unchanged. If it opened its own window, add its wait option to $VISUAL or $EDITOR, for example "code --wait".`,
+                });
             }}
             cancel={close}
           />
@@ -55,7 +66,7 @@ export function draftEditorFeature(): Feature {
             app.get().runtime?.workspace ?? process.cwd(),
           );
           if (typeof edit === "string") return { ok: false, reason: edit };
-          open.set({ edit, session });
+          open.set({ edit, session, draft: edit.result(), at: performance.now() });
           return { ok: true };
         },
       });
