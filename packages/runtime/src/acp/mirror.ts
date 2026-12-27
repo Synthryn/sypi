@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { isRecord } from "../../../protocol/src/value-guards.ts";
 import type { AcpContent, AcpToolFrame } from "./frames.ts";
 
@@ -90,7 +90,7 @@ export class ActionMirror {
   #shown(path: string): string {
     const absolute = isAbsolute(path) ? path : resolve(this.#root, path);
     const inside = relative(this.#root, absolute);
-    return inside === "" || inside.startsWith("..") ? absolute : inside;
+    return inside === "" || inside.startsWith("..") ? absolute : inside.split(sep).join("/");
   }
 
   #toolOf(frame: AcpToolFrame, previous: ActionCard | undefined): string {

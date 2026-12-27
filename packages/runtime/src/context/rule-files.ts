@@ -430,9 +430,9 @@ export async function loadRuleFiles(
   const budget = { left: MAX_RULE_CHOICES };
   const shown = (path: string): string =>
     !outside(boundary, path)
-      ? relative(root, path)
+      ? relative(root, path).split(sep).join("/")
       : !outside(home, path)
-        ? `~/${relative(home, path)}`
+        ? `~/${relative(home, path).split(sep).join("/")}`
         : path;
   const skip = (path: string, why: string): void => {
     sources.push({ kind: "rule-file-skipped", id: `${path} (${why})` });

@@ -8,7 +8,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { EffectFailure, EffectRefusal, type EffectBackend } from "../effects.ts";
 import type { PluginHostServices } from "../host-services.ts";
 import { isDeniedPath } from "../../tools/denied-paths.ts";
@@ -52,7 +52,9 @@ function resolveTarget(
   }
   if (!inside(folder)) throw new EffectFailure({ effects: "none", reason: "outside-workspace" });
   const missing = names.map((_, index) =>
-    relative(root, join(folder, ...names.slice(0, index + 1))),
+    relative(root, join(folder, ...names.slice(0, index + 1)))
+      .split(sep)
+      .join("/"),
   );
   const resolved = join(folder, ...names, basename(target));
   if (isDeniedPath(resolved)) throw new EffectFailure({ effects: "none", reason: "path-denied" });
