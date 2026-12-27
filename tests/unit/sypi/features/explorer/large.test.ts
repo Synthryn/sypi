@@ -54,6 +54,49 @@ describe("a large or slow workspace", () => {
     expect(tree.rows.map((row) => row.name)).toEqual(["a.ts"]);
   });
 
+  it("draws only the rows in view, and the wheel reaches the last one without being pulled back", async () => {
+    const m = await mountFeature(explorerFeature, ["sidebar.left", "palette"], {
+      settings: { progress: { reduceMotion: true } },
+      columns: 100,
+      rows: 40,
+    });
+    const until = (check: () => void) =>
+      eventually(async () => {
+        await m.settle();
+        check();
+      });
+    const mounted = () =>
+      Object.keys(many(450)).filter((name) => m.view.queryByText(name) !== null).length;
+    try {
+      const root = project(many(450));
+      m.app.set((state) => ({ ...state, runtime: { profile: "Default", workspace: root } }));
+      await m.actions.run(EXPLORER_OPEN);
+      await until(() => expect(m.view.frame()).toContain("asset-00000.txt"));
+      await until(() => expect(mounted()).toBeLessThan(60));
+      const wheel = async (to: string, by: number) => {
+        for (let turn = 0; turn < 150 && !m.view.frame().includes(to); turn++) {
+          const shown = m.view.frame().match(/asset-\d+\.txt/gu) ?? [];
+          const middle = shown[Math.floor(shown.length / 2)] ?? "no row shown";
+          await m.view.user.scroll(m.view.getByText(middle), by);
+          await m.settle();
+        }
+        expect(m.view.frame()).toContain(to);
+      };
+      await wheel("asset-00449.txt", 10);
+      expect(mounted()).toBeLessThan(60);
+      // The cursor's row mounts again on the way up; it must not take the list with it.
+      await wheel("asset-00040.txt", -10);
+      await wheel("asset-00003.txt", -1);
+      expect(m.view.frame()).not.toContain("asset-00000.txt");
+      await m.view.user.keyboard("{End}");
+      await until(() => expect(m.view.frame()).toContain("asset-00449.txt"));
+      await m.view.user.keyboard("{Home}");
+      await until(() => expect(m.view.frame()).toContain("asset-00000.txt"));
+    } finally {
+      await m.view.unmount();
+    }
+  });
+
   it("draws a window of a long list, and lists files once for a typed word", async () => {
     const root = project(many(450), true);
     const log = shimGit();

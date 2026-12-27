@@ -38,8 +38,6 @@ const TEXT = textTable(
       "Added to the summary when git status fails or takes too long; ignore rules still apply.",
     ],
     cut: ["list cut", "Cut tree", "Added to the summary when the tree stops at its row limit."],
-    rowsAbove: ["{n} more rows above", "Rows above", "Above a long list; {n} rows not drawn."],
-    rowsBelow: ["{n} more rows below", "Rows below", "Below a long list; {n} rows not drawn."],
     empty: [
       "Nothing to list here (check the hidden files and ignore settings).",
       "Empty folder",

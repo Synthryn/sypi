@@ -4484,8 +4484,6 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `explorer.searching` (default `"Searching"`): Searching
 - `explorer.noStatus` (default `"git markers unavailable"`): No git status
 - `explorer.cut` (default `"list cut"`): Cut tree
-- `explorer.rowsAbove` (default `"{n} more rows above"`): Rows above
-- `explorer.rowsBelow` (default `"{n} more rows below"`): Rows below
 - `explorer.empty` (default `"Nothing to list here (check the hidden files and ignore settings)."`): Empty folder
 - `explorer.noMatch` (default `"No file matches \"{filter}\"."`): No match
 - `explorer.moreHere` (default `"… {n} more here (narrow with the filter)"`): Cut folder

@@ -40,6 +40,7 @@ export function ListRow({
   centred = false,
   card = false,
   tabStop = true,
+  reveal = true,
   disabled = false,
   testId,
   onPress,
@@ -65,6 +66,8 @@ export function ListRow({
   readonly card?: boolean;
   /** Whether Tab stops here; false for rows a list steers with the arrow keys. */
   readonly tabStop?: boolean;
+  /** Whether the row scrolls itself into view when selected; false in a list that mounts rows as they scroll by. */
+  readonly reveal?: boolean;
   readonly disabled?: boolean;
   /** The `data-testid`; defaults to `row-<title>`. */
   readonly testId?: string;
@@ -75,7 +78,7 @@ export function ListRow({
   const { theme } = useEnvironment();
   const metrics = useMetrics();
   const size = dense && !metrics.touch ? "sm" : metrics.button;
-  const self = useRevealSelf(selected);
+  const self = useRevealSelf(selected && reveal);
   const content = (
     <div className={`flex flex-row items-center w-full min-w-0 ${gap(tight ? 1 : 2)}`}>
       <IconSlot top={subtitle !== undefined && !centred}>
