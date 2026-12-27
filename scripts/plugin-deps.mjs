@@ -18,10 +18,11 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const TYPECHECK_PLUGINS = ["code-intelligence"];
 
-// Every plugin installs from the one lockfile in scripts/plugin-lock, so a package that changed
-// after it was recorded is refused. It is not frozen: a plugin names only some of its packages, and
-// the host archive, which carries its own dependencies, differs with each build. Returns the
-// arguments for pnpm.
+// Every plugin installs from the one lockfile in scripts/plugin-lock, so a package listed there whose
+// contents changed after it was recorded is refused. The install is not frozen, so a package the
+// lock lacks is still installed: a plugin names only some of the listed packages, and the host
+// archive, which differs with each build, brings dependencies of its own. Returns the arguments for
+// pnpm.
 export function pluginInstall(cwd) {
   copyFileSync(join(ROOT, "scripts", "plugin-lock", "pnpm-lock.yaml"), join(cwd, "pnpm-lock.yaml"));
   return ["install", "--ignore-workspace", "--ignore-scripts", "--no-frozen-lockfile"];
