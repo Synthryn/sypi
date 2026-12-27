@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, realpath, rm, writeFile, lstat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { changedPaths, CowError, ovnfs } from "./child-cow.ts";
 import { safeGit } from "../commands/safe-git.ts";
 
@@ -62,7 +62,7 @@ async function git(cwd: string, args: readonly string[], input?: string): Promis
   // A repository whose settings cannot be read fails like any other git command.
   if (safe instanceof Error) return { code: 1, out: "", err: safe.message };
   // Executor form: this package's lib target predates Promise.withResolvers.
-  return new Promise((resolve, reject) => {
+  return new Promise((done, reject) => {
     const child = spawn("git", safe.args, { cwd, env: safe.env, stdio: ["pipe", "pipe", "pipe"] });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
@@ -78,7 +78,7 @@ async function git(cwd: string, args: readonly string[], input?: string): Promis
       if (size > MAX_OUTPUT)
         reject(new WorktreeError("the child's changes are too large to apply"));
       else
-        resolve({
+        done({
           code: code ?? 1,
           out: Buffer.concat(out).toString("utf8"),
           err: Buffer.concat(err).toString("utf8"),
@@ -278,13 +278,18 @@ export class ChildWorktrees {
     const listed = await git(workspace, ["worktree", "list", "--porcelain"]);
     if (listed.code !== 0) return [];
     const blocks = listed.out.split("\n\n");
-    const checkouts = blocks.flatMap((block) => /^worktree (.+)$/mu.exec(block)?.[1] ?? []);
+    // Git for Windows writes `/`: paths are compared in this platform's spelling.
+    const checkouts = blocks.flatMap((block) => {
+      const listedPath = /^worktree (.+)$/mu.exec(block)?.[1];
+      return listedPath === undefined ? [] : [resolve(listedPath)];
+    });
     const leftovers: ChildWorktreeLeftover[] = [];
     for (const block of blocks) {
       const lines = block.split("\n");
       const field = (name: string) =>
         lines.find((line) => line.startsWith(`${name} `))?.slice(name.length + 1);
-      const path = field("worktree");
+      const listedPath = field("worktree");
+      const path = listedPath === undefined ? undefined : resolve(listedPath);
       const branch = field("branch")?.replace(/^refs\/heads\//u, "");
       if (
         path === undefined ||
@@ -334,10 +339,11 @@ export class ChildWorktrees {
     workspace: string,
     checkouts: readonly string[],
   ): Promise<{ readonly repository: string; readonly blocked?: string }> {
-    const record = (await readFile(checkoutRecord(path), "utf8").catch(() => "")).replace(
+    const written = (await readFile(checkoutRecord(path), "utf8").catch(() => "")).replace(
       /\n$/u,
       "",
     );
+    const record = written === "" ? "" : resolve(written);
     const refused = (why: string) => ({
       repository: workspace,
       blocked: `${why}, so the child's changes are not applied; the worktree is kept at ${path}`,
@@ -353,7 +359,9 @@ export class ChildWorktrees {
       if (checkouts.includes(record)) return { repository: record };
       // A submodule's or separate git directory's main checkout is listed as the git directory.
       const own = await git(record, ["rev-parse", "--absolute-git-dir"]);
-      if (checkouts[0] === common && own.out.trim() === common) return { repository: record };
+      const shared = resolve(common);
+      if (checkouts[0] === shared && resolve(own.out.trim()) === shared)
+        return { repository: record };
     }
     return refused(`the checkout the child worked for (${record}) is gone`);
   }
