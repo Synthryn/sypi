@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 import { createSync } from "tar";
 import { expect, it, vi } from "vitest";
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
-import { makePluginFixtureWritable } from "../../../helpers/plugin-activation.ts";
+import { hostPlatform, makePluginFixtureWritable } from "../../../helpers/plugin-activation.ts";
 import { notification, object } from "../../../helpers/service-provider-rpc.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
@@ -116,6 +116,7 @@ it("installed request transforms shape the sent request and run the transformed 
   ) as PluginManifest;
   const manifest: PluginManifest = {
     ...base,
+    platforms: [hostPlatform],
     identity: { ...base.identity, origin: "fixture:transforms", id: "transforms" },
     entry: {
       kind: "process",

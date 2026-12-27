@@ -26,7 +26,7 @@ import { workspaceProfileSelection } from "../../packages/runtime/src/profiles/w
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
 import { eventually } from "./eventually.ts";
 import { fakeChatServer } from "./fake-chat-server.ts";
-import { makePluginFixtureWritable } from "./plugin-activation.ts";
+import { hostPlatform, makePluginFixtureWritable } from "./plugin-activation.ts";
 
 /** The provider's reply: one text block, or one tool call (a messages-API stream). */
 export function modelReply(block: ControlObject): Response {
@@ -88,6 +88,7 @@ function packageFiles(root: string, url: string, marker: string) {
   const { toolTitles: _t, menus: _m, guidedSetup: _g, secretSettings: _s, ...base } = slack;
   const manifest = {
     ...base,
+    platforms: [hostPlatform],
     identity: { ...slack.identity, origin: ORIGIN, id: "chat" },
     entry: {
       kind: "process",

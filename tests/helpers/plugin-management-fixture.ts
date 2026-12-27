@@ -28,7 +28,7 @@ import {
 } from "../../packages/runtime/src/service/grants.ts";
 import type { RuntimeCatalogEntry } from "../../packages/runtime/src/provisioning/catalog.ts";
 import type { RuntimeProvisioner } from "../../packages/runtime/src/provisioning/provision.ts";
-import { makePluginFixtureWritable } from "./plugin-activation.ts";
+import { hostPlatform, makePluginFixtureWritable } from "./plugin-activation.ts";
 
 export async function managedFixture(
   check: (fixture: {
@@ -216,6 +216,7 @@ export async function managedFixture(
   ) as PluginManifest;
   const reviewed: PluginManifest = {
     ...manifest,
+    platforms: [hostPlatform],
     ...(inheritProfile
       ? { permissionMode: "inherit-profile" as const, requestedCapabilities: [] }
       : {}),
