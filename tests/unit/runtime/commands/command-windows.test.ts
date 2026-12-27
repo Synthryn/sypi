@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  allowedProgram,
   commandShell,
   gitBashArguments,
   setCommandHost,
@@ -67,6 +68,13 @@ describe("the Windows shell", () => {
     });
     expect(safety("C:/Windows/System32/bash.exe -c id").refusal).toContain("WSL");
     expect(safety("wsl rm -rf /").refusal).toContain("WSL");
+  });
+
+  it("is what the default `--allow-command /bin/sh` allows, and a missing one stops no start", () => {
+    expect(allowedProgram("/bin/sh")).toBe(GIT_BASH);
+    windows([]);
+    expect(allowedProgram("/bin/sh")).toBeUndefined();
+    expect(allowedProgram(process.execPath)).toBe(realpathSync.native(process.execPath));
   });
 
   it("turns off Git bash's argument rewriting and keeps what programs need to start", () => {

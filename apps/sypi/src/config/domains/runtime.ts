@@ -99,10 +99,10 @@ export const allowCommands = sensitive(
     id: "runtime.allowCommands",
     default: "/bin/sh",
     empty: true,
-    pattern: /^\/[^,]+(,\/[^,]+)*$/u,
+    pattern: /^(?:\/|[A-Za-z]:[\\/])[^,]+(?:,(?:\/|[A-Za-z]:[\\/])[^,]+)*$/u,
     expect: "a comma-separated list of absolute executable paths",
     description:
-      "Turns the agent's command tool on: empty gives it none, and a listed program that does not exist is skipped. This does not limit what runs: the agent may ask for any other program, and a shell such as /bin/sh runs whatever its script names. To refuse a command, add a deny pattern. Read when the runtime starts.",
+      "Turns the agent's command tool on: empty gives it none, and a listed program that does not exist is skipped. This does not limit what runs: the agent may ask for any other program, and a shell such as /bin/sh (Git for Windows' bash on Windows) runs whatever its script names. To refuse a command, add a deny pattern. Read when the runtime starts.",
     ui: { tab: access.tab, group: access.group, label: "Command tool programs" },
     scopes: access.scopes,
     hot: access.hot,

@@ -189,7 +189,8 @@ export function runtimeArguments(
   access?: ToolAccess,
   fixtureScenario?: "subagents" | "ask" | "tools" | "jobs" | "chain",
 ): string[] {
-  const commands = access?.commands.filter((path) => existsSync(path)) ?? [];
+  // Windows has no `/bin/sh`: the runtime reads the name as Git for Windows' bash.
+  const commands = access?.commands.filter((path) => path === "/bin/sh" || existsSync(path)) ?? [];
   return [
     "--state-directory",
     stateDirectory,

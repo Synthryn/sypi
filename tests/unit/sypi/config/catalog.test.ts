@@ -320,3 +320,11 @@ it("reads a manifest's sensitive mark on a package setting, and refuses one that
   expect(parsePluginSettings([field])?.[0]?.sensitive).toBeUndefined();
   expect(parsePluginSettings([{ ...field, sensitive: "no" }])).toBeUndefined();
 });
+
+it("the command tool's programs may be named by a Windows path, never by a relative one", () => {
+  const programs = SETTINGS.get("runtime.allowCommands");
+  const windows = "/bin/sh,C:\\Program Files\\nodejs\\node.exe,D:/tools/rg.exe";
+  expect(programs?.parse(windows)).toEqual({ value: windows });
+  for (const relative of ["node", "C:node.exe", "/bin/sh,node"])
+    expect(programs?.parse(relative)).toHaveProperty("error");
+});

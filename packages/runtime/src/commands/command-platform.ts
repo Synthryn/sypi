@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
 import { basename, win32 } from "node:path";
 import { PATH_ONLY_LOOKUP } from "../../../protocol/src/program-lookup.ts";
+import { realPath } from "../../../protocol/src/real-path.ts";
 
 /** What command execution reads from the machine it runs on. */
 export interface CommandHost {
@@ -129,6 +130,16 @@ export function commandShell(): { readonly path: string } | { readonly why: stri
   if (!runsWindows()) return { path: realpathSync("/bin/sh") };
   gitShell ??= gitBash();
   return gitShell === undefined ? { why: NO_GIT_BASH } : { path: gitShell };
+}
+
+/**
+ * The program `--allow-command` names. On Windows `/bin/sh` stands for the trusted shell; without Git
+ * for Windows there is none to allow, and the command tool still runs other programs.
+ */
+export function allowedProgram(path: string): string | undefined {
+  if (!runsWindows() || path !== "/bin/sh") return realPath(path);
+  const shell = commandShell();
+  return "path" in shell ? shell.path : undefined;
 }
 
 /**

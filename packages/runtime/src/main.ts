@@ -13,7 +13,7 @@ import type {
 import type { ProfileDefinition } from "./profiles/resolve.ts";
 import { createHeadlessProviderBindings } from "./service/provider-launch.ts";
 import { sandboxNotice, setSandboxStateDirectory } from "./commands/sandbox.ts";
-import { runsWindows } from "./commands/command-platform.ts";
+import { allowedProgram, runsWindows } from "./commands/command-platform.ts";
 import { processJobs } from "./commands/windows-job.ts";
 import { installNetworkProxy } from "./network-proxy.ts";
 import { addStartupNotice } from "./storage/startup-notices.ts";
@@ -211,7 +211,9 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
     } else if (option === "--allow-command" && value && !value.startsWith("--")) {
       if (!isAbsolute(value) || value.includes("\0"))
         throw new Error("--allow-command must be an absolute executable path");
-      commandExecutables.push(realPath(value));
+      const program = allowedProgram(value);
+      if (program !== undefined && !commandExecutables.includes(program))
+        commandExecutables.push(program);
       index++;
     } else if (option === "--command-approval" && value && !value.startsWith("--")) {
       if (value !== "always-ask" && value !== "auto-approve" && value !== "approve-all")
