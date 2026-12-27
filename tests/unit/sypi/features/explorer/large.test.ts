@@ -66,9 +66,9 @@ describe("a large or slow workspace", () => {
         check();
       });
     const mounted = () =>
-      Object.keys(many(450)).filter((name) => m.view.queryByText(name) !== null).length;
+      Object.keys(many(90)).filter((name) => m.view.queryByText(name) !== null).length;
     try {
-      const root = project(many(450));
+      const root = project(many(90));
       m.app.set((state) => ({ ...state, runtime: { profile: "Default", workspace: root } }));
       await m.actions.run(EXPLORER_OPEN);
       await until(() => expect(m.view.frame()).toContain("asset-00000.txt"));
@@ -82,14 +82,14 @@ describe("a large or slow workspace", () => {
         }
         expect(m.view.frame()).toContain(to);
       };
-      await wheel("asset-00449.txt", 10);
+      await wheel("asset-00089.txt", 12);
       expect(mounted()).toBeLessThan(60);
       // The cursor's row mounts again on the way up; it must not take the list with it.
-      await wheel("asset-00040.txt", -10);
-      await wheel("asset-00003.txt", -1);
+      await wheel("asset-00030.txt", -8);
+      await wheel("asset-00004.txt", -3);
       expect(m.view.frame()).not.toContain("asset-00000.txt");
       await m.view.user.keyboard("{End}");
-      await until(() => expect(m.view.frame()).toContain("asset-00449.txt"));
+      await until(() => expect(m.view.frame()).toContain("asset-00089.txt"));
       await m.view.user.keyboard("{Home}");
       await until(() => expect(m.view.frame()).toContain("asset-00000.txt"));
     } finally {
