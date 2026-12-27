@@ -3,6 +3,11 @@ import type { Theme } from "../tokens.ts";
 import { BUILTIN_ICON_PACKS } from "./packs.ts";
 import { ICON_KEYS, isThemeIcon, UNICODE_ICONS, type IconPack } from "./table.ts";
 
+/** Whether the locale draws more than ASCII: POSIX takes the first set of these; Windows has none. */
+const utf8Locale = (env: NodeJS.ProcessEnv): boolean =>
+  process.platform === "win32" ||
+  /utf-?8/iu.test(env["LC_ALL"] || env["LC_CTYPE"] || env["LANG"] || "");
+
 const packOf = (id: string, packs: readonly IconPack[]): IconPack | undefined =>
   [...BUILTIN_ICON_PACKS, ...packs].findLast((pack) => pack.id === id);
 
@@ -26,10 +31,12 @@ export function applyIconPack(
   theme: Theme,
   config: SypiConfig,
   userPacks: readonly IconPack[],
+  env: NodeJS.ProcessEnv = process.env,
 ): { readonly theme: Theme; readonly config: SypiConfig } {
   const { icons: selected, iconOverrides, ascii } = config.appearance;
   // ASCII mode always resolves through the complete built-in ASCII pack so no glyph falls back to `?`.
-  const id = ascii ? "ascii" : selected;
+  const automatic = utf8Locale(env) ? "unicode" : "ascii";
+  const id = ascii ? "ascii" : selected === "auto" ? automatic : selected;
   const pack = packOf(id, userPacks)?.icons ?? {};
   if (Object.keys(pack).length === 0 && Object.keys(iconOverrides).length === 0) {
     return { theme, config };

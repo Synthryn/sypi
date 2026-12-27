@@ -120,12 +120,12 @@ const icons = (label: string) => ({ tab: "Appearance", group: "Icons", label });
 
 const appearanceIcons = textSetting({
   id: "appearance.icons",
-  default: "unicode",
+  default: "auto",
   pattern: /^[a-z0-9][a-z0-9-]*$/u,
   expect:
-    "an icon pack id (unicode, nerd-font, ascii, emoji, minimal, outline, heavy, tags or one a package adds)",
+    "an icon pack id (auto, unicode, nerd-font, ascii, emoji, minimal, outline, heavy, tags or one a package adds)",
   description:
-    "The icon pack every glyph is drawn from: unicode, nerd-font (needs a patched font), ascii, emoji, minimal, outline, heavy, tags, or a pack added to the themes folder. A glyph a pack lacks is drawn in unicode.",
+    "The icon pack every glyph is drawn from: auto (unicode, or ascii when the locale is not UTF-8), unicode, nerd-font (needs a patched font), ascii, emoji, minimal, outline, heavy, tags, or a pack added to the themes folder. A glyph a pack lacks is drawn in unicode.",
   ui: icons("Icon pack"),
 });
 

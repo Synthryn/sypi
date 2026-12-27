@@ -2322,7 +2322,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Accessibility: Icons
 
-- `appearance.icons` (default `"unicode"`): Icon pack
+- `appearance.icons` (default `"auto"`): Icon pack
 
 ### Chat and tool text: Labels
 
