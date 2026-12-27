@@ -1,5 +1,5 @@
 import { lstat, realpath } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, posix, sep } from "node:path";
 import { captureManagedFileSnapshotForAdmission } from "../tools/managed-files/snapshot.ts";
 import {
   type ManagedFileAdmissionSnapshot,
@@ -48,7 +48,8 @@ export interface CapturedSkillInstructions {
 const EMPTY_SKILLS: readonly RuntimeSkillInstruction[] = Object.freeze([]);
 
 function skillPath(directory: string, id: string): string {
-  return join(directory === "." ? "" : directory, id, "SKILL.md");
+  // A file grant names paths with forward slashes and refuses any other spelling.
+  return posix.join(directory === "." ? "" : directory, id, "SKILL.md");
 }
 
 function relativePathInside(root: string, path: string): boolean {
