@@ -4,6 +4,7 @@ on:
   push:
     branches: [feat/sypi-plan]
 permissions:
+  actions: read
   contents: read
 concurrency:
   group: sypi-native-probe
@@ -20,7 +21,14 @@ jobs:
         with:
           node-version: "22.23.2"
       - run: corepack enable pnpm
-      - run: node scripts/setup.mjs
+      # SyTUI a140f54b1, built on Windows by the first run of this probe. SyPi's package carries it inside.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sytui
+          path: ${{ runner.temp }}/sytui/packages
+          run-id: 52175346950
+          github-token: ${{ github.token }}
+      - run: node scripts/setup.mjs --sytui-bundle "$RUNNER_TEMP/sytui"
       - run: pnpm run build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -28,28 +36,8 @@ jobs:
           path: .cache/package/*.tgz
           include-hidden-files: true
           if-no-files-found: error
-  sytui:
-    runs-on: windows-2025
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: Synthryn/sytui
-          ref: a140f54b114ab9e0b025cf962597deaa0326278a
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: pnpm run build:typescript
-      - run: node scripts/build/native-packages.mjs notices
-      - run: pnpm --filter=@synthryn/sytui run build:native
-      - run: pnpm --dir showcase run build
-      - run: pnpm run pack:closure dist/packaged-closure
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sytui
-          path: dist/packaged-closure/packages/*.tgz
-          if-no-files-found: error
   drive:
-    needs: [pack, sytui]
+    needs: pack
     runs-on: windows-2025
     timeout-minutes: 30
     defaults:
@@ -65,14 +53,13 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: packed
-      - name: install as a user would, with SyTUI from source
+      - name: install as a user would
         run: |
           mkdir consumer && cd consumer
-          sypi=$(echo ../packed/sypi/*.tgz); sytui=$(echo ../packed/sytui/synthryn-sytui-[0-9]*.tgz)
-          ls -l ../packed/*
-          printf '{"private":true,"type":"module","dependencies":{"@synthryn/sypi":"file:%s","@synthryn/sytui":"file:%s","node-pty":"1.1.0","@xterm/headless":"6.0.0"},"overrides":{"@synthryn/sytui":"$@synthryn/sytui"}}' "$sypi" "$sytui" > package.json
+          sypi=$(echo ../packed/sypi/*.tgz)
+          printf '{"private":true,"type":"module","dependencies":{"@synthryn/sypi":"file:%s","node-pty":"1.1.0","@xterm/headless":"6.0.0"}}' "$sypi" > package.json
           npm install --engine-strict --no-audit --no-fund
-          ls node_modules/@synthryn node_modules/@synthryn/sytui/dist/native
+          ls node_modules/@synthryn/sypi/node_modules/@synthryn node_modules/@synthryn/sypi/node_modules/@synthryn/sytui/dist/native
       - name: drive
         working-directory: consumer
         run: node ../.github/native-probe/drive.mjs
