@@ -13,7 +13,7 @@ import {
   type UnresolvedToolCall,
 } from "./model.ts";
 import { isRecord } from "../../../../protocol/src/value-guards.ts";
-import { accessProblem } from "../../../../protocol/src/private-access.ts";
+import { accessProblem, makePrivateDirectory } from "../../../../protocol/src/private-access.ts";
 
 /**
  * Durable imported-history store. Each import is a fresh, self-contained namespace of inert
@@ -105,11 +105,11 @@ export class ImportedHistoryStore {
   }
 
   private async ensureRoot(): Promise<void> {
-    await mkdir(this.root, { recursive: true, mode: 0o700 });
+    makePrivateDirectory(this.root);
     const stat = await lstat(this.root);
     if (!stat.isDirectory() || stat.isSymbolicLink())
       throw new Error("Imported-history root must be a real directory");
-    if (accessProblem(stat, 0o700) !== undefined)
+    if (accessProblem(this.root, stat, 0o700) !== undefined)
       throw new Error("Imported-history root must be owner-only");
   }
 

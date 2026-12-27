@@ -1,11 +1,22 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createConnection, type Socket } from "node:net";
 import { isRecord } from "../../protocol/src/value-guards.ts";
 import { MAX_CONTROL_FRAME_BYTES } from "../../protocol/src/session-contract.ts";
-import { accessProblem, userId } from "../../protocol/src/private-access.ts";
+import {
+  accessProblem,
+  accessRule,
+  requireAccessChecks,
+} from "../../protocol/src/private-access.ts";
+import {
+  CHALLENGE_METHOD,
+  endpointAddress,
+  isEndpointEntry,
+  serverProof,
+  usesNamedPipes,
+} from "../../protocol/src/private-endpoint.ts";
 import { encodeRpcRequest, parseRpcEnvelope, type RpcId } from "../../protocol/src/rpc-envelope.ts";
 import {
   createPrivateStreamReader,
@@ -14,6 +25,7 @@ import {
 
 const AUTH_METHOD = "runtime.private.authenticate";
 const AUTH_ID = "private-auth";
+const CHALLENGE_ID = "private-challenge";
 const MAX_WRITABLE_BYTES = MAX_CONTROL_FRAME_BYTES;
 const MAX_PENDING_REQUESTS = 64;
 
@@ -49,12 +61,12 @@ async function readCredentialOnce(
   try {
     const directory = await lstat(dirname(path));
     if (!directory.isDirectory()) throw refused("directory is not a directory");
-    const folder = accessProblem(directory, 0o700);
+    const folder = accessProblem(dirname(path), directory, 0o700);
     if (folder === "another-user") throw refused("directory belongs to another user");
-    if (folder !== undefined) throw refused("directory is not owner-only (0700)");
+    if (folder !== undefined) throw refused(`directory is not owner-only (${accessRule("0700")})`);
     const info = await lstat(path);
     if (!info.isFile()) throw refused("is not a regular file");
-    const file = accessProblem(info, 0o400);
+    const file = accessProblem(path, info, 0o400);
     if (file === "another-user") throw refused("belongs to another user");
     if (file === "open-to-others") throw refused("is open to other users");
     if (file === "owner-lacks-access") throw refused("is not readable by its owner");
@@ -115,6 +127,15 @@ function exactAuthResponse(frame: Uint8Array): boolean {
   );
 }
 
+/** Whether a pipe's listener proved it holds the credential this client is about to send. */
+function provesCredential(frame: Uint8Array, expected: string): boolean {
+  const response = parseRpcEnvelope(frame);
+  if (response.kind !== "response" || response.id !== CHALLENGE_ID || !("result" in response))
+    return false;
+  const proofs = isRecord(response.result) ? response.result["proofs"] : undefined;
+  return Array.isArray(proofs) && proofs.includes(expected);
+}
+
 const shown = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
 
 /** A runtime from before versions were sent speaks the first one. */
@@ -151,16 +172,20 @@ export async function connectPrivateLocalService(input: {
   readonly clientInstanceId?: string;
 }): Promise<PrivateLocalConnection> {
   // Refuses at once where nothing can be checked, instead of waiting for a credential.
-  userId();
+  requireAccessChecks();
   const credential = await readCredential(input.credentialPath);
   if (resolve(dirname(input.socketPath)) !== resolve(dirname(input.credentialPath))) {
     throw new Error("private runtime socket and credential must share the trusted state directory");
   }
   const endpoint = await lstat(input.socketPath).catch(() => undefined);
-  if (!endpoint?.isSocket() || accessProblem(endpoint) !== undefined) {
+  const address =
+    endpoint && isEndpointEntry(endpoint) && accessProblem(input.socketPath, endpoint) === undefined
+      ? await endpointAddress(input.socketPath)
+      : undefined;
+  if (address === undefined) {
     throw new Error("private runtime endpoint is unavailable or insecure");
   }
-  const socket = createConnection({ path: input.socketPath });
+  const socket = createConnection({ path: address });
   await new Promise<void>((resolveConnect, rejectConnect) => {
     const onError = (error: Error) => rejectConnect(error);
     socket.once("error", onError);
@@ -178,6 +203,16 @@ export async function connectPrivateLocalService(input: {
   const disconnectListeners = new Set<() => void>();
   const closeListeners = new Set<() => void>();
   let authenticated = false;
+  /** Set until a pipe's listener has proved itself; the credential is sent only after. */
+  let awaitedProof: string | undefined;
+  const authenticate = () =>
+    writeBounded(
+      socket,
+      encodeRpcRequest(AUTH_METHOD, AUTH_ID, {
+        token: credential,
+        clientInstanceId: input.clientInstanceId ?? randomUUID(),
+      }),
+    );
   let closed = false;
   let disconnectError: Error | undefined;
   let mismatch: Error | undefined;
@@ -212,6 +247,12 @@ export async function connectPrivateLocalService(input: {
 
   const reader = createPrivateStreamReader((frame) => {
     const envelope = parseRpcEnvelope(frame);
+    if (awaitedProof !== undefined) {
+      if (!provesCredential(frame, awaitedProof)) throw disconnected();
+      awaitedProof = undefined;
+      if (!authenticate()) throw disconnected();
+      return;
+    }
     if (!authenticated) {
       if (!exactAuthResponse(frame)) throw new Error("private runtime authentication failed");
       mismatch = versionMismatch(frame);
@@ -261,16 +302,23 @@ export async function connectPrivateLocalService(input: {
   });
   socket.on("error", () => terminate(disconnected(closingReason), true));
 
-  const auth = encodeRpcRequest(AUTH_METHOD, AUTH_ID, {
-    token: credential,
-    clientInstanceId: input.clientInstanceId ?? randomUUID(),
-  });
-  if (!writeBounded(socket, auth)) terminate(disconnected(closingReason), true);
+  let sent: boolean;
+  if (usesNamedPipes()) {
+    const nonce = randomBytes(32).toString("base64url");
+    awaitedProof = serverProof(credential, address, nonce);
+    sent = writeBounded(socket, encodeRpcRequest(CHALLENGE_METHOD, CHALLENGE_ID, { nonce }));
+  } else sent = authenticate();
+  if (!sent) terminate(disconnected(closingReason), true);
   try {
     await authReady;
   } catch {
     socket.destroy();
-    throw mismatch ?? new Error("private runtime authentication failed");
+    if (mismatch) throw mismatch;
+    throw new Error(
+      awaitedProof === undefined
+        ? "private runtime authentication failed"
+        : "private runtime endpoint did not prove it is your runtime",
+    );
   }
   if (closed) throw disconnected();
 

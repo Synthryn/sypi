@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { silenceSqliteExperimentalWarning } from "./sqlite-warning.ts";
-import { existsSync, readFileSync, realpathSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MAX_LAST_USER_DETACH_GRACE_MS } from "./service/application/bootstrap.ts";
@@ -15,6 +15,7 @@ import { createHeadlessProviderBindings } from "./service/provider-launch.ts";
 import { sandboxNotice, setSandboxStateDirectory } from "./commands/sandbox.ts";
 import { installNetworkProxy } from "./network-proxy.ts";
 import { addStartupNotice } from "./storage/startup-notices.ts";
+import { makePrivateDirectory } from "../../protocol/src/private-access.ts";
 import { receiveCredentials } from "./service/credential-handover.ts";
 import { Redactor } from "./redaction/redactor.ts";
 import type { CommandApprovalMode, RuntimeCommandPolicy } from "./sessions/command-execution.ts";
@@ -516,7 +517,7 @@ async function main(): Promise<void> {
   setSandboxStateDirectory(parsed.stateDirectory);
   const unsandboxed = sandboxNotice();
   if (unsandboxed !== undefined) {
-    mkdirSync(parsed.stateDirectory, { recursive: true, mode: 0o700 });
+    makePrivateDirectory(parsed.stateDirectory);
     addStartupNotice(parsed.stateDirectory, unsandboxed);
   }
   const jobs = parsed.tuning === undefined ? undefined : tuningJobLimits(parsed.tuning);

@@ -13,7 +13,14 @@ import {
   type RpcCallEnvelope,
   type RpcId,
 } from "../../../protocol/src/rpc-envelope.ts";
-import { accessProblem, userId } from "../../../protocol/src/private-access.ts";
+import { accessProblem, requireAccessChecks } from "../../../protocol/src/private-access.ts";
+import {
+  CHALLENGE_METHOD,
+  isEndpointEntry,
+  newPipeName,
+  serverProof,
+  usesNamedPipes,
+} from "../../../protocol/src/private-endpoint.ts";
 import {
   createPrivateStreamReader,
   PRIVATE_PROTOCOL_VERSION,
@@ -22,6 +29,7 @@ import {
   acquirePrivateFileLock,
   PrivateFileBusyError,
   type PrivateFileLease,
+  writePrivateJsonAtomic,
 } from "../storage/private-files.ts";
 import { buildStamp, clearRuntimeWorkspace, recordRuntimeWorkspace } from "./runtime-workspace.ts";
 
@@ -81,14 +89,14 @@ function ownsPath(root: string, path: string): boolean {
 }
 
 async function resolveDirectories(stateDirectory: string, workspaceDirectory: string) {
-  userId(); // refuse an unsupported system before touching the disk
+  requireAccessChecks(); // refuse an unsupported system before touching the disk
   const canonicalWorkspace = await realpath(resolve(workspaceDirectory));
   const workspaceInfo = await lstat(canonicalWorkspace);
   if (!workspaceInfo.isDirectory()) throw new Error("model workspace must be a directory");
 
   const statePath = await realpath(resolve(stateDirectory));
   const stateInfo = await lstat(statePath);
-  if (!stateInfo.isDirectory() || accessProblem(stateInfo, 0o700) !== undefined) {
+  if (!stateInfo.isDirectory() || accessProblem(statePath, stateInfo, 0o700) !== undefined) {
     throw new Error("private runtime state directory must be user-owned and owner-only");
   }
   if (ownsPath(canonicalWorkspace, statePath)) {
@@ -114,7 +122,7 @@ async function createCredential(
   try {
     await handle.writeFile(`${token}\n`, "utf8");
     const info = await handle.stat();
-    if (!info.isFile() || accessProblem(info, 0o600) !== undefined) {
+    if (!info.isFile() || accessProblem(path, info, 0o600) !== undefined) {
       throw new Error("private runtime credential permissions are not owner-only");
     }
     return { path, token, principal, device: info.dev, inode: info.ino };
@@ -143,7 +151,7 @@ async function unlinkIfSameInode(path: string, device: number, inode: number): P
 async function unlinkOwnedSocket(path: string, device: number, inode: number): Promise<void> {
   try {
     const info = await lstat(path);
-    if (info.isSocket() && info.dev === device && info.ino === inode) await unlink(path);
+    if (isEndpointEntry(info) && info.dev === device && info.ino === inode) await unlink(path);
   } catch (error) {
     if (!isNodeError(error) || error.code !== "ENOENT") throw error;
   }
@@ -169,8 +177,9 @@ function reclaimCrashedEndpoint(
     try {
       const info = lstatSync(path);
       if (
-        !(index === 0 ? info.isSocket() : info.isFile() && info.nlink === 1) ||
-        accessProblem(info, 0o600) !== undefined ||
+        !(index === 0 ? isEndpointEntry(info) : info.isFile()) ||
+        (info.isFile() && info.nlink !== 1) ||
+        accessProblem(path, info, 0o600) !== undefined ||
         (info.mode & 0o100) !== 0
       )
         throw new Error(OWNER_CONFLICT);
@@ -204,6 +213,13 @@ async function removeCredential(credential: OwnedCredential): Promise<void> {
   } catch (error) {
     if (!isNodeError(error) || error.code !== "ENOENT") throw error;
   }
+}
+
+function challengeNonce(call: RpcCallEnvelope): string | undefined {
+  if (call.kind !== "request" || call.method !== CHALLENGE_METHOD) return undefined;
+  const nonce =
+    call.params !== undefined && "nonce" in call.params ? call.params["nonce"] : undefined;
+  return typeof nonce === "string" && /^[A-Za-z0-9_-]{43}$/u.test(nonce) ? nonce : undefined;
 }
 
 function exactTokenParameter(call: RpcCallEnvelope): string | undefined {
@@ -368,7 +384,7 @@ async function closeServer(server: Server): Promise<void> {
   await promisify(server.close.bind(server))();
 }
 
-/** Bind one private POSIX runtime and dispatch only after server-derived principal authentication. */
+/** Bind one private runtime and dispatch only after server-derived principal authentication. */
 export async function startPrivateLocalService(input: {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
@@ -424,7 +440,8 @@ export async function startPrivateLocalService(input: {
   }
   // With the lease held and nothing listening, leftover tokens are stale: a crash or a copied home.
   try {
-    if (await listening(socketPath)) throw new Error(OWNER_CONFLICT);
+    // A pipe name left behind may be anyone's by now, and a new runtime takes a new one.
+    if (!usesNamedPipes() && (await listening(socketPath))) throw new Error(OWNER_CONFLICT);
     reclaimCrashedEndpoint(socketPath, credentialPaths);
   } catch (error) {
     lease.release();
@@ -438,6 +455,7 @@ export async function startPrivateLocalService(input: {
     | { readonly path: string; readonly device: number; readonly inode: number }
     | undefined;
   const sockets = new Set<Socket>();
+  const address = usesNamedPipes() ? newPipeName() : socketPath;
   /** Oldest first: a flood of silent connections pushes out itself, not a client that speaks. */
   const unauthenticated = new Set<Socket>();
 
@@ -493,6 +511,7 @@ export async function startPrivateLocalService(input: {
       socket.once("close", identified);
 
       let principal: PrivateLocalPrincipal | undefined;
+      let challenged = false;
       let closed = false;
       let pendingInputBytes = 0;
       // Input waiting for the reader is joined into one push, so a peer's read size never bounds a
@@ -523,6 +542,14 @@ export async function startPrivateLocalService(input: {
           throw new Error("private runtime accepts only RPC calls");
         }
         if (principal === undefined) {
+          const nonce = usesNamedPipes() && !challenged ? challengeNonce(call) : undefined;
+          if (nonce !== undefined && call.kind === "request") {
+            challenged = true;
+            const proofs = credentials.map(({ token }) => serverProof(token, address, nonce));
+            if (!writeBounded(socket, encodeRpcResponse(call.id, { result: { proofs } })))
+              throw new Error("private runtime challenge response could not be sent");
+            return;
+          }
           const offered = exactTokenParameter(call);
           if (offered === undefined || call.kind !== "request")
             throw new Error("private runtime authentication failed");
@@ -693,15 +720,20 @@ export async function startPrivateLocalService(input: {
     });
     server = activeServer;
 
-    await listen(activeServer, socketPath);
+    await listen(activeServer, address);
+    // Named only once it listens, as a Unix socket appears only once it is bound.
+    if (address !== socketPath) writePrivateJsonAtomic(socketPath, { pipe: address }, 512);
     const createdSocket = await lstat(socketPath);
-    if (!createdSocket.isSocket() || accessProblem(createdSocket) === "another-user") {
+    if (
+      !isEndpointEntry(createdSocket) ||
+      accessProblem(socketPath, createdSocket) === "another-user"
+    ) {
       throw new Error("private runtime endpoint ownership could not be verified");
     }
     ownedSocket = { path: socketPath, device: createdSocket.dev, inode: createdSocket.ino };
     await chmod(socketPath, 0o600);
     const socketInfo = await lstat(socketPath);
-    if (!socketInfo.isSocket() || accessProblem(socketInfo) !== undefined) {
+    if (!isEndpointEntry(socketInfo) || accessProblem(socketPath, socketInfo) !== undefined) {
       throw new Error("private runtime socket permissions are not owner-only");
     }
 
