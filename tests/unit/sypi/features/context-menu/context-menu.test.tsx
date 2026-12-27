@@ -249,6 +249,18 @@ describe("links, files and code blocks of a message", () => {
     expect(hasItem(m, "Open ts block 1 in editor")).toBe(true);
   });
 
+  it("offers no editor item when no editor pane is installed", async () => {
+    const workspace = workspaceWith({ "src/app.ts": "export {};\n" });
+    const m = await mountMenu({ workspace, rows: 50, without: ["panes.nvim.open"] });
+    m.say("assistant-1", "assistant", body);
+    await m.settle();
+    await openOn(m, "See");
+    expect(hasItem(m, "Open src/app.ts")).toBe(false);
+    expect(hasItem(m, "Open ts block 1 in editor")).toBe(false);
+    expect(hasItem(m, "Attach src/app.ts")).toBe(true);
+    expect(hasItem(m, "Copy ts block 1")).toBe(true);
+  });
+
   it("copies exactly the code of the block, the path, and the link", async () => {
     const { m } = await mountWithBody();
     await openOn(m, "See");

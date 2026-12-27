@@ -107,6 +107,8 @@ export function deriveRefs(deps: RefDeps): readonly {
 
 export function refEntries(deps: RefDeps): readonly MenuEntry[] {
   const { client, actions } = deps;
+  // The editor pane belongs to the panes package, which may be off.
+  const hasEditorPane = (): boolean => actions.get(PANES_NVIM) !== undefined;
   const code: MenuEntry<CodeTarget>[] = [
     ...codeEntries({ client, actions }),
     {
@@ -131,10 +133,8 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
       icon: "open",
       order: 4,
       label: (target, { config }) => codeLabel(config.contextMenu.codeOpen, target.payload),
+      when: hasEditorPane,
       async run(target) {
-        // The editor pane belongs to the panes package, which may be off.
-        if (actions.get(PANES_NVIM) === undefined)
-          throw new Error(deps.config().contextMenu.noEditor);
         const file = await scratchFile(target.payload.code, extensionFor(target.payload.language));
         const result = await actions.run(PANES_NVIM, file);
         if (!result.ok) throw new Error(result.reason);
@@ -149,10 +149,9 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
       order: 0,
       label: (target, { config }) =>
         fill(config.contextMenu.pathOpen, { path: target.payload.path }),
+      when: hasEditorPane,
       async run(target) {
         const { path: file, line } = target.payload;
-        if (actions.get(PANES_NVIM) === undefined)
-          throw new Error(deps.config().contextMenu.noEditor);
         const result = await actions.run(PANES_NVIM, line === undefined ? file : `${file}:${line}`);
         if (!result.ok) throw new Error(result.reason);
       },
