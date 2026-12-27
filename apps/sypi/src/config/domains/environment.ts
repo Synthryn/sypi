@@ -89,7 +89,7 @@ const environmentProgramStatus = choiceSetting({
   default: "auto",
   options: ["auto", "on", "off"] as const,
   description:
-    "Report whether the agent is working, waiting on you, done or failed over OSC 7501 (the Program Status Protocol), with its message, model, tokens and one record per child agent, for terminal tab indicators and agent inboxes. auto reports only inside a terminal that reads it (Rex).",
+    "Report whether the agent is working, waiting on you, done or failed over OSC 7501 (the Program Status Protocol), with its message, model, tokens and one record per child agent, for terminal tab indicators and agent inboxes. auto reports only in a terminal that reads it: Rex, or one that says so when asked.",
   ui: ui("Program status"),
 });
 const environmentCopyHosts = textSetting({

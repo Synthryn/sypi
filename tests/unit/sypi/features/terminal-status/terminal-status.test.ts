@@ -71,6 +71,12 @@ function rig(
   return { out, stop, run, config };
 }
 
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+const asking = (...answers: boolean[]) => {
+  const ask = vi.fn<() => Promise<boolean>>(async () => answers.shift() ?? false);
+  return { ask, support: createStore<{ ask: (() => Promise<boolean>) | undefined }>({ ask }) };
+};
+
 describe("terminal status", () => {
   it("writes nothing while both settings are off", () => {
     const t = rig({ busyIndicator: false, programStatus: "off" });
@@ -171,6 +177,67 @@ describe("terminal status", () => {
     expect(rex.out).toEqual(["\x1b]7501;state=idle:app=sypi\x1b\\"]);
     const forced = rig({ busyIndicator: false, programStatus: "on" }, {});
     expect(forced.out).toHaveLength(1);
+  });
+
+  describe("on auto, in a terminal the environment does not name", () => {
+    const auto = { busyIndicator: false, programStatus: "auto" } as const;
+    it("reports from the moment the terminal says it reads status records", async () => {
+      const { ask, support } = asking(true);
+      const t = rig(auto, {}, { support });
+      expect(t.out).toEqual([]);
+      await settle();
+      t.run("running");
+      t.run("done");
+      expect(t.out).toEqual([
+        "\x1b]7501;state=idle:app=sypi\x1b\\",
+        "\x1b]7501;state=working:app=sypi\x1b\\",
+        "\x1b]7501;state=done:app=sypi\x1b\\",
+      ]);
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+
+    it("writes nothing, not even a clear, when the terminal does not answer", async () => {
+      const t = rig(auto, {}, { support: asking().support });
+      await settle();
+      t.run("running");
+      await settle();
+      t.stop();
+      expect(t.out).toEqual([]);
+    });
+
+    it("counts an answer that came after the first question gave up", async () => {
+      const t = rig(auto, {}, { support: asking(false, true).support });
+      await settle();
+      t.run("running");
+      await settle();
+      expect(t.out).toEqual(["\x1b]7501;state=working:app=sypi\x1b\\"]);
+    });
+
+    it("asks once the app that can ask is running", async () => {
+      const { ask, support } = asking(true);
+      support.set({ ask: undefined });
+      const t = rig(auto, {}, { support });
+      support.set({ ask });
+      await settle();
+      expect(t.out).toEqual(["\x1b]7501;state=idle:app=sypi\x1b\\"]);
+    });
+
+    it("says nothing when the answer comes after the client stopped or the setting went off", async () => {
+      const stopped = rig(auto, {}, { support: asking(true).support });
+      stopped.stop();
+      const off = rig(auto, {}, { support: asking(true).support });
+      off.config.set({
+        environment: { ...auto, programStatus: "off" },
+      } as unknown as SypiConfig);
+      await settle();
+      expect([stopped.out, off.out]).toEqual([[], []]);
+    });
+
+    it.each(["on", "off"] as const)("does not ask when the setting is %s", (programStatus) => {
+      const { ask, support } = asking(true);
+      rig({ busyIndicator: false, programStatus }, {}, { support });
+      expect(ask).not.toHaveBeenCalled();
+    });
   });
 
   it("adds message, model and tokens, with the message as base64 of one clean line", () => {
