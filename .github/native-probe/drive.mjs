@@ -1,7 +1,7 @@
 // Temporary: starts the packed SyPi in a real console and answers the checks of S214. Never fails the
 // job on a red answer; it prints every answer.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -272,6 +272,28 @@ await part("higher-rights", async () => {
     app.key("\u001b");
     await sleep(800);
   }
+});
+await part("other-programs", async () => {
+  const programs = WIN
+    ? [
+        ["C:\\Program Files\\Git\\bin\\bash.exe", ["-c", "echo full-path"]],
+        ["node", ["--version"]],
+      ]
+    : [["node", ["--version"]]];
+  for (const [program, argv] of programs) {
+    await command(program, argv);
+    await app.send(`try ${AFTER}`);
+    const asked = await app.wait(CARD, 15_000);
+    print("NOTE", program, asked ? "asks" : "does not ask");
+    if (asked) app.key("\u001bw");
+    await sleep(4000);
+  }
+  const last = (await mains()).at(-1);
+  print("NOTE tools offered:", last.tools);
+  for (const result of last.results) print("NOTE result:", JSON.stringify(result));
+  for (const name of readdirSync(home, { recursive: true }))
+    if (name.endsWith(".log"))
+      print("NOTE log", name, readFileSync(join(home, name), "utf8").slice(-4000));
 });
 await part("esc-reply", async () => {
   const n = (await mains()).length;

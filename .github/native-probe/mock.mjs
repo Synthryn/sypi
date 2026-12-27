@@ -370,6 +370,10 @@ function serve(req, res, raw, wire) {
     at: Date.now(),
     ...inspect(body, raw),
   };
+  info.tools = (body.tools ?? []).map((tool) => tool.function?.name ?? tool.name);
+  info.results = (body.messages ?? [])
+    .filter((message) => message.role === "tool")
+    .map((message) => textOf(message.content).slice(0, 1500));
   seen.push(info);
   if (BODIES && (main || summary))
     writeFileSync(`${BODIES}/${String(n).padStart(4, "0")}${summary ? "-summary" : ""}.json`, raw);
