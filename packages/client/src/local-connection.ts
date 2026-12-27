@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createConnection, type Socket } from "node:net";
 import { isRecord } from "../../protocol/src/value-guards.ts";
 import { MAX_CONTROL_FRAME_BYTES } from "../../protocol/src/session-contract.ts";
+import { accessProblem } from "../../protocol/src/private-access.ts";
 import { encodeRpcRequest, parseRpcEnvelope, type RpcId } from "../../protocol/src/rpc-envelope.ts";
 import {
   createPrivateStreamReader,
@@ -34,13 +35,6 @@ interface PendingResponse {
   reject(error: Error): void;
 }
 
-function userId(): number {
-  if (process.platform === "win32" || process.getuid === undefined) {
-    throw new Error("private local transport requires POSIX user ownership");
-  }
-  return process.getuid();
-}
-
 const CREDENTIAL_BYTES = 44;
 /** A starting runtime may not have finished writing its credential. */
 const CREDENTIAL_WAIT_MS = 2_000;
@@ -55,13 +49,15 @@ async function readCredentialOnce(
   try {
     const directory = await lstat(dirname(path));
     if (!directory.isDirectory()) throw refused("directory is not a directory");
-    if (directory.uid !== userId()) throw refused("directory belongs to another user");
-    if ((directory.mode & 0o777) !== 0o700) throw refused("directory is not owner-only (0700)");
+    const folder = accessProblem(directory, 0o700);
+    if (folder === "another-user") throw refused("directory belongs to another user");
+    if (folder !== undefined) throw refused("directory is not owner-only (0700)");
     const info = await lstat(path);
     if (!info.isFile()) throw refused("is not a regular file");
-    if (info.uid !== userId()) throw refused("belongs to another user");
-    if ((info.mode & 0o077) !== 0) throw refused("is open to other users");
-    if ((info.mode & 0o400) === 0) throw refused("is not readable by its owner");
+    const file = accessProblem(info, 0o400);
+    if (file === "another-user") throw refused("belongs to another user");
+    if (file === "open-to-others") throw refused("is open to other users");
+    if (file === "owner-lacks-access") throw refused("is not readable by its owner");
     if (info.size < CREDENTIAL_BYTES) return { missing: "is incomplete" };
     const contents = await readFile(path, "utf8");
     if (!/^[A-Za-z0-9_-]{43}\n$/u.test(contents)) throw refused("is malformed");
@@ -162,7 +158,7 @@ export async function connectPrivateLocalService(input: {
     throw new Error("private runtime socket and credential must share the trusted state directory");
   }
   const endpoint = await lstat(input.socketPath).catch(() => undefined);
-  if (!endpoint?.isSocket() || endpoint.uid !== userId() || (endpoint.mode & 0o077) !== 0) {
+  if (!endpoint?.isSocket() || accessProblem(endpoint) !== undefined) {
     throw new Error("private runtime endpoint is unavailable or insecure");
   }
   const socket = createConnection({ path: input.socketPath });
