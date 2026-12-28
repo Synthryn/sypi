@@ -277,7 +277,7 @@ it("takes a server request on the legacy listener stream", async () => {
       : new Response(null, { status: 202 });
   const real = transport(fetch, new AbortController().signal);
   try {
-    await real.listen?.();
+    real.listen?.();
     expect(new TextDecoder().decode((await real.receive()) ?? new Uint8Array())).toContain(
       "roots/list",
     );
