@@ -5,8 +5,8 @@
  */
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
-import { existsSync } from "node:fs";
-import { resolve as resolvePath } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve as resolvePath } from "node:path";
 
 export interface SafeGit {
   /** The complete argument list for `git`. */
@@ -278,7 +278,19 @@ const listing = (global: readonly string[]) => [
   "--null",
 ];
 
-const WORKTREES = ["worktree", "list", "--porcelain", "-z"];
+const COMMON_DIR = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+
+/** The linked worktrees from git's own records: `worktree list -z` needs git 2.36. */
+function linkedWorktrees(common: string): string[] {
+  const records = join(common, "worktrees");
+  if (!existsSync(records)) return [];
+  return readdirSync(records).flatMap((name) => {
+    const record = join(records, name, "gitdir");
+    if (!existsSync(record)) return [];
+    const link = exact(readFileSync(record, "utf8").replace(/\r?\n$/u, ""));
+    return [dirname(resolvePath(records, name, link))];
+  });
+}
 
 const gitlinks = (global: readonly string[]) => [
   ...global.filter((option) => option !== "--literal-pathspecs"),
@@ -391,10 +403,11 @@ function* discover(
     // Removing a worktree runs `git status` inside it, under that worktree's own settings, and
     // git takes several spellings for which one: all of them are read.
     if (command === "worktree" && rest[0] === "remove") {
-      const listed = yield [[...global, "-c", "core.fsmonitor=false", ...WORKTREES], CONFIG_LIMITS];
-      for (const line of listed.split("\0")) {
-        if (!line.startsWith("worktree ")) continue;
-        const path = exact(line.slice("worktree ".length));
+      const common = yield [
+        [...global, "-c", "core.fsmonitor=false", ...COMMON_DIR],
+        CONFIG_LIMITS,
+      ];
+      for (const path of linkedWorktrees(exact(common.replace(/\r?\n$/u, "")))) {
         if (!existsSync(path)) continue;
         const there = [...moves, "-C", path];
         found.push(...nested(entries(yield [listing(there), CONFIG_LIMITS, true])));
