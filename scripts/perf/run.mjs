@@ -8,6 +8,7 @@ import { BUDGETS, INFO } from "./budgets.mjs";
 import { CLIENT, median, ROOT } from "./lib.mjs";
 import * as interactions from "./interactions.mjs";
 import * as scenarios from "./scenarios.mjs";
+import { startBytes } from "./start-bytes.mjs";
 import * as surfaces from "./surfaces.mjs";
 
 const args = process.argv.slice(2).filter((arg) => arg !== "--");
@@ -27,6 +28,7 @@ const inproc = async () =>
     execFileSync(process.execPath, [`${ROOT}/scripts/perf/inproc.mjs`], { encoding: "utf8" }),
   );
 const all = {
+  startScript: async () => ({ startScriptKb: startBytes(dirname(CLIENT)) / 1024 }),
   coldStart: scenarios.coldStart,
   warmStart: scenarios.warmStart,
   idle: scenarios.idle,

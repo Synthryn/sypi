@@ -30,7 +30,7 @@ import { writeStdout, writeStderr } from "../../terminal-text.ts";
 const HEARTBEAT_MS = 10_000;
 
 /** The active session's state: waiting on the person, running, or how its latest run ended. */
-function runState(state: ClientState): {
+export function runState(state: ClientState): {
   state: RunState;
   kind?: "permission" | "question";
 } {

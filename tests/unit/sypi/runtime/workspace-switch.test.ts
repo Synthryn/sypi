@@ -76,7 +76,7 @@ function fakeSession(workspace: string, sessionId: string) {
   return { session, log, notify: () => listeners.forEach((listener) => listener()) };
 }
 
-function setup(failOpen?: string) {
+function setup(failOpen?: string, prepare?: (session: RuntimeSession) => RuntimeSession) {
   const first = fakeSession("/a", "sa");
   const opened: string[] = [];
   const made = new Map<string, ReturnType<typeof fakeSession>>();
@@ -88,7 +88,7 @@ function setup(failOpen?: string) {
       if (workspace === failOpen) return Promise.reject(new Error(`cannot open ${workspace}`));
       const next = fakeSession(workspace, `s-${workspace}`);
       made.set(workspace, next);
-      return Promise.resolve(next.session);
+      return Promise.resolve(prepare?.(next.session) ?? next.session);
     },
     released: () => {
       released += 1;
@@ -231,6 +231,19 @@ describe("withWorkspaceSwitch", () => {
     expect(t.switched.subscription.pauses.get()).toEqual([pause("b")]);
     t.first.session.subscription.pauses.set([pause("stale")]);
     expect(t.switched.subscription.pauses.get()).toEqual([pause("b")]);
+  });
+
+  it("shows at once what other sessions wait on in the runtime it moved to", async () => {
+    const waiting = [{ sessionId: "other" }] as never;
+    const t = setup(undefined, (session) => ({
+      ...session,
+      queue: {
+        ...session.queue,
+        outside: createStore<ReturnType<RuntimeSession["queue"]["outside"]["get"]>>(waiting),
+      },
+    }));
+    await t.switched.control.changeDirectory?.("/b");
+    expect(t.switched.queue.outside.get()).toBe(waiting);
   });
 
   it("tells of this window's run ending in the runtime it moved to, and no longer the old one's", async () => {

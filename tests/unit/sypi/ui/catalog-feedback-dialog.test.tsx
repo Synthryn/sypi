@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  ApproveCard,
-  Banner,
   EmptyState,
   ErrorState,
   Notice,
@@ -90,36 +88,6 @@ describe("ConfirmDialog", () => {
 });
 
 describe("Banner, ErrorState, EmptyState, and Notice", () => {
-  it("renders Banner with title, description, action callback, and dismiss callback", async () => {
-    let acted = 0;
-    let dismissed = 0;
-    const t = await mountKit(
-      <Banner
-        tone="warning"
-        title="Offline mode"
-        description="Reconnect to send requests."
-        action="Reconnect"
-        onAction={() => {
-          acted += 1;
-        }}
-        onDismiss={() => {
-          dismissed += 1;
-        }}
-      />,
-    );
-    try {
-      const frame = t.view.frame();
-      expect(frame).toContain("Offline mode");
-      expect(frame).toContain("Reconnect to send requests.");
-      await t.view.user.press(t.view.getByRole("button", { name: "Reconnect" }));
-      expect(acted).toBe(1);
-      await t.view.user.press(t.view.getByRole("button", { name: "Close" }));
-      expect(dismissed).toBe(1);
-    } finally {
-      await t.view.unmount();
-    }
-  });
-
   it("renders ErrorState with explanation and invokes onRetry when Retry is pressed", async () => {
     let retries = 0;
     const t = await mountKit(
@@ -211,38 +179,6 @@ describe("ToolCardFrame and ApproveCard", () => {
 
       await t.view.user.press(t.view.getByRole("button", { name: "Edit" }));
       expect(t.view.frame()).toContain("Diff body payload");
-    } finally {
-      await t.view.unmount();
-    }
-  });
-
-  it("wires ApproveCard Allow and Deny actions", async () => {
-    let approved = 0;
-    let denied = 0;
-    const t = await mountKit(
-      <ApproveCard
-        title="Run command"
-        target="git status"
-        note="Nothing runs until you allow."
-        onApprove={() => {
-          approved += 1;
-        }}
-        onDeny={() => {
-          denied += 1;
-        }}
-      >
-        git status --short
-      </ApproveCard>,
-    );
-    try {
-      const frame = t.view.frame();
-      expect(frame).toContain("Run command");
-      expect(frame).toContain("Needs approval");
-      expect(frame).toContain("git status --short");
-      await t.view.user.press(t.view.getByRole("button", { name: "Allow" }));
-      await t.view.user.press(t.view.getByRole("button", { name: "Deny" }));
-      expect(approved).toBe(1);
-      expect(denied).toBe(1);
     } finally {
       await t.view.unmount();
     }

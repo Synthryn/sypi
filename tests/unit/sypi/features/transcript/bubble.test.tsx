@@ -60,7 +60,7 @@ describe("the chat bubble", () => {
   });
 
   it("keeps the same margin at the window's right edge as at its left, and the margin is a setting", async () => {
-    const m = await mountFeature(transcriptFeature, ["transcript"], { columns: 60 });
+    const m = await mountFeature(transcriptFeature, ["transcript"], { columns: 59 });
     mounted = m;
     m.client.switchSession("s1");
     m.emit(
@@ -75,15 +75,16 @@ describe("the chat bubble", () => {
       const rows = m.view.frame().split("\n");
       const user = rows.find((line) => line.includes("hi")) ?? "";
       const assistant = rows.find((line) => line.includes("yo")) ?? "";
-      return { left: assistant.search(/\S/u), right: 60 - user.trimEnd().length };
+      return { left: assistant.search(/\S/u), right: 59 - user.trimEnd().length };
     };
     const before = margins();
-    expect(before.left).toBeGreaterThan(0);
+    // The composer's page padding at this width.
+    expect(before.left).toBe(1);
     // The user's bubble pads its words by two cells; the assistant text stands at the margin itself.
     expect(before.right).toBe(before.left + 2);
     m.config.set(configWith({ transcript: { gutter: "0" } }));
     await m.settle();
-    expect(margins()).toEqual({ left: before.left - 2, right: before.right - 2 });
+    expect(margins()).toEqual({ left: before.left - 1, right: before.right - 1 });
   });
 
   it("leaves as many empty rows between messages as the spacing setting says", async () => {
@@ -158,6 +159,6 @@ describe("the chat bubble", () => {
     const assistantRow = lines.find((line) => line.includes("assistant-reply")) ?? "";
     const headRow = lines.find((line) => line.includes("\u25c7")) ?? "";
     expect(userRow.indexOf("user-prompt")).toBeGreaterThan(30);
-    expect(assistantRow.indexOf("assistant-reply")).toBe(headRow.search(/\S/u) - 1);
+    expect(assistantRow.indexOf("assistant-reply")).toBe(headRow.search(/\S/u));
   });
 });

@@ -1,84 +1,9 @@
 import type { ReactElement, ReactNode } from "react";
 import { useEnvironment } from "../theme/context.tsx";
-import type { IconId } from "../theme/tokens.ts";
-import { Button, IconButton } from "./button.tsx";
 import { EmptyState } from "./card.tsx";
-import { Icon } from "./icon.tsx";
-import { gap, gapY, px, py } from "./space.ts";
+import { gap, gapY, py } from "./space.ts";
 import { Spinner } from "./spinner.tsx";
-import { isDangerTone, TONE_SOFT, TONE_TEXT, type Tone } from "./tone.ts";
-
-function bannerIcon(tone: Tone): IconId {
-  if (isDangerTone(tone)) return "danger";
-  if (tone === "warning") return "warning";
-  if (tone === "success") return "success";
-  return "info";
-}
-
-interface BannerProps {
-  readonly tone?: Tone;
-  readonly icon?: IconId;
-  readonly title?: ReactNode;
-  readonly description?: ReactNode;
-  /** Either an action button label (paired with `onAction`) or a custom action element. */
-  readonly action?: ReactNode;
-  readonly onAction?: () => void;
-  readonly onDismiss?: () => void;
-  readonly className?: string;
-  readonly testId?: string;
-  readonly children?: ReactNode;
-}
-
-export function Banner({
-  tone = "info",
-  icon,
-  title,
-  description,
-  action,
-  onAction,
-  onDismiss,
-  className = "",
-  testId,
-  children,
-}: BannerProps): ReactElement {
-  const { config, theme } = useEnvironment();
-  const resolvedIcon = icon ?? bannerIcon(tone);
-  const actionControl =
-    typeof action === "string" && onAction !== undefined ? (
-      <Button label={action} size="compact" variant="quiet" onPress={onAction} />
-    ) : (
-      action
-    );
-
-  return (
-    <div
-      role="status"
-      {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={`flex flex-row items-center ${gap(1)} ${theme.typography.chrome} text-ink ${className} ${TONE_SOFT[tone]} rounded-control ${px(2)} ${py(0)}`}
-    >
-      <Icon name={resolvedIcon} className={TONE_TEXT[tone]} />
-      <div className="flex flex-col flex-1 min-w-0">
-        {title === undefined ? null : (
-          <span className={`${theme.typography.strong} text-ink`}>{title}</span>
-        )}
-        {description === undefined ? null : (
-          <span className={theme.typography.footnote}>{description}</span>
-        )}
-        {children}
-      </div>
-      {actionControl}
-      {onDismiss === undefined ? null : (
-        <IconButton
-          icon="close"
-          variant="close"
-          size="compact"
-          label={config.responsive.closeLabel}
-          onPress={onDismiss}
-        />
-      )}
-    </div>
-  );
-}
+import { type Tone } from "./tone.ts";
 
 interface LoadingProps {
   readonly label?: string;

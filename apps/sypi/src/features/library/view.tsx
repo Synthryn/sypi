@@ -230,7 +230,7 @@ export function LibraryView({
             size="compact"
             tabStop={false}
             label={ui.close}
-            trailing={<Kbd keys="esc" literal flat />}
+            trailing={<Kbd keys="Esc" literal flat />}
             onPress={() => library.close()}
           />
         </div>
@@ -316,7 +316,9 @@ export function LibraryView({
           <LibraryToolbar {...{ library, state, ui, refocus, pad: inner, list, previewShown }} />
         )}
         {saved === undefined && (
-          <span className={`truncate ${inner} pt-row-1 ${theme.typography.footnote}`}>
+          <span
+            className={`truncate ${inner} pt-row-1 pixel:pb-row-1 ${theme.typography.footnote}`}
+          >
             {fill(ui.summary, summary)}
           </span>
         )}

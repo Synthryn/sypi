@@ -1,10 +1,13 @@
 import type { ActionMeta } from "../actions/registry.ts";
 import type { Feature, FeatureContext } from "./feature.ts";
 
+/** An action entry without its handler; the title may be left to the action's declared default. */
+export type LazyAction = Omit<ActionMeta, "title"> & { readonly title?: string };
+
 export interface LazyParts {
   readonly id: string;
   /** What the feature's actions look like before it exists: palette, slash and key entries. */
-  readonly actions: readonly ActionMeta[] | ((context: FeatureContext) => readonly ActionMeta[]);
+  readonly actions: readonly LazyAction[] | ((context: FeatureContext) => readonly LazyAction[]);
   /**
    * Builds the real feature; called once, the first time it is needed. A promise when the body is
    * imported only then: actions run meanwhile wait for it.

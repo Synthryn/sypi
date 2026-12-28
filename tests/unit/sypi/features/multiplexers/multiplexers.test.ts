@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { SypiConfig } from "../../../../../apps/sypi/src/config/schema.ts";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
 import { createClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
-import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
 import { createSlotRegistry } from "../../../../../apps/sypi/src/slots/registry.ts";
@@ -16,11 +15,7 @@ import {
   type PaneOwner,
 } from "../../../../../apps/sypi/src/features/panes/model.ts";
 import type { Env } from "../../../../../apps/sypi/src/features/multiplexers/drivers.ts";
-import {
-  multiplexersFeature,
-  statusOf,
-  titleText,
-} from "../../../../../apps/sypi/src/features/multiplexers/index.ts";
+import { multiplexersFeature } from "../../../../../apps/sypi/src/features/multiplexers/index.ts";
 import { createMux } from "../../../../../apps/sypi/src/features/multiplexers/service.ts";
 
 type Values = Record<string, Record<string, unknown>>;
@@ -198,28 +193,6 @@ describe("lazygit and Neovim in the pane host", () => {
 
 describe("titles", () => {
   const SEEN = { type: "session.opened", sessionId: "s1", seq: 1, title: "Fix login" } as const;
-  function state(...events: UiEvent[]) {
-    const client = createClientStore({ schedule: () => () => undefined });
-    client.push(SEEN, ...events);
-    client.flush();
-    client.switchSession("s1");
-    return client.get();
-  }
-
-  it("reports running, waiting and ready from the session, in the configured words", () => {
-    const cfg = testConfig({ multiplexers: { titleFormat: "[{status}] {title}" } });
-    expect(titleText(cfg, state())).toBe("[ready] Fix login");
-    const running = state({ type: "run.started", sessionId: "s1", seq: 2, runId: "r1" });
-    expect(statusOf(running)).toBe("running");
-    const waiting = state(
-      { type: "run.started", sessionId: "s1", seq: 2, runId: "r1" },
-      { type: "approval.requested", sessionId: "s1", seq: 3, approvalId: "a1", prompt: "rm" },
-    );
-    expect(titleText(cfg, waiting)).toBe("[waiting for approval] Fix login");
-    const words = testConfig({ multiplexers: { statusWaiting: "needs you" } });
-    expect(titleText(words, waiting)).toBe("Fix login · needs you");
-  });
-
   function mount(id: string, values: Values = {}, given: Record<string, string> = {}) {
     const replies: Record<string, string> = {
       "display-message": "orig-title\n",
@@ -257,7 +230,7 @@ describe("titles", () => {
     client.flush();
     client.switchSession("s1");
     await eventually(() =>
-      expect(ran.at(-1)).toBe("tmux|select-pane|-t|%3|-T|Fix login · running"),
+      expect(ran.at(-1)).toBe("tmux|select-pane|-t|%3|-T|running · Fix login"),
     );
     stop();
     await eventually(() => expect(ran.at(-1)).toBe("tmux|select-pane|-t|%3|-T|orig-title"));
@@ -275,7 +248,7 @@ describe("titles", () => {
     stop();
     await eventually(() =>
       expect(ran).toEqual([
-        "zellij|action|rename-pane|-p|terminal_7|ready",
+        "zellij|action|rename-pane|-p|terminal_7|ready · w",
         "zellij|action|undo-rename-pane|-p|terminal_7",
       ]),
     );
@@ -289,14 +262,16 @@ describe("titles", () => {
       { id: 7, is_plugin: false, tab_id: 4, tab_name: "my work" },
     ];
     const { ran, stop } = mount("zellij", TAB, { "action-list-panes": JSON.stringify(panes) });
-    await eventually(() => expect(ran.at(-1)).toBe("zellij|action|rename-tab|--tab-id|4|ready"));
+    await eventually(() =>
+      expect(ran.at(-1)).toBe("zellij|action|rename-tab|--tab-id|4|ready · w"),
+    );
     stop();
     await eventually(() => expect(ran.at(-1)).toBe("zellij|action|rename-tab|--tab-id|4|my work"));
   });
 
   it("a zellij that cannot list panes renames the current tab and undoes it", async () => {
     const { ran, stop } = mount("zellij", TAB);
-    await eventually(() => expect(ran.at(-1)).toBe("zellij|action|rename-tab|ready"));
+    await eventually(() => expect(ran.at(-1)).toBe("zellij|action|rename-tab|ready · w"));
     stop();
     await eventually(() => expect(ran.at(-1)).toBe("zellij|action|undo-rename-tab"));
   });
@@ -306,7 +281,7 @@ describe("titles", () => {
     ["tmux's automatic name", "1 zsh\n", "set-option|-w|-t|%3|automatic-rename|on"],
   ])("puts back %s on the tmux window", async (_what, reply, last) => {
     const { ran, stop } = mount("tmux", TAB, { "display-message": reply });
-    await eventually(() => expect(ran.at(-1)).toBe("tmux|rename-window|-t|%3|--|ready"));
+    await eventually(() => expect(ran.at(-1)).toBe("tmux|rename-window|-t|%3|--|ready · w"));
     stop();
     await eventually(() => expect(ran.at(-1)).toBe(`tmux|${last}`));
   });
@@ -317,7 +292,7 @@ describe("titles", () => {
     stop();
     await eventually(() =>
       expect(ran.filter((call) => call.includes("rename"))).toEqual([
-        "rex|block|rename|block:1|ready",
+        "rex|block|rename|block:1|ready · w",
         "rex|block|rename|block:1|shell",
       ]),
     );

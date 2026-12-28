@@ -116,6 +116,9 @@ export function setSandbox(
   tested.clear();
 }
 
+/** The `runtime.sandbox` and `runtime.sandboxNetwork` in force. */
+export const sandboxSettings = () => ({ mode, network });
+
 /** The runtime's state folder, which holds its access token: hidden from sandboxed commands. */
 export function setSandboxStateDirectory(path: string | undefined): void {
   stateDirectory = path;
@@ -596,6 +599,10 @@ export function sandboxed(
     readonly cwd: string;
     /** False keeps a repository outside `root` read-only, for a worktree of the person's own. */
     readonly gitWrites?: boolean;
+    /** The caller's own folders, usable though SyPi's home and state are hidden. */
+    readonly own?: { readonly readable: readonly string[]; readonly writable: readonly string[] };
+    /** No child processes (Seatbelt only). */
+    readonly noFork?: boolean;
   },
   root: string,
   current: SandboxMode = mode,
@@ -622,7 +629,10 @@ export function sandboxed(
           pinned: access.pinned.filter((path) => below(path, on.real(root))),
           ensure: [],
         };
-  const folders = [...new Set([...writableFolders(root, on, !readonly), ...(git?.writable ?? [])])];
+  const own = command.own?.writable ?? [];
+  const folders = [
+    ...new Set([...writableFolders(root, on, !readonly), ...(git?.writable ?? []), ...own]),
+  ];
   const hidden = hiddenPaths(on);
   const blockNetwork = net === "block";
   const workspace = on.exists(root) ? on.real(root) : root;
@@ -655,6 +665,8 @@ export function sandboxed(
   const sockets = serviceSockets(on, blockNetwork);
   const pinned = unique([
     ...(git?.pinned ?? []),
+    // Otherwise the folder could be swapped for a link and its target handed out next time.
+    ...own,
     ...holders([...hidden, ...kept.concealed, ...sockets], folders),
     // Renaming a folder above a protected path would let a command write another in its place.
     ...holders(protectedPaths, folders).filter((path) => on.exists(path)),
@@ -669,6 +681,7 @@ export function sandboxed(
     shown: unique([
       ...kept.shown,
       ...(readonly ? [workspace, ...(repository?.writable ?? [])] : []),
+      ...(command.own?.readable ?? []),
       ...protectedPaths.filter((path) => on.exists(path)),
     ]).filter(inSecret),
   };
@@ -681,7 +694,8 @@ export function sandboxed(
       blockNetwork,
       ...concealment,
     });
-    return { executable: tool, argv: ["-p", profile, command.executable, ...command.argv] };
+    const rules = command.noFork ? `${profile}\n(deny process-fork)` : profile;
+    return { executable: tool, argv: ["-p", rules, command.executable, ...command.argv] };
   }
   const prefix = bwrapArguments([...folders, ...mountedPins(pinned)], command.cwd, {
     readOnly: protectedPaths.filter((path) => on.exists(path)),

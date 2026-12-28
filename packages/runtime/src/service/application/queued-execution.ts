@@ -967,7 +967,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     else if (heldRef && status !== "completed") fallback.holds.delete(sessionKey);
     const limit = ctx.contextControl.state(current.identity.sessionId)?.reason;
     Object.assign(observed, recordLimitFailure(status, limit));
-    const saved = await onceSpaceReturns(ctx.journal, () =>
+    const saved = await onceSpaceReturns(ctx.journal, current.identity.sessionId, () =>
       storeView(
         current,
         admitted,

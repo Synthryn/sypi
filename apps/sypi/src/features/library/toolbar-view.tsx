@@ -89,13 +89,13 @@ export function LibraryToolbar({
           variant="quiet"
           tabStop={false}
           label={fill(ui.sortLabel, { order })}
-          trailing={minimal ? undefined : <Kbd keys={ui.keySort} literal flat />}
+          trailing={minimal ? undefined : <Kbd keys={ui.keySort} flat />}
           onPress={() => {
             library.toggleOrder();
             refocus();
           }}
         />
-        {minimal && <Kbd keys={ui.keySort} literal flat />}
+        {minimal && <Kbd keys={ui.keySort} flat />}
         <div className="flex shrink-0">
           <Chip
             icon="user"
@@ -108,9 +108,11 @@ export function LibraryToolbar({
         </div>
         {!minimal && (
           <>
-            <div className="flex-1" />
-            {filterButton}
-            {moreButton}
+            {/* One group, so a wrap moves both to the right of the next line. */}
+            <div className="flex flex-row shrink-0 ml-auto">
+              {filterButton}
+              {moreButton}
+            </div>
           </>
         )}
       </div>

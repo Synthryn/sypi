@@ -11,7 +11,6 @@ import {
   TONE_FILL,
   TONE_SOFT,
   TONE_TEXT,
-  Thinking,
   contextGaugeTone,
 } from "../../../../apps/sypi/src/ui/index.ts";
 import { mountKit } from "./testing.tsx";
@@ -48,39 +47,6 @@ describe("Output", () => {
       expect(frame).toContain("ok-1");
       expect(frame).toContain("ok-3");
       expect(frame).not.toContain("Show more");
-    } finally {
-      await t.view.unmount();
-    }
-  });
-});
-
-describe("Thinking", () => {
-  it("shows duration label and toggles reasoning content on press", async () => {
-    const t = await mountKit(
-      <Thinking secs={4}>Checked parser edge cases before editing.</Thinking>,
-      { progress: { reduceMotion: true } },
-    );
-    try {
-      const folded = t.view.frame();
-      expect(folded).toContain("Thought for 4s");
-      expect(folded).not.toContain("Checked parser edge cases");
-
-      await t.view.user.press(t.view.getByRole("button", { name: "Thought for 4s" }));
-      expect(t.view.frame()).toContain("Checked parser edge cases before editing.");
-
-      await t.view.user.press(t.view.getByRole("button", { name: "Thought for 4s" }));
-      expect(t.view.frame()).not.toContain("Checked parser edge cases");
-    } finally {
-      await t.view.unmount();
-    }
-  });
-
-  it("displays live Thinking label while streaming", async () => {
-    const t = await mountKit(<Thinking live>Drafting approach…</Thinking>, {
-      progress: { reduceMotion: true },
-    });
-    try {
-      expect(t.view.frame()).toContain("Thinking…");
     } finally {
       await t.view.unmount();
     }

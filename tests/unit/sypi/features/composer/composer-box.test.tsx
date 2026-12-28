@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { copySink } from "../../../../../apps/sypi/src/features/tool-cards/copy.ts";
 import { modalsOpen } from "../../../../../apps/sypi/src/ui/modals-open.ts";
 import { mount, type Mounted } from "./harness.tsx";
 
@@ -217,6 +218,30 @@ describe("the message box's context menu", () => {
       await pick("Clear draft");
       expect(mounted.client.get().ui["a"]?.draft).toBe("");
     } finally {
+      await mounted.view.unmount();
+    }
+  });
+
+  it("copies and cuts the selected part of the draft, not all of it", async () => {
+    const mounted = await mountWatched({ contextMenu: true });
+    const copied: string[] = [];
+    copySink.current = (text) => void copied.push(text);
+    try {
+      await mounted.view.user.keyboard("cat dog");
+      await mounted.view.user.keyboard("{Shift>}{ArrowLeft}{ArrowLeft}{ArrowLeft}{/Shift}");
+      const at = cell(mounted, "cat dog");
+      const pick = async (label: string): Promise<void> => {
+        await mounted.view.user.pointer({ ...at, button: "secondary", action: "click" });
+        await mounted.settle();
+        await click(mounted, cell(mounted, label));
+      };
+      await pick("Copy selection");
+      expect(copied).toEqual(["dog"]);
+      await pick("Cut selection");
+      expect(copied).toEqual(["dog", "dog"]);
+      expect(mounted.client.get().ui["a"]?.draft).toBe("cat ");
+    } finally {
+      copySink.current = undefined;
       await mounted.view.unmount();
     }
   });

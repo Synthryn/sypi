@@ -13,8 +13,8 @@ import type { IconId } from "../../theme/tokens.ts";
 import { Button } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Chevron, Collapse } from "../../ui/collapse.tsx";
-import { OnCardProvider } from "../../ui/ground.ts";
 import { Icon } from "../../ui/icon.tsx";
+import { HALF_PAD_BOTTOM, HALF_PAD_Y } from "../../ui/space.ts";
 import { hasPicture } from "../images/results.tsx";
 import { formatElapsed } from "../intent/model.ts";
 import { useContextTarget } from "../context-menu/target.ts";
@@ -26,7 +26,7 @@ import { callHeader } from "./header.ts";
 import { cardKind, exitCode, filePathOf, parseCall, startsFolded } from "./model.ts";
 import { pluginNames } from "./plugin-names.ts";
 import { AgentStrip } from "../subagents/strip.tsx";
-import { PRESSED_ON_CARD } from "../../ui/surfaces.tsx";
+import { FramedCard, PRESSED_ON_CARD } from "../../ui/surfaces.tsx";
 
 /** Default semantic icon for each tool kind when `tools.icon*` is left empty. */
 const KIND_ICON: Readonly<Record<ToolKind, IconId>> = {
@@ -167,7 +167,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
     toolDensity === "compact" || (toolDensity === "auto" && config.density !== "comfortable");
   // Pixels need half a row inside the frame; on cells that would be a whole row.
   const roomy = toolDensity !== "compact";
-  const headerPad = compactDensity ? (roomy ? "pixel:py-[0.5rem]" : "") : "py-[0.5rem]";
+  const headerPad = compactDensity ? (roomy ? HALF_PAD_Y : "") : "py-[0.5rem]";
   const closedGlyph = ascii && t.closedGlyph === "\u25b8" ? ">" : t.closedGlyph;
   const openGlyph = ascii && t.openGlyph === "\u25be" ? "v" : t.openGlyph;
   const { heading, summary, ranBy, batch, labels, tasks, packaged, failedPackage, stats } =
@@ -180,135 +180,131 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
   return (
     <div {...target} className="flex flex-col w-full">
-      <div
-        className={`flex flex-col w-full bg-canvas ring-1 ring-hair ${ascii ? "" : "rounded-card"}`}
-      >
-        <OnCardProvider value>
-          <div
-            className={`flex flex-row flex-nowrap items-center w-full ${padX} ${headerPad} ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] data-[hovered]:bg-mist`}
+      <FramedCard square={ascii} className="w-full">
+        <div
+          className={`flex flex-row flex-nowrap items-center w-full ${padX} ${headerPad} ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] data-[hovered]:bg-mist`}
+        >
+          <button
+            data-testid={`tool-card-${toolCallId}`}
+            aria-expanded={open}
+            className={`flex flex-col flex-1 min-w-0 ${tap} ${PRESSED_ON_CARD}`}
+            onClick={() => client.toggleExpanded(sessionId, toolCallId)}
           >
-            <button
-              data-testid={`tool-card-${toolCallId}`}
-              aria-expanded={open}
-              className={`flex flex-col flex-1 min-w-0 ${tap} ${PRESSED_ON_CARD}`}
-              onClick={() => client.toggleExpanded(sessionId, toolCallId)}
-            >
-              <div className={`flex flex-row flex-nowrap items-center w-full ${gap}`}>
-                <Chevron open={open} closed={closedGlyph} opened={openGlyph} />
-                {t.icons[kind] !== "" ? (
-                  <div className="text-accent bg-surface rounded-chip px-chip-x shrink-0">
-                    {asciiSafe(ascii, t.icons[kind], ASCII_KIND_ICON[kind])}
-                  </div>
-                ) : ascii ? (
-                  <span aria-hidden="true" className="shrink-0 text-subtle">
-                    {ASCII_KIND_ICON[kind]}
-                  </span>
-                ) : (
-                  <Icon name={KIND_ICON[kind]} className="text-subtle" />
-                )}
-                <span
-                  className={`min-w-0 truncate ${summary === "" ? "flex-1" : ""} ${theme.typography.strong} text-ink`}
-                >
-                  {heading}
+            <div className={`flex flex-row flex-nowrap items-center w-full ${gap}`}>
+              <Chevron open={open} closed={closedGlyph} opened={openGlyph} />
+              {t.icons[kind] !== "" ? (
+                <div className="text-accent bg-surface rounded-chip px-chip-x shrink-0">
+                  {asciiSafe(ascii, t.icons[kind], ASCII_KIND_ICON[kind])}
+                </div>
+              ) : ascii ? (
+                <span aria-hidden="true" className="shrink-0 text-subtle">
+                  {ASCII_KIND_ICON[kind]}
                 </span>
-                {summary !== "" && (
-                  <span
-                    className={`flex-1 min-w-0 truncate text-subtle ${CODE_KINDS.has(kind) ? theme.typography.mono : ""}`}
-                  >
-                    {summary}
-                  </span>
-                )}
-              </div>
-            </button>
-            {!waiting && call.original !== undefined && (
-              <OriginalButton original={call.original} tool={call.name} />
-            )}
-            <button
-              className={`flex flex-col shrink-0 ${tap} ${PRESSED_ON_CARD}`}
-              onClick={() => client.toggleExpanded(sessionId, toolCallId)}
-            >
-              <div className={`flex flex-row flex-nowrap items-center ${gap}`}>
-                {stats !== undefined && stats.added > 0 && (
-                  <span className={`shrink-0 ${theme.typography.mono} text-success`}>
-                    {`+${stats.added}`}
-                  </span>
-                )}
-                {stats !== undefined && stats.removed > 0 && (
-                  <span className={`shrink-0 ${theme.typography.mono} text-danger`}>
-                    {`-${stats.removed}`}
-                  </span>
-                )}
-                {ranBy !== "" && (
-                  <div className="text-subtle bg-surface rounded-chip px-chip-x shrink-0">
-                    {ranBy}
-                  </div>
-                )}
-                {exited !== undefined && exited !== 0 && (
-                  <span className="shrink-0 px-chip-x rounded-chip bg-danger-soft text-danger">
-                    {t.exitLabel.replace("{code}", String(exited))}
-                  </span>
-                )}
-                {t.showElapsed && timing !== undefined && (
-                  <span className="shrink-0 text-subtle">
-                    {formatElapsed(timing.elapsedMs, config.intent)}
-                  </span>
-                )}
-                {running && !waiting && t.runningLabel !== "" && (
-                  <span className="shrink-0 text-subtle">{t.runningLabel}</span>
-                )}
-                <span className={`shrink-0 ${status.color}`}>{status.glyph}</span>
-              </div>
-            </button>
-            {metrics.touch && <ToolMore target={target} toolCallId={toolCallId} />}
-          </div>
-          {(kind === "plugin" || packaged) && batch !== undefined && (
-            <div className={padX}>
-              <AgentStrip
-                callId={toolCallId}
-                count={batch}
-                running={running}
-                labels={labels}
-                tasks={tasks}
-              />
+              ) : (
+                <Icon name={KIND_ICON[kind]} className="text-subtle" />
+              )}
+              <span
+                className={`min-w-0 truncate ${summary === "" ? "flex-1" : ""} ${theme.typography.strong} text-ink`}
+              >
+                {heading}
+              </span>
+              {summary !== "" && (
+                <span
+                  className={`flex-1 min-w-0 truncate text-subtle ${CODE_KINDS.has(kind) ? theme.typography.mono : ""}`}
+                >
+                  {summary}
+                </span>
+              )}
             </div>
+          </button>
+          {!waiting && call.original !== undefined && (
+            <OriginalButton original={call.original} tool={call.name} />
           )}
-          <Collapse open={open}>
-            <div
-              className={`flex flex-col rounded-b-card border-t border-hair ${roomy ? "pixel:pb-[0.5rem]" : ""}`}
-            >
-              <div className={`flex flex-col ${flat ? "" : padX}`}>
-                {waiting && kind === "edit" && (
-                  // Nothing to copy or open yet: the change is in the approval panel.
-                  <span className="text-subtle">{config.approvals.waiting}</span>
-                )}
-                {!(waiting && kind === "edit") && (
-                  <Body
-                    client={client}
-                    sessionId={sessionId}
-                    cardId={toolCallId}
-                    kind={kind}
-                    call={parsed}
-                    output={waiting ? config.approvals.waiting : call.output}
-                    exitCode={call.exitCode}
-                    failed={failedPackage}
-                  />
-                )}
-                {editable && !waiting && (
-                  <div className="flex flex-row flex-wrap items-center gap-x-2">
-                    <Button
-                      label={editorLabel}
-                      variant="quiet"
-                      size="compact"
-                      iconOnly={false}
-                      onPress={() => void actions.run("panes.nvim.open", file)}
-                    />
-                  </div>
-                )}
-              </div>
+          <button
+            className={`flex flex-col shrink-0 ${tap} ${PRESSED_ON_CARD}`}
+            onClick={() => client.toggleExpanded(sessionId, toolCallId)}
+          >
+            <div className={`flex flex-row flex-nowrap items-center ${gap}`}>
+              {stats !== undefined && stats.added > 0 && (
+                <span className={`shrink-0 ${theme.typography.mono} text-success`}>
+                  {`+${stats.added}`}
+                </span>
+              )}
+              {stats !== undefined && stats.removed > 0 && (
+                <span className={`shrink-0 ${theme.typography.mono} text-danger`}>
+                  {`-${stats.removed}`}
+                </span>
+              )}
+              {ranBy !== "" && (
+                <div className="text-subtle bg-surface rounded-chip px-chip-x shrink-0">
+                  {ranBy}
+                </div>
+              )}
+              {exited !== undefined && exited !== 0 && (
+                <span className="shrink-0 px-chip-x rounded-chip bg-danger-soft text-danger">
+                  {t.exitLabel.replace("{code}", String(exited))}
+                </span>
+              )}
+              {t.showElapsed && timing !== undefined && (
+                <span className="shrink-0 text-subtle">
+                  {formatElapsed(timing.elapsedMs, config.intent)}
+                </span>
+              )}
+              {running && !waiting && t.runningLabel !== "" && (
+                <span className="shrink-0 text-subtle">{t.runningLabel}</span>
+              )}
+              <span className={`shrink-0 ${status.color}`}>{status.glyph}</span>
             </div>
-          </Collapse>
-        </OnCardProvider>
-      </div>
+          </button>
+          {metrics.touch && <ToolMore target={target} toolCallId={toolCallId} />}
+        </div>
+        {(kind === "plugin" || packaged) && batch !== undefined && (
+          <div className={padX}>
+            <AgentStrip
+              callId={toolCallId}
+              count={batch}
+              running={running}
+              labels={labels}
+              tasks={tasks}
+            />
+          </div>
+        )}
+        <Collapse open={open}>
+          <div
+            className={`flex flex-col rounded-b-card border-t border-hair ${roomy ? HALF_PAD_BOTTOM : ""}`}
+          >
+            <div className={`flex flex-col ${flat ? "" : padX}`}>
+              {waiting && kind === "edit" && (
+                // Nothing to copy or open yet: the change is in the approval panel.
+                <span className="text-subtle">{config.approvals.waiting}</span>
+              )}
+              {!(waiting && kind === "edit") && (
+                <Body
+                  client={client}
+                  sessionId={sessionId}
+                  cardId={toolCallId}
+                  kind={kind}
+                  call={parsed}
+                  output={waiting ? config.approvals.waiting : call.output}
+                  exitCode={call.exitCode}
+                  failed={failedPackage}
+                />
+              )}
+              {editable && !waiting && (
+                <div className="flex flex-row flex-wrap items-center gap-x-2">
+                  <Button
+                    label={editorLabel}
+                    variant="quiet"
+                    size="compact"
+                    iconOnly={false}
+                    onPress={() => void actions.run("panes.nvim.open", file)}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        </Collapse>
+      </FramedCard>
     </div>
   );
 }

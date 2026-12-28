@@ -1,11 +1,12 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { Image } from "@synthryn/sytui";
 import type { ImagesConfig } from "../../config/domains/images.ts";
 import { useGraphics } from "../../shell/graphics.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { formatSize } from "../tool-cards/web-model.ts";
-import type { ImageData } from "./media.ts";
+import { systemShrinker } from "./intake.ts";
+import { describeImage, jpegName, type ImageData, type Shrinker } from "./media.ts";
 import { openImage } from "./open.ts";
 import { fill } from "../../text/template.ts";
 import { Card } from "../../ui/surfaces.tsx";
@@ -13,6 +14,32 @@ import { Card } from "../../ui/surfaces.tsx";
 /** The terminal's image decoder takes at most this many bytes of a picture. */
 const DRAWABLE_BYTES = 1024 * 1024;
 const DRAWABLE_TYPES = ["image/png", "image/jpeg"];
+/** The longest side of a copy shrunk for drawing: 2048 square is exactly the pixel limit. */
+const SHRUNK_SIDE = 2048;
+/** Copies made, so a card that scrolls back in does not run the resize program again. */
+const copies = new Map<string, Promise<ImageData | undefined>>();
+const KEPT_COPIES = 8;
+
+function shrunkCopy(
+  image: ImageData,
+  quality: number,
+  shrink: Shrinker,
+): Promise<ImageData | undefined> {
+  let copy = copies.get(image.data);
+  if (copy === undefined) {
+    const longest = Math.max(image.width ?? 0, image.height ?? 0) || SHRUNK_SIDE;
+    copy = shrink(Buffer.from(image.data, "base64"), Math.min(longest, SHRUNK_SIDE), quality)
+      .then((bytes) => {
+        if (bytes === undefined) return undefined;
+        const small = describeImage(jpegName(image.name), bytes, DRAWABLE_BYTES);
+        return small.ok ? small.image : undefined;
+      })
+      .catch(() => undefined);
+    copies.set(image.data, copy);
+    if (copies.size > KEPT_COPIES) copies.delete(copies.keys().next().value ?? "");
+  }
+  return copy;
+}
 
 export function fitBox(
   image: Pick<ImageData, "width" | "height">,
@@ -121,7 +148,7 @@ function PlaceholderCard({
 /**
  * A picture inline: drawn as pixels on a graphics terminal (Full and Zen), within the size
  * settings and the width of what holds it; a placeholder card on every other route or when it
- * cannot be drawn.
+ * cannot be drawn. A PNG or JPEG over the terminal's limits is drawn from a shrunk copy.
  */
 export function ImageView({
   image,
@@ -129,6 +156,7 @@ export function ImageView({
   columns,
   rows,
   drawn = true,
+  shrink = systemShrinker,
 }: {
   readonly image: ImageData;
   readonly path?: string | undefined;
@@ -137,6 +165,8 @@ export function ImageView({
   readonly rows?: number;
   /** False draws the placeholder card even where the picture could be drawn. */
   readonly drawn?: boolean;
+  /** Makes the copy drawn for a picture over the limits; defaults to the machine's image program. */
+  readonly shrink?: Shrinker;
 }): ReactElement {
   const { config, graphics } = useEnvironment();
   const routeGraphics = useGraphics();
@@ -144,10 +174,39 @@ export function ImageView({
   const t = config.images;
   // The width the card has, reported by the host on first layout and whenever the box changes.
   const [room, setRoom] = useState(0);
-  if (!hasGraphics || !t.enabled || !drawn) return <PlaceholderCard image={image} path={path} />;
-  const reason = undrawable(image, t);
-  if (reason !== undefined)
-    return <PlaceholderCard image={image} path={path} note={fill(t.undrawable, { why: reason })} />;
+  const shown = hasGraphics && t.enabled && drawn;
+  const reason = shown ? undrawable(image, t) : undefined;
+  const tooLarge = reason !== undefined && DRAWABLE_TYPES.includes(image.mimeType);
+  // `small` undefined: the copy for this picture could not be made.
+  const [copy, setCopy] = useState<{ from: string; small: ImageData | undefined }>();
+  const quality = t.resizeQuality;
+  useEffect(() => {
+    if (!tooLarge) return;
+    let live = true;
+    void shrunkCopy(image, quality, shrink).then((small) => {
+      if (live)
+        setCopy((last) =>
+          last?.from === image.data && last.small === small ? last : { from: image.data, small },
+        );
+      return small;
+    });
+    return () => {
+      live = false;
+    };
+  }, [tooLarge, image, quality, shrink]);
+  if (!shown) return <PlaceholderCard image={image} path={path} />;
+  const made = copy?.from === image.data ? copy : undefined;
+  const source = reason === undefined ? image : made?.small;
+  if (source === undefined) {
+    const waiting = tooLarge && made === undefined;
+    return (
+      <PlaceholderCard
+        image={image}
+        path={path}
+        note={waiting || reason === undefined ? undefined : fill(t.undrawable, { why: reason })}
+      />
+    );
+  }
   const limit = columns ?? t.maxColumns;
   const box = fitBox(image, {
     columns: room > 0 ? Math.min(limit, room) : limit,
@@ -170,10 +229,10 @@ export function ImageView({
           alt={fill(t.alt, { name: image.name })}
           bounds={box}
           source={{
-            mimeType: image.mimeType as "image/png" | "image/jpeg",
-            data: image.data,
-            ...(image.width === undefined ? {} : { width: image.width }),
-            ...(image.height === undefined ? {} : { height: image.height }),
+            mimeType: source.mimeType as "image/png" | "image/jpeg",
+            data: source.data,
+            ...(source.width === undefined ? {} : { width: source.width }),
+            ...(source.height === undefined ? {} : { height: source.height }),
           }}
         />
       </div>

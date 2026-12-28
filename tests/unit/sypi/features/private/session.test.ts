@@ -1,7 +1,8 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { forgettingMarks } from "../../../../../apps/sypi/src/features/changes-review/review.ts";
 import { privateSessions } from "../../../../../apps/sypi/src/features/private/session.ts";
 import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
 import {
@@ -54,6 +55,25 @@ it("a private run erases the sessions it started and keeps the ones it only open
   expect(result.message).toBe("private session erased: nothing from it was recorded");
   expect(result.started).toBeUndefined();
   expect(result.older).toBeDefined();
+});
+
+it("closing a private session drops the review marks that name its files", async () => {
+  const home = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-marks-"));
+  const marks = join(home, "changes-review.json");
+  try {
+    writeFileSync(marks, JSON.stringify({ new: { a: "kept" }, older: { b: "kept" } }));
+    const raw = {
+      newSession: async () => ({ ok: true as const, sessionId: "new" }),
+      library: { remove: async () => ({ ok: true as const }) },
+    } as unknown as RuntimeControl;
+    const privates = privateSessions(() => true);
+    const control = privates.track(forgettingMarks(raw, home));
+    await control.newSession?.();
+    await privates.erase(control);
+    expect(JSON.parse(readFileSync(marks, "utf8"))).toEqual({ older: { b: "kept" } });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 it("an ordinary run keeps the session it started", async () => {

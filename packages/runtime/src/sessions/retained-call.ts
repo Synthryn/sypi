@@ -1,4 +1,5 @@
 import { basename, relative } from "node:path";
+import { mcpToolLabel } from "../agent/run-tools.ts";
 import { resolveProgram } from "../commands/compound-command.ts";
 import { isExpiredOriginal } from "../artifacts/originals.ts";
 import { cutMiddle } from "../artifacts/output-limits.ts";
@@ -39,6 +40,18 @@ export function pluginToolLabel(packageId: string, contributionId: string): stri
     : `${packageId}.${contributionId}`;
 }
 
+/** An MCP result as a card reads it: its text blocks, any other block by its type. */
+export function mcpResultText(value: unknown): string {
+  const content = isRecord(value) && Array.isArray(value["content"]) ? value["content"] : [];
+  const text = content
+    .map((block: unknown) => {
+      if (!isRecord(block)) return "";
+      return typeof block["text"] === "string" ? block["text"] : `[${String(block["type"])}]`;
+    })
+    .join("\n");
+  return readableOutput(text === "" ? JSON.stringify(value ?? null) : text);
+}
+
 /** What a saved tool call shows a client: its arguments and, for a command, how it ended. */
 export interface RetainedCall {
   /** A built-in tool's name, or a plugin tool's `package.tool` label. */
@@ -49,6 +62,8 @@ export interface RetainedCall {
   readonly output?: string;
   /** Why a plugin tool call did not complete (it failed, or its outcome is unknown). */
   readonly reason?: string;
+  /** The call ran to its end and its own answer is an error. */
+  readonly failed?: true;
 }
 
 /** Most matches a retained search keeps for a client to list. */
@@ -210,6 +225,26 @@ export function retainedCall(
       input: isRecord(operation["arguments"]) ? operation["arguments"] : {},
       output: reason ?? JSON.stringify(result["value"] ?? null),
       ...(reason === undefined ? {} : { reason }),
+    };
+  }
+
+  if (
+    live &&
+    operation?.["kind"] === "mcp-tool" &&
+    result["operation"] === "mcp-tool" &&
+    typeof result["tool"] === "string" &&
+    matchesJournalOperation(effect, operation)
+  ) {
+    const reason = typeof result["reason"] === "string" ? result["reason"] : undefined;
+    return {
+      tool: mcpToolLabel(
+        typeof result["server"] === "string" ? result["server"] : undefined,
+        result["tool"],
+      ),
+      input: isRecord(operation["arguments"]) ? operation["arguments"] : {},
+      output: reason ?? mcpResultText(result["value"]),
+      ...(reason === undefined ? {} : { reason }),
+      ...(result["status"] === "failed" ? { failed: true } : {}),
     };
   }
 

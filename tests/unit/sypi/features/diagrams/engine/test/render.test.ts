@@ -382,4 +382,19 @@ describe("external renderers", () => {
     const auto = await draw(FLOW, { mmdcPath: program });
     expect(auto.engine).toBe("builtin");
   });
+
+  it("hands a label the built-in font cannot draw to mermaid-cli under auto", async () => {
+    const dir = scratch("accents");
+    const program = fake(
+      dir,
+      "mmdc",
+      `fs.copyFileSync(dir + "/mmdc.png", process.argv[process.argv.indexOf("-o") + 1]);`,
+      blank(100, 80),
+    );
+    const done = await draw("flowchart TD\n A[Caf\u00e9] --> B", {
+      mmdcPath: program,
+      mmdcSandbox: false,
+    });
+    expect(done.engine).toBe("mmdc");
+  });
 });

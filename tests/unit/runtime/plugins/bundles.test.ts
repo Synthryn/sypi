@@ -36,6 +36,15 @@ describe("bundle catalog", () => {
     );
   });
 
+  it("ships the preselected first-run bundle with plans, checkpoints and sub-agents", () => {
+    const { bundles } = parseBundleCatalog(read("bundles.json"), packages);
+    expect(bundles.find(({ id }) => id === "essentials")?.plugins).toEqual([
+      "plan",
+      "checkpoints",
+      "subagents",
+    ]);
+  });
+
   it("keeps the migration runner out of first-run bundles", () => {
     const { bundles } = parseBundleCatalog(read("bundles.json"), packages);
     expect(bundles.flatMap(({ plugins }) => plugins)).not.toContain("db-migrations");

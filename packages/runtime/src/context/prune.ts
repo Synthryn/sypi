@@ -219,7 +219,7 @@ export interface StaleProjections {
 }
 
 /** The name and arguments of each tool call in the assistant records, by call id. */
-function toolCalls(
+export function toolCalls(
   records: readonly ConversationRecord[],
   wanted: ReadonlySet<string>,
 ): Map<string, { readonly name: string; readonly args: ControlObject }> {
@@ -253,7 +253,7 @@ function toolCalls(
   return calls;
 }
 
-const completed = (content: ControlValue): content is ControlObject =>
+export const completed = (content: ControlValue): content is ControlObject =>
   isObject(content) && content["status"] === "completed";
 
 /** A completed result that found nothing; errors, failures and truncated walks always carry signal. */

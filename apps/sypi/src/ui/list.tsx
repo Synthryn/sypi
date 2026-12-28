@@ -11,7 +11,8 @@ import {
   type KeyboardEvent,
 } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
-import { useGraphics } from "../shell/graphics.tsx";
+import { useSearchHeight, useSearchRows } from "./search-rows.ts";
+import { useNoColor } from "./no-color.ts";
 import type { IconId } from "../theme/tokens.ts";
 import { Icon, IconSlot } from "./icon.tsx";
 import { fieldInk } from "./text-box.tsx";
@@ -94,6 +95,8 @@ export function ListRow({
   const { theme } = useEnvironment();
   const metrics = useMetrics();
   const self = useRevealSelf(selected && reveal);
+  // With no fill to show the choice, a mark does.
+  const chosen = useNoColor() && selected;
   const look = plain ?? (onPress === undefined ? "flush" : undefined);
   const lead = leading ?? (icon === undefined ? null : <Icon name={icon} />);
   const subtitleType = theme.typography.footnoteSize;
@@ -101,6 +104,7 @@ export function ListRow({
     <div
       className={`flex flex-row items-center w-full min-w-0 ${gap(look !== undefined || tight ? 1 : 2)}`}
     >
+      {chosen ? <span aria-hidden>›</span> : null}
       {children ?? (
         <>
           {look !== undefined && lead === null ? null : (
@@ -216,16 +220,6 @@ export function LoadMore({
   );
 }
 
-/** Rows a search field takes: on pixels the ring is a hairline, a cell ring takes a row each side. */
-export function useSearchRows(): 2 | 3 {
-  return useGraphics() ? 2 : 3;
-}
-
-/** The height class of a one-line search or find field: {@link useSearchRows} rows. */
-export function useSearchHeight(): "h-[2rem]" | "h-[3rem]" {
-  return useSearchRows() === 2 ? "h-[2rem]" : "h-[3rem]";
-}
-
 /**
  * The search box every list uses: a rounded box with a search icon and the clear button SyTUI adds
  * while there is text. Esc clears the text; with none left it runs `onEscape` (a sheet closes) or,
@@ -263,7 +257,12 @@ export function SearchField({
   readonly fieldKey?: string;
   readonly icon?: IconId;
 }): ReactElement {
-  const rows = useSearchHeight();
+  const rows = useSearchRows();
+  const height = useSearchHeight();
+  const box =
+    rows === 1
+      ? "h-[1rem]"
+      : `${height} rounded-field border border-hair focus-within:border-focus`;
   return (
     <Field
       key={fieldKey}
@@ -284,11 +283,7 @@ export function SearchField({
       }}
       className={() => "flex flex-col w-full"}
     >
-      <Group
-        className={() =>
-          `flex flex-row items-center gap-1 px-2 ${rows} bg-canvas rounded-field border border-hair focus-within:border-focus`
-        }
-      >
+      <Group className={() => `flex flex-row items-center gap-1 px-2 ${box} bg-canvas`}>
         <Icon name={icon} className="text-subtle" />
         <Input
           {...(fieldRef === undefined ? {} : { ref: fieldRef })}

@@ -106,6 +106,40 @@ describe("the Edit button", () => {
     expect(edit - text).toBeLessThanOrEqual(3);
   });
 
+  it("leaves your time on its edge when it appears", async () => {
+    const m = await start({ promptHistory: { editButton: "last" } });
+    // A message that arrives while watched has a time; the seeded ones are saved history.
+    m.client.push({
+      type: "message.started",
+      sessionId: "s1",
+      seq: 100,
+      messageId: "user-late",
+      role: "user",
+    });
+    m.client.push({
+      type: "block.delta",
+      sessionId: "s1",
+      seq: 101,
+      messageId: "user-late",
+      blockId: "user-late:text",
+      kind: "text",
+      text: "third question",
+    });
+    m.client.flush();
+    await m.settle();
+    const end = (): number =>
+      m.view
+        .frame()
+        .split("\n")
+        .find((line) => line.includes("You"))
+        ?.trimEnd().length ?? 0;
+    const before = end();
+    expect(before).toBeGreaterThan(0);
+    await hover(m, "third question");
+    expect(count(m)).toBe(1);
+    expect(end()).toBe(before);
+  });
+
   it("stays out of the minimal transcript, but keeps editing by command", async () => {
     const m = await start({ promptHistory: { editButton: "always" } }, "minimal");
     expect(m.view.frame()).toContain("second question");

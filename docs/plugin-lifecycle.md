@@ -71,7 +71,7 @@ their plugin remains refused, including on refresh or restart, with the reason
 reported in runtime status. Migration does not grant access to another plugin's data.
 The migration process has the same **full user access** as executable plugins:
 the supplied paths are not filesystem confinement or an OS sandbox. The exception is a plugin that
-[`plugins.sandbox`](security.md#plugins-in-a-sandbox) covers: its migration can write only those paths.
+[`plugins.sandbox`](security.md#plugins-in-a-sandbox) confines: its migration can write only those paths.
 SyPi takes **no backups**. The plugin developer owns compatibility, migration
 atomicity and rollback. Once migration executes, refusal and cleanup errors retain
 the warning “Data was migrated and not rolled back; the previous version may not

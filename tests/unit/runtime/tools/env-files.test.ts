@@ -246,6 +246,8 @@ async function fixture(gate: EnvFileGate) {
   return { tools, id: () => `call-${(n += 1)}` };
 }
 
+const everywhere = { query: "TOKEN", excludes: [], maxResults: 10, maxFiles: 10, maxBytes: 4096 };
+
 describe("the file tools", () => {
   it("read a dotenv file only after a Yes, and a template without asking", async () => {
     const { gate, cards } = gateFor(["Yes", "No"]);
@@ -292,6 +294,32 @@ describe("the file tools", () => {
       status: "rejected",
     });
     expect(cards).toHaveLength(0);
+  });
+
+  it("pass over a refused secret file and search the rest", async () => {
+    const { gate } = gateFor(["No"]);
+    const { tools, id } = await fixture(gate);
+    // ".env" sorts before ".env.example", which needs no question.
+    expect(await tools.workspaceSearch?.({ callId: id(), ...everywhere })).toMatchObject({
+      status: "completed",
+      truncated: false,
+      matches: [{ path: ".env.example" }],
+    });
+  });
+
+  it("leave the time a person takes to answer out of the search's deadline", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    cleanups.push(() => void vi.useRealTimers());
+    const { tools, id } = await fixture({
+      check: async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+        return undefined;
+      },
+    });
+    expect(await tools.workspaceSearch?.({ callId: id(), ...everywhere })).toMatchObject({
+      status: "completed",
+      matches: [{ path: ".env" }, { path: ".env.example" }],
+    });
   });
 
   it("ask about a dotenv file named inside a patch set", async () => {

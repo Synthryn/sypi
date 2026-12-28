@@ -170,6 +170,10 @@ export class McpOAuth {
     const { code, state } = parsePasted(pasted, entry.redirectUri);
     if (code === "" || (state !== undefined && state !== entry.state))
       throw new Error("The pasted text is not this sign-in's authorization response");
+    // A bare code is not a response, so only a pasted address can be checked.
+    const address = URL.parse(pasted.trim());
+    if (address !== null && !fromIssuer(entry.endpoints, address))
+      throw new Error("The authorization response is from another server");
     await this.#exchange(entry, code);
   }
 
@@ -232,6 +236,11 @@ export class McpOAuth {
     if (callback.searchParams.get("state") !== entry.state) return "Invalid sign-in callback.";
     const denied = callback.searchParams.get("error");
     const code = callback.searchParams.get("code");
+    if (!fromIssuer(entry.endpoints, callback)) {
+      entry.phase = "failed";
+      entry.error = "The authorization response is from another server";
+      return "Sign-in was refused. Return to SyPi.";
+    }
     if (denied !== null || code === null) {
       entry.phase = "failed";
       entry.error = `The authorization server refused: ${denied ?? "no code"}`;
@@ -292,6 +301,12 @@ export class McpOAuth {
   close(): void {
     for (const id of this.#pending.keys()) this.#drop(id);
   }
+}
+
+/** RFC 9207: a mixed-up server is caught by the `iss` it sends, or fails to send. */
+function fromIssuer(endpoints: OAuthEndpoints, response: URL): boolean {
+  const iss = response.searchParams.get("iss");
+  return iss === null ? !endpoints.responseIssuerRequired : iss === endpoints.responseIssuer;
 }
 
 const FALLBACK_REDIRECT = "http://127.0.0.1/callback";

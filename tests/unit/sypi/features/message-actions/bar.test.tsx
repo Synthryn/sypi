@@ -176,3 +176,15 @@ describe("message action bar", () => {
     );
   });
 });
+
+describe("message action bar names and place", () => {
+  it("names the button under the pointer", async () => {
+    const m = await mountMenu();
+    await conversation(m);
+    await hover(m, "a monad is a burrito");
+    expect(m.view.frame()).not.toContain("Markdown");
+    await m.view.user.hover(m.view.getByRole("button", { name: "Markdown" }));
+    await m.settle();
+    expect(m.view.frame()).toContain("Markdown");
+  });
+});

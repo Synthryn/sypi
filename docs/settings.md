@@ -388,7 +388,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `runtime.sandbox` (enum, default `"off"`; one of `"off"`, `"workspace"`, `"readonly"`, `"auto"`; not in project files): Run commands in an operating-system sandbox; it uses sandbox-exec on macOS and bubblewrap (bwrap) on Linux. "workspace" lets commands read broadly but write only in the workspace (the copy, for an isolated subagent), temp folders and cache folders (~/.cache, ~/.npm, ~/Library/Caches); when the tool is missing, commands are refused rather than run unsandboxed. "readonly" lets commands read broadly but write only in temp and cache folders: not in the workspace and not in git directories (so git cannot commit); a missing tool refuses commands too. The sandbox is tried once when the runtime starts; a tool that is installed but cannot work counts as missing. "auto" is "workspace" where the sandbox works and runs commands unsandboxed, with a notice, where it does not (or on another platform); with runtime.sandboxNetwork "block" it refuses them instead. A sandboxed command cannot read SyPi's own folder and state (scratch files, skills and installed plugins stay readable) or runtime.sandboxHiddenFolders. With "workspace", git can commit, but .git/hooks and .git/config stay read-only. Plain folder and file entries of permissions.deniedPaths are hidden from commands; globs are not. Reads are not restricted, nor is the network unless runtime.sandboxNetwork says so, and services reachable by socket or Mach lookup can still act for a command. Background jobs are sandboxed too. Read when the runtime starts.
 - `runtime.sandboxNetwork` (enum, default `"allow"`; one of `"allow"`, `"block"`; not in project files): Whether sandboxed commands may use the network. "block" gives them none: sandbox-exec denies network access, bubblewrap unshares the network namespace. The SSH agent is hidden too. Sockets of services that could act for a command (Docker, Podman, and on Linux D-Bus and systemd) are hidden whatever this says; other Unix sockets may stay reachable. It has no effect when runtime.sandbox is off; with "auto" and no working sandbox, commands are refused. Read when the runtime starts.
 - `runtime.sandboxGitOverSsh` (boolean, default `false`; not in project files): Lets sandboxed commands read ~/.ssh, so git can push and fetch over ssh with your key files. Read when the runtime starts.
-- `plugins.sandbox` (boolean, default `false`; not in project files): Run plugins that request no capabilities and declare no direct use of this computer in an operating-system sandbox (sandbox-exec on macOS, bubblewrap on Linux), each in a process of its own: no network, no files but its own package and state, and nothing it started outlives it. Such a plugin does not start when the sandbox cannot. Other plugins run as before, with your full rights. Read when the runtime starts.
+- `plugins.sandbox` (boolean, default `true`; not in project files): Run plugins other than the official ones in an operating-system sandbox (sandbox-exec on macOS, bubblewrap on Linux), each in a process of its own. One that declares no direct use of this computer gets no network and no files but its own package and state; a declaration opens only its kind. Such a plugin does not start when the sandbox cannot. Has no effect on Windows, which has no sandbox. Read when the runtime starts.
 - `runtime.commandSplitAnd` (boolean, default `false`; not in project files): Check "sh -c 'a && b'" (also bash and zsh) piece by piece: it runs without asking when a remembered permission covers every piece. Any piece without one, and any script with ;, |, a redirection, $( ), a backtick, a variable or a wildcard, asks as one command. Read when the runtime starts.
 - `runtime.commandNonInteractive` (boolean, default `true`; not in project files): Start the agent's commands with no pager, no editor, no git or ssh password prompt, no colour and TERM=dumb, so none can wait for input that never comes. Variables you pass (runtime.commandEnvPass) win. The command tool's nonInteractive field overrides this per call. Read when the runtime starts.
 - `runtime.commandDirenv` (boolean, default `false`; not in project files): Load the .envrc nearest a command's directory through direnv (installed, and approved with "direnv allow") before the agent's command runs there. You are asked once per .envrc; a blocked file is reported and not loaded. Values of credential-named variables are masked in everything shown or stored. Read when the runtime starts.
@@ -611,7 +611,9 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `notifications.channelTerminal` (boolean, default `true`): Notify through the terminal (OSC 9, 99 or 777, whichever it reads); works over SSH and tmux.
 - `notifications.channelNative` (boolean, default `true`): Notify through the operating system (osascript or notify-send); only used when running locally.
 - `notifications.channelNtfy` (boolean, default `false`; not in project files): Send a push message to the ntfy topic below.
+- `notifications.channelBell` (boolean, default `false`): Ring the terminal bell for an approval, a question, a finished run or a failed one.
 - `notifications.nativeAlways` (boolean, default `false`): Raise the system and multiplexer messages even when the terminal already raised a notification.
+- `notifications.whileFocused` (boolean, default `false`): Announce approvals, questions, finished and failed runs through the terminal also while it has the focus, for a screen reader.
 - `notifications.minRunSeconds` (integer, default `10`; 0 to 86400): Runs shorter than this many seconds do not notify when they finish.
 - `notifications.quietEnabled` (boolean, default `false`): Hold every notification during the quiet hours.
 - `notifications.ntfyUrl` (string, default `""`; not in project files): The ntfy topic URL.
@@ -734,7 +736,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `multiplexers.splitPercent` (integer, default `50`; 10 to 90): Share of the space a native split takes (tmux, herdr, rex).
 - `multiplexers.focusNew` (boolean, default `true`): Move focus to a native pane when it opens.
 - `multiplexers.titleTarget` (enum, default `"pane"`; one of `"pane"`, `"tab"`): Whether the title names this pane or its tab (tmux: window).
-- `multiplexers.terminalTitle` (boolean, default `false`): When no multiplexer takes the title, name the terminal window or tab the same way; the old title returns on exit where the terminal keeps one.
+- `multiplexers.terminalTitle` (boolean, default `true`): When no multiplexer takes the title, name the terminal window or tab the same way; the old title returns on exit where the terminal keeps one.
 - `multiplexers.titleSpinner` (boolean, default `false`): While the agent works, a spinner leads the terminal window title; with reduced motion it stays still.
 - `multiplexers.shellCommand` (string, default `""`; not in project files): Program of the shell pane; empty is your login shell.
 - `multiplexers.layoutEditor` (boolean, default `true`): The workspace layout opens the editor pane.
@@ -2147,10 +2149,12 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Environment and editors: Multiplexers
 
-- `multiplexers.titleFormat` (default `"{title} · {status}"`): Title format
+- `multiplexers.titleFormat` (default `"{status} · {title}"`): Title format
 - `multiplexers.statusRunning` (default `"running"`): Running status
-- `multiplexers.statusWaiting` (default `"waiting for approval"`): Waiting status
+- `multiplexers.statusWaiting` (default `"needs you"`): Waiting status
 - `multiplexers.statusIdle` (default `"ready"`): Idle status
+- `multiplexers.statusFailed` (default `"failed"`): Failed status
+- `multiplexers.statusDone` (default `"done"`): Done status
 - `multiplexers.unavailable` (default `"{reason}"`): Unavailable message
 
 ### Environment and editors: Panes
@@ -3130,10 +3134,6 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `grants.forgetPartialNotice` (default `"Forgot {done} of {count} approvals; the rest could not be confirmed. Refresh before retrying."`): Forgot partly notice
 - `grants.toolsTitle` (default `"Tools"`): Tools title
 - `grants.toolsIntro` (default `"The tools the agent is offered. A tool that is off is never offered, whatever it is allowed."`): Tools intro
-- `grants.toolOnLine` (default `"{tool}: on"`): Tool on text
-- `grants.toolOffLine` (default `"{tool}: off"`): Tool off text
-- `grants.toolWithdraw` (default `"Turn off {tool}"`): Tool off button
-- `grants.toolOffer` (default `"Turn on {tool}"`): Tool on button
 - `grants.toolsLast` (default `"At least one tool stays on."`): Last tool text
 - `grants.toolsUnsaved` (default `"The tool choice was not saved."`): Tools not saved text
 - `grants.toolsRestart` (default `"Applies when the runtime next starts."`): Tools restart text
@@ -4561,6 +4561,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `contextMenu.disabled` (default `"Context menus are turned off in the settings"`): Disabled notice
 - `contextMenu.cutDraft` (default `"Cut draft"`): Cut draft item
 - `contextMenu.copyDraft` (default `"Copy draft"`): Copy draft item
+- `contextMenu.cutSelection` (default `"Cut selection"`): Cut selection item
+- `contextMenu.copySelection` (default `"Copy selection"`): Copy selection item
 - `contextMenu.pasteDraft` (default `"Paste"`): Paste item
 - `contextMenu.clearDraft` (default `"Clear draft"`): Clear draft item
 - `contextMenu.newLine` (default `"New line"`): New line item

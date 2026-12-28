@@ -42,7 +42,7 @@ function shortLabel(item: ResolvedItem, ui: MessageActionsConfig, unpin: string)
 }
 
 /**
- * The row of small icon buttons under a message (each is named by its accessible label). It is the context menu's own items, so each one does
+ * The row of small icon buttons under a message (the one under the pointer or focus is named beside them). It is the context menu's own items, so each one does
  * exactly what the menu item does, and a package's item can be added by id.
  */
 export function ActionBar({
@@ -56,9 +56,12 @@ export function ActionBar({
   const { touch } = useMetrics();
   // A pin changes the next label; the pins are not in a store the bar listens to.
   const [, refresh] = useState(0);
+  // The button under the pointer or focus: an icon alone does not say what it does.
+  const [named, setNamed] = useState("");
   const ui = config.messageActions;
   if (!ui.enabled) return null;
-  const row = `flex flex-row flex-wrap ${(ui.align === "message" ? role === "user" : ui.align === "end") ? "justify-end" : "justify-start"}`;
+  const atEnd = ui.align === "message" ? role === "user" : ui.align === "end";
+  const row = `flex flex-row flex-wrap ${atEnd ? "justify-end" : "justify-start"}`;
   const items = visible
     ? barItems(
         contextMenus.registry.resolve([{ kind: "message", payload: { ids } }], { config, copy }),
@@ -73,19 +76,32 @@ export function ActionBar({
       </div>
     ) : null;
   }
+  const label = (item: ResolvedItem): string =>
+    shortLabel(item, ui, config.contextMenu.messageUnpin);
+  const hovered = items.find((item) => item.key === named);
+  // On the side the row grows towards, so the buttons stay where they are.
+  const name = hovered !== undefined && (
+    <span className={`${theme.typography.chrome} text-subtle self-center`}>{label(hovered)}</span>
+  );
+  const unname = (key: string) => () => setNamed((last) => (last === key ? "" : last));
   return (
     <div className={`${row} ${theme.spacing[config.density].gap}`} aria-label={ui.ariaLabel}>
+      {atEnd && name}
       {items.map((item) => (
-        <IconButton
-          key={item.key}
-          testId={`message-action-${item.id}`}
-          icon={item.icon ?? "more"}
-          label={shortLabel(item, ui, config.contextMenu.messageUnpin)}
-          variant="quiet"
-          size="compact"
-          onPress={() => void runItem(client, config, item).then(() => refresh((n) => n + 1))}
-        />
+        <div key={item.key} onHoverStart={() => setNamed(item.key)} onHoverEnd={unname(item.key)}>
+          <IconButton
+            testId={`message-action-${item.id}`}
+            icon={item.icon ?? "more"}
+            label={label(item)}
+            variant="quiet"
+            size="compact"
+            onFocus={() => setNamed(item.key)}
+            onBlur={unname(item.key)}
+            onPress={() => void runItem(client, config, item).then(() => refresh((n) => n + 1))}
+          />
+        </div>
       ))}
+      {!atEnd && name}
     </div>
   );
 }

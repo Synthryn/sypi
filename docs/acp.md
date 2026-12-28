@@ -96,8 +96,10 @@ With `acp.mcpPassthrough` off (the default) the `mcpServers` of `session/new`, `
 
 - `remote` connects the editor's `http` and `sse` servers.
 - `all` also starts `stdio` servers. Before each launch the editor shows you the exact command and
-  arguments; refusing starts nothing. The command runs in the session's folder under that folder's
-  command approval, and the allowance covers that session only.
+  arguments, with the names of its environment variables; refusing starts nothing. That answer
+  approves one start of the command in the session's folder, for that session only. SyPi asks a
+  second time when the command is one only a person may approve (a critical command, or a grant that
+  requires approval), and when the same server is started again.
 
 The servers belong to the session. They are never saved to your profile, and they disconnect when the
 session closes, is replaced by another attach, or the editor disconnects. A server of the same name as

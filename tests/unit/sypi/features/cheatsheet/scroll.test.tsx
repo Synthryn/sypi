@@ -22,7 +22,7 @@ async function openSheet() {
         actions.register({
           id: `demo.a${n}`,
           title: `Action ${n}`,
-          keys: [`ctrl+${n}`],
+          keys: [`${n < 36 ? "alt" : "ctrl+alt"}+${String.fromCharCode(97 + ((n - 10) % 26))}`],
           run: () => {},
         });
     },
@@ -38,11 +38,11 @@ describe("shortcut sheet scrolling from the search box", () => {
     const m = await openSheet();
     expect(m.view.frame()).toContain("Action 10");
     expect(m.view.frame()).not.toContain("Action 39");
-    // The sheet's group heading, its own row, then the first action.
+    // The first group and the second heading go by, then the first actions.
     await m.view.user.keyboard("{ArrowDown}".repeat(6));
     await m.settle();
     expect(m.view.frame()).not.toContain("Action 10");
-    expect(m.view.frame()).toContain("Action 11");
+    expect(m.view.frame()).toContain("Action 13");
     await m.view.user.keyboard("{PageDown}".repeat(12));
     await m.settle();
     expect(m.view.frame()).toContain("Action 39");
@@ -60,7 +60,7 @@ describe("shortcut sheet scrolling from the search box", () => {
     expect(m.view.frame()).toContain("Action 39");
     await m.view.user.keyboard("{PageUp}");
     await m.settle();
-    expect(m.view.frame()).toContain("Action 33");
+    expect(m.view.frame()).toContain("Action 30");
     expect(m.view.frame()).not.toContain("Action 39");
   });
 
@@ -69,7 +69,7 @@ describe("shortcut sheet scrolling from the search box", () => {
     await m.view.user.keyboard("{PageDown}".repeat(2));
     await m.settle();
     expect(m.view.frame()).toContain("Action 2");
-    await m.view.user.scroll(m.view.getByText("Action 20"), -20);
+    await m.view.user.scroll(m.view.getByText("Action 28"), -40);
     await m.settle();
     expect(m.view.frame()).toContain("Action 10");
     await m.view.user.keyboard("{ArrowDown}");

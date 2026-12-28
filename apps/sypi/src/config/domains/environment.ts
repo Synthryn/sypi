@@ -70,7 +70,7 @@ const environmentColorDepth = choiceSetting({
   description: `Caps the colours the terminal reports; auto uses what it reports. NO_COLOR always wins.${REMOUNT}`,
   ui: ui("Colour depth"),
 });
-const environmentLocale = textSetting({
+export const environmentLocale = textSetting({
   id: "environment.locale",
   default: "",
   empty: true,

@@ -20,6 +20,8 @@ const disk = vi.hoisted(() => {
   const state = {
     full: false,
     refused: 0,
+    /** Only the saved view of this message does not fit; smaller writes still do. */
+    tooBig: undefined as string | undefined,
     check: () => {
       if (!state.full) return;
       state.refused++;
@@ -67,6 +69,10 @@ vi.mock("../../../../packages/runtime/src/storage/session-views.ts", async (impo
       const store = actual.openSessionViewStore(...args);
       const save = store.saveSessionView.bind(store);
       store.saveSessionView = (input) => {
+        if (input.submissionId === disk.tooBig) {
+          disk.refused++;
+          throw new Error("database or disk is full");
+        }
         disk.check();
         return save(input);
       };
@@ -76,8 +82,9 @@ vi.mock("../../../../packages/runtime/src/storage/session-views.ts", async (impo
 });
 
 /** A runtime whose disk fills while the model answers the second message. */
-async function filledDuringSecond(beforeSecond?: "stop all work") {
+async function filledDuringSecond(beforeSecond?: "stop all work", tooBig?: string) {
   disk.full = false;
+  disk.tooBig = tooBig;
   disk.refused = 0;
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-full-disk-"));
   const stateDirectory = join(root, "state");
@@ -97,7 +104,7 @@ async function filledDuringSecond(beforeSecond?: "stop all work") {
       maxOutputTokens: 32,
       fetcher: async () => {
         requests++;
-        if (requests === 2) disk.full = true;
+        if (requests === 2 && tooBig === undefined) disk.full = true;
         return reply({ type: "text", text: `answer-${requests}` });
       },
     },
@@ -158,7 +165,7 @@ async function filledDuringSecond(beforeSecond?: "stop all work") {
     await application.waitForActiveDispatches();
     await application.close();
   };
-  return { ended, quit, root, send, settled, snapshot };
+  return { ended, quit, root, rpc, send, settled, snapshot };
 }
 
 it.each([undefined, "stop all work"] as const)(
@@ -184,6 +191,25 @@ it.each([undefined, "stop all work"] as const)(
     }
   },
 );
+
+it("another session's message starts while one session waits for disk space", async () => {
+  const run = await filledDuringSecond(undefined, "two");
+  try {
+    const opened = await run.rpc("client.runtime.open");
+    const profileId = object(opened["profile"])["id"] as string;
+    await run.rpc("client.session.create", { profileId });
+    await run.send("other");
+    await run.settled("other", "completed");
+    await run.settled("two", "running");
+    disk.tooBig = undefined;
+    await run.settled("two", "completed");
+    expect(disk.refused).toBeGreaterThan(0);
+  } finally {
+    disk.tooBig = undefined;
+    await run.quit();
+    rmSync(run.root, { recursive: true, force: true });
+  }
+});
 
 it("quitting does not wait for space on a full disk", async () => {
   const run = await filledDuringSecond();
