@@ -107,3 +107,6 @@ export function ProviderList({
     </div>
   );
 }
+
+export const hasAccount = async (...args: Parameters<typeof signInProviders>): Promise<boolean> =>
+  (await signInProviders(...args)).some((entry) => entry.accounts.length > 0);

@@ -26,10 +26,18 @@ it("never starts a part inside a code block that fits one", () => {
 
 it("starts parts at a paragraph, else a line, else between two characters", () => {
   const paragraphs = parts(`${prose(20)}\n`.repeat(20));
-  for (const part of paragraphs.slice(1)) expect(part.startsWith("a line of words")).toBe(true);
-  for (const part of paragraphs.slice(0, -1)) expect(part.endsWith("\n\n")).toBe(true);
-  for (const part of parts(prose(600)).slice(1)) expect(part.startsWith("a line")).toBe(true);
-  for (const part of parts("😀".repeat(3000))) expect(part).not.toContain("\ufffd");
+  const later = paragraphs.slice(1);
+  const earlier = paragraphs.slice(0, -1);
+  expect(later.length).toBeGreaterThan(0);
+  expect(earlier.length).toBeGreaterThan(0);
+  for (const part of later) expect(part.startsWith("a line of words")).toBe(true);
+  for (const part of earlier) expect(part.endsWith("\n\n")).toBe(true);
+  const lines = parts(prose(600)).slice(1);
+  expect(lines.length).toBeGreaterThan(0);
+  for (const part of lines) expect(part.startsWith("a line")).toBe(true);
+  const wide = parts("😀".repeat(3000));
+  expect(wide.length).toBeGreaterThan(1);
+  for (const part of wide) expect(part).not.toContain("\ufffd");
 });
 
 it("reads a tilde line, inline backticks and a shorter mark as part of the block they are in", () => {
@@ -44,6 +52,7 @@ it("reads a tilde line, inline backticks and a shorter mark as part of the block
 it("cuts a block too long for one part, and one that never closes", () => {
   for (const close of ["```\n", ""]) {
     const found = parts(`\`\`\`\n${"0123456789\n".repeat(20_000)}${close}`);
+    expect(found.length).toBeGreaterThan(1);
     for (const part of found) expect(Buffer.byteLength(part)).toBeLessThanOrEqual(32_768);
   }
 });

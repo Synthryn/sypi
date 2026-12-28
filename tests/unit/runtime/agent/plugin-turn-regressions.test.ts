@@ -447,6 +447,45 @@ it("Generate Content tool persistence permits a subsequent request and admission
   }
 });
 
+it("answers a plugin model's wrong tool call with the reason instead of ending the turn", async () => {
+  const f = await fixture(true);
+  const invoke = vi
+    .spyOn(f.plugin.dispatcher, "invokeCustomization")
+    .mockImplementation(async (...args) => {
+      const turn = args[6];
+      if (!turn) throw new Error("missing turn service");
+      const answer = await turn.tool(
+        {
+          kind: "tool.call",
+          turnId: turn.snapshot.turnId,
+          callId: "bad-call",
+          tool: { kind: "core", id: "read" },
+          arguments: { wrong: true },
+        },
+        new AbortController().signal,
+      );
+      expect(answer).toMatchObject({ result: { status: "refused" } });
+      return { status: "completed", output: { status: "completed", finalText: "done" } };
+    });
+  try {
+    expect(
+      await runPluginTurn({
+        admitted: await f.admit("generate"),
+        journal: f.journal,
+        dispatcher: f.plugin.dispatcher,
+        tools: [],
+        provider: "generate-content",
+        selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+        maxOutputTokens: 32,
+        maxModelRequests: 1,
+      }),
+    ).toEqual({ status: "completed", text: "done" });
+  } finally {
+    invoke.mockRestore();
+    await f.close();
+  }
+});
+
 it("extension model preparation offers consent and blocks an irreducible active span", async () => {
   const f = await fixture(true);
   const states: ContextReadback[] = [];

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, afterAll } from "vitest";
+import { expect, it, afterAll, vi } from "vitest";
 import { chatProvider } from "../../../../packages/runtime/src/providers/registry.ts";
 import { ProviderAccounts } from "../../../../packages/runtime/src/service/provider-accounts.ts";
 import { modelSummary } from "../../../../packages/runtime/src/service/provider-model-summary.ts";
@@ -136,4 +136,25 @@ it("two providers listing the same model id keep their own window and image supp
   expect(accounts.supportedWindow("deepseek", "shared")).toBe(50_000);
   expect(accounts.readsImages("groq", "shared")).toBe(true);
   expect(accounts.readsImages("deepseek", "shared")).toBe(false);
+});
+
+it("a failed model listing is asked for again after some minutes, not on every turn", async () => {
+  vi.useFakeTimers();
+  try {
+    let down = true;
+    const { accounts, asked } = setup(async () => {
+      if (down) throw new Error("offline");
+      return Response.json({ object: "list", data: [{ id: "shared", context_window: 50_000 }] });
+    });
+    const { id } = accounts.saveCredential(account("groq"), "sk-live-0123456789");
+    await accounts.learnWindow(id, "shared");
+    await accounts.learnWindow(id, "shared");
+    expect(asked).toHaveLength(1);
+    down = false;
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await accounts.learnWindow(id, "shared");
+    expect(accounts.supportedWindow("groq", "shared")).toBe(50_000);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -48,11 +48,11 @@ describe("environment.textFont", () => {
     );
   });
 
-  it("leaves a row under the sidebar heading and spells the Send key, with proportional text", async () => {
+  it("spells the Send key with proportional text, under the same spaced sidebar heading", async () => {
     const plain = await drawn("terminal");
     await mounted?.stop();
     const sans = await drawn("proportional");
     expect(plain.words).toBe(false);
-    expect(sans).toEqual({ under: plain.under + 1, words: true });
+    expect(sans).toEqual({ under: plain.under, words: true });
   });
 });

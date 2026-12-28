@@ -192,7 +192,7 @@ it("keeps both large streams whole, masked and private, until expiry removes the
   } finally {
     await done.close();
   }
-}, 30_000);
+});
 
 it("keeps what a cancelled command had printed, with nothing unmasked left on disk", async () => {
   const stop = new AbortController();
@@ -205,6 +205,7 @@ it("keeps what a cancelled command had printed, with nothing unmasked left on di
   );
   try {
     expect(done.result.stdout).toContain(`${LF}middle-marker${LF}`);
+    expect(done.files.length).toBeGreaterThan(0);
     for (const name of done.files) {
       expect(name).not.toMatch(/\.tmp$/u);
       expect(readFileSync(join(done.directory, name), "utf8")).not.toContain(
@@ -214,7 +215,7 @@ it("keeps what a cancelled command had printed, with nothing unmasked left on di
   } finally {
     await done.close();
   }
-}, 30_000);
+});
 
 it("reads a record stored whole, as before the output files", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-output-old-"));

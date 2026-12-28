@@ -27,15 +27,19 @@ export function PaletteHints({
   hints,
   scopes,
   quiet = false,
+  fullscreen = false,
 }: {
   hints: string;
   scopes: readonly string[];
   /** The spotlight palette's footer: right under the list, its rule full width. */
   quiet?: boolean;
+  /** A full-screen sheet has no border for the rule to stop at. */
+  fullscreen?: boolean;
 }): ReactElement {
   const { theme } = useEnvironment();
-  // The sheet insets its content by the border and padding, `page` cells: the rule ends at its edge.
-  const out = useMetrics().page === 1 ? "-mx-col-1" : "-mx-col-2";
+  // A card insets its content by its border (one cell) and padding: the rule crosses only the padding.
+  const inset = useMetrics().page - (fullscreen ? 0 : 1);
+  const out = inset === 2 ? "-mx-col-2" : inset === 1 ? "-mx-col-1" : "";
   return (
     <div
       className={`${quiet ? "-mt-1 px-col-2" : "-mb-row-1 px-col-3"} ${out} flex flex-row flex-wrap items-center gap-x-col-1 min-h-[1rem] border-t border-hair ${theme.typography.footnote}`}

@@ -47,8 +47,8 @@ it("erasing a session removes the words of its refused calls and keeps another s
     store.recordRefusal(scope, refused);
     store.recordRefusal(other, refused);
     removeSessionFiles(stateDirectory, [scope.identity]);
-    expect(store.readRefusal(scope, "call-1")).toBeUndefined();
-    expect(store.readRefusal(other, "call-1")).toMatchObject({ what: "Edit notes.md" });
+    expect(store.readRefusals(scope)).toEqual([]);
+    expect(store.readRefusals(other)).toMatchObject([{ what: "Edit notes.md" }]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

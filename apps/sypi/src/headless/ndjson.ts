@@ -3,6 +3,7 @@ import type { ApprovalChoice } from "../runtime/control.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { allows, type HeadlessOptions } from "./args.ts";
 import { createHostTools, type HostToolsGate } from "./host-tools.ts";
+import { headlessReason } from "./failure-code.ts";
 import { createGuard, spendOf } from "./limits.ts";
 import { createMcpConsent } from "./mcp-consent.ts";
 import { createRpc, PROTOCOL_VERSIONS } from "./rpc.ts";
@@ -77,7 +78,7 @@ export async function runNdjson(
     active ? new Promise((wake) => idleWaiters.push(wake)) : Promise.resolve();
 
   const guard = createGuard(options, {
-    cost: async () => spendOf(await control.usage?.()),
+    cost: async () => spendOf(await control.usage?.(), session.subagents.agents.get()),
     stop: () => control.stop(),
     breached: (limit, message) => send({ type: "limit_reached", limit, message }),
     warn: (message) => send({ type: "warning", message }),
@@ -217,7 +218,7 @@ export async function runNdjson(
         void guard.end();
       }
       settleIdle();
-      return refuse(reply, sent.reason);
+      return refuse(reply, headlessReason(sent));
     }
     if (command === "abort_and_prompt" && going) {
       keepQueue = true;

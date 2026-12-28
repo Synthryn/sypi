@@ -95,11 +95,13 @@ function plan(kind: Kind, source: string, config: Options): Plan {
   const known = (BUILTIN_TYPES as readonly string[]).includes(type);
   if (config.mermaidEngine !== "mmdc" && known) {
     const lost = undrawableChars(source);
-    if (lost !== "")
-      throw new RenderProblem(
-        `The diagram font has Latin letters only, so these would be drawn as "?": ${lost}. mermaid-cli draws them (diagrams.mermaidEngine mmdc).`,
-      );
-    return { kind, type, engine: "builtin", program: "" };
+    if (lost === "") return { kind, type, engine: "builtin", program: "" };
+    // "auto" hands what the built-in font cannot draw to mermaid-cli when it is installed.
+    const external = config.mermaidEngine === "auto" ? find(config.mmdcPath) : undefined;
+    if (external) return { kind, type, engine: "mmdc", program: external };
+    throw new RenderProblem(
+      `The diagram font has plain ASCII letters only, so these would be drawn as "?": ${lost}. mermaid-cli draws them (diagrams.mermaidEngine auto or mmdc, once installed).`,
+    );
   }
   if (config.mermaidEngine === "builtin")
     throw new RenderProblem(

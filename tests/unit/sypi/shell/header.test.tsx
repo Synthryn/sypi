@@ -108,7 +108,7 @@ describe("the header", () => {
   });
 
   it("centres the mark, title, model and icon buttons on one line", async () => {
-    const t = await mountWith();
+    const t = await mountWith({ header: { showGear: true } });
     try {
       const lines = t.view.frame().split("\n");
       const row = lines.findIndex((line) => line.includes("SyPi"));
@@ -175,8 +175,9 @@ describe("the header", () => {
   });
 
   it("ends with a gear after Commands, only while its setting is on, and never on a phone", async () => {
-    const t = await mountWith();
-    const phone = await mountWith({}, { columns: 40, model: "private-fixture-model" });
+    const gearOn = { header: { showGear: true } };
+    const t = await mountWith(gearOn);
+    const phone = await mountWith(gearOn, { columns: 40, model: "private-fixture-model" });
     try {
       const gear = () => t.view.queryByRole("button", { name: "Open settings" });
       expect(gear()).not.toBeNull();

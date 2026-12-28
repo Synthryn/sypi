@@ -85,6 +85,8 @@ Using a screen reader: SyPi has no linear (line by line) mode yet. Until it does
 | ---------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `-p`, `--print`                    |          | Runs once without the screen. The prompt words, then piped input, are the prompt.                                      |
 | `--mode ndjson`                    | `ndjson` | The machine protocol on stdin and stdout.                                                                              |
+| `--stream`                         |          |                                                                                                                        | With `--print`: writes each event as a JSON line, then the result. |
+| `--fail-on-error`                  |          |                                                                                                                        | With `--mode ndjson`: exits 1 when the last run failed.            |
 | `--json`                           |          | Headless: prints one JSON object instead of the text.                                                                  |
 | `--output-schema <file>[:lenient]` | file     | Headless: checks the final `--print` answer against a JSON Schema; `format`, `$defs` and boolean branches are refused. |
 | `--color`                          |          | Headless: colours the error line.                                                                                      |
@@ -171,7 +173,7 @@ screen go before it, and prompt words cannot be combined with a mode. All modes 
 
 | Usage                                                                     | Does                                                                                                                                                          |
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sypi --config get <key>`                                                 | Prints a setting, where its value comes from, and any layer it shadows. A changed sensitive value shows as `<hidden>`.                                        |
+| `sypi --config get <key>`                                                 | Prints a setting, where its value comes from, and any layer it shadows. A changed sensitive value that is free text, a number or a list shows as `<hidden>`.  |
 | `sypi --config set <key> <value> [--scope global\|project\|profile]`      | Writes a setting through the same check as the settings page (default scope `global`).                                                                        |
 | `sypi --config list [--changed] [prefix]`                                 | Lists settings, or only the ones changed from their default.                                                                                                  |
 | `sypi --debug config [--all]`                                             | The changed settings (or all), masked, with their source and any file problems.                                                                               |
@@ -302,7 +304,7 @@ each was read from. It then prints the size of each part of the state folder, th
 any lock left
 behind and whether a runtime is running. With no runtime running it also checks a temporary copy of
 the journal: its integrity, its format version, turns left running by a crash and sessions this
-folder cannot open. It exits 0 when nothing is wrong and 1 otherwise. `sypi --doctor --fix` closes
+folder cannot open. It exits 0 when nothing is wrong and 1 otherwise; a stale lock is named but does not count, since the next start removes it. `sypi --doctor --fix` closes
 the cut-off turns and replaces a damaged journal with what can be read from it, keeping the old file
 beside it, as a start does. It changes nothing while a runtime is running.
 

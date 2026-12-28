@@ -35,10 +35,11 @@ node scripts/version.mjs current            # the version in the tree
 node scripts/version.mjs next               # tonight's nightly version; needs the v* tags
 node scripts/version.mjs set 0.1.0-alpha.2  # write it into every manifest
 node scripts/version.mjs check
-pnpm changelog --tag v0.1.0-alpha.2         # regenerate CHANGELOG.md; needs full history and tags
+node scripts/version.mjs changelog 0.1.0-alpha.2  # date the Unreleased notes
 ```
 
-The changelog comes from Conventional Commits: `feat`, `fix`, `perf`, `security` and breaking changes.
+`CHANGELOG.md` is written by hand: add what users will notice under `Unreleased`. The GitHub release
+takes its notes from the section for its version, and fails without one.
 
 ## Release build
 
@@ -46,7 +47,7 @@ A version change stales the plugin pins in `catalog/packages.json`, so commit it
 
 ```sh
 node scripts/version.mjs set 0.1.0-alpha.2
-pnpm changelog --tag v0.1.0-alpha.2
+node scripts/version.mjs changelog 0.1.0-alpha.2
 git commit -am "chore(release): 0.1.0-alpha.2"
 SYPI_RELEASE=1 pnpm build
 node scripts/catalog.mjs --repin
