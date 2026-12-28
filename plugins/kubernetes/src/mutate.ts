@@ -153,7 +153,7 @@ export async function diffOf(
   const added = (text.match(/^\+(?!\+\+)/gmu) ?? []).length;
   const removed = (text.match(/^-(?!--)/gmu) ?? []).length;
   const changed = ran.code !== 0;
-  call.diffed.add(manifest.digest);
+  call.diffed.set(manifest.digest, Date.now());
   const card = textCard(
     "diff",
     changed ? `${path}: +${added} −${removed}` : `${path}: no changes`,
@@ -172,15 +172,18 @@ export async function diff(call: Call, input: unknown): Promise<Card> {
   return { ...card, text: `${card.text}${card.text === "" ? "" : "\n"}${advice}` };
 }
 
+// An older diff no longer shows what the apply would change on the cluster.
+const DIFF_VALID_MS = 15 * 60_000;
+
 export async function apply(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, [...GUARD_KEYS, "path", "digest"]);
   const path = required(args, "path", PATH, "a workspace file path");
   const digest = required(args, "digest", /^[0-9a-f]{32}$/u, "the digest k8s.diff returned");
   const target = await resolve(call.config, wanted(args), call.signal);
   const manifest = manifestOf(call, path, target);
-  if (manifest.digest !== digest || !call.diffed.has(digest))
+  if (manifest.digest !== digest || !(Date.now() - (call.diffed.get(digest) ?? 0) <= DIFF_VALID_MS))
     throw new KubeError(
-      "The manifest or the target changed since k8s.diff (or the diff was never shown): run k8s.diff again, then apply with its digest. Nothing was changed.",
+      "The manifest or the target changed since k8s.diff, or that diff is over 15 minutes old or was never shown: run k8s.diff again, then apply with its digest. Nothing was changed.",
     );
   await guard(call.config, target, call.confirm);
   // The manifest could have been edited while the question was open.

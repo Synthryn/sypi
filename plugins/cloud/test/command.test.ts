@@ -146,11 +146,10 @@ describe("the default production pattern", () => {
     "prodeu",
     "acme-prd",
     "acme-live",
-    "delivery",
     "product-dev",
     "reproduce",
   ])("matches %s", (name) => expect(isProduction(config, name)).toBe(true));
-  it.each(["dev-proj", "staging", "sandbox"])("leaves %s alone", (name) =>
+  it.each(["delivery", "nonprod", "dev-proj", "staging", "sandbox"])("leaves %s alone", (name) =>
     expect(isProduction(config, name)).toBe(false),
   );
 });
