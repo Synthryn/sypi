@@ -11,6 +11,7 @@ import { networkStamp } from "../../../../packages/runtime/src/service/runtime-w
 import {
   attachOrStartRuntime,
   beginEarlyLaunch,
+  connectedRuntime,
   findRuntimeEntry,
   type RuntimeEndpoint,
   takeEarlyLaunch,
@@ -42,6 +43,7 @@ export function beginRuntime(
   workspace: string,
   runtime: { readonly toolHeartbeatMs: number; readonly access: ToolAccess },
 ): void {
+  if (args.connectOnly) return;
   beginEarlyLaunch(
     stateDirectory,
     workspace,
@@ -86,6 +88,7 @@ export async function connectRuntimeFor(
       const checkout = findCheckout(dirname(fileURLToPath(import.meta.url)));
       return connectRuntime(endpoint, workspace, client, { ...extensions, checkout }, systemText);
     };
+    if (args.connectOnly) return connectedRuntime(stateDirectory).then(attach);
     return (
       takeEarlyLaunch(stateDirectory, workspace, runtimeArgs, attach) ??
       attachOrStartRuntime(stateDirectory, workspace, runtimeArgs, undefined, attach)
@@ -101,6 +104,8 @@ export async function connectRuntimeFor(
   const { session, stale } = await openCurrent({
     open,
     current: () => {
+      // Someone else's runtime, possibly on another machine: never ask it to leave.
+      if (args.connectOnly) return true;
       let entry: URL;
       try {
         entry = findRuntimeEntry();
@@ -112,6 +117,8 @@ export async function connectRuntimeFor(
     },
     released: () => waitForRuntimeExit(stateDirectory),
   });
+  // The protocol carries no host name, so the folder is what says where this session runs.
+  if (args.connectOnly) notice(`Connected to the runtime at ${stateDirectory}.`);
   if (stale !== undefined && staleness !== undefined)
     postNoticeWhenOpen(client, staleNotice(staleness, stale));
   for (const text of takeStartupNotices(stateDirectory)) notice(`[SyPi warning] ${text}`);

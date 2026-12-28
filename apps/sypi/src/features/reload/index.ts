@@ -1,7 +1,7 @@
 import { fill } from "../../text/template.ts";
 import type { Feature } from "../feature.ts";
 import { EXTENSIONS_RELOAD } from "../extensions/index.tsx";
-import { INSTRUCTIONS_RELOAD } from "../instructions/index.tsx";
+import { INSTRUCTIONS_RELOAD } from "../instructions/ids.ts";
 import { PROMPTS_RELOAD } from "../prompts/index.tsx";
 import { SKILLS_RELOAD } from "../skills/index.tsx";
 

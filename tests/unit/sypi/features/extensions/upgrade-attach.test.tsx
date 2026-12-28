@@ -111,7 +111,6 @@ async function lateHome(saved: LibrarySession[] | undefined) {
     effortOnce: createEffortOnce(),
     config,
     profiles: () => [],
-    onboard: false,
     connected: runtime.ready,
   });
   const extensions = features.find((candidate) => candidate.id === "extensions");
