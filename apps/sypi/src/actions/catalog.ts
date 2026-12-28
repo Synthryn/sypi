@@ -1,3 +1,4 @@
+import { parseKeySequence } from "@synthryn/sytui";
 import { isRecord } from "../config/files.ts";
 import { actionIconOf } from "./action-icons.ts";
 import { COMMAND_ALIASES } from "./aliases.ts";
@@ -80,12 +81,21 @@ function normalizeStroke(stroke: string): string {
 export const normalizeChord = (chord: string): string =>
   chord.trim().toLowerCase().split(/\s+/u).map(normalizeStroke).join(" ");
 
-/** Whether every stroke of a normalized chord has a key and only known modifiers. */
-const readable = (chord: string): boolean =>
-  chord.split(" ").every((stroke) => {
-    const parts = stroke.split("+");
-    return parts.pop() !== "" && parts.every((m) => MODIFIERS.includes(m));
+/**
+ * A normalized chord spelled with SyTUI's key names (`esc` is `escape`), or `undefined` when a
+ * key or modifier does not exist.
+ */
+function canonicalChord(chord: string): string | undefined {
+  const parsed = parseKeySequence(chord);
+  if (!parsed.ok) return undefined;
+  const strokes = parsed.value.map(({ key, modifiers }) => {
+    const mods = modifiers.map((m) => (m === "control" ? "ctrl" : m));
+    // `+` separates the parts of a chord, so the key itself keeps its name.
+    return normalizeStroke([...mods, key === "+" ? "plus" : key].join("+"));
   });
+  // A terminal cannot send Meta apart from Alt, and no action asks for it.
+  return strokes.some((stroke) => stroke.includes("meta+")) ? undefined : strokes.join(" ");
+}
 
 const visible = (a: ResolvedAction): boolean => !a.hidden;
 
@@ -146,12 +156,12 @@ export function buildCatalog(
         },
       },
       keys: (keymap?.keys ?? spec.keys ?? []).flatMap((raw) => {
-        const chord = normalizeChord(raw);
-        if (readable(chord)) return [chord];
-        if (chord !== "")
-          diagnostics.push(
-            `key setting of "${spec.title}" (${spec.id}): cannot read "${raw}", so it is not bound; modifiers are ctrl, alt, shift, super or cmd`,
-          );
+        if (raw.trim() === "") return [];
+        const chord = canonicalChord(normalizeChord(raw));
+        if (chord !== undefined) return [chord];
+        diagnostics.push(
+          `key setting of "${spec.title}" (${spec.id}): cannot read "${raw}", so it is not bound; use a key name such as a, enter or f5, after ctrl, alt, shift, super or cmd`,
+        );
         return [];
       }),
       slash: [...new Set(slash)],
