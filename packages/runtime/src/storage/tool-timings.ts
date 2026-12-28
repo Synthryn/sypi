@@ -8,8 +8,10 @@ import {
 import type { JournalScope } from "./journal/types.ts";
 
 const TIMING_BYTES = 256;
-const REFUSAL_BYTES = 32 * 1024;
+const REFUSAL_BYTES = 1024 * 1024;
 const REFUSAL_TEXT = 4000;
+/** The newest refusals of one submission that are kept. */
+const REFUSALS_KEPT = 32;
 
 /** A tool call that did not run, a plugin hook's refusal or a denial: the transcript shows it as a card with the words. */
 export interface RefusedCall {
@@ -31,7 +33,7 @@ export interface ToolTimingStore {
   /** The saved duration, or undefined when none was kept (a call from before timings were saved). */
   read(scope: JournalScope, callId: string): number | undefined;
   recordRefusal(scope: JournalScope, call: RefusedCall): void;
-  readRefusal(scope: JournalScope, callId: string): RefusedCall | undefined;
+  readRefusals(scope: JournalScope): readonly RefusedCall[];
 }
 
 export function openToolTimingStore(options: {
@@ -59,37 +61,46 @@ export function openToolTimingStore(options: {
         )
         .digest("hex")}${suffix}.json`,
     );
+  // One file per submission: a refused call has no journaled effect to find it by.
+  function readRefusals(scope: JournalScope): readonly RefusedCall[] {
+    try {
+      const value = readPrivateJson(pathFor(scope, "", "-refused"), REFUSAL_BYTES) as
+        | { readonly calls?: readonly Partial<RefusedCall>[] }
+        | undefined;
+      return (value?.calls ?? []).filter(
+        (call): call is RefusedCall =>
+          typeof call.callId === "string" &&
+          typeof call.tool === "string" &&
+          typeof call.what === "string" &&
+          typeof call.message === "string",
+      );
+    } catch {
+      return [];
+    }
+  }
   return Object.freeze({
+    readRefusals,
     recordRefusal(scope: JournalScope, call: RefusedCall): void {
       try {
+        const kept = readRefusals(scope).filter(({ callId }) => callId !== call.callId);
         writePrivateJsonAtomic(
-          pathFor(scope, call.callId, "-refused"),
+          pathFor(scope, "", "-refused"),
           {
             // Names the owner, so erasing the session finds this file.
             scope: { identity: scope.identity },
-            ...call,
-            what: call.what.slice(0, REFUSAL_TEXT),
-            message: call.message.slice(0, REFUSAL_TEXT),
+            calls: [
+              ...kept,
+              {
+                ...call,
+                what: call.what.slice(0, REFUSAL_TEXT),
+                message: call.message.slice(0, REFUSAL_TEXT),
+              },
+            ].slice(-REFUSALS_KEPT),
           },
           REFUSAL_BYTES,
         );
       } catch {
         // The words are display only; losing them leaves the bare card.
-      }
-    },
-    readRefusal(scope: JournalScope, callId: string): RefusedCall | undefined {
-      try {
-        const value = readPrivateJson(pathFor(scope, callId, "-refused"), REFUSAL_BYTES) as
-          | Partial<RefusedCall>
-          | undefined;
-        return value?.callId === callId &&
-          typeof value.tool === "string" &&
-          typeof value.what === "string" &&
-          typeof value.message === "string"
-          ? (value as RefusedCall)
-          : undefined;
-      } catch {
-        return undefined;
       }
     },
     record(scope: JournalScope, callId: string, durationMs: number): void {

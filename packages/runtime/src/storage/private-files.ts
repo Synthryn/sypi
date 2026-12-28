@@ -253,12 +253,44 @@ export function writePrivateJsonAtomic(
   if (cleanupFailed) throw cleanupError;
 }
 
-const lockToken = (): string =>
-  JSON.stringify({
+/**
+ * The kernel's own record of when a process started, which a step of the wall clock does not move:
+ * boot id and start ticks on Linux, the stored start time on macOS. Undefined elsewhere (Windows
+ * start times are compared as numbers below) and where it cannot be asked.
+ */
+function processStartIdentity(pid: number): string | undefined {
+  try {
+    if (process.platform === "linux") {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      // Field 22; the fields are counted after the name, which may hold spaces.
+      const ticks = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
+      const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+      return ticks === undefined ? undefined : `${boot}:${ticks}`;
+    }
+    if (process.platform === "darwin") {
+      const { stdout } = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], {
+        encoding: "utf8",
+        env: { LC_ALL: "C", TZ: "UTC" },
+      });
+      return stdout?.trim() || undefined;
+    }
+  } catch {
+    // Unknown: the start times are compared instead.
+  }
+  return undefined;
+}
+
+let ownStart: { readonly identity: string | undefined } | undefined;
+
+const lockToken = (): string => {
+  ownStart ??= { identity: processStartIdentity(process.pid) };
+  return JSON.stringify({
     pid: process.pid,
     token: randomBytes(16).toString("hex"),
     startedAt: Math.round(Date.now() - process.uptime() * 1000),
+    ...(ownStart.identity === undefined ? {} : { start: ownStart.identity }),
   });
+};
 
 /** A process starting this much after a lock's owner did is another one that was given its id. */
 const REUSED_PID_MARGIN_MS = 60_000;
@@ -296,7 +328,11 @@ function processStartedAt(pid: number): number | undefined {
  * Whether the process a lock names still holds it: "same" when its start time matches the recorded
  * one, "unknown" when it is alive and that cannot be compared (an older lock, another user's process).
  */
-export function lockOwnerState(pid: number, startedAt: unknown): "dead" | "same" | "unknown" {
+export function lockOwnerState(
+  pid: number,
+  startedAt: unknown,
+  start?: unknown,
+): "dead" | "same" | "unknown" {
   try {
     process.kill(pid, 0);
   } catch (error) {
@@ -305,6 +341,13 @@ export function lockOwnerState(pid: number, startedAt: unknown): "dead" | "same"
   if (typeof startedAt !== "number") return "unknown";
   const key = `${pid}:${startedAt}`;
   if (sameProcess.has(key)) return "same";
+  if (typeof start === "string") {
+    const identity = processStartIdentity(pid);
+    if (identity === undefined) return "unknown";
+    if (identity !== start) return "dead";
+    sameProcess.add(key);
+    return "same";
+  }
   const started = processStartedAt(pid);
   if (started === undefined) return "unknown";
   if (started - startedAt > REUSED_PID_MARGIN_MS) return "dead";
@@ -376,7 +419,7 @@ function reconcileDeadLock(lock: string, onDeadOwner?: () => void): void {
     )
       throw new PrivateFileBusyError();
     const owner = { pid: parsed["pid"], token: parsed["token"] };
-    if (lockOwnerState(owner.pid, parsed["startedAt"]) !== "dead")
+    if (lockOwnerState(owner.pid, parsed["startedAt"], parsed["start"]) !== "dead")
       throw new PrivateFileBusyError(owner.pid);
     generation = owner.token;
   }

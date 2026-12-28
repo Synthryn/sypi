@@ -53,7 +53,14 @@ const defaultLimits = (): NormalizedLimits =>
     cleanupBudgetMs: 1_000,
     terminationGraceMs: 150,
   });
-export const PRIVILEGE_ELEVATION_EXECUTABLES = new Set(["sudo", "su", "doas", "pkexec"]);
+export const PRIVILEGE_ELEVATION_EXECUTABLES = new Set([
+  "sudo",
+  "sudoedit",
+  "su",
+  "doas",
+  "pkexec",
+  "run0",
+]);
 const MAX_CAPTURE_BYTES = 64 * 1024 * 1024;
 const MAX_COMMAND_GRANTS = 128;
 
@@ -370,7 +377,7 @@ export function commandSafety(action: {
     };
   const refusal = gitGuardRefusal(pieces, action.cwd, commandSafetySettings.gitGuard);
   if (refusal !== undefined) return { refusal };
-  const critical = criticalCommandReason(pieces);
+  const critical = criticalCommandReason(pieces, action.cwd);
   if (critical !== undefined) return { critical };
   const ask = matchedDenyPattern(written, commandSafetySettings.ask);
   return ask === undefined ? {} : { critical: `matches the always-ask pattern "${ask.pattern}"` };

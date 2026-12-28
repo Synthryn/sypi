@@ -2,7 +2,10 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { skillList } from "../../../../packages/runtime/src/skills/skill-list.ts";
+import {
+  setListedSkillFolders,
+  skillList,
+} from "../../../../packages/runtime/src/skills/skill-list.ts";
 
 let base: string;
 const skill = async (folder: string, name: string) => {
@@ -49,4 +52,15 @@ it("lists nothing without a read permission or through a folder linked outside",
   await rm(join(base, "work", ".agents", "skills"));
   await skill(join(base, "work", ".agents", "skills"), "release");
   expect(await list(() => false, ["write"])).toBe("");
+});
+
+it("lists the skills of a ticked folder of another tool", async () => {
+  await skill(join(base, "work", ".claude", "skills"), "deploy");
+  expect(await list()).toBe("");
+  setListedSkillFolders([".claude/skills"]);
+  try {
+    expect(await list()).toContain("- deploy: .claude/skills/deploy/SKILL.md");
+  } finally {
+    setListedSkillFolders([]);
+  }
 });

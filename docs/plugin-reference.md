@@ -210,6 +210,10 @@ state `value` needs no cast. Type the host request function as `HostRequest` (ex
 `@synthryn/sypi/sdk/host`; it is what `trackEffects` takes and returns), and type a panel delivery as
 `ContributionDelivery` so a malformed view tree fails at compile time.
 
+The public session contract lists some calls no runtime answers yet: `client.handshake`,
+`plugin.handshake`, `client.session.detach`, `client.session.cancel`, `client.session.replay`,
+`client.session.snapshot` and `plugin.contribution.describe`.
+
 ## Where a plugin runs
 
 A plugin whose entry runs on Node runs in a worker thread of the runtime, one thread per plugin;

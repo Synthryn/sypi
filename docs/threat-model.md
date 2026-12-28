@@ -17,6 +17,8 @@ The runtime enforces permissions, but SyPi as a whole is not an OS sandbox.
 
 ## Threats
 
+What is left in the last column is accepted as it stands; no work is planned for it.
+
 | Threat                                                                    | What stands against it                                                                                                                                                                                  | What is left                                                                                                                                   |
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Text from a file, page or tool result steers the model (prompt injection) | Such text is labelled untrusted and approves nothing; tools ask according to the approval mode                                                                                                          | A convincing text can still make the model propose a command that you approve. With automatic approval only the command rules stand in the way |

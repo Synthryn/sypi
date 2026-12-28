@@ -4,9 +4,21 @@ import {
   type BundleMcpSink,
 } from "../../../../../packages/runtime/src/plugins/bundle-host.ts";
 import {
+  setSandbox,
+  setSandboxStateDirectory,
+} from "../../../../../packages/runtime/src/commands/sandbox.ts";
+import {
+  commandDeny,
+  sandboxGitOverSsh,
+  sandboxHiddenFolders,
+  sandboxMode,
+  sandboxNetwork,
+} from "../../config/domains/command-safety.ts";
+import {
   pluginBundleConsent,
   pluginBundleDirectories,
 } from "../../config/domains/plugin-bundles.ts";
+import { commaList } from "../../config/registry.ts";
 import type { Settings } from "../../config/settings.ts";
 import type { McpSource } from "../../runtime/mcp.ts";
 
@@ -43,7 +55,18 @@ function mcpSink(source: McpSource): BundleMcpSink {
 }
 
 /** The one bundle host of a run: folders and consent live in settings, MCP servers in the MCP settings. */
-export function createAppBundleHost(settings: Settings, mcp: McpSource): BundleHost {
+export function createAppBundleHost(
+  settings: Settings,
+  mcp: McpSource,
+  stateDirectory?: string,
+): BundleHost {
+  // Hooks run in this process, so it needs the sandbox the runtime has: network, hidden folders, deny list.
+  setSandbox(settings.get(sandboxMode), undefined, settings.get(sandboxNetwork), {
+    deny: commaList(settings.get(commandDeny)),
+    gitOverSsh: settings.get(sandboxGitOverSsh),
+    hiddenFolders: commaList(settings.get(sandboxHiddenFolders)),
+  });
+  setSandboxStateDirectory(stateDirectory);
   return createBundleHost({
     directories: () => settings.get(pluginBundleDirectories),
     mcp: mcpSink(mcp),

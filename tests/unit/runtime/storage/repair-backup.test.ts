@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  utimesSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -112,5 +120,14 @@ it("deletes a session whose closed turn has an unanswered call, and the copy tha
     return journal.deleteSession(scopeOf("gone").identity);
   });
   expect(result).toEqual({ status: "deleted" });
+  expect(existsSync(backup)).toBe(false);
+});
+
+it("removes the copy once it is old", async () => {
+  await interrupt("first");
+  await stateOf("first");
+  const old = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
+  utimesSync(backup, old, old);
+  await opened(() => Promise.resolve());
   expect(existsSync(backup)).toBe(false);
 });

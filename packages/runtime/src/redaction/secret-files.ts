@@ -1,5 +1,14 @@
-/** Files whose every value is a secret, however the value looks: environment files by default. */
-export const DEFAULT_SECRET_FILES: readonly string[] = [".env*", "*.env"];
+/** Files whose every value is a secret, however the value looks: environment and login files. */
+export const DEFAULT_SECRET_FILES: readonly string[] = [
+  ".env*",
+  "*.env",
+  ".netrc",
+  "_netrc",
+  ".npmrc",
+  ".pypirc",
+  ".docker/config.json",
+  ".kube/config",
+];
 
 const compiled = new Map<string, RegExp>();
 

@@ -148,6 +148,14 @@ export class AskBroker {
     return [...this.#pending.values()].filter((p) => p.sessionKey === key).map((p) => p.request);
   }
 
+  /** Cancels one host asker's questions in a conversation: its run stopped, nobody waits for them. */
+  withdraw(identity: EventHistoryIdentity, originId: string): void {
+    const key = todoSessionKey(identity);
+    for (const pending of this.#pending.values())
+      if (pending.sessionKey === key && pending.request.origin?.id === originId)
+        pending.settle("cancelled");
+  }
+
   /** Skips every deadline-less question once no client has been attached for the configured time. */
   #sweep(): void {
     if (this.#pending.size === 0) {

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { addStartupNotice } from "../startup-notices.ts";
 import { repairBackupPath } from "./repair-backup.ts";
@@ -122,4 +122,20 @@ function swap(file: string, aside: string, saved: string): void {
     `The session journal was damaged. It was set aside as ${aside}. ${saved} ${file}.${meanwhile}`,
   );
   renameSync(`${aside}.new`, file);
+}
+
+/** The set-aside copies of `file` (and their logs) whose bytes mention `sessionId`. */
+export function setAsideHolding(file: string, sessionId: string): string[] {
+  const prefix = `${basename(file)}.bad-`;
+  return readdirSync(dirname(file))
+    .filter((name) => name.startsWith(prefix))
+    .map((name) => join(dirname(file), name))
+    .filter((path) => {
+      try {
+        return readFileSync(path).includes(sessionId);
+      } catch {
+        // Unreadable: it cannot be ruled out.
+        return true;
+      }
+    });
 }

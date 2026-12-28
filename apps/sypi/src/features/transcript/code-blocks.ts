@@ -110,21 +110,95 @@ function scan(source: string, keepUnclosed: boolean): readonly Located[] {
   return blocks;
 }
 
-/** The closed fenced blocks of a markdown text, in order; an unclosed fence (still streaming) is prose. */
-export function codeBlocks(source: string): readonly CodeBlock[] {
-  return scan(source, false).map(({ language, code, path }) => ({ language, code, path }));
+const QUOTE = /^ {0,3}> ?/u;
+
+/** Calls `each` with every run of quoted lines, one quote level off, and `rest` with the others. */
+function quoteRuns(
+  lines: readonly string[],
+  each: (quoted: boolean, run: readonly string[]) => void,
+): void {
+  for (let from = 0; from < lines.length;) {
+    const quoted = QUOTE.test(lines[from] ?? "");
+    let to = from + 1;
+    while (to < lines.length && QUOTE.test(lines[to] ?? "") === quoted) to++;
+    const run = lines.slice(from, to);
+    each(quoted, quoted ? run.map((line) => line.replace(QUOTE, "")) : run);
+    from = to;
+  }
 }
 
-/** The whole text in order, fenced code apart from the prose around it; an open fence runs to the end. */
-export function proseAndCode(
-  source: string,
-): readonly { readonly code: boolean; readonly text: string }[] {
+/**
+ * The closed fenced blocks of a markdown text, those inside quotes too, in order; an unclosed fence
+ * (still streaming) is prose.
+ */
+export function codeBlocks(source: string): readonly CodeBlock[] {
   const lines = source.split("\n");
-  const out: { code: boolean; text: string }[] = [];
+  const out: CodeBlock[] = [];
+  let from = 0;
+  const quoted = (to: number): void =>
+    quoteRuns(lines.slice(from, to), (inQuote, run) => {
+      if (inQuote) out.push(...codeBlocks(run.join("\n")));
+    });
+  for (const { open, close, language, code, path } of scan(source, false)) {
+    quoted(open);
+    out.push({ language, code, path });
+    from = close + 1;
+  }
+  quoted(lines.length);
+  return out;
+}
+
+/** A stretch of a text: prose, code to keep as written, or a quote with its own markers off. */
+export interface Stretch {
+  readonly code: boolean;
+  readonly quoted?: true;
+  readonly text: string;
+}
+
+/** The indented code in lines that hold no fence: four spaces past the surrounding text, after a blank line. */
+function indented(lines: readonly string[], out: Stretch[]): void {
+  const items: number[] = [];
   let from = 0;
   const prose = (to: number): void => {
     if (to > from) out.push({ code: false, text: lines.slice(from, to).join("\n") });
   };
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at] ?? "";
+    if (line.trim() === "") continue;
+    const indent = indentOf(line);
+    while ((items.at(-1) ?? 0) > indent) items.pop();
+    const width = (items.at(-1) ?? 0) + 4;
+    if (indent >= width && (at === 0 || lines[at - 1]?.trim() === "")) {
+      let end = at + 1;
+      for (let next = end; next < lines.length; next++) {
+        const later = lines[next] ?? "";
+        if (later.trim() === "") continue;
+        if (indentOf(later) < width) break;
+        end = next + 1;
+      }
+      prose(at);
+      const code = lines.slice(at, end).map((text) => dedent(text, width));
+      out.push({ code: true, text: code.join("\n") });
+      from = end;
+      at = end - 1;
+      continue;
+    }
+    const item = LIST_ITEM.exec(line);
+    if (item !== null) items.push(item[0].length);
+  }
+  prose(lines.length);
+}
+
+/** The whole text in order, code and quotes apart from the prose around them; an open fence runs to the end. */
+export function proseAndCode(source: string): readonly Stretch[] {
+  const lines = source.split("\n");
+  const out: Stretch[] = [];
+  let from = 0;
+  const prose = (to: number): void =>
+    quoteRuns(lines.slice(from, to), (quoted, run) => {
+      if (quoted) out.push({ code: false, quoted, text: run.join("\n") });
+      else indented(run, out);
+    });
   for (const { open, close, code } of scan(source, true)) {
     prose(open);
     if (close > open + 1) out.push({ code: true, text: code });
@@ -134,6 +208,9 @@ export function proseAndCode(
   return out;
 }
 
+/** `[name]: address`, which makes `[name]` a link anywhere in the reply. */
+const DEFINITION = /^ {0,3}\[[^\]\n]+\]:[ \t]*\S.*$/u;
+
 /**
  * The text cut into prose and closed fenced blocks. An unclosed fence stays in the prose after the
  * last block, except while `streaming`: then it is a trailing code segment, so code reads as code
@@ -142,6 +219,15 @@ export function proseAndCode(
 export function segments(source: string, streaming = false): readonly Segment[] {
   const lines = source.split("\n");
   const out: Segment[] = [];
+  const blocks = scan(source, streaming);
+  // Each part is parsed alone, so each gets the addresses the whole reply defines.
+  const defined =
+    blocks.length === 0
+      ? []
+      : lines.filter(
+          (line, at) =>
+            DEFINITION.test(line) && !blocks.some(({ open, close }) => at >= open && at <= close),
+        );
   let from = 0;
   let base = 0;
   const prose = (to: number): void => {
@@ -153,12 +239,17 @@ export function segments(source: string, streaming = false): readonly Segment[] 
       .map((line, at) => (at < inItem ? dedent(line, base) : line))
       .join("\n")
       .replace(/^\n+|\n+$/gu, "");
-    if (text.trim() !== "") out.push({ kind: "prose", text });
+    if (text.trim() === "") return;
+    const missing = text.includes("[") ? defined.filter((line) => !part.includes(line)) : [];
+    out.push({
+      kind: "prose",
+      text: missing.length === 0 ? text : `${text}\n\n${missing.join("\n")}`,
+    });
   };
-  for (const [index, { open, close, base: next, language, code, path, unclosed }] of scan(
-    source,
-    streaming,
-  ).entries()) {
+  for (const [
+    index,
+    { open, close, base: next, language, code, path, unclosed },
+  ] of blocks.entries()) {
     prose(open);
     out.push({ kind: "code", block: { language, code, path }, index: index + 1, unclosed });
     from = close + 1;

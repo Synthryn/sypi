@@ -14,7 +14,9 @@ const without = (id: string, flag: string) => ({
 });
 
 it("holds for every package's manifest", () => {
-  for (const name of readdirSync(import.meta.dirname)) {
+  const names = readdirSync(import.meta.dirname);
+  expect(names.length).toBeGreaterThan(0);
+  for (const name of names) {
     const file = join(import.meta.dirname, name, "sypi-plugin.json");
     if (!existsSync(file)) continue;
     expect(() => checkConsent(JSON.parse(readFileSync(file, "utf8")) as never), name).not.toThrow();

@@ -13,7 +13,8 @@ const BARE_ONLY: readonly string[] = ["enter", "return", "backspace", "escape", 
  */
 export function legacySends(chord: string): boolean {
   const parts = normalizeChord(chord).split("+");
-  const key = parts.pop() ?? "";
+  const name = parts.pop() ?? "";
+  const key = name === "plus" ? "+" : name;
   const ctrl = parts.includes("ctrl");
   const shift = parts.includes("shift");
   if (parts.includes("super")) return false;

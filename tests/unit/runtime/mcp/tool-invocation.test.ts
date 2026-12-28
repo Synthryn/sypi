@@ -851,10 +851,13 @@ it.each([
                 ]),
         });
       const result = await invoke();
-      const projected = mode === "permit" || mode === "tool-error" || mode === "rpc-error";
+      const projected =
+        mode === "permit" ||
+        mode === "tool-error" ||
+        mode === "rpc-error" ||
+        mode === "list-changed";
       const known =
         projected ||
-        mode === "list-changed" ||
         mode === "accepted-cancel" ||
         mode === "accepted-send-rejection" ||
         mode === "accepted-timeout" ||

@@ -24,6 +24,8 @@ const LEADING_KEYWORDS = new Set(
 /** Words after which `case` is still the reserved word. */
 const RESERVED_WORDS = new Set("if then elif else while until do ! coproc time".split(" "));
 /** Programs that run code they are given, under any version suffix. */
+/** A redirection target that can name a disk, from `/` or from inside `/dev`. */
+const DISK_NAME = /(?:^|\/)(?:r?disk|sd|hd|vd|xvd|nvme|mmcblk|md|dm-|loop|k?mem|mapper\/)/u;
 const INTERPRETER =
   /^(?:(?:ba|da|z|k|mk|c|tc)?sh|fish|python|pypy|node(?:js)?|deno|bun|ruby|perl|php|lua(?:jit)?|[gmn]?awk|osascript|pwsh|powershell|tclsh|Rscript|julia)(?:-?\d[\d.]*)?$/iu;
 /** Programs that take a heredoc as text or as code that is not shell. */
@@ -315,7 +317,7 @@ function looseWords(
     let word: string | undefined;
     let quoted = false;
     // The next word is a redirection's target, or a here-string, not part of the command.
-    let redirected: "target" | "text" | undefined;
+    let redirected: "target" | "output" | "text" | undefined;
     let input: string[] = [];
     // Open parentheses: the inner one of `((`, an array list, and all inside either, hold values.
     const parens: ("arithmetic" | "list" | "group")[] = [];
@@ -378,6 +380,8 @@ function looseWords(
       if (text === undefined) return;
       if (redirected !== undefined) {
         if (redirected === "text") input.push(text);
+        // A redirection that may overwrite a disk is a write the safety checks must see.
+        else if (redirected === "output" && DISK_NAME.test(text)) pieces.push([">", text]);
         redirected = undefined;
         return;
       }
@@ -478,7 +482,7 @@ function looseWords(
           i += all.length - 1;
         } else {
           while ("<>&|".includes(script[i + 1] ?? " ")) i++;
-          redirected = "target";
+          redirected = char === ">" || script[i] === ">" ? "output" : "target";
         }
       } else if (char === "&" && next === ">" && !dialect.posix) {
         endWord();

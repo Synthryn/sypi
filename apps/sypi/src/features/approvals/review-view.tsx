@@ -1,5 +1,10 @@
-import { useEffect, useRef, type ReactElement } from "react";
-import { TextArea, useRenderContext, type DirectHandle } from "@synthryn/sytui";
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  TextArea,
+  useRenderContext,
+  type DirectHandle,
+  type DirectLayoutEvent,
+} from "@synthryn/sytui";
 import { FieldFrame } from "../../ui/text-box.tsx";
 import type { ShownHunk } from "../../../../../packages/runtime/src/service/approval-hunks.ts";
 import { cardIsShort } from "../../shell/shell-classes.ts";
@@ -222,6 +227,7 @@ export function ReviewKeys({
     else if (event.key.length === 1) event.preventDefault();
   };
 
+  const [room, setRoom] = useState<number>();
   const hints = fill(state.editing ? settings.reviewEditHints : settings.reviewHints, {
     next: settings.reviewKeyNext,
     prev: settings.reviewKeyPrev,
@@ -233,7 +239,14 @@ export function ReviewKeys({
   });
   return (
     <div className={`flex flex-col shrink-0 ${short ? "relative h-0" : ""}`}>
-      {!short && <KeyHints hints={hints} inset={2} />}
+      {!short && (
+        <div
+          className="w-full min-w-0"
+          onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.width)}
+        >
+          <KeyHints hints={hints} inset={2} width={room} />
+        </div>
+      )}
       {/* On a short window the key catcher lies over the empty start of the answers row, not on a row of its own. */}
       <div
         className={short ? "absolute top-0 left-0" : ""}
@@ -243,7 +256,7 @@ export function ReviewKeys({
           data-testid={"approval-review-keys"}
           ref={keys}
           autoFocus={!floating}
-          className={() => "h-full w-full text-ink"}
+          className={() => "h-full w-full text-ink caret-surface"}
           onKeyDown={onKeyDown}
         />
       </div>
@@ -275,25 +288,6 @@ export function ReviewButtons({
   return (
     <DockActions>
       <Button
-        testId="approval-review-apply"
-        label={fill(settings.reviewApply, { kept: String(kept), total: String(total) })}
-        icon="success"
-        variant="primary"
-        size={tight}
-        iconOnly={false}
-        disabled={kept === 0}
-        onPress={() => void approvals.decide(approvalId, "once")}
-      />
-      <Button
-        testId="approval-review-deny"
-        label={settings.deny}
-        icon="danger"
-        variant="secondary"
-        size={tight}
-        iconOnly={false}
-        onPress={() => void approvals.decide(approvalId, "deny")}
-      />
-      <Button
         testId="approval-review-whole"
         label={settings.reviewWhole}
         icon="panels"
@@ -302,6 +296,27 @@ export function ReviewButtons({
         iconOnly={narrow}
         onPress={onLeave}
       />
+      <div className="flex flex-row gap-col-1 shrink-0">
+        <Button
+          testId="approval-review-deny"
+          label={settings.deny}
+          icon="danger"
+          variant="secondary"
+          size={tight}
+          iconOnly={false}
+          onPress={() => void approvals.decide(approvalId, "deny")}
+        />
+        <Button
+          testId="approval-review-apply"
+          label={fill(settings.reviewApply, { kept: String(kept), total: String(total) })}
+          icon="success"
+          variant="primary"
+          size={tight}
+          iconOnly={false}
+          disabled={kept === 0}
+          onPress={() => void approvals.decide(approvalId, "once")}
+        />
+      </div>
     </DockActions>
   );
 }

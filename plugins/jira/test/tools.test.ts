@@ -72,7 +72,7 @@ describe.each([
       "In Progress",
       "High",
       "Task",
-      "Jarod K",
+      "Sam K",
       "bug",
     ]);
     expect(out.rows[3]?.[5]).toBe("Ana L");
@@ -169,12 +169,12 @@ describe.each([
       expect.arrayContaining([
         { key: "Status", value: "In Progress" },
         { key: "Priority", value: "High" },
-        { key: "Assignee", value: "Jarod K" },
+        { key: "Assignee", value: "Sam K" },
         { key: "Labels", value: "bug" },
         { key: "Due", value: "2026-12-01" },
       ]),
     );
-    expect(out.rows.map((row) => row[0])).toEqual(["Ana L", "Jarod K"]);
+    expect(out.rows.map((row) => row[0])).toEqual(["Ana L", "Sam K"]);
     expect(out.rows[0]?.[2]).toContain("Reproduced on");
     expect(out.rows[0]?.[2]).toContain("`Safari`");
   });

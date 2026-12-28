@@ -101,7 +101,7 @@ describe("turn headers", () => {
     const { view, emit, config, settle } = await mount();
     emit(...turn(1));
     await settle();
-    expect(view.frame()).toMatch(/gpt-test\s+(?:·\s+\S+\s+)*(?<!0)9:05 AM/u);
+    expect(view.frame()).toMatch(/gpt-test\s+(?:·\s+\S+\s+)*(?:·\s+)?(?<!0)9:05 AM/u);
     config.set(configWith({ turns: { clock: "24h", model: false } }));
     await settle();
     expect(view.frame()).toContain("09:05");

@@ -91,4 +91,4 @@ NULL in MySQL output is indistinguishable from the text `NULL` (the batch format
 
 ## Production and superusers
 
-`db.execute` on a connection whose id, host, database or file path names production (`prod`, `prd`, `production`, `live` as a word) runs only after you confirm it in a dialog. A PostgreSQL superuser gets a warning on results, and `db.query` is refused when the connection is read-only: use an ordinary role.
+`db.execute` on a connection whose id, host, database or file path names production (`prod` anywhere in the name (not `nonprod` or `non-prod`), `prd` or `live` as a word, or `live` at the start) runs only after you confirm it in a dialog. A PostgreSQL superuser gets a warning on results, and `db.query` is refused when the connection is read-only: use an ordinary role.

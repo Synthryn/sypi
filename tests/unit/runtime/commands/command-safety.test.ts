@@ -17,7 +17,10 @@ import {
 import { actionForCall } from "../../../../packages/runtime/src/sessions/command-result.ts";
 
 const critical = (executable: string, ...argv: string[]) =>
-  criticalCommandReason(commandPieces(executable, argv));
+  criticalCommandReason(commandPieces(executable, argv), WORKSPACE);
+const WORKSPACE = "/srv/work/project";
+const scripted = (script: string, cwd = WORKSPACE) =>
+  criticalCommandReason(commandPieces("/bin/sh", ["-c", script]), cwd);
 const denied = (executable: string, argv: string[], ...patterns: string[]) =>
   matchedDenyPattern(commandPieces(executable, argv), patterns)?.pattern;
 
@@ -54,6 +57,58 @@ describe("critical commands", () => {
     ["/bin/sh", ["-c", "ls && git push origin main"]],
   ])("%s %j is not", (executable, argv) => {
     expect(critical(executable, ...argv)).toBeUndefined();
+  });
+});
+
+describe("targets named from the working folder", () => {
+  it.each([
+    "cd / && rm -rf *",
+    "cd /; cd usr; rm -rf .",
+    "cd -- / ; rm -rf ./*",
+    "pushd ~ && rm -rf .*",
+    "cd && rm -r -f *",
+    "(cd /srv); cd; (cd /srv/work); rm -rf .",
+    "rm --recurs -f /",
+    "rm -rf /*/",
+    "rm -rf /etc/../usr",
+    "rm --no-preserve-r -rf x",
+    "chmod --rec 777 /etc",
+    "cd /etc && chown -R me .",
+    "find / -delete",
+    "find -L ~ -name '*.bak' -delete",
+    "cd /usr && find . -exec rm {} +",
+    "shred /dev/sda",
+    "echo x | tee -a /dev/nvme0n1",
+    "cat image > /dev/disk2",
+    "cat image >| /dev/sda",
+    "echo x 1>>/dev/rdisk3",
+    "cd /dev && cat image > sda",
+    "cp image /dev/sdb",
+    "dd of=/dev/../dev/sda",
+  ])("%s is critical", (script) => {
+    expect(scripted(script)).toBeTypeOf("string");
+  });
+
+  it.each([
+    "rm -rf .",
+    "rm -rf * build",
+    'rm -rf "$PWD/dist"',
+    "cd /tmp/x && rm -rf *",
+    "rm --force /etc/hosts.bak",
+    "find . -name '*.pyc' -delete",
+    "find / -name hosts",
+    "shred -u secret.txt",
+    "make 2>/dev/null | tee build.log > /dev/null",
+    "cat /dev/disk2 > copy.img",
+    "cp disk.img sda.backup",
+  ])("%s is not", (script) => {
+    expect(scripted(script)).toBeUndefined();
+  });
+
+  it("reads the folder the command starts in", () => {
+    expect(scripted("rm -rf *", "/usr")).toBeTypeOf("string");
+    expect(scripted('rm -rf "$PWD"', homedir())).toBeTypeOf("string");
+    expect(scripted("rm -rf ..", join(homedir(), "project"))).toBeTypeOf("string");
   });
 });
 
@@ -152,7 +207,7 @@ describe("shell syntax around a command", () => {
     "timeout -s KILL 5 git push -f",
   ])("sees the command in %j", (script) => {
     const pieces = commandPieces("/bin/sh", ["-c", script]);
-    expect(criticalCommandReason(pieces)).toBeTypeOf("string");
+    expect(criticalCommandReason(pieces, WORKSPACE)).toBeTypeOf("string");
   });
 
   it.each([
@@ -446,6 +501,46 @@ describe("git guard", () => {
     expect(refusal(main, ["rebase", "main"], { ...deny, allow: ["rebase"] })).toContain(
       "deny list",
     );
+  });
+
+  it.each([
+    ["switch", "-f", "other"],
+    ["switch", "--discard-changes", "other"],
+    ["switch", "--discard", "other"],
+    ["rm", "-rf", "."],
+    ["rm", "--force", "a.txt"],
+    ["read-tree", "--reset", "-u", "HEAD"],
+    ["checkout-index", "-af"],
+    ["reset", "--merge"],
+    [`--git-dir=${join(main, ".git")}`, `--work-tree=${main}`, "reset", "--hard"],
+    ["--work-tree", main, "checkout", "--", "a.txt"],
+    ["--git-dir", "../main/.git", "reset", "--hard"],
+  ])("refuses %s %s %s from wherever it is aimed at a dirty main checkout", (...argv) => {
+    dirty(main);
+    const from = argv[0]?.startsWith("--") === true ? linked : main;
+    expect(refusal(from, argv)).toContain("main checkout");
+  });
+
+  it("passes the forms that keep the working tree", () => {
+    dirty(main);
+    for (const argv of [
+      ["switch", "-c", "topic"],
+      ["rm", "a.txt"],
+      ["rm", "-n", "-f", "a.txt"],
+      ["read-tree", "HEAD"],
+      ["checkout-index", "-a"],
+      [`--work-tree=${linked}`, "-C", linked, "reset", "--hard"],
+    ])
+      expect(
+        refusal(linked, argv.includes("-C") ? argv : ["-C", linked, ...argv]),
+        argv.join(" "),
+      ).toBeUndefined();
+    for (const argv of [
+      ["switch", "-c", "topic"],
+      ["rm", "a.txt"],
+      ["checkout-index", "-a"],
+    ])
+      expect(refusal(main, argv), argv.join(" ")).toBeUndefined();
   });
 });
 

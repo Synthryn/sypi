@@ -26,6 +26,7 @@ export type PluginObserverPhase =
   | "session.attached"
   | "session.detached"
   | "session.closed"
+  | "session.deleted"
   | "run.admitted"
   | "run.started"
   | "run.stopped"
@@ -75,6 +76,7 @@ const observerPhases: ReadonlySet<string> = new Set([
   "session.attached",
   "session.detached",
   "session.closed",
+  "session.deleted",
   "run.admitted",
   "run.started",
   "run.stopped",
@@ -116,11 +118,8 @@ export interface PluginTextMessage {
   readonly role: "user" | "assistant";
   readonly text: string;
 }
-/**
- * One bounded piece of request text offered to a `message.before_request` hook that declared
- * `includeResults`: a tool result string, or the text of a message cut to fit the hook's limits.
- * Pieces of one text arrive in order, in the same or later calls, and are joined again after.
- */
+/** One piece of request text for a `message.before_request` hook that declared `includeResults`: a tool
+ * result or a message cut to the hook's limits. Pieces arrive in order and are joined again after. */
 export interface PluginTextPiece {
   readonly id: PluginHostId;
   readonly text: string;

@@ -12,6 +12,7 @@ import { createConnection, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createPrivateStreamReader } from "../../../../packages/protocol/src/private-stream.ts";
 import {
@@ -71,13 +72,7 @@ async function signIn(socket: Socket, tokenPath: string): Promise<void> {
   );
 }
 
-async function until(check: () => boolean): Promise<void> {
-  const deadline = Date.now() + 8_000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error("condition not reached");
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
+const until = (check: () => boolean) => eventually(() => expect(check()).toBe(true));
 
 it("keeps a peer that stopped reading, and hands it the newest progress and the end", async () => {
   const sent: boolean[] = [];
@@ -108,6 +103,7 @@ it("keeps a peer that stopped reading, and hands it the newest progress and the 
   socket.resume();
   await until(() => received.some((frame) => frame.kind === "response" && frame.id === "turn-1"));
 
+  expect(sent).toHaveLength(2_001);
   expect(sent.every(Boolean)).toBe(true);
   const steps = received.flatMap((frame) =>
     frame.kind === "notification" && frame.method === "runtime.session.progress"

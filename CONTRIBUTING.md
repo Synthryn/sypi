@@ -33,12 +33,17 @@ prefix and a reason after `--`:
 // oxlint-disable-next-line no-control-regex -- matching terminal escape bytes is the purpose
 ```
 
+To try SyPi against a local SyTUI, build a bundle in your SyTUI checkout with
+`bun run pack:local <folder>` and run `node scripts/setup.mjs --sytui-bundle <folder>`; see
+[development](docs/development.md).
+
 ## Pull requests
 
 - Open pull requests against `dev`.
 - Use [Conventional Commits](https://www.conventionalcommits.org/) (`fix(runtime): ...`), with a
-  subject of 72 characters or fewer. The changelog is generated from them.
+  subject of 72 characters or fewer.
 - Keep a change focused, test the behavior it changes, and update the docs when users can see it.
+- Add what users will notice under `Unreleased` in [CHANGELOG.md](CHANGELOG.md).
 
 ## Building plugins
 
