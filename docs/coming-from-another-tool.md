@@ -15,6 +15,7 @@ repository never runs anything and never gives the model more permissions.
 | What you have                                                                  | Where to turn it on                                                                |
 | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
 | `GEMINI.md`, `.cursorrules`, `.cursor/rules`, `.claude/rules` and other rules  | Profile Context rows, or `u` in `/instructions` ([rule files](rule-files.md))      |
+| `CLAUDE.local.md`, `.claude/CLAUDE.md`, `AGENTS.override.md`                   | The same rows                                                                      |
 | `.claude/skills`, `.codex/skills`, `.opencode/skills`, your home skill folders | `skills.sources` in Settings ([composer](composer.md))                             |
 | `.mcp.json`                                                                    | `mcp.readProjectFile`; each command needs your approval ([MCP](mcp.md))            |
 | Instructions, MCP servers and skills in your home folder                       | **Find other tools** copies what you tick ([import](import-settings.md))           |
@@ -24,7 +25,6 @@ repository never runs anything and never gives the model more permissions.
 ## Not supported
 
 - A subfolder's instruction file read when work first reaches that folder.
-- `CLAUDE.local.md`, `.claude/CLAUDE.md`, `AGENTS.override.md`.
 - Hooks outside plugin bundles; in bundles only `SessionStart`, `UserPromptSubmit` and `Stop` run.
 - Gemini CLI's TOML commands and `.geminiignore`.
 - OpenCode's `instructions` globs and web addresses.
