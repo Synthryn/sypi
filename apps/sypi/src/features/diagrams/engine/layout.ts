@@ -25,6 +25,8 @@ export interface Spacing {
   /** Between ranks. */
   readonly rank: number;
   readonly margin: number;
+  /** Ranks past this length continue on a new row beneath; unset keeps one row. */
+  readonly wrap?: number;
 }
 
 export interface Placed {
@@ -160,18 +162,32 @@ export function layered(
   sweep(layers);
   place(layers, spacing);
 
-  let cursor = 0;
   let previous: number | undefined;
+  let rankSize = 0;
+  let band = 0;
+  const bands = new Map<Item, number>();
   for (const layer of layers) {
     const thickness = Math.max(0, ...layer.map((entry) => entry.along));
-    cursor = previous === undefined ? thickness / 2 : previous + spacing.rank / 2 + thickness / 2;
-    for (const entry of layer) entry.r = cursor;
+    let cursor =
+      previous === undefined ? thickness / 2 : previous + spacing.rank / 2 + thickness / 2;
+    if (spacing.wrap !== undefined && previous !== undefined) {
+      if (cursor + thickness / 2 > spacing.wrap) {
+        band += 1;
+        cursor = thickness / 2;
+      }
+    }
+    for (const entry of layer) {
+      entry.r = cursor;
+      bands.set(entry, band);
+    }
     previous = cursor + thickness / 2;
+    rankSize = Math.max(rankSize, previous);
   }
-  const rankSize = previous ?? 0;
   const lows = Math.min(...all.map((entry) => entry.c - entry.across / 2));
   const highs = Math.max(...all.map((entry) => entry.c + entry.across / 2));
-  const crossSize = Number.isFinite(lows) ? highs - lows : 0;
+  const rowSize = Number.isFinite(lows) ? highs - lows : 0;
+  const pitch = rowSize + spacing.rank;
+  const crossSize = rowSize + band * pitch;
   const shift = spacing.margin - (Number.isFinite(lows) ? lows : 0);
 
   // Edge anchors spread along a side by the order their other ends have.
@@ -196,8 +212,10 @@ export function layered(
       direction === "BT" || direction === "RL" ? rankSize - r + spacing.margin : along;
     return horizontal ? [flipped, across] : [across, flipped];
   };
+  const row = (entry: Item): number => bands.get(entry) ?? 0;
+  const down = (entry: Item): number => entry.c + row(entry) * pitch;
   const centres = new Map<string, Point>();
-  for (const entry of real) centres.set(entry.key, map(entry.r, entry.c));
+  for (const entry of real) centres.set(entry.key, map(entry.r, down(entry)));
 
   const paths: Point[][] = edges.map(() => []);
   const labels: (Point | undefined)[] = edges.map(() => undefined);
@@ -206,24 +224,46 @@ export function layered(
     const edge = edges[link.index] as LayoutEdge;
     const first = chain[0] ?? target;
     const last = chain[chain.length - 1] ?? source;
-    const start: [number, number] = [
-      source.r + source.along / 2,
-      source.c + (anchors.get(`${source.key}|succs|${first.key}`) ?? 0),
-    ];
-    const end: [number, number] = [
-      target.r - target.along / 2,
-      target.c + (anchors.get(`${target.key}|preds|${last.key}`) ?? 0),
-    ];
-    const through: [number, number][] = [
-      start,
-      ...chain.map((stop): [number, number] => [stop.r, stop.c]),
-      end,
-    ];
-    const curve = hermite(through).map(([r, c]) => map(r, c));
+    const through = [source, ...chain, target].map((stop) => {
+      let r = stop.r;
+      let c = down(stop);
+      if (stop === source) {
+        r += stop.along / 2;
+        c += anchors.get(`${source.key}|succs|${first.key}`) ?? 0;
+      } else if (stop === target) {
+        r -= stop.along / 2;
+        c += anchors.get(`${target.key}|preds|${last.key}`) ?? 0;
+      }
+      return { r, c, row: row(stop) };
+    });
+    // One smooth run per row; between rows the line turns back through the gap under the upper one.
+    const route: [number, number][] = [];
+    let run: [number, number][] = [];
+    for (const [at, stop] of through.entries()) {
+      const before = through[at - 1];
+      if (before && before.row !== stop.row) {
+        route.push(...hermite(run));
+        const gap = spacing.rank / 2;
+        const under = lows + rowSize + gap + before.row * pitch;
+        // Turn outside both rows, so the way back never runs down a column of boxes.
+        route.push(
+          [before.r, before.c],
+          [rankSize + gap, before.c],
+          [rankSize + gap, under],
+          [-gap, under],
+          [-gap, stop.c],
+          [stop.r, stop.c],
+        );
+        run = [];
+      }
+      run.push([stop.r, stop.c]);
+    }
+    route.push(...hermite(run));
+    const curve = route.map(([r, c]) => map(r, c));
     paths[link.index] = link.reversed ? curve.toReversed() : curve;
     if (edge.labelWidth > 0) {
       const middle = chain.find((stop) => stop.along > 0 || stop.across > 8);
-      if (middle) labels[link.index] = map(middle.r, middle.c);
+      if (middle) labels[link.index] = map(middle.r, down(middle));
     }
   }
   const width = (horizontal ? rankSize : crossSize) + spacing.margin * 2;

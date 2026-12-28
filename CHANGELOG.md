@@ -15,6 +15,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Built-in diagrams draw accented, Greek and Cyrillic labels, and a long left-to-right flow wraps into
+  rows instead of being refused as too large.
 - Workspace search can be limited to one folder, and a search cut short by its file or byte limit
   says where to continue from. Folders and skipped files no longer count against the file limit,
   and a binary file is left after its first 8 KiB.
