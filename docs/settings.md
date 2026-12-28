@@ -611,6 +611,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `notifications.channelTerminal` (boolean, default `true`): Notify through the terminal (OSC 9, 99 or 777, whichever it reads); works over SSH and tmux.
 - `notifications.channelNative` (boolean, default `true`): Notify through the operating system (osascript or notify-send); only used when running locally.
 - `notifications.channelNtfy` (boolean, default `false`; not in project files): Send a push message to the ntfy topic below.
+- `notifications.nativeAlways` (boolean, default `false`): Raise the system and multiplexer messages even when the terminal already raised a notification.
 - `notifications.minRunSeconds` (integer, default `10`; 0 to 86400): Runs shorter than this many seconds do not notify when they finish.
 - `notifications.quietEnabled` (boolean, default `false`): Hold every notification during the quiet hours.
 - `notifications.ntfyUrl` (string, default `""`; not in project files): The ntfy topic URL.
@@ -1310,7 +1311,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Chat: Progress
 
-- `progress.reduceMotion` (boolean, default `false`): Hold every progress animation still: the spinner shows one frame and the live reply neither pulses nor shimmers.
+- `progress.reduceMotion` (boolean, default `false`): Hold every progress animation still: the spinner shows one frame and the live reply neither pulses nor shimmers. Unset, it follows the system's reduced-motion setting.
 - `progress.livePulse` (enum, default `"shimmer"`; one of `"off"`, `"pulse"`, `"shimmer"`): How the reply that is still streaming shows life: a light sweeping over its name, its bubble breathing, or nothing.
 - `progress.pulseMs` (integer, default `400`; 100 to 4000): Milliseconds between steps of the live reply's pulse or shimmer.
 - `progress.smoothElapsed` (boolean, default `true`): Keep a running tool's elapsed time counting between the runtime's reports instead of jumping.
@@ -2527,6 +2528,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Chat and tool text: Changed files
 
 - `changes.segment` (default `"{files} files +{added} -{removed}"`): Status line text
+- `changes.segmentOne` (default `"{files} file +{added} -{removed}"`): Status line text, one file
 - `changes.title` (default `"Changes {files}"`): Sidebar title
 - `changes.row` (default `"{path} +{added} -{removed}"`): Row text
 - `changes.more` (default `"+{n} more files"`): More text
@@ -4485,6 +4487,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `explorer.title` (default `"Files"`): Title
 - `explorer.placeholder` (default `"Filter files"`): Filter placeholder
 - `explorer.summary` (default `"{root}/"`): Summary
+- `explorer.match` (default `"1 file matches"`): One match
 - `explorer.matches` (default `"{n} files match"`): Match count
 - `explorer.changed` (default `"{n} changed"`): Changed count
 - `explorer.clean` (default `"no changes"`): No changes
