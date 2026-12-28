@@ -783,7 +783,10 @@ for (const scenario of ["decline", "summary-failure", "next-run"] as const) {
         consent.target,
         scenario === "decline" ? "decline" : "once",
       );
-      expect((await terminal).params).toMatchObject({ status: "failed" });
+      // A warning-level summary was not needed, so its failure leaves the message to run.
+      expect((await terminal).params).toMatchObject({
+        status: scenario === "summary-failure" ? "completed" : "failed",
+      });
       await f.peer.setContextSettings(f.profileId, {
         updates: { warningThreshold: 100, compaction: "ask", method: "truncate" },
       });
@@ -1352,11 +1355,20 @@ it("methodFallback truncate omits older history when the summary fails, and none
   const stopped = await fixture({
     failSummary: true,
     settings: { compaction: "auto", method: "summary" },
+    limits: {
+      contextWindow: SMALL_WINDOW,
+      maxInputTokens: null,
+      maxOutputTokens: null,
+      source: "continuation boundary",
+    },
   });
   try {
-    expect((await stopped.submit("Newest stays verbatim.")).params).not.toMatchObject({
-      status: "completed",
-    });
+    // Overflow asks first, also with compaction on auto.
+    const pending = notification(stopped.control, "runtime.context.consent.pending");
+    const terminal = stopped.submit("Newest stays verbatim.");
+    const consent = parseContextConsent((await pending).params);
+    await stopped.peer.decideContextConsent(consent.target, "once");
+    expect((await terminal).params).toMatchObject({ status: "failed" });
     expect(await stopped.peer.getContextState(stopped.sessionId)).toMatchObject({
       state: "failed",
     });
@@ -2030,6 +2042,20 @@ it("a compaction that cannot get under the record limit says to hand off or fork
     expect(JSON.stringify((await f.submit("Over the limit.")).params)).toContain(
       "Hand off or fork; compacting again will not help.",
     );
+  } finally {
+    await f.close();
+  }
+});
+
+it("a failed summary of an unneeded compaction leaves the message to run unchanged", async () => {
+  const f = await fixture({
+    failSummary: true,
+    settings: { warningThreshold: 100, method: "summary" },
+  });
+  try {
+    await f.peer.requestCompaction(f.sessionId, {});
+    expect((await f.submit("Still answered.")).params).toMatchObject({ status: "completed" });
+    expect(await f.peer.getContextState(f.sessionId)).toMatchObject({ state: "failed" });
   } finally {
     await f.close();
   }

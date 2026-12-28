@@ -831,6 +831,9 @@ export async function preflightCompaction(input: {
         error instanceof Error ? error.message : "compaction failed",
       );
     }
+    // Nobody needed this compaction: a failed summary must not fail a message that fits unchanged.
+    if (optional && !input.signal?.aborted && !(error instanceof ContextBlockedError))
+      return input.body;
     throw error instanceof ContextBlockedError && !input.signal?.aborted
       ? error
       : new ContextBlockedError(
