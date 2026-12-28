@@ -49,7 +49,7 @@ const done = labelSettings("onboarding", "Onboarding", {
   ],
   doneNoProviderBody: [
     "Done text without a provider",
-    "Nothing can answer yet. Type /login to sign in; Ctrl+K lists every command.",
+    "Nothing can answer yet. Type /login to sign in; {commands} lists every command.",
     "Body of the last step while no provider is connected.",
   ],
   tourButton: [

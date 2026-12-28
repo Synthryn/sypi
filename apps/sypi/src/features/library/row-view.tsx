@@ -1,3 +1,4 @@
+import { HALF_PAD_BOTTOM } from "../../ui/space.ts";
 import { memo, type ReactElement } from "react";
 import { Canvas, type CanvasShape } from "@synthryn/sytui";
 import type { LibrarySession } from "../../runtime/control.ts";
@@ -122,7 +123,7 @@ export const LibraryRow = memo(function LibraryRow({
     .join(ui.metaSeparator);
   const lines = meta !== "" && roomy ? 2 : 1;
   return (
-    <div className={position === 0 ? "" : "border-t border-hair"}>
+    <div className={`${HALF_PAD_BOTTOM} ${position === 0 ? "" : "border-t border-hair"}`}>
       <ListRow
         testId={`library-row-${position}`}
         selected={selected}

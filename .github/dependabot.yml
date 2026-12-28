@@ -32,3 +32,11 @@ updates:
     groups:
       all:
         patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /scripts/mcp-peers
+    target-branch: dev
+    schedule:
+      interval: weekly
+    groups:
+      all:
+        patterns: ["*"]

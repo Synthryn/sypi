@@ -98,7 +98,7 @@ type Mounted = Awaited<ReturnType<typeof mount>>;
 /** A cell in the middle of the page body, where the wheel scrolls it. */
 const BODY = { nodeId: null, role: null, name: null, text: "", column: 50, row: 35 } as const;
 /** Presses a button as a person would: wheel the page down until it is on screen, then click it. */
-const press = async (m: Mounted, name: RegExp, role: typeof CHOICE_ROLE = "button") => {
+const press = async (m: Mounted, name: RegExp, role: typeof CHOICE_ROLE | "switch" = "button") => {
   for (let notch = 0; notch < 40 && m.view.getByRole(role, { name }).row === null; notch++) {
     await m.view.user.scroll(BODY, 1);
     await m.settle();
@@ -371,15 +371,11 @@ describe("tool switches", () => {
 
   it("withdraws one tool and offers it again, leaving the others on", async () => {
     const m = await mount(inMemoryGrants({ profile: "main" }));
-    expect(m.view.frame()).toContain("edit: on");
-    await press(m, /Turn off edit/u);
+    await press(m, /^edit$/u, "switch");
     expect(allowed(m)).toBe("read,search,workspace_search,glob,write,command,todo,wait");
-    expect(m.view.frame()).toContain("edit: off");
-    expect(m.view.frame()).toContain("read: on");
     expect(m.view.frame()).toContain("Applies when the runtime next starts.");
-    await press(m, /Turn on edit/u);
+    await press(m, /^edit$/u, "switch");
     expect(allowed(m)).toBe("");
-    expect(m.view.frame()).toContain("edit: on");
   });
 
   it("starts from a --tools override and refuses to turn the last tool off", async () => {
@@ -389,12 +385,9 @@ describe("tool switches", () => {
       undefined,
       new Map([[SETTING, "read"]]),
     );
-    expect(m.view.frame()).toContain("read: on");
-    expect(m.view.frame()).toContain("write: off");
-    await press(m, /Turn off read/u);
+    await press(m, /^read$/u, "switch");
     expect(m.view.frame()).toContain("At least one tool stays on.");
-    expect(m.view.frame()).toContain("read: on");
-    await press(m, /Turn on write/u);
-    expect(m.view.frame()).toContain("write: on");
+    await press(m, /^write$/u, "switch");
+    expect(allowed(m)).toBe("read,write");
   });
 });

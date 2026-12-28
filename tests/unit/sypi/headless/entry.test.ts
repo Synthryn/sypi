@@ -83,7 +83,7 @@ describe("the CLI entry", () => {
     const run = sypi(await start(), ["--help"]);
     run.child.stdout.destroy();
     expect([(await run.ended)[0], run.seen.err]).toEqual([0, ""]);
-  }, 30_000);
+  });
 
   it("says the run was lost when the runtime goes away", async () => {
     const runtime = await start();

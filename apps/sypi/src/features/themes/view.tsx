@@ -37,7 +37,7 @@ function Editor({
   // The field fits the editor column (the sheet less the preview beside it), less its label and padding.
   const sheet = sheetWidth(columns, config);
   const column = sheet >= config.studio.stackBelow ? sheet - PREVIEW_COLUMNS - 6 : sheet - 4;
-  const fileFit = Math.max(16, column - 17);
+  const fileFit = Math.max(16, column - 19);
   const text = config.studio.text;
   const state = useStore(studio.state, (s) => s);
   const { draft, theme, selected } = state;
@@ -72,7 +72,7 @@ function Editor({
   return (
     <Refocus.Provider value={() => hexField.current?.focus()}>
       <div
-        className={`flex flex-col ${gapY(1)} min-w-0`}
+        className={`flex flex-col ${gapY(1)} pt-row-1 min-w-0`}
         style={{ flexBasis: `${PREVIEW_COLUMNS}ch`, flexGrow: 1 }}
       >
         <GroupTabs studio={studio} current={group?.id ?? ""} split={split} />
@@ -283,7 +283,7 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
         <Editor studio={studio} hexField={hexField} />
         {state.theme !== undefined && (
           <div
-            className={`flex flex-col ${gapY(1)} min-w-0`}
+            className={`flex flex-col ${gapY(1)} pt-row-1 min-w-0`}
             style={{ flexBasis: `${PREVIEW_COLUMNS}ch`, flexGrow: 1 }}
           >
             <span className={`${chrome.typography.headline} text-ink`}>{text.previewTitle}</span>

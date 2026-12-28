@@ -84,4 +84,5 @@ export type {
   PluginClientPage,
   PluginClientTerminal,
 } from "../../protocol/src/schemas/plugin-manifest.ts";
+export { pluginManifest } from "./manifest.ts";
 export { CLIENT_SURFACES_VERSION } from "../../protocol/src/schemas/plugin-manifest.ts";

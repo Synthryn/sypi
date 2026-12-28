@@ -20,6 +20,9 @@ function useTerminalScheme(): ColorScheme | undefined {
   }
 }
 
+/** Whether this SyTUI reports the terminal's colours and light or dark: the Terminal theme and following need both. */
+export const terminalReports = "useTerminalColors" in sytui;
+
 export type AskColors = () => Promise<TerminalColors | null>;
 
 /** The published SyTUI alpha cannot ask for the terminal's colours yet. */

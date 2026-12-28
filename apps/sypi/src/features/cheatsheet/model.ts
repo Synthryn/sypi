@@ -3,16 +3,19 @@ import type { ActionSpec } from "../../actions/registry.ts";
 import type { CheatsheetConfig } from "../../config/domains/cheatsheet.ts";
 import { rank } from "../palette/scopes.ts";
 import { tableArea, tablePosition } from "./order.ts";
+import { formatChord } from "../../ui/shortcut.ts";
 
-const AREAS = ["global", "composer", "transcript", "approvals", "panes", "plugins"] as const;
+export const AREAS = ["global", "composer", "transcript", "approvals", "panes", "plugins"] as const;
 export type AreaId = (typeof AREAS)[number];
 
 export const CHEATSHEET_OPEN = "cheatsheet.open";
 
 /** The area an action is listed under. */
-function areaOf(action: ResolvedAction): AreaId {
+export function areaOfAction(action: ResolvedAction): AreaId {
   const { id } = action;
   if (action.owner !== "core") return "plugins";
+  const listed = tableArea(id);
+  if (listed !== undefined) return listed;
   if (id.startsWith("approval.")) return "approvals";
   if (action.keyScope === "composer" || id.startsWith("composer.")) return "composer";
   if (/^(transcript|tool|todos)\./u.test(id)) return "transcript";
@@ -37,24 +40,6 @@ export interface Section {
   readonly entries: readonly Entry[];
 }
 
-const NAMES: Readonly<Record<string, string>> = {
-  escape: "Esc",
-  pageup: "PgUp",
-  pagedown: "PgDn",
-  arrowup: "Up",
-  arrowdown: "Down",
-};
-
-/** `ctrl+shift+p` as `Ctrl+Shift+P`. */
-export function chordLabel(chord: string): string {
-  const word = (part: string): string =>
-    NAMES[part] ??
-    (part.length === 1 || /^f\d+$/u.test(part)
-      ? part.toUpperCase()
-      : `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`);
-  return chord.split("+").map(word).join("+");
-}
-
 /**
  * The shortcut sheet's content from the live actions: every action with a key, and the
  * commands the table names (all of them with `listUnbound`), under its area, filtered by `query`. Empty areas are left out.
@@ -75,12 +60,12 @@ export function sections(
           (action.palette || action.slash.length > 0))),
   );
   const entries = resolved.map((action) => ({
-    area: (action.owner === "core" ? tableArea(action.id) : undefined) ?? areaOf(action),
+    area: areaOfAction(action),
     entry: {
       id: action.id,
       title: action.title,
       keys: [
-        ...action.keys.slice(0, sheet.maxKeys).map(chordLabel),
+        ...action.keys.slice(0, sheet.maxKeys).map(formatChord),
         ...(action.id === CHEATSHEET_OPEN && sheet.questionMark && sheet.listQuestionMark
           ? ["?"]
           : []),

@@ -246,7 +246,9 @@ export interface PrivateJournal extends QueueJournal {
   /** Copies a pack's conversation into a session that has none; see `importConversation`. */
   importSessionPack(input: ConversationImportInput): Promise<ConversationImport>;
   /** Erases one session's own stored data; see `purgeSession`. The caller refuses the served session. */
-  deleteSession(identity: EventHistoryIdentity): Promise<SessionDeleteResult>;
+  deleteSession(
+    identity: EventHistoryIdentity,
+  ): Promise<SessionDeleteResult & { readonly helpers?: readonly string[] }>;
   /** The blocks of a session's saved conversation with their sizes; see `readContextBlocks`. */
   readContextBlocks(identity: EventHistoryIdentity): Promise<readonly ContextBlock[]>;
   /** Leaves one completed turn, or with `null` every one, out of future requests; see `dropContext`. */

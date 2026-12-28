@@ -3,12 +3,22 @@ import { diagnostics } from "./diagnostics.ts";
 import { keyBindings } from "./actions/defaults.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { setPollFocus } from "./state/frame.ts";
+import { noteKey } from "./actions/chord-hint.tsx";
 
 /** What is fixed for one mount: the terminal options and the presentation; a change remounts. */
-export const mountKey = (c: SypiConfig): string => JSON.stringify([terminalOptions(c), c.ui.mode]);
+export const mountKey = (c: SypiConfig): string => {
+  // Reduced motion applies live in SyPi: it must not restart the UI, so SyTUI reads it at the next mount.
+  const { styleEnvironment: _, ...options } = terminalOptions(c);
+  return JSON.stringify([options, c.ui.mode]);
+};
 /** The key settings: a change replaces the running app's keymap. */
-export const keysKey = (c: SypiConfig): string => JSON.stringify(keyBindings(c));
-export const terminalOptions = ({ environment: e }: SypiConfig) => ({
+export const keysKey = (c: SypiConfig): string =>
+  JSON.stringify([keyBindings(c), c.keys.chordTimeoutMs]);
+export const terminalOptions = ({ environment: e, progress }: SypiConfig) => ({
+  // Unset, SyTUI's own reading of the system stands.
+  ...(progress.motionChoice === undefined
+    ? {}
+    : { styleEnvironment: { reducedMotion: progress.motionChoice } }),
   // terminal: the user's font draws every glyph, pixel surfaces included
   text: e.textFont === "proportional" ? ("pixel" as const) : ("terminal" as const),
   advanced: {
@@ -21,6 +31,7 @@ export const terminalOptions = ({ environment: e }: SypiConfig) => ({
   // File polls rest while the terminal is unfocused.
   interactionOptions: {
     onFocus: ({ focused }: { readonly focused: boolean }) => setPollFocus(focused),
+    onKey: noteKey,
   },
   hyperlinks: e.hyperlinks,
   textSizing: e.textSizing,

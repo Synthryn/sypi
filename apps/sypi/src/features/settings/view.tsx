@@ -10,6 +10,7 @@ import { Slot } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { SearchField } from "../../ui/list.tsx";
+import { formatCount } from "../ledger/format.ts";
 import {
   Divider,
   EmptyState,
@@ -189,7 +190,9 @@ export function SettingsView({
   const searchPlaceholder = state.capturing
     ? ui.capture
     : (shownPanel?.search?.(config) ??
-      fill(ui.placeholder, { count: page.definitions.length.toLocaleString("en-US") }));
+      fill(ui.placeholder, {
+        count: formatCount(page.definitions.length, config.environment.locale),
+      }));
   const searchField = (
     <div className="flex-1 min-w-0">
       <SearchField

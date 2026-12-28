@@ -17,7 +17,7 @@ import { ChoiceMenu } from "../../ui/choice-menu.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { Chip, PRESSED } from "../../ui/surfaces.tsx";
 import { OnCardProvider } from "../../ui/ground.ts";
-import { px } from "../../ui/space.ts";
+import { HALF_PAD_BOTTOM, px } from "../../ui/space.ts";
 import { useCellCorners } from "../../ui/rounded.tsx";
 import { ValueBox } from "./hairline.tsx";
 import { Refocus, useTextPress } from "../../ui/page-focus.ts";
@@ -345,11 +345,11 @@ export function SettingCard({
             {rows.map((row, at) => (
               <div
                 key={row.id}
-                className={
+                className={`${roomy && at < rows.length - 1 ? HALF_PAD_BOTTOM : ""} ${
                   roomy && (!first || at > 0)
                     ? `border-t border-hair ${cells ? "" : RULE_ACROSS_BORDER}`
                     : ""
-                }
+                }`}
               >
                 <SettingRow
                   page={page}

@@ -25,4 +25,4 @@ it("sypi --print compacts at the record limit and finishes instead of waiting fo
   expect(rc).toBe(0);
   expect(streams.err).toContain("compacted the conversation without asking");
   expect(streams.out).toContain("All done.");
-}, 60_000);
+});

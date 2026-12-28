@@ -230,7 +230,7 @@ export function createOnboardingPage(deps: {
       void flow.readGrants();
     }
     if (steps[to] === "import") void flow.scan();
-    if (steps[to] === "bundles") void bundles.load();
+    if (steps[to] === "bundles") void bundles.load(!deps.config().onboarding.done);
     if (steps[to] === "done")
       void hasAccount(deps.models).then((connected) => patch({ connected }));
   };
@@ -286,7 +286,7 @@ export function createOnboardingPage(deps: {
       });
       bundles.clear();
       if (steps[0] === "import") void flow.scan();
-      if (steps[0] === "bundles") void bundles.load();
+      if (steps[0] === "bundles") void bundles.load(!deps.config().onboarding.done);
       app.set((now) => {
         const { signedIn: _signedIn, modelChosen: _modelChosen, ...rest } = now;
         return rest;
@@ -329,7 +329,7 @@ export function createOnboardingPage(deps: {
     },
     reloadBundles() {
       const { open, steps, step } = state.get();
-      if (open && steps[step] === "bundles") void bundles.load();
+      if (open && steps[step] === "bundles") void bundles.load(!deps.config().onboarding.done);
     },
     skipAll: () => close(false),
     moveTheme(delta) {

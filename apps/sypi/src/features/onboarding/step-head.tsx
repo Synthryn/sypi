@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { fill } from "../../text/template.ts";
+import { useShortcut } from "../../ui/shortcut.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip, gap, gapY } from "../../ui/index.ts";
 import { WelcomeArt } from "./intro.tsx";
@@ -17,6 +18,8 @@ export function StepHead({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.onboarding.text;
+  // "/" lists the commands too, where no chord is bound.
+  const commands = useShortcut("palette.open") ?? "/";
   return (
     <div className={`flex flex-col items-start ${airy ? gapY(1) : ""}`}>
       <div className={`flex flex-row items-center ${gap(1)}`}>
@@ -27,7 +30,7 @@ export function StepHead({
           <Chip tone="accent" text={fill(text["importPickedChip"] ?? "", { count: badge })} />
         )}
       </div>
-      <span className="text-subtle break-words">{text[`${id}Body`] ?? ""}</span>
+      <span className="text-subtle break-words">{fill(text[`${id}Body`] ?? "", { commands })}</span>
     </div>
   );
 }

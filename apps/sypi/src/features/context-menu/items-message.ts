@@ -79,7 +79,7 @@ export function messageEntries({ client, actions, pins }: MessageDeps): readonly
     {
       id: "message.annotate",
       target: "message",
-      icon: "edit",
+      icon: "note",
       order: 2.5,
       group: "compose",
       label: (_, { config }) => (config.annotate.enabled ? config.annotate.label : ""),

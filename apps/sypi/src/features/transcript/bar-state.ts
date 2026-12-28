@@ -3,6 +3,7 @@ import type { DirectStateEvent } from "@synthryn/sytui";
 import type { MessageActionsConfig } from "../../config/domains/message-actions.ts";
 import { useStore } from "../../state/store.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
+import { useMetrics } from "../../ui/metrics.ts";
 import { contextMenus } from "../context-menu/controller.ts";
 import type { ContextTargetProps } from "../context-menu/target.ts";
 
@@ -34,6 +35,7 @@ export function useBarState(
   const [over, setOver] = useState(false);
   const [held, setHeld] = useState(false);
   const [tapped, setTapped] = useState(false);
+  const { touch } = useMetrics();
   const menuOpen = useStore(contextMenus.open, (open) => open !== undefined);
   // A menu opened on the message sits anchored to its height, and the pointer moving onto the menu ends
   // the hover: the bar stays while the menu is up so the message does not shrink under it.
@@ -55,7 +57,8 @@ export function useBarState(
     // A tap (a touch has no hover) opens the bar and the next tap closes it.
     ...(ui.show === "hover" ? { onClick: () => setTapped((was) => !was) } : {}),
     onHoverStart: (event: DirectStateEvent) => {
-      setOver(true);
+      // A finger hovers as it presses: a tall touch bar opening then would move the button from under it.
+      setOver(!touch);
       target.onHoverStart?.(event);
     },
     onHoverEnd: () => {

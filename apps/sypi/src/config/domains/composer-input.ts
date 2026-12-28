@@ -1,6 +1,7 @@
 import { boolSetting, intSetting, textSetting, type ReadSetting } from "../registry.ts";
 import { composerGhostText } from "./plugin-ghost.ts";
 import { composerCutFilesLabel, composerQuitArmedLabel } from "./composer.ts";
+import { environmentLocale } from "./environment.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Composer", group, label });
 const prefixPattern = /^\S$/u;
@@ -98,6 +99,8 @@ export const COMPOSER_INPUT_SETTINGS = [
 ] as const;
 
 export interface ComposerInputConfig {
+  /** `environment.locale`, for the counts in a chip; empty when unset. */
+  readonly locale: string;
   readonly argEnabled: boolean;
   readonly argMaxResults: number;
   readonly refEnabled: boolean;
@@ -117,6 +120,7 @@ export interface ComposerInputConfig {
 
 export function composerInputConfig(get: ReadSetting): ComposerInputConfig {
   return {
+    locale: get(environmentLocale),
     argEnabled: get(argEnabled),
     argMaxResults: get(argMaxResults),
     refEnabled: get(refEnabled),

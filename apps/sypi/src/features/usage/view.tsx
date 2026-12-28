@@ -26,6 +26,7 @@ import {
 import { PageShell } from "../page-shell.tsx";
 import type { ResetsModel } from "./resets-model.ts";
 import { ResetsSection, resetHints } from "./resets-view.tsx";
+import { formatCount } from "../ledger/format.ts";
 
 export type UsageReadout =
   | { readonly kind: "unsupported" }
@@ -101,8 +102,7 @@ function Sections({
 }): ReactElement {
   const { usage, context } = load;
   const { config } = useEnvironment();
-  const tokens = (value: number): string =>
-    value.toLocaleString(config.environment.locale ?? "en-US");
+  const tokens = (value: number): string => formatCount(value, config.environment.locale);
   const width =
     Math.max(...[ui.input, ui.output, ui.cost, ui.used, ui.window, ui.share].map((l) => l.length)) +
     1;

@@ -90,6 +90,34 @@ export function Card({
   );
 }
 
+/**
+ * The app's framed card. On cells the frame is a border: one row above and below the content and one
+ * column each side, which a ring cannot promise (it is dropped where the cells around it are taken).
+ * On pixels it is a ring, which takes no room. Content that is measured in columns gets two fewer on cells.
+ */
+export function FramedCard({
+  children,
+  fill = "bg-canvas",
+  square = false,
+  className = "",
+  ...box
+}: Omit<JSX.IntrinsicElements["div"], "className" | "children"> & {
+  readonly children: ReactNode;
+  readonly fill?: string;
+  /** Sharp corners, for the ASCII appearance. */
+  readonly square?: boolean;
+  readonly className?: string;
+}): ReactElement {
+  return (
+    <div
+      {...box}
+      className={`flex flex-col ${fill} ${square ? "" : "rounded-card"} cell:border cell:border-hair pixel:ring-1 pixel:ring-hair ${className}`}
+    >
+      <OnCardProvider value>{children}</OnCardProvider>
+    </div>
+  );
+}
+
 /** A section's name (one row, bold, so a trailing icon button sits on its line) with an optional footnote and action. */
 export function SectionHeader({
   title,

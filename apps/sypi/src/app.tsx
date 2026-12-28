@@ -14,6 +14,8 @@ import { useStore } from "./state/store.ts";
 import { type Store } from "./state/create-store.ts";
 import { EnvironmentProvider } from "./theme/context.tsx";
 import { SuspendKey } from "./suspend-key.tsx";
+import { ChordHint } from "./actions/chord-hint.tsx";
+import { SystemMotionProbe } from "./theme/system-motion.tsx";
 import { themeVariables } from "./theme/css.ts";
 import { applyAppearance } from "./theme/appearance.ts";
 import { applyIconPack } from "./theme/icons/apply.ts";
@@ -95,6 +97,8 @@ export function App({
                 <KeyBinding key={binding.id} id={binding.id} actions={actions} />
               ))}
               <SuspendKey actions={actions} />
+              <SystemMotionProbe config={configStore} />
+              <ChordHint />
               {config.ui.mode === "minimal" ? <CliShell app={store} /> : <Shell app={store} />}
             </EnvironmentProvider>
           </UiModeProvider>

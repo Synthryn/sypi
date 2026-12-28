@@ -34,7 +34,7 @@ prefix and a reason after `--`:
 ```
 
 To try SyPi against a local SyTUI, build a bundle in your SyTUI checkout with
-`bun run pack:local <folder>` and run `node scripts/setup.mjs --sytui-bundle <folder>`; see
+`pnpm run bundle:local <folder>` and run `node scripts/setup.mjs --sytui-bundle <folder>`; see
 [development](docs/development.md).
 
 ## Pull requests

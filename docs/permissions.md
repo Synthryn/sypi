@@ -460,7 +460,7 @@ macOS, program names match regardless of case.
   commands (such as `rebase`) refused in a main checkout even when it is clean. The deny list
   wins over the allow list. Both lists are argv prefixes like the deny list above.
 - **Command sandbox** (`runtime.sandbox`, `off` by default): `workspace` wraps every command the
-  `command` tool starts in an operating-system sandbox. `readonly` is the same but with no write
+  `command` tool starts in an operating-system sandbox. A plugin whose manifest declares that it starts programs runs in it as a whole ([security](security.md)), so hooks and checks are held too. `readonly` is the same but with no write
   access to the workspace or any git directory, even one that lies in a temp folder (so `git commit`
   fails); commands write only in the
   temp and cache folders below. `auto` behaves as `workspace` where the platform tool exists and
@@ -594,10 +594,11 @@ command success. Check exit code, cleanup and both truncation flags as well.
 
 `tests/unit/runtime/commands/process-runner.test.ts` covers pipe-synchronized
 exit immediately before/at the logical deadline, the real deadline timer,
-repeated cancellation and an unrelated responsive peer. Cleanup evidence is
-POSIX process-group-only; detached descendants and native Windows containment
-are not certified. Configured-shell support remains an owner decision, not a
-capability established by these direct-executable tests.
+repeated cancellation and an unrelated responsive peer. Its cleanup evidence is
+POSIX process-group-only and does not certify detached descendants. The Windows
+job object that holds a command's processes is tested only by the Windows CI job
+(`tests/windows/commands.test.ts`); native Windows is not yet available. Configured-shell support
+remains an owner decision, not a capability established by these direct-executable tests.
 
 ## Cross-layer acceptance limits
 

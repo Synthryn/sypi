@@ -5,6 +5,7 @@ import type { ActionResult } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import type { Feature } from "../feature.ts";
+import { runState } from "../terminal-status/index.ts";
 import { currentFile, findExecutable, launchOf } from "../panes/model.ts";
 import type { Spawn } from "./drivers.ts";
 import { createMux, type Mux, type Route } from "./service.ts";
@@ -14,25 +15,18 @@ import { TitleBridge } from "./title-bridge.tsx";
 export const MUX_LAYOUT = "multiplexers.layout";
 export const MUX_SHELL = "multiplexers.shell";
 
-type Status = "running" | "waiting" | "idle";
-
-export function statusOf(state: ClientState): Status {
-  const id = state.activeSessionId;
-  const { approvals, runs } = state.entities;
-  if (Object.values(approvals).some((a) => a.sessionId === id && a.status === "pending")) {
-    return "waiting";
-  }
-  return Object.values(runs).some((run) => run.sessionId === id && run.status === "running")
-    ? "running"
-    : "idle";
-}
-
-export function titleText(config: SypiConfig, state: ClientState): string {
-  const { titleFormat, statusRunning, statusWaiting, statusIdle } = config.environment.multiplexers;
-  const status = statusOf(state);
-  const words = { running: statusRunning, waiting: statusWaiting, idle: statusIdle }[status];
-  const title = state.entities.sessions[state.activeSessionId ?? ""]?.title ?? "";
-  return title === "" ? words : fill(titleFormat, { title, status: words }).trim();
+/** The state comes first: a narrow tab cuts the end off. An unnamed session takes the folder's name. */
+export function titleText(config: SypiConfig, state: ClientState, workspace: string): string {
+  const words = config.environment.multiplexers;
+  const status = {
+    working: words.statusRunning,
+    blocked: words.statusWaiting,
+    error: words.statusFailed,
+    done: words.statusDone,
+    idle: words.statusIdle,
+  }[runState(state).state];
+  const title = state.entities.sessions[state.activeSessionId ?? ""]?.title || basename(workspace);
+  return title === "" ? status : fill(words.titleFormat, { title, status }).trim();
 }
 
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
@@ -119,7 +113,7 @@ export function multiplexersFeature(
         const state = client.get();
         const onMux = titles !== "off" && mux.route(titles).kind === "native";
         const set = onMux ? undefined : terminalTitle ? terminal : undefined;
-        const spinning = set !== undefined && titleSpinner && statusOf(state) === "running";
+        const spinning = set !== undefined && titleSpinner && runState(state).state === "working";
         const animate = spinning && !cfg.progress.reduceMotion;
         if (animate && spin === undefined) {
           spin = setInterval(() => {
@@ -134,7 +128,7 @@ export function multiplexersFeature(
         const text =
           !onMux && set === undefined
             ? undefined
-            : `${spinning ? `${SPINNER[animate ? frame : 0]} ` : ""}${titleText(cfg, state)}`;
+            : `${spinning ? `${SPINNER[animate ? frame : 0]} ` : ""}${titleText(cfg, state, workspace())}`;
         const key = text === undefined ? undefined : `${onMux ? "mux" : "terminal"}:${text}`;
         if (key === shown) return;
         const moved = shown?.split(":", 1)[0] !== key?.split(":", 1)[0];
@@ -167,7 +161,7 @@ export function multiplexersFeature(
         op: { kind: "add", placement: "before" },
         render: () => createElement(TitleBridge, { onTitle }),
       });
-      const stops = [client.subscribe(sync), config.subscribe(sync)];
+      const stops = [client.subscribe(sync), config.subscribe(sync), app.subscribe(sync)];
       return () => {
         for (const stop of stops) stop();
         if (spin !== undefined) clearInterval(spin);

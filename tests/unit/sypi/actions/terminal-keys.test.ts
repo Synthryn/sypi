@@ -107,6 +107,11 @@ describe("scroll keys reach the conversation from the composer", () => {
     expect(matchesChord(key("ArrowUp", "control", "alt", "shift"), "alt+shift+up")).toBe(false);
     expect(matchesChord(key("Enter", "alt"), "alt+enter")).toBe(true);
   });
+
+  it("a chord on another keyboard layout matches by the key SyTUI names for shortcuts", () => {
+    const cyrillic = { key: "л", shortcutKey: "k", modifiers: ["control"] };
+    expect(matchesChord(cyrillic, "ctrl+k")).toBe(true);
+  });
 });
 
 describe("settings without enhanced key reporting", () => {
