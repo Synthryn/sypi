@@ -611,6 +611,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `notifications.channelTerminal` (boolean, default `true`): Notify through the terminal (OSC 9, 99 or 777, whichever it reads); works over SSH and tmux.
 - `notifications.channelNative` (boolean, default `true`): Notify through the operating system (osascript or notify-send); only used when running locally.
 - `notifications.channelNtfy` (boolean, default `false`; not in project files): Send a push message to the ntfy topic below.
+- `notifications.nativeAlways` (boolean, default `false`): Raise the system and multiplexer messages even when the terminal already raised a notification.
 - `notifications.minRunSeconds` (integer, default `10`; 0 to 86400): Runs shorter than this many seconds do not notify when they finish.
 - `notifications.quietEnabled` (boolean, default `false`): Hold every notification during the quiet hours.
 - `notifications.ntfyUrl` (string, default `""`; not in project files): The ntfy topic URL.
@@ -2527,6 +2528,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Chat and tool text: Changed files
 
 - `changes.segment` (default `"{files} files +{added} -{removed}"`): Status line text
+- `changes.segmentOne` (default `"{files} file +{added} -{removed}"`): Status line text, one file
 - `changes.title` (default `"Changes {files}"`): Sidebar title
 - `changes.row` (default `"{path} +{added} -{removed}"`): Row text
 - `changes.more` (default `"+{n} more files"`): More text
@@ -4485,6 +4487,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `explorer.title` (default `"Files"`): Title
 - `explorer.placeholder` (default `"Filter files"`): Filter placeholder
 - `explorer.summary` (default `"{root}/"`): Summary
+- `explorer.match` (default `"1 file matches"`): One match
 - `explorer.matches` (default `"{n} files match"`): Match count
 - `explorer.changed` (default `"{n} changed"`): Changed count
 - `explorer.clean` (default `"no changes"`): No changes
@@ -4553,6 +4556,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `contextMenu.disabled` (default `"Context menus are turned off in the settings"`): Disabled notice
 - `contextMenu.cutDraft` (default `"Cut draft"`): Cut draft item
 - `contextMenu.copyDraft` (default `"Copy draft"`): Copy draft item
+- `contextMenu.cutSelection` (default `"Cut selection"`): Cut selection item
+- `contextMenu.copySelection` (default `"Copy selection"`): Copy selection item
 - `contextMenu.pasteDraft` (default `"Paste"`): Paste item
 - `contextMenu.clearDraft` (default `"Clear draft"`): Clear draft item
 - `contextMenu.newLine` (default `"New line"`): New line item
