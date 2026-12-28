@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "bundles": [
     {
+      "id": "essentials",
+      "title": "Plan and undo",
+      "icon": "code",
+      "description": "Plan before changing, rewind to a checkpoint and hand work to sub-agents",
+      "plugins": ["plan", "checkpoints", "subagents"]
+    },
+    {
       "id": "coding",
       "title": "Coding",
       "icon": "code",
