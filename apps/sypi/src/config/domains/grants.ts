@@ -269,18 +269,6 @@ const labels = labelSettings("grants", "Permissions", {
     "The tools the agent is offered. A tool that is off is never offered, whatever it is allowed.",
     "Explains the tools card.",
   ],
-  toolOnLine: ["Tool on text", "{tool}: on", "Line of a tool that is offered; {tool} is its name."],
-  toolOffLine: [
-    "Tool off text",
-    "{tool}: off",
-    "Line of a tool that is withheld; {tool} is its name.",
-  ],
-  toolWithdraw: [
-    "Tool off button",
-    "Turn off {tool}",
-    "Stops offering a tool; {tool} is its name.",
-  ],
-  toolOffer: ["Tool on button", "Turn on {tool}", "Offers a tool again; {tool} is its name."],
   toolsLast: [
     "Last tool text",
     "At least one tool stays on.",

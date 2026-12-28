@@ -19,6 +19,7 @@ import { Chip, ROW_SURFACE } from "../../ui/surfaces.tsx";
 import { modalsOpen } from "../../ui/modals-open.ts";
 import type { Approvals } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { KeyCatcher } from "../key-catcher.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -252,13 +253,7 @@ export function ReviewKeys({
         className={short ? "absolute top-0 left-0" : ""}
         style={{ width: "1rem", height: "1rem" }}
       >
-        <TextArea
-          data-testid={"approval-review-keys"}
-          ref={keys}
-          autoFocus={!floating}
-          className={() => "h-full w-full text-ink caret-surface"}
-          onKeyDown={onKeyDown}
-        />
+        <KeyCatcher testId="approval-review-keys" catcherRef={keys} onKeyDown={onKeyDown} />
       </div>
     </div>
   );

@@ -11,9 +11,16 @@ const COMPACT = [
   [1e3, "k"],
 ] as const;
 
-export function formatTokens(value: number, style: Pick<Style, "tokenFormat">): string {
+/** A count grouped the way the `environment.locale` setting writes numbers. */
+export const formatCount = (value: number, locale: string | undefined): string =>
+  value.toLocaleString(locale || "en-US");
+
+export function formatTokens(
+  value: number,
+  style: Pick<Style, "tokenFormat"> & { readonly locale?: string },
+): string {
   if (style.tokenFormat === "plain") return String(value);
-  if (style.tokenFormat === "grouped") return value.toLocaleString("en-US");
+  if (style.tokenFormat === "grouped") return formatCount(value, style.locale);
   for (const [size, suffix] of COMPACT) {
     if (value >= size) return `${(value / size).toFixed(value >= size * 100 ? 0 : 1)}${suffix}`;
   }

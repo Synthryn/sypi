@@ -6,6 +6,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 import { useStore } from "../../state/store.ts";
 import type { Asks, KeyEvent } from "./model.ts";
+import { KeyCatcher } from "../key-catcher.tsx";
 
 /** The minimal question: a plain list in the transcript's column, one answer key before each option. */
 export function CliAsk({
@@ -79,12 +80,7 @@ export function CliAsk({
       )}
       <span className="text-subtle">{settings.cliSkip}</span>
       <div style={{ width: "1rem", height: "1rem" }}>
-        <TextArea
-          data-testid="ask-keys"
-          ref={keys}
-          className={() => "h-full w-full text-ink caret-surface"}
-          onKeyDown={answer}
-        />
+        <KeyCatcher testId="ask-keys" catcherRef={keys} onKeyDown={answer} />
       </div>
     </div>
   );

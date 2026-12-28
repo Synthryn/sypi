@@ -34,6 +34,7 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ComposerSources } from "../composer/sources.ts";
 import { useUiMode } from "../../slots/slot.tsx";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
+import { KeyCatcher } from "../key-catcher.tsx";
 
 /**
  * The question card above the composer: the oldest question the model asked and is waiting on,
@@ -340,12 +341,7 @@ function AskCard({
       <DockActions>
         {!text && (
           <div className="mr-auto" style={{ width: "1rem", height: "1rem" }}>
-            <TextArea
-              data-testid={"ask-keys"}
-              ref={keys}
-              className={() => "h-full w-full text-ink caret-surface"}
-              onKeyDown={onChoiceKey}
-            />
+            <KeyCatcher testId="ask-keys" catcherRef={keys} onKeyDown={onChoiceKey} />
           </div>
         )}
         <Button

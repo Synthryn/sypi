@@ -6,6 +6,7 @@ import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import { pressed } from "../settings/panels/chords.ts";
 import { slashDescription, slashPosition } from "./slash-menu.ts";
 import { fitsField } from "./field-limit.ts";
+import { formatCount } from "../ledger/format.ts";
 
 type ComposerConfig = SypiConfig["composer"];
 
@@ -114,7 +115,8 @@ export function bigPaste(before: string, after: string, config: ComposerConfig):
 export const pasteLabel = (text: string, config: ComposerConfig, cut = false): string =>
   config.pasteLabel
     .replaceAll("{lines}", String(countLines(text)))
-    .replaceAll("{chars}", text.length.toLocaleString("en-US")) + (cut ? " (cut at 16 KB)" : "");
+    .replaceAll("{chars}", formatCount(text.length, config.locale)) +
+  (cut ? " (cut at 16 KB)" : "");
 
 /** Remembers `text` as a chip and returns the mark that stands for it in `draft`. */
 export function addChip(

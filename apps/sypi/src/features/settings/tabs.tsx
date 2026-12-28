@@ -112,7 +112,8 @@ export function TopBar({
           />
         </div>
       </div>
-      {rule}
+      {/* A narrow window draws the search field up against this bar, where the rule would cross it. */}
+      {!narrow && rule}
     </div>
   );
 }

@@ -221,7 +221,7 @@ function SidePanel({ commands, actions }: Props): ReactElement | null {
   const lines = side.text.split("\n");
   const shown = lines.slice(0, settings.maxLines).join("\n");
   const cut = lines.length > settings.maxLines;
-  const receipt = sideReceipt(side.usage, settings);
+  const receipt = sideReceipt(side.usage, settings, config.environment.locale);
   return (
     <Card fill="bg-surface" outline="border-border" className={theme.typography.chrome}>
       <div className="flex flex-row">

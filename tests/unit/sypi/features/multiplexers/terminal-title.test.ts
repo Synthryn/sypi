@@ -130,8 +130,8 @@ describe("title text", () => {
         callId: "c",
         mode: "single",
         options: [],
-        recommended: undefined,
-        deadline: undefined,
+        recommended: [],
+        deadline: null,
         question: "?",
       }),
     ).toBe("[needs you] Fix login");
