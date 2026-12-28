@@ -29,6 +29,13 @@ export const FOCUS_INK = "data-[focus-visible]:text-ink data-[focus-visible]:**:
 export const ROW_FOCUS = `data-[focus-visible]:bg-[color-mix(in_srgb,var(--color-primary)_45%,var(--color-surface))] ${FOCUS_INK}`;
 
 /**
+ * Keyboard focus of a button or segment on pixels: one ring, inside the box, so that no window or
+ * card edge cuts it. A ring has no room on cells, where the fill above shows it instead.
+ */
+export const INSET_RING =
+  "data-[focus-visible]:ring-2 data-[focus-visible]:ring-inset data-[focus-visible]:ring-ring";
+
+/**
  * A raised surface with the card radius and padding; compact is the dense form. No border of its own.
  * The one card of the app: a card on the page's ground (`fill="bg-surface"`) or one that must stand
  * out (a warning, the selected hunk) takes an `outline`, a border colour.

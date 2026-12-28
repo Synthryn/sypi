@@ -15,7 +15,7 @@ import { Refocus, Reveal } from "./page-focus.ts";
 import { px } from "./space.ts";
 import { useMetrics } from "./metrics.ts";
 import { testIdKey } from "./test-id.ts";
-import { FOCUS_INK } from "./surfaces.tsx";
+import { FOCUS_INK, INSET_RING } from "./surfaces.tsx";
 import { REGULAR_CONTROL, SMALL_CONTROL, withoutFocusColors } from "./control-size.ts";
 
 /**
@@ -69,9 +69,14 @@ export function recolor(classes: string, variant: ButtonVariant): string {
   return `${kept.join(" ")} ${own}`;
 }
 
+// On pixels every button shows SyTUI's ring. A solid one keeps it outside: the ring's colour would
+// vanish inside the accent fill.
+const SOLID: ReadonlySet<ButtonVariant> = new Set(["primary", "destructive"]);
+const OUTER_RING = "data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring";
+
 /**
- * The fill of a focused button, on top of its variant's. SyTUI's focus ring draws only on pixels, so
- * the focus shows as a tint on both routes: a deeper shade of a solid button, the selection tint
+ * The fill of a focused button on cells, on top of its variant's. SyTUI's focus ring draws only on
+ * pixels, so the focus shows as a tint: a deeper shade of a solid button, the selection tint
  * under a quiet or neutral one (text colours stay readable on it), red for a Cancel.
  */
 const FOCUS: Readonly<Record<ButtonVariant, string>> = {
@@ -153,7 +158,7 @@ const fill = (classes: string, sunk: boolean): string =>
  * a click would not), so a key worth knowing belongs in a visible label or the page's key hints.
  */
 export function Button(props: ButtonProps): ReactElement {
-  const { config, theme } = useEnvironment();
+  const { config, theme, graphics } = useEnvironment();
   const metrics = useMetrics();
   const { label, icon, className = "" } = props;
   const sunk = useOnCard();
@@ -161,6 +166,7 @@ export function Button(props: ButtonProps): ReactElement {
   const reveal = useContext(Reveal);
   const refocus = useContext(Refocus);
   const variant = props.variant ?? "secondary";
+  const focus = !graphics ? FOCUS[variant] : SOLID.has(variant) ? OUTER_RING : INSET_RING;
   const words = config.ui.labels;
   // A `lead` mark with `iconOnly` is a glyph button whose glyph is a setting (the toast dismiss).
   const iconOnly =
@@ -185,7 +191,7 @@ export function Button(props: ButtonProps): ReactElement {
   const classes = (defaultClassName: string | undefined): string =>
     fill(
       rounded(
-        `${recolor(squeeze(ink ? (defaultClassName ?? "").replace(/(?<=^|\s)text-\S+/gu, "") : (defaultClassName ?? "")), variant)} ${FOCUS[variant]} ${DISABLED[variant] ?? ""}`,
+        `${recolor(squeeze(ink ? (defaultClassName ?? "").replace(/(?<=^|\s)text-\S+/gu, "") : (defaultClassName ?? "")), variant)} ${focus} ${DISABLED[variant] ?? ""}`,
       ),
       sunk && variant === "secondary",
     );
