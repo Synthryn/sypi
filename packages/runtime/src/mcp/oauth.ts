@@ -329,7 +329,13 @@ interface Listener {
 async function listen(): Promise<Listener | undefined> {
   let handler: ((callback: URL) => string) | undefined;
   const server = createServer((request, response) => {
-    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    let url: URL;
+    try {
+      url = new URL(request.url ?? "/", "http://127.0.0.1");
+    } catch {
+      response.writeHead(400, { "content-type": "text/plain" }).end("Bad request");
+      return;
+    }
     if (request.method !== "GET" || url.pathname !== "/callback" || handler === undefined) {
       response.writeHead(404, { "content-type": "text/plain" }).end("Not found");
       return;
