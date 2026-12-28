@@ -36,8 +36,8 @@ import {
 import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { modalsOpen, useRaised } from "../../ui/modals-open.ts";
-import { AboveSheets, answerChord } from "./above-sheets.tsx";
+import { useRaised } from "../../ui/modals-open.ts";
+import { useOverSheet, AboveSheets, answerChord } from "./above-sheets.tsx";
 import { planReview } from "./review.ts";
 import { MoreMenu, type MoreItem } from "./more-menu.tsx";
 import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
@@ -76,7 +76,7 @@ export function ApprovalDock({
   // The approval whose change-by-change review the person left for the whole diff (shared by both docks).
   const wholeId = useStore(approvals.whole, (value) => value);
   const settings = config.approvals;
-  const overSheet = useStore(modalsOpen, (count) => count > 0);
+  const overSheet = useOverSheet(current?.id);
   const mode = useUiMode();
   const minimal = mode === "minimal";
   const plan = useMemo(() => planReview(current?.detail, config), [current?.detail, config]);

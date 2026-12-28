@@ -2,9 +2,10 @@ import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ApprovalChoice } from "../../runtime/control.ts";
 import { matchesChord } from "../composer/model.ts";
 import { APPROVAL_ACTIONS, type Approvals } from "./model.ts";
-import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useStore } from "../../state/store.ts";
 import { Dialog, Modal, ModalOverlay, TextArea, type DirectHandle } from "@synthryn/sytui";
-import { modalsOpen, sheetRefocus } from "../../ui/modals-open.ts";
+import { modalsOpen, paletteOpen, sheetRefocus } from "../../ui/modals-open.ts";
 
 /** The chords that scroll the card; the page's key bindings do not reach it above a sheet. */
 const SCROLL_ACTIONS = [
@@ -103,4 +104,16 @@ export function AboveSheets({
       </Modal>
     </ModalOverlay>
   );
+}
+
+/**
+ * Whether the card floats above the open sheets. A command palette the person opens over a waiting
+ * card keeps the keys (arrows, Enter): the card waits in the dock, where nothing unseen is answered.
+ */
+export function useOverSheet(id: string | undefined): boolean {
+  const sheetOpen = useStore(modalsOpen, (count) => count > 0);
+  const palette = useStore(paletteOpen, (value) => value);
+  const [arrival, setArrival] = useState<{ id: string | undefined; underPalette: boolean }>();
+  if (arrival?.id !== id) setArrival({ id, underPalette: paletteOpen.get() });
+  return sheetOpen && !(palette && arrival?.underPalette === false);
 }
