@@ -4800,6 +4800,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `editors.wordOn` (default `"on"`): On word
 - `editors.wordOff` (default `"off"`): Off word
 - `editors.staged` (default `"selected"`): Selected word
+- `editors.noTerminal` (default `"needs a newer SyTUI"`): Terminal unavailable note
 
 ### Panel and dialog text: Environment
 

@@ -18,7 +18,10 @@ focus ring at 3:1). `synthryn` (Synthryn Dark) is the default.
 
 **Terminal** (`terminal`) is made from your terminal's own background, text and ANSI colours, each
 moved only as far as it takes to stay readable. It looks like Synthryn Dark until the terminal
-answers, and stays so where the terminal does not tell its background.
+answers, and stays so where the terminal does not tell its background. It needs a SyTUI that can ask
+the terminal for its colours. Where the installed one cannot, as with the one SyPi pins today, the
+theme always looks like Synthryn Dark, the picker says so, and `theme.auto` cannot follow the
+terminal (the system appearance below still works).
 
 The palettes beyond the first seven are parsed the first time a list of themes is needed, so a
 start does not pay for them. Colour palettes that recreate another project's are written from
@@ -70,7 +73,7 @@ Fields (anything else is refused, with the file name in the message):
 Colour roles: `canvas`, `surface`, `raised`, `ink`, `subtle`, `border`, `accent`, `onAccent`,
 `focus`, `mist`, `scrim`, `placeholder`, `success`, `warning`, `danger`, `info`, `successSoft`, `warningSoft`,
 `dangerSoft`, `infoSoft`. `placeholder` is the hint text of an empty field, dimmer than typed text
-(`ink`) and than secondary text (`subtle`), kept at 3:1 on every surface. `scrim` dims the page behind a modal; its alpha is the dimming
+(`ink`) and no stronger than it needs to be, kept at 4.5:1 on every surface. `scrim` dims the page behind a modal; its alpha is the dimming
 (`#00000047` on a dark theme, the theme's `ink` at 10% on a light one). A theme (or its `extends` chain) must author `canvas`, `surface` and
 `accent`; every other role is derived so that role pairs keep their contrast, and an authored
 role is never altered. Text roles are audited against WCAG AA (4.5:1); a theme that misses is

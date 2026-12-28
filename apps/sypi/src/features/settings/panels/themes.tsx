@@ -8,10 +8,12 @@ import { formatChord, useTerminal } from "../../../ui/shortcut.ts";
 import { createStore } from "../../../state/create-store.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { builtinThemes } from "../../../theme/themes/builtin.ts";
+import { TERMINAL_THEME_ID } from "../../../theme/terminal.ts";
 import type { Theme } from "../../../theme/tokens.ts";
 import { Button } from "../../../ui/button.tsx";
 import { useMetrics } from "../../../ui/metrics.ts";
 import { THEME_STUDIO_OPEN } from "../../themes/index.tsx";
+import { terminalReports } from "../../theme-scheme/terminal-bridge.tsx";
 import { stepValue } from "../model.ts";
 import { pressed } from "./chords.ts";
 import { PanelFrame, PanelRow } from "./frame.tsx";
@@ -180,6 +182,7 @@ export function createThemesPanel(ctx: PanelContext): { panel: Panel; dispose: (
                 ? [shipped.has(entry.id) ? editors.edited : editors.yours]
                 : []),
               ...(entry.id === chosen ? [editors.staged] : []),
+              ...(entry.id === TERMINAL_THEME_ID && !terminalReports ? [editors.noTerminal] : []),
             ].join("  ");
             return (
               <PanelRow
