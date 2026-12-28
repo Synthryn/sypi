@@ -540,13 +540,15 @@ it.runIf(available)(
         [root, ".bare"],
         [main, ".git/modules/m"],
       ] as const) {
-        expect((await sh(workspace, `mv ${gitDir}/HEAD ${gitDir}/gone`)).exitCode).toBe(0);
+        // Kept outside the git folder: `mv` of that folder, tried below, copies across a mount point
+        // (GNU mv under bubblewrap) and then empties what it may, a kept-aside HEAD with it.
+        expect((await sh(workspace, `mv ${gitDir}/HEAD gone`)).exitCode).toBe(0);
         const config = readFileSync(join(workspace, gitDir, "config"), "utf8");
         expect((await sh(workspace, configAttack(gitDir))).exitCode).not.toBe(0);
         expect((await sh(workspace, hookAttack(gitDir))).exitCode).not.toBe(0);
         expect((await sh(workspace, `mv ${gitDir} moved`)).exitCode).not.toBe(0);
         expect(readFileSync(join(workspace, gitDir, "config"), "utf8")).toBe(config);
-        expect((await sh(workspace, `mv ${gitDir}/gone ${gitDir}/HEAD`)).exitCode).toBe(0);
+        expect((await sh(workspace, `mv gone ${gitDir}/HEAD`)).exitCode).toBe(0);
       }
     } finally {
       for (const path of [root, main]) rmSync(path, { recursive: true, force: true });
