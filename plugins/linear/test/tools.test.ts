@@ -115,20 +115,13 @@ describe("reading", () => {
     const h = start();
     const found = await table(h, "linear.issue.list", {});
     expect(found.columns).toEqual(["Issue", "Title", "State", "Priority", "Assignee", "Labels"]);
-    expect(found.rows[0]).toEqual([
-      "ENG-1",
-      "Fix the header",
-      "In Progress",
-      "high",
-      "jarod",
-      "Bug",
-    ]);
+    expect(found.rows[0]).toEqual(["ENG-1", "Fix the header", "In Progress", "high", "sam", "Bug"]);
     expect(found.rows[4]).toEqual([
       "ENG-5",
       "Ship the footer",
       "In Progress",
       "urgent",
-      "jarod",
+      "sam",
       "–",
     ]);
   });
@@ -180,14 +173,14 @@ describe("reading", () => {
     expect(Object.fromEntries(view.meta.map((m) => [m.key, m.value]))).toMatchObject({
       State: "In Progress",
       Priority: "high",
-      Assignee: "jarod",
+      Assignee: "sam",
       Labels: "Bug",
       Project: "Website",
       Cycle: "Cycle 12",
     });
     expect(view.rows.map((row) => [row[0], row[2]])).toEqual([
       ["ana", "Reproduced on Safari."],
-      ["jarod", "Looking into it."],
+      ["sam", "Looking into it."],
     ]);
     expect(view.url).toBe(DETAIL.url);
     expect(view.text).toContain("The header jumps on scroll.");

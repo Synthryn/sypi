@@ -340,9 +340,10 @@ function parseSkillMetadata(block: string, id: string): SkillMetadata | string {
     if (!(rawMetadata instanceof Map)) return "metadata must map names to text";
     const entries: [string, string][] = [];
     for (const [key, item] of rawMetadata as Map<unknown, unknown>) {
-      if (typeof key !== "string" || typeof item !== "string")
-        return "metadata must map names to text";
-      entries.push([key, item]);
+      if (typeof key !== "string") return "metadata must map names to text";
+      // The field grants nothing, so a nested or empty value is left out rather than refusing the skill.
+      if (["string", "number", "boolean", "bigint"].includes(typeof item))
+        entries.push([key, String(item)]);
     }
     metadata = Object.fromEntries(entries);
   }

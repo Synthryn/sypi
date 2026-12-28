@@ -9,6 +9,13 @@ const MAX_SKILL_LIST_BYTES = 4_000;
  * The skills the model may load with `read`: names and places only, never their own text. Only
  * folders a read permission already covers, and none a link leads out of the workspace.
  */
+let ticked: readonly string[] = [];
+
+/** The skill folders of other tools the person ticked (`skills.sources`), workspace-relative. */
+export function setListedSkillFolders(folders: readonly string[]): void {
+  ticked = folders;
+}
+
 export async function skillList(input: {
   readonly workspaceRoot: string;
   readonly grants: readonly {
@@ -23,6 +30,7 @@ export async function skillList(input: {
   for (const grant of input.grants) {
     if (!grant.operations.includes("read")) continue;
     folders.add(join(grant.directory, ".agents", "skills"));
+    for (const folder of ticked) folders.add(join(grant.directory, folder));
     if (grant.directory !== ".") folders.add(grant.directory);
   }
   const lines: string[] = [];

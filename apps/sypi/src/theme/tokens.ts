@@ -354,7 +354,7 @@ export const BASE_DESIGN = {
     session: "\u25CB",
     user: "\u203A",
     assistant: "\u25C7",
-    tool: "\u25B8",
+    tool: "\u25AA",
     success: "\u2713",
     warning: "\u25B2",
     danger: "\u2717",

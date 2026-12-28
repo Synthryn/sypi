@@ -45,7 +45,7 @@ describe("stopping a headless run whose prompt is still on its way", () => {
     await stopped;
     expect(await code).toBe(1);
     await runtime.settled();
-  }, 15_000);
+  });
 
   it("does not wait when nothing was sent", async () => {
     const runtime = await start();
@@ -72,5 +72,5 @@ describe("stopping a headless run whose prompt is still on its way", () => {
     await stop?.();
     expect(stops).toBe(1);
     await code;
-  }, 15_000);
+  });
 });

@@ -104,6 +104,9 @@ export function confined(launch: Launch, writable: readonly string[]) {
       : [
           // The plugin is in a process namespace of its own, so all it started ends with it.
           "--unshare-all",
+          // Run as root, the plugin would otherwise keep the capability to remount folders writable.
+          "--cap-drop",
+          "ALL",
           "--die-with-parent",
           "--proc",
           "/proc",

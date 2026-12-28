@@ -31,8 +31,9 @@ const deniedRefusal = (path: string): ManagedFileToolResult | undefined =>
 const envFileRefusal = async (
   gate: ManagedFileToolsInput["envFiles"],
   path: string,
+  signal?: AbortSignal,
 ): Promise<ManagedFileToolResult | undefined> => {
-  const reason = await gate?.check(path);
+  const reason = await gate?.check(path, signal);
   return reason === undefined ? undefined : { status: "rejected", reason, forbidden: true };
 };
 
@@ -245,7 +246,8 @@ export async function createManagedFileContext(options: ManagedFileToolsInput) {
     grantFor,
     deniedRefusal,
     /** Only after `deniedRefusal`: a denied path never reaches the question. */
-    envFileRefusal: (path: string) => envFileRefusal(options.envFiles, path),
+    envFileRefusal: (path: string, signal?: AbortSignal) =>
+      envFileRefusal(options.envFiles, path, signal),
     approve,
     writeEnabled,
     revoked,

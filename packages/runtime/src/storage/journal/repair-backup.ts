@@ -1,10 +1,22 @@
-import { closeSync, existsSync, openSync, renameSync, rmSync } from "node:fs";
+import { closeSync, existsSync, openSync, renameSync, rmSync, statSync } from "node:fs";
 import { isDamaged } from "./salvage.ts";
 import type { Database } from "./types.ts";
 
 /** The journal as it was before SyPi first closed interrupted turns in it. */
 export const repairBackupPath = (databasePath: string): string =>
   `${databasePath}.before-turn-repair`;
+
+const KEPT_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** Removes the copy once it is 14 days old; kept for good it is a second journal of old conversations. */
+export function expireRepairBackup(databasePath: string, now = Date.now()): void {
+  try {
+    const target = repairBackupPath(databasePath);
+    if (now - statSync(target).mtimeMs > KEPT_MS) rmSync(target);
+  } catch {
+    // No copy, or it cannot be removed now; the next open tries again.
+  }
+}
 
 /**
  * Copies the journal once, before the first open that rewrites its turns. Returns `false` when no copy

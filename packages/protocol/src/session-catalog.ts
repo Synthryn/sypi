@@ -324,7 +324,12 @@ export type ContextDropResult =
   | { readonly ok: false; readonly reason: string };
 
 export type SessionDeleteResult =
-  | { readonly status: "deleted" | "not-found" }
+  | { readonly status: "not-found" }
+  | {
+      readonly status: "deleted";
+      /** Damaged journals set aside earlier, which the delete does not rewrite and still hold its text. */
+      readonly setAside?: readonly string[];
+    }
   | { readonly status: "refused"; readonly reason: string };
 
 const CONTEXT_BLOCK_KINDS: readonly string[] = [
@@ -385,6 +390,11 @@ export function parseContextDropResult(value: unknown): ContextDropResult {
 }
 
 export function parseSessionDeleteResult(value: unknown): SessionDeleteResult {
+  if (catalogRecord(value, ["status", "setAside"]) && value["status"] === "deleted") {
+    const setAside = value["setAside"];
+    if (Array.isArray(setAside) && setAside.every((path) => typeof path === "string"))
+      return { status: "deleted", setAside };
+  }
   if (
     catalogRecord(value, ["status"]) &&
     (value["status"] === "deleted" || value["status"] === "not-found")

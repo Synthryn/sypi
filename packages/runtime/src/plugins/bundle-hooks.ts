@@ -1,12 +1,12 @@
 import { commandShell, windowsEnvironment } from "../commands/command-platform.ts";
 import { runOwnedCommand } from "../commands/process-runner.ts";
 import {
-  SandboxRefused,
   sandboxed,
   sandboxedEnvironment,
   sandboxRefusal,
   type SandboxMode,
 } from "../commands/sandbox.ts";
+import { SandboxRefused } from "../commands/sandbox-git.ts";
 import type { BundleHook, BundleHookEvent } from "./bundle-dirs.ts";
 
 export interface BundleHookRun {

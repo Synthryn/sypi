@@ -130,7 +130,7 @@ describe("changes need the user's word", () => {
     expect(h.panel()).toContain("Approve: Update ENG-1");
     expect(h.panel()).toContain("State: In Progress → Done");
     expect(h.panel()).toContain("Priority: high → low");
-    expect(h.panel()).toContain("Assignee: jarod → none");
+    expect(h.panel()).toContain("Assignee: sam → none");
     expect(h.panel()).toContain("Labels: Bug → ui");
     const [diff] = h.panelNodes("diff");
     expect(diff?.text).toBe(

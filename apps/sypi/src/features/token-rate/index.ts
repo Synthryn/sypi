@@ -1,3 +1,4 @@
+import { everyShared } from "../../state/frame.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import type { Feature } from "../feature.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
@@ -12,10 +13,7 @@ export interface TokenRateDeps {
   readonly every?: (tick: () => void, ms: number) => () => void;
 }
 
-const defaultEvery: NonNullable<TokenRateDeps["every"]> = (tick, ms) => {
-  const timer = setInterval(tick, ms);
-  return () => clearInterval(timer);
-};
+const defaultEvery: NonNullable<TokenRateDeps["every"]> = (tick, ms) => everyShared(ms, tick);
 
 /** The run now streaming in the active session, with its answer text so far. */
 function liveRun(state: ClientState): { readonly id: string; readonly text: string } | undefined {

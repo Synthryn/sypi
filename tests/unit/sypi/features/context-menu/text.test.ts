@@ -100,3 +100,15 @@ describe("extensionFor", () => {
     expect(extensionFor("not a language")).toBe("txt");
   });
 });
+
+describe("plainText and code without a fence of its own", () => {
+  it("copies indented code, quoted code and escapes as written", () => {
+    expect(plainText("Run:\n\n    echo **a** __b__\n\ndone")).toBe(
+      "Run:\n\necho **a** __b__\n\ndone",
+    );
+    expect(plainText("> Run **this**:\n> ```sh\n> # keep\n> rm **/a\n> ```")).toBe(
+      "Run this:\n# keep\nrm **/a",
+    );
+    expect(plainText("a \\*star\\* and `\\*b`")).toBe("a *star* and \\*b");
+  });
+});
