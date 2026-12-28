@@ -63,9 +63,8 @@ import { createAppStore } from "./state/app-state.ts";
 import { createClientStore } from "./state/client-store.ts";
 import { postNotice } from "./state/notice.ts";
 import { createStore } from "./state/create-store.ts";
-import { tailwindThemeCss } from "./theme/css.ts";
-import { tailwindOptions } from "./theme/snapshot.ts";
-import { applyOverrides, buildCatalog } from "./theme/registry.ts";
+import { themeTailwind } from "./theme/snapshot.ts";
+import { buildCatalog } from "./theme/registry.ts";
 import { followThemeFolder, publishThemesDirectory } from "./theme/live.ts";
 import { loadUserThemes } from "./theme/spec.ts";
 import { builtinThemes } from "./theme/themes/builtin.ts";
@@ -303,9 +302,7 @@ async function main(): Promise<void> {
           onCommitted: firstCommit,
           ...(inspect === undefined ? {} : { onFrameAccessibility: inspect }),
           nativeTrustCache: join(home, "cache", "native-trust.json"), // no re-hash of the binary
-          tailwind: tailwindOptions(
-            tailwindThemeCss(applyOverrides(theme, current.theme.overrides)),
-          ),
+          tailwind: themeTailwind(theme, current.theme.overrides),
         },
       );
     };
