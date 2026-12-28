@@ -21,10 +21,10 @@ import {
   formatChord,
   gap,
   px,
+  useBarRule,
   useMetrics,
   useShortcut,
 } from "../ui/index.ts";
-import { useGraphicsProven } from "./graphics.tsx";
 import { GemMark } from "./gem-mark.tsx";
 import { regionsFor } from "./regions.ts";
 import { barBox } from "./responsive.ts";
@@ -92,7 +92,8 @@ export function Header({
   const client = useShellClient(app, explicitClient);
   const { columns, rows } = useRenderContext().viewport;
   const metrics = useMetrics();
-  const pixels = useGraphicsProven();
+  // A drawn rule means the page is laid out in pixels.
+  const pixels = useBarRule().rule !== null;
   // A touch-width window spends no gap cells between the buttons, so Commands and its key keep the right edge (each button pads itself).
   const headGap = metrics.touch ? gap(0) : gap(1);
   const narrow = columns < config.responsive.narrowColumns;
