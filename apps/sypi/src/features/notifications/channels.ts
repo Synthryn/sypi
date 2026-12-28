@@ -9,11 +9,13 @@ export const terminalChannel =
   async (notice) => {
     const send = notify();
     if (send === undefined) return;
-    await send({
+    const receipt = await send({
       title: notice.title,
       body: notice.body,
       urgency: notice.event === "error" ? "critical" : "normal",
     });
+    // Withheld because the window has the focus counts too: the person is looking at it.
+    return receipt.emitted || receipt.reason === "focused";
   };
 
 type Exec = (file: string, args: readonly string[]) => void;
