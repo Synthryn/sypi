@@ -310,6 +310,9 @@ are described under [Reviewed contributions](#reviewed-contributions).
 
 ## Reviewed contributions
 
+`pluginManifest(declarations, { id, version, ... })` from the same entry writes a manifest from the
+plugin's declarations ([first plugin](plugin-sdk.md)).
+
 `PluginManifest` is exported from `@synthryn/sypi/sdk/contributions`. Manifest version 1
 retains commands, hooks, dependencies, requested capabilities and impact
 measurement declarations. `tools` now contains complete tool descriptors, not
