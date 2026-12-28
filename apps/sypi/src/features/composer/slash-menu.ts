@@ -53,7 +53,7 @@ const SLASH_MENU: readonly (readonly [id: string, description: string])[] = [
   ["session.dirs.remove", "Remove a folder"],
   ["theme.set", "Switch theme"],
   ["theme.studio", "Theme studio"],
-  ["ui.mode.toggle", "Switch interface: /ui full | minimal | zen"],
+  ["ui.mode.toggle", "Switch interface: /ui full | minimal | zen | inline"],
   ["settings.open", "Open settings"],
   ["split.toggle", "Split view"],
   ["multiplexers.shell", "Open a shell pane"],

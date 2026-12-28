@@ -16,9 +16,9 @@ const launchUi = (label: string) => ({
 const mode = choiceSetting({
   id: "ui.mode",
   default: "full",
-  options: ["full", "minimal", "zen"] as const,
+  options: ["full", "minimal", "zen", "inline"] as const,
   description:
-    "Full: the windowed app with header, sidebars, panes and palette. Minimal: still a full-screen app, drawn like a classic CLI coding agent with a plain scrolling transcript with a statusline above the prompt and a slash menu below it. Zen: Full without the sidebars, so the conversation and composer take the width. All three have the same commands, keys and plugins.",
+    "Full: the windowed app with header, sidebars, panes and palette. Minimal: still a full-screen app, drawn like a classic CLI coding agent with a plain scrolling transcript with a statusline above the prompt and a slash menu below it. Zen: Full without the sidebars, so the conversation and composer take the width. Inline: runs under the shell prompt; finished conversation stays in the terminal's own scrollback and only a footer (live reply, approvals, message box, status) is redrawn, so find, outline, tour, sidebars and transcript scrolling are off. All four have the same commands, keys and plugins.",
   ui: { tab: "Appearance", group: "Interface", label: "Interface" },
 });
 const buttonSize = choiceSetting({
@@ -226,7 +226,7 @@ export const UI_SETTINGS = [
 export { launchPlayed, mode as uiMode };
 
 export interface UiConfig {
-  readonly mode: "full" | "minimal" | "zen";
+  readonly mode: "full" | "minimal" | "zen" | "inline";
   readonly buttonSize: "regular" | "compact";
   readonly iconSize: "compact" | "regular" | "large";
   readonly headerSize: "auto" | "regular" | "compact";

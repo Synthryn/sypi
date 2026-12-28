@@ -8,13 +8,24 @@ import { setPollFocus } from "./state/frame.ts";
 export const mountKey = (c: SypiConfig): string => JSON.stringify([terminalOptions(c), c.ui.mode]);
 /** The key settings: a change replaces the running app's keymap. */
 export const keysKey = (c: SypiConfig): string => JSON.stringify(keyBindings(c));
-export const terminalOptions = ({ environment: e }: SypiConfig) => ({
+/**
+ * The inline presentation's terminal options. "preserve": "rebuild" can erase the shell's earlier
+ * history. "passthrough": the wheel and plain drag stay the terminal's; the footer is keyed.
+ */
+const INLINE_TERMINAL = {
+  screenMode: "split-footer",
+  footerHeight: "auto",
+  resizeScrollback: "preserve",
+  mouseCapture: "passthrough",
+} as const;
+export const terminalOptions = ({ environment: e, ui }: SypiConfig) => ({
   // terminal: the user's font draws every glyph, pixel surfaces included
   text: e.textFont === "proportional" ? ("pixel" as const) : ("terminal" as const),
   advanced: {
     // Ctrl+C reaches the keymap (a draft is cleared, not lost); closeOnSignals keeps the process signals closing the app.
     // Job control repaints after `fg` and lets the suspend action stop the client (POSIX only).
     interrupts: { enabled: false, jobControl: process.platform !== "win32" },
+    ...(ui.mode === "inline" ? INLINE_TERMINAL : {}),
   },
   copyOnSelect: e.copyOnSelect,
   mouse: e.mouse,

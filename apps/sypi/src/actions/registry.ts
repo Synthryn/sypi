@@ -102,6 +102,8 @@ export function createActionRegistry(
   getContext: () => ActionContext = () => ({}),
   /** The user's title for an id (`commands.<id>.title`), read when a name is shown. */
   titleOf: (id: string) => string | undefined = () => undefined,
+  /** Why the current presentation cannot run an id. */
+  refusal: (id: string) => string | undefined = () => undefined,
 ): ActionRegistry {
   const actions = new Map<string, ActionSpec>();
   const title = (action: ActionMeta): string => titleOf(action.id) ?? action.title;
@@ -170,6 +172,13 @@ export function createActionRegistry(
       const action = actions.get(id);
       if (action === undefined) throw new Error(`unknown action: ${id}`);
       const context = getContext();
+      const refused = refusal(id);
+      if (refused !== undefined) {
+        void actions
+          .get(TOAST_SHOW)
+          ?.run(JSON.stringify({ text: refused, tone: "warning" }), context);
+        return { ok: false, reason: refused };
+      }
       if (action.when !== undefined && !action.when(context)) {
         return { ok: false, reason: action.whyNot ?? `${title(action)} is not available now` };
       }
