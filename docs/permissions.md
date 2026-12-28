@@ -597,8 +597,8 @@ exit immediately before/at the logical deadline, the real deadline timer,
 repeated cancellation and an unrelated responsive peer. Its cleanup evidence is
 POSIX process-group-only and does not certify detached descendants. The Windows
 job object that holds a command's processes is tested only by the Windows CI job
-(`tests/windows/commands.test.ts`); native Windows is not yet available. Configured-shell support remains an owner decision, not a
-capability established by these direct-executable tests.
+(`tests/windows/commands.test.ts`); native Windows is not yet available. Configured-shell support
+remains an owner decision, not a capability established by these direct-executable tests.
 
 ## Cross-layer acceptance limits
 
