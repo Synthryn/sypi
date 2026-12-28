@@ -3,6 +3,7 @@ import { diagnostics } from "./diagnostics.ts";
 import { keyBindings } from "./actions/defaults.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { setPollFocus } from "./state/frame.ts";
+import { noteKey } from "./actions/chord-hint.tsx";
 
 /** What is fixed for one mount: the terminal options and the presentation; a change remounts. */
 export const mountKey = (c: SypiConfig): string => {
@@ -11,7 +12,8 @@ export const mountKey = (c: SypiConfig): string => {
   return JSON.stringify([options, c.ui.mode]);
 };
 /** The key settings: a change replaces the running app's keymap. */
-export const keysKey = (c: SypiConfig): string => JSON.stringify(keyBindings(c));
+export const keysKey = (c: SypiConfig): string =>
+  JSON.stringify([keyBindings(c), c.keys.chordTimeoutMs]);
 export const terminalOptions = ({ environment: e, progress }: SypiConfig) => ({
   // Unset, SyTUI's own reading of the system stands.
   ...(progress.motionChoice === undefined
@@ -29,6 +31,7 @@ export const terminalOptions = ({ environment: e, progress }: SypiConfig) => ({
   // File polls rest while the terminal is unfocused.
   interactionOptions: {
     onFocus: ({ focused }: { readonly focused: boolean }) => setPollFocus(focused),
+    onKey: noteKey,
   },
   hyperlinks: e.hyperlinks,
   textSizing: e.textSizing,

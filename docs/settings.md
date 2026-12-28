@@ -1228,6 +1228,11 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `composer.doubleEscape` (enum, default `"none"`; one of `"none"`, `"rewind"`, `"tree"`): What pressing Escape twice quickly does on an empty composer while nothing runs: nothing, open /rewind (needs the checkpoints package), or open the session tree.
 - `composer.doubleEscapeMs` (integer, default `500`; 150 to 2000): Longest gap between two Escape presses that count as a double press, in milliseconds.
 
+### Keys: Key sequences
+
+- `keys.chordTimeoutMs` (integer, default `1000`; 0 to 60000): Milliseconds a key sequence waits for its next key; 0 waits for it.
+- `keys.chordHint` (string, default `"{keys} … waiting for the next key"`): Shown while a key sequence waits; {keys} is what was pressed. Needs a SyTUI that reports it.
+
 ### Theme: Theme
 
 - `theme.directory` (string, default `""`; not in project files): Folder of user themes, one .json file per theme; empty means \<home\>/themes.
