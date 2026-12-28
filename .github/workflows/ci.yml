@@ -93,6 +93,10 @@ jobs:
         if: success() || failure()
         working-directory: scripts/plugin-lock
         run: pnpm audit --ignore-workspace
+      - name: audit the published MCP servers
+        if: success() || failure()
+        working-directory: scripts/mcp-peers
+        run: pnpm audit --ignore-workspace
 
   check:
     name: check
@@ -233,6 +237,11 @@ jobs:
           timeout --signal=TERM 120s node --experimental-strip-types --test --test-reporter=tap --test-concurrency=1 --test-timeout=300000 \
             tests/integration/mcp-revisions.test.mjs |
             node scripts/ci-test-summary.mjs 22 tests/integration/mcp-revisions.test.mjs
+      # The reference server as published, over stdio and HTTP, driven by a scripted editor.
+      - name: install the published MCP servers
+        run: pnpm --dir scripts/mcp-peers install --ignore-workspace --frozen-lockfile --ignore-scripts
+      - name: drive the published MCP servers through --acp
+        run: timeout --signal=TERM 120s pnpm exec vitest run --config scripts/mcp-peers/vitest.config.ts
 
   unit:
     name: unit suite (${{ matrix.name }})
