@@ -6,7 +6,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { testIdKey } from "../../ui/test-id.ts";
 import { Button } from "../../ui/button.tsx";
-import { DockActions, DockCard, DockHeader } from "../../ui/dock-card.tsx";
+import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
@@ -34,6 +34,7 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ComposerSources } from "../composer/sources.ts";
 import { useUiMode } from "../../slots/slot.tsx";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
+import { KeyCatcher } from "../key-catcher.tsx";
 
 /**
  * The question card above the composer: the oldest question the model asked and is waiting on,
@@ -194,6 +195,7 @@ function AskCard({
     onKeyDown(event);
   };
 
+  const roomy = useRoomy();
   const minimal = useUiMode() === "minimal" && !text;
   const hints = text
     ? settings.hintsText
@@ -210,6 +212,11 @@ function AskCard({
     refocus();
   };
 
+  // Air between the card's parts where the window has the rows for it.
+  const apart = roomy ? "mb-row-1" : "";
+  // Options of one height: one without a description must not read as a smaller kind of choice.
+  const tall =
+    !short && settings.showDescriptions && ask.options.some((o) => o.description !== null);
   if (minimal)
     return (
       <CliAsk
@@ -239,7 +246,7 @@ function AskCard({
       </DockHeader>
       {/* A long question scrolls on a short window, so the options and answers stay on the card. */}
       <div
-        className={`flex flex-col ${short ? "shrink min-h-[1rem] overflow-y-auto" : "shrink-0"}`}
+        className={`flex flex-col ${short ? "shrink min-h-[1rem] overflow-y-auto" : "shrink-0"} ${apart}`}
       >
         {/* A phone has no room beside the title: the note keeps its whole sentence on lines of its own. */}
         {asksAgain && narrow && (
@@ -256,7 +263,9 @@ function AskCard({
         </span>
       </div>
       {!text && (
-        <div className={`flex flex-col ${short ? "min-h-[2rem]" : "min-h-[3rem]"} shrink`}>
+        <div
+          className={`flex flex-col ${short ? "min-h-[2rem]" : "min-h-[3rem]"} shrink ${typing ? apart : ""}`}
+        >
           <div
             ref={list}
             className={`flex flex-col ${short ? "min-h-[2rem]" : "min-h-[3rem]"} shrink overflow-y-auto`}
@@ -286,7 +295,7 @@ function AskCard({
                   }}
                   className={`flex flex-row items-start shrink-0 ${gap} px-2 ${ring} rounded-control ${
                     metrics.touch ? "py-row-1" : ""
-                  }`}
+                  } ${tall ? "min-h-[2rem]" : ""}`}
                   onClick={press(() => asks.pick(index))}
                 >
                   <span className={chosen ? "text-accent" : "text-subtle"}>{marker}</span>
@@ -340,12 +349,7 @@ function AskCard({
       <DockActions>
         {!text && (
           <div className="mr-auto" style={{ width: "1rem", height: "1rem" }}>
-            <TextArea
-              data-testid={"ask-keys"}
-              ref={keys}
-              className={() => "h-full w-full text-ink caret-surface"}
-              onKeyDown={onChoiceKey}
-            />
+            <KeyCatcher testId="ask-keys" catcherRef={keys} onKeyDown={onChoiceKey} />
           </div>
         )}
         <Button

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clip, graphemes } from "../../../../apps/sypi/src/text/graphemes.ts";
+import { cells, clip, graphemes } from "../../../../apps/sypi/src/text/graphemes.ts";
 
 describe("graphemes", () => {
   it("splits plain text and box drawing one character at a time", () => {
@@ -11,6 +11,14 @@ describe("graphemes", () => {
     expect(graphemes("\u{1F468}\u200D\u{1F469}!")).toEqual(["\u{1F468}\u200D\u{1F469}", "!"]);
     expect(graphemes("\u2764\uFE0F")).toEqual(["\u2764\uFE0F"]);
     expect(graphemes("a\r\nb")).toEqual(["a", "\r\n", "b"]);
+  });
+});
+
+describe("cells", () => {
+  it("counts a picture emoji as two cells", () => {
+    expect(cells("\u2705")).toBe(2);
+    expect(cells("\u26A0\uFE0F")).toBe(2);
+    expect(cells("\u26A0")).toBe(1);
   });
 });
 

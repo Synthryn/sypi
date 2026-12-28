@@ -33,9 +33,6 @@ const SEMANTIC_HUES = {
 /** How much of a semantic colour its soft chip takes over the surface. */
 const SOFT_TINT = 0.14;
 
-/** A placeholder is a hint, not content: the large-text floor of WCAG (3:1), below the 4.5:1 of text. */
-const MINIMUM_PLACEHOLDER_CONTRAST = 3;
-
 /** Adjacent layers (canvas, surface, raised) must differ by at least this contrast ratio to read as layers. */
 export const MINIMUM_LAYER_STEP = 1.15;
 
@@ -224,10 +221,10 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     // Dims the page behind a modal: deep in the dark; on a light page a lighter wash of the theme's own ink,
     // so the dialog still lifts without the page turning near-black.
     scrim: authored.scrim ?? (scheme === "dark" ? "#00000047" : withAlpha(ink, 0.1)),
-    // Between the secondary text and the ground: a hint reads as not yet typed, yet stays legible (3:1 on every ground).
+    // Between the secondary text and the ground: a hint reads as not yet typed, yet stays legible (4.5:1 on every ground).
     placeholder:
       authored.placeholder ??
-      ensureContrast(mix(subtle, surface, 0.7), grounds, MINIMUM_PLACEHOLDER_CONTRAST),
+      ensureContrast(mix(subtle, surface, 0.7), grounds, MINIMUM_TEXT_CONTRAST),
     focus: authored.focus ?? accent,
     onAccent:
       authored.onAccent ??

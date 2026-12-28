@@ -1,14 +1,19 @@
 import type { ReactElement } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import type { SypiConfig } from "../../../config/schema.ts";
+import { arrives } from "../../../actions/hint-keys.ts";
 import { useStore } from "../../../state/store.ts";
+import { fill } from "../../../text/template.ts";
+import { formatChord, useTerminal } from "../../../ui/shortcut.ts";
 import { createStore } from "../../../state/create-store.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { builtinThemes } from "../../../theme/themes/builtin.ts";
+import { TERMINAL_THEME_ID } from "../../../theme/terminal.ts";
 import type { Theme } from "../../../theme/tokens.ts";
 import { Button } from "../../../ui/button.tsx";
 import { useMetrics } from "../../../ui/metrics.ts";
 import { THEME_STUDIO_OPEN } from "../../themes/index.tsx";
+import { terminalReports } from "../../theme-scheme/terminal-bridge.tsx";
 import { stepValue } from "../model.ts";
 import { pressed } from "./chords.ts";
 import { PanelFrame, PanelRow } from "./frame.tsx";
@@ -111,6 +116,7 @@ export function createThemesPanel(ctx: PanelContext): { panel: Panel; dispose: (
           ? CHROME_ROWS.wide
           : CHROME_ROWS.short;
     const editors = config.editors;
+    const terminal = useTerminal();
     useStore(page.state, (state) => state);
     const at = useStore(cursor, (index) => index);
     useStore(reloads, (n) => n);
@@ -144,7 +150,15 @@ export function createThemesPanel(ctx: PanelContext): { panel: Panel; dispose: (
     const fit = Math.max(4, height - chrome - headerRows);
     const first = Math.max(0, Math.min(position - Math.floor(fit / 2), lines.length - fit));
     return (
-      <PanelFrame title={editors.titleThemes} hint={editors.hintThemes}>
+      <PanelFrame
+        title={editors.titleThemes}
+        hint={fill(editors.hintThemes, {
+          // Not named where the terminal keeps the chord; the New theme button stays.
+          newTheme: arrives(editors.keyNewTheme, terminal)
+            ? `  ${formatChord(editors.keyNewTheme)} new`
+            : "",
+        })}
+      >
         <div className="flex flex-row flex-wrap gap-1">
           <Button size="compact" tabStop={false} label={editors.buttonEditTheme} onPress={edit} />
           <Button size="compact" tabStop={false} label={editors.buttonNewTheme} onPress={fresh} />
@@ -168,6 +182,7 @@ export function createThemesPanel(ctx: PanelContext): { panel: Panel; dispose: (
                 ? [shipped.has(entry.id) ? editors.edited : editors.yours]
                 : []),
               ...(entry.id === chosen ? [editors.staged] : []),
+              ...(entry.id === TERMINAL_THEME_ID && !terminalReports ? [editors.noTerminal] : []),
             ].join("  ");
             return (
               <PanelRow

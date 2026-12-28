@@ -195,8 +195,10 @@ function Frame({
       </div>
       {hasFooter && (
         <div className={`flex flex-row items-center ${gap} ${side}`}>
-          {user && note}
+          {/* Your time keeps the edge it is aligned to; the buttons appear on its inner side. */}
+          {user && layout.userAlign !== "right" && note}
           {actions}
+          {user && layout.userAlign === "right" && note}
           <ReplyFootnote turn={turn} role={role} continued={continued} />
         </div>
       )}

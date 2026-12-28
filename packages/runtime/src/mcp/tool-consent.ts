@@ -117,6 +117,10 @@ export function consentMcpTools(
                   execution,
                   ...(tool.serverName === undefined ? {} : { serverName: tool.serverName }),
                   tool: selector.tool,
+                  // The call's transcript card, so a client joins the question to it.
+                  ...(input.toolCallId === undefined
+                    ? {}
+                    : { toolCallId: `tool-${context.scope.submissionId}-${input.toolCallId}` }),
                   arguments: args,
                   selector,
                   ...(hostOwned ? { owner: String(input.entry.provenance.context) } : {}),

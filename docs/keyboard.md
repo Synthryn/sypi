@@ -99,7 +99,8 @@ its own meaning for the key.
   under the composer names the one that arrives in your terminal. Ctrl+J also works over SSH and on
   phones; VS Code keeps it, so use Shift+Enter or Alt+Enter there.
 - Alt+B and Alt+F move the caret a word back and forward in the message.
-- Ctrl+Z suspends to the shell and `fg` resumes; in the composer only when it is empty. Not on Windows.
+- Ctrl+Z suspends to the shell and `fg` resumes; in the composer only when it is empty (with a draft
+  it undoes). Not on Windows.
 - Alt+O also allows once; Konsole takes that chord for its own menu, so use Alt+W there.
 - Alt+J moves focus to the newest notification, so its buttons and Dismiss work from the keyboard.
   Focus goes back when the notification closes.
@@ -155,11 +156,11 @@ priority = 10 # wins a conflict
 ```
 
 The ids are listed in [commands](actions.md). A `keys` that is not a list of names is reported
-with its setting and skipped; a chord the engine cannot read stops the launch with the reason.
+with its setting and skipped; so is a chord that cannot be read, which is left unbound.
 
 The six _global_ chords also have their own settings (`keys.themeNext`, `keys.quit`, `keys.agents`,
-`keys.lazygit`, `keys.nvim`, `keys.paneFullscreen`); changing those needs a restart, and a
-rebinding in `actions.keymap` takes precedence.
+`keys.lazygit`, `keys.nvim`, `keys.paneFullscreen`); a change applies at once, and a rebinding in
+`actions.keymap` takes precedence.
 
 With the vim preset, `keys.vimStartMode` (`insert` or `normal`) picks the mode SyPi starts in and
 returns to after each message is sent.
@@ -186,8 +187,9 @@ No default chord is one that Ghostty or Rex keeps for itself: Ctrl+P and Ctrl+Sh
 Ctrl+Tab and Ctrl+Shift+Tab (tabs), Ctrl+Shift+Up and Ctrl+Shift+Down (Rex moves tabs),
 Alt+Left and Alt+Right (word jumps) and every Super/Cmd chord. The palette moved from Ctrl+P to
 Ctrl+K, the session library's preview from Ctrl+P to Alt+P, and the emacs preset no longer binds
-Ctrl+P (scroll up stays on Alt+Shift+Up). Shift with an arrow, PageUp, PageDown, Home or End is
-only taken by Ghostty while text is selected with the mouse.
+Ctrl+P (scroll up stays on Alt+Shift+Up). Ghostty takes Shift with an arrow only while text is
+selected with the mouse. Shift with PageUp, PageDown, Home or End it takes the same way on macOS,
+but on Linux always, to scroll its own scrollback.
 
 ### Which keys arrive where
 

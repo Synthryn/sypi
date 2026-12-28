@@ -56,7 +56,8 @@ export interface BundlesState {
 
 export interface Bundles {
   readonly state: Store<BundlesState>;
-  readonly load: () => Promise<void>;
+  /** `firstRun` picks {@link PRESELECTED}, once until `clear`, so unpicking it sticks. */
+  readonly load: (firstRun?: boolean) => Promise<void>;
   /** Read the manifests of catalog packages whose permissions are not known yet, for the preview. */
   readonly learn: (ids: readonly string[]) => Promise<void>;
   readonly toggle: (id: string) => void;
@@ -123,7 +124,9 @@ export function missingPlugins(
 }
 
 /** The bundle ids the first-run step offers, in order; the rest stay in the plugin manager. */
-const FIRST_RUN = ["minimal", "developer", "agent", "writer", "reviewer"];
+/** The bundle a first run starts with picked; the review before installing still comes. */
+export const PRESELECTED = "essentials";
+const FIRST_RUN = [PRESELECTED, "minimal", "developer", "agent", "writer", "reviewer"];
 
 /** The first-run cards: None, the starter bundles, Everything (the whole catalog; each plugin is still reviewed), then Create your own. */
 export function firstRunBundles(
@@ -186,7 +189,7 @@ export function createBundles(
 ): Bundles {
   const state = createStore<BundlesState>(START);
   const patch = (next: Partial<BundlesState>): void => state.set((s) => ({ ...s, ...next }));
-  const load = async (): Promise<void> => {
+  const fetchCards = async (): Promise<void> => {
     patch({ status: "loading" });
     // A source that throws must not leave the cards loading for good.
     const listing = await source.list().catch((error: unknown) => ({
@@ -210,15 +213,31 @@ export function createBundles(
   const settled = async (outcome: BundleOutcome, next: Partial<BundlesState>): Promise<void> => {
     patch({ ...next, outcome, busy: false });
     await options.changed?.();
-    await load();
+    await fetchCards();
   };
-  const toggle = (id: string): void =>
+  let preselected = false;
+  const load = async (firstRun = false): Promise<void> => {
+    await fetchCards();
+    const now = state.get();
+    if (!firstRun || preselected || now.status !== "ready") return;
+    preselected = true;
+    if (now.chosen.length === 0 && missingPlugins(now, [PRESELECTED]).length > 0)
+      patch({ chosen: [PRESELECTED] });
+  };
+  // "None" stands alone: picking it drops the other picks, and picking another drops it.
+  const toggle = (id: string): void => {
+    const { chosen, custom } = state.get();
+    const off = chosen.includes(id);
     patch({
-      chosen: state.get().chosen.includes(id)
-        ? state.get().chosen.filter((item) => item !== id)
-        : [...state.get().chosen, id],
+      chosen: off
+        ? chosen.filter((item) => item !== id)
+        : id === "none"
+          ? [id]
+          : [...chosen.filter((item) => item !== "none"), id],
+      custom: id === "none" && !off ? [] : custom,
       outcome: undefined,
     });
+  };
   const toggleCustom = (pluginId: string): void =>
     patch({
       custom: state.get().custom.includes(pluginId)
@@ -351,13 +370,15 @@ export function createBundles(
       await settled({ kind: "remove", done, failed, total: targets.length }, {});
     },
     cancelRemove: () => patch({ confirming: undefined }),
-    clear: () =>
+    clear() {
+      preselected = false;
       patch({
         chosen: [],
         custom: [],
         review: undefined,
         outcome: undefined,
         confirming: undefined,
-      }),
+      });
+    },
   };
 }

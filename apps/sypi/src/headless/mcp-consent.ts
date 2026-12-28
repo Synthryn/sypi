@@ -5,6 +5,8 @@ import type { RuntimeControl } from "../runtime/control.ts";
 export interface McpPrompt {
   readonly approval: ControlObject;
   readonly approvalId: string;
+  /** The card of the call this asks about; absent from a runtime that does not send it. */
+  readonly toolCallId?: string;
   readonly tool: string;
   readonly server: string;
   readonly arguments: string;
@@ -56,8 +58,15 @@ export function mcpPrompts(
       onPrompt({
         approval,
         approvalId,
+        ...(typeof approval["toolCallId"] === "string"
+          ? { toolCallId: approval["toolCallId"] }
+          : {}),
         tool,
-        server: selector["serverIdentity"],
+        // The configured name; a runtime that sends none leaves the connection's digest.
+        server:
+          typeof approval["serverName"] === "string"
+            ? approval["serverName"]
+            : selector["serverIdentity"],
         arguments: JSON.stringify(approval["arguments"] ?? {}),
       });
     }) ?? (() => undefined)

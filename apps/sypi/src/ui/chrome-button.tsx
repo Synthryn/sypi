@@ -42,7 +42,7 @@ export function ChromeButton(props: ChromeButtonProps): ReactElement {
       className={({ defaultClassName, isHovered }) =>
         `${withoutFocusColors(contentSized(defaultClassName))} ${focus} flex flex-row items-center ${size} rounded-button ring-1 ring-inset ring-hair ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
           isHovered ? "bg-mist" : "bg-raised"
-        }`
+        } data-[pressed]:bg-mist`
       }
     >
       <IconSlot>

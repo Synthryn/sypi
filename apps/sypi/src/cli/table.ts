@@ -22,6 +22,7 @@
  * - Headless flags are valid only with `--print` or `--mode`.
  */
 
+import { CONNECT_FLAG } from "./connect-flag.ts";
 import { MODES, SHELLS } from "./modes.ts";
 import { MAINTENANCE_FLAGS } from "./maintenance-flags.ts";
 import { PLUGIN_DIR_FLAG } from "./plugin-dir-flag.ts";
@@ -181,6 +182,7 @@ export const FLAGS: readonly FlagSpec[] = [
     path: "dir",
     summary: "Keep runtime state here.",
   },
+  CONNECT_FLAG,
   {
     flag: "--config-file",
     section: "session",

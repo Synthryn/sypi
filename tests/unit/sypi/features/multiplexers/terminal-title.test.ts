@@ -3,12 +3,16 @@ import { eventually } from "../../../../helpers/eventually.ts";
 import type { SytuiTerminalTitle } from "@synthryn/sytui";
 import type { SypiConfig } from "../../../../../apps/sypi/src/config/schema.ts";
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
-import { multiplexersFeature } from "../../../../../apps/sypi/src/features/multiplexers/index.ts";
+import {
+  multiplexersFeature,
+  titleText,
+} from "../../../../../apps/sypi/src/features/multiplexers/index.ts";
 import { createMux } from "../../../../../apps/sypi/src/features/multiplexers/service.ts";
 import type { Env } from "../../../../../apps/sypi/src/features/multiplexers/drivers.ts";
 import { createSlotRegistry } from "../../../../../apps/sypi/src/slots/registry.ts";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
 import { createClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
+import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 
@@ -51,8 +55,8 @@ function mount(values: Values = {}, env: Env = { PATH: "/nonexistent" }) {
 }
 
 describe("terminal window title", () => {
-  it("is left alone by default", async () => {
-    const { calls, run, stop } = mount();
+  it("is left alone when turned off", async () => {
+    const { calls, run, stop } = mount({ multiplexers: { terminalTitle: false } });
     run();
     stop();
     await Promise.resolve();
@@ -62,7 +66,7 @@ describe("terminal window title", () => {
   it("names the window after the session and gives the old title back on stop", async () => {
     const { calls, run, stop } = mount({ multiplexers: { terminalTitle: true } });
     run();
-    await eventually(() => expect(calls.at(-1)).toBe("Fix login · running"));
+    await eventually(() => expect(calls.at(-1)).toBe("running · Fix login"));
     stop();
     await eventually(() => expect(calls.at(-1)).toBeNull());
     expect(calls.filter((call) => call === null)).toHaveLength(1);
@@ -84,9 +88,9 @@ describe("terminal window title", () => {
     const spinning = mount({ multiplexers: { terminalTitle: true, titleSpinner: true } });
     spinning.run();
     await vi.advanceTimersByTimeAsync(0);
-    expect(spinning.calls.at(-1)).toBe("⠋ Fix login · running");
+    expect(spinning.calls.at(-1)).toBe("⠋ running · Fix login");
     await vi.advanceTimersByTimeAsync(250);
-    expect(spinning.calls.at(-1)).toBe("⠙ Fix login · running");
+    expect(spinning.calls.at(-1)).toBe("⠙ running · Fix login");
     spinning.stop();
 
     const still = mount({
@@ -96,8 +100,45 @@ describe("terminal window title", () => {
     still.run();
     await vi.advanceTimersByTimeAsync(1000);
     expect(still.calls.filter((call) => call?.includes("running"))).toEqual([
-      "⠋ Fix login · running",
+      "⠋ running · Fix login",
     ]);
     still.stop();
+  });
+});
+
+describe("title text", () => {
+  const uiState = (...events: UiEvent[]) => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    client.push(SEEN, ...events);
+    client.flush();
+    client.switchSession("s1");
+    return client.get();
+  };
+
+  it("puts the state first and tells a question, a failure and an end apart", () => {
+    const cfg = testConfig({ multiplexers: { titleFormat: "[{status}] {title}" } });
+    const text = (...events: UiEvent[]) => titleText(cfg, uiState(...events), "/w/app");
+    const run = { type: "run.started", sessionId: "s1", seq: 2, runId: "r1" } as const;
+    expect(text()).toBe("[ready] Fix login");
+    expect(text(run)).toBe("[running] Fix login");
+    expect(
+      text(run, {
+        type: "ask.requested",
+        sessionId: "s1",
+        seq: 3,
+        askId: "q1",
+        callId: "c",
+        mode: "single",
+        options: [],
+        recommended: [],
+        deadline: null,
+        question: "?",
+      }),
+    ).toBe("[needs you] Fix login");
+    expect(
+      text(run, { type: "run.finished", sessionId: "s1", seq: 3, runId: "r1", status: "failed" }),
+    ).toBe("[failed] Fix login");
+    const unnamed = createClientStore({ schedule: () => () => undefined }).get();
+    expect(titleText(testConfig({}), unnamed, "/w/app")).toBe("ready · app");
   });
 });

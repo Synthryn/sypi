@@ -332,6 +332,11 @@ export type SessionDeleteResult =
     }
   | { readonly status: "refused"; readonly reason: string };
 
+/** What every delete route says when set-aside journals still hold deleted text. */
+export function setAsideNotice(paths: readonly string[]): string {
+  return `A damaged journal set aside earlier still holds deleted text; delete it yourself if you no longer need it: ${paths.join(", ")}`;
+}
+
 const CONTEXT_BLOCK_KINDS: readonly string[] = [
   "user",
   "assistant",

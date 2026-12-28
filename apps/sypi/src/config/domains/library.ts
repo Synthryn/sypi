@@ -17,7 +17,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
   placeholder: ["Search sessions", "Search hint", "Hint in the library's search field."],
   noMatches: ["No session matches", "No matches", "Shown when the search finds nothing."],
   noSessions: [
-    "Start one with Ctrl+N or /new. It is listed here once you have.",
+    "Start one with {newSession}. It is listed here once you have.",
     "No sessions",
     "Sentence under the empty title when the view holds no session and nothing is being searched.",
   ],

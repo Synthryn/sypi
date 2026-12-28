@@ -7,6 +7,7 @@ import {
   type ReadSetting,
 } from "../registry.ts";
 import { textTable, textValues } from "../text-table.ts";
+import { environmentLocale } from "./environment.ts";
 import {
   costDecimals,
   currencyRate,
@@ -335,6 +336,8 @@ export type StatsMetric = "tokens" | "cost" | "sessions" | "messages";
 export type StatsRange = "short" | "medium" | "long";
 
 export interface StatsConfig extends Readonly<Record<keyof typeof STATS_TEXT, string>> {
+  /** `environment.locale`, for grouped counts; empty when unset. */
+  readonly locale: string;
   readonly defaultMetric: StatsMetric;
   readonly rangeDays: Readonly<Record<StatsRange, number>>;
   readonly defaultRange: StatsRange;
@@ -380,5 +383,6 @@ export function statsConfig(get: ReadSetting): StatsConfig {
     currencyRate: Number(get(currencyRate)),
     costDecimals: get(costDecimals),
     tokenFormat: get(tokenFormat),
+    locale: get(environmentLocale),
   };
 }

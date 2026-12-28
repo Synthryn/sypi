@@ -107,12 +107,13 @@ export function TopBar({
             label={ui.close}
             size="compact"
             className="ring-1 ring-border"
-            trailing={narrow ? undefined : <Kbd keys="esc" literal flat />}
+            trailing={narrow ? undefined : <Kbd keys="Esc" literal flat />}
             onPress={() => page.close()}
           />
         </div>
       </div>
-      {rule}
+      {/* A narrow window draws the search field up against this bar, where the rule would cross it. */}
+      {!narrow && rule}
     </div>
   );
 }

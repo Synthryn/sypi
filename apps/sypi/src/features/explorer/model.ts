@@ -6,7 +6,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { postNotice } from "../../state/notice.ts";
 import { selectDraft } from "../../state/selectors.ts";
-import { CHANGES_REVIEW_OPEN } from "../changes-review/index.tsx";
+import { CHANGES_REVIEW_OPEN } from "../changes-review/ids.ts";
 import { sameChanges, selectChanges, type FileChange } from "../changes/model.ts";
 import { foldersAbove, repoStatus, type Repo } from "./git.ts";
 import { addedRows, insideRoots } from "./roots.ts";

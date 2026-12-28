@@ -3,7 +3,7 @@ import { sendableKeys } from "../../actions/legacy-keys.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { gapY } from "../../ui/space.ts";
-import { chordLabel } from "../cheatsheet/model.ts";
+import { formatChord } from "../../ui/shortcut.ts";
 import { useEnhancedKeys } from "../environment/host.ts";
 import type { OnboardingPage } from "./page.ts";
 import { Panel } from "./parts.tsx";
@@ -48,7 +48,7 @@ export function KeyBasics({
                     {action.title}
                   </span>
                   {key !== undefined ? (
-                    <Chip tone="info" text={chordLabel(key)} />
+                    <Chip tone="info" text={formatChord(key)} />
                   ) : action.slash[0] !== undefined ? (
                     <Chip tone="info" text={`${config.composer.slashPrefix}${action.slash[0]}`} />
                   ) : (

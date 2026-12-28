@@ -11,7 +11,17 @@ export interface Notice {
   readonly sessionId?: string;
   /** A job notice: it ended badly. */
   readonly failed?: boolean;
+  /** Raise it even while the terminal has the focus. */
+  readonly evenFocused?: boolean;
 }
+
+/** The events that need the person: they ring the bell, and `whileFocused` announces them. */
+const ASSERTIVE: ReadonlySet<NotificationEvent> = new Set([
+  "approval",
+  "question",
+  "runFinished",
+  "error",
+]);
 
 /** True when the notice reached the person's screen, so a fallback need not repeat it. */
 export type Channel = (notice: Notice) => unknown;
@@ -68,7 +78,13 @@ export function createNotifier(deps: NotifierDeps): (notice: Notice) => Notifica
     const terminal = wanted("terminal");
     const native = wanted("native");
     // One event, one popup: the system and multiplexer messages stand in for a terminal that raised none.
-    const raised = terminal === undefined ? Promise.resolve(false) : deliver(terminal, notice);
+    const raised =
+      terminal === undefined
+        ? Promise.resolve(false)
+        : deliver(terminal, {
+            ...notice,
+            evenFocused: notifications.whileFocused && ASSERTIVE.has(notice.event),
+          });
     const fallback = (handled: boolean): void => {
       if (handled && !notifications.nativeAlways) return;
       if (native !== undefined) void deliver(native, notice);
@@ -77,6 +93,10 @@ export function createNotifier(deps: NotifierDeps): (notice: Notice) => Notifica
     void raised.then(fallback);
     const ntfy = wanted("ntfy");
     if (ntfy !== undefined) void deliver(ntfy, notice);
+    if (ASSERTIVE.has(notice.event)) {
+      const bell = wanted("bell");
+      if (bell !== undefined) void deliver(bell, notice);
+    }
     return used;
   };
 }

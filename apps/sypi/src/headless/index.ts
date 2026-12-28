@@ -96,18 +96,19 @@ export async function openRuntime(
     }
   }
   // The runtime starts while the rest loads; the arguments match the TUI's so both share one.
-  beginEarlyLaunch(
-    state,
-    workspace,
-    runtimeArguments(
+  if (!args.connectOnly)
+    beginEarlyLaunch(
       state,
       workspace,
-      runtime.toolHeartbeatMs,
-      args.fixtureProvider,
-      runtime.access,
-      args.fixtureScenario,
-    ),
-  );
+      runtimeArguments(
+        state,
+        workspace,
+        runtime.toolHeartbeatMs,
+        args.fixtureProvider,
+        runtime.access,
+        args.fixtureScenario,
+      ),
+    );
   const { enableScope, settleMode, purgeOnRemove } = extensions;
   const session = await connectRuntimeFor(
     args,

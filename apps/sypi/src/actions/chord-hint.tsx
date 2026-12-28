@@ -1,0 +1,48 @@
+import { useEffect, useState, type ReactElement } from "react";
+import { useApp, type SytuiInputKeyEvent } from "@synthryn/sytui";
+import { chordOf } from "../features/settings/panels/chords.ts";
+import { useEnvironment } from "../theme/context.tsx";
+
+const listeners = new Set<(chord: string) => void>();
+
+/** Every key the app reads, before the keymap routes it; never takes it. */
+export function noteKey(event: Pick<SytuiInputKeyEvent, "key" | "modifiers" | "eventType">): false {
+  if (event.eventType === "release") return false;
+  const chord = chordOf(event);
+  if (chord !== undefined) for (const listener of listeners) listener(chord);
+  return false;
+}
+
+/** The keys of a sequence that waits for its next one. SyTUI says whether one waits (newer SyTUI only). */
+export function ChordHint({ pending }: { readonly pending?: () => boolean }): ReactElement | null {
+  const app = useApp();
+  const { config } = useEnvironment();
+  const [strokes, setStrokes] = useState<readonly string[]>([]);
+  const waiting = strokes.length > 0;
+  useEffect(() => {
+    const query: unknown = Reflect.get(app, "chordPending");
+    const isPending = pending ?? (typeof query === "function" ? () => query() === true : undefined);
+    if (isPending === undefined) return;
+    // The keymap has routed the key by the next turn of the event loop.
+    const heard = (chord: string): void => {
+      setTimeout(() => setStrokes((held) => (isPending() ? [...held, chord] : [])), 0);
+    };
+    listeners.add(heard);
+    // A sequence that times out sends no key: look while one is shown.
+    const poll = waiting
+      ? setInterval(() => {
+          if (!isPending()) setStrokes([]);
+        }, 100)
+      : undefined;
+    return () => {
+      listeners.delete(heard);
+      clearInterval(poll);
+    };
+  }, [app, pending, waiting]);
+  if (!waiting) return null;
+  return (
+    <div className="absolute bottom-0 right-0 bg-mist text-ink px-1">
+      {config.keys.chordHint.replace("{keys}", () => strokes.join(" "))}
+    </div>
+  );
+}

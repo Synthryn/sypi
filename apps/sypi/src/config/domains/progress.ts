@@ -4,6 +4,7 @@ import {
   intSetting,
   textSetting,
   type ReadSetting,
+  type SettingDefinition,
 } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Progress", label });
@@ -12,7 +13,7 @@ const reduceMotion = boolSetting({
   id: "progress.reduceMotion",
   default: false,
   description:
-    "Hold every progress animation still: the spinner shows one frame and the live reply neither pulses nor shimmers.",
+    "Hold every progress animation still: the spinner shows one frame and the live reply neither pulses nor shimmers. Unset, it follows the system's reduced-motion setting.",
   ui: ui("Reduce motion"),
 });
 const livePulse = choiceSetting({
@@ -115,6 +116,8 @@ export const PROGRESS_SETTINGS = [
 
 export interface ProgressConfig {
   readonly reduceMotion: boolean;
+  /** What the person set; absent while SyPi follows the system's setting. */
+  readonly motionChoice?: boolean;
   readonly livePulse: "off" | "pulse" | "shimmer";
   readonly pulseMs: number;
   readonly smoothElapsed: boolean;
@@ -126,6 +129,30 @@ export interface ProgressConfig {
   readonly chevronMidGlyph: string;
   readonly smoothJump: boolean;
   readonly smoothStreaming: boolean;
+}
+
+/** Records whether reduced motion was set by the person, whose word then wins over the system's. */
+export function withMotionChoice<C extends { readonly progress: ProgressConfig }>(
+  settings: {
+    get<T>(definition: SettingDefinition<T>): T;
+    effective(definition: typeof reduceMotion): { readonly source: { readonly layer: string } };
+  },
+  build: (get: ReadSetting) => C,
+): C {
+  const config = build((definition) => settings.get(definition));
+  if (settings.effective(reduceMotion).source.layer === "default") return config;
+  const { progress } = config;
+  return { ...config, progress: { ...progress, motionChoice: progress.reduceMotion } };
+}
+
+/** The system's answer, taken only while the person set nothing. */
+export function withSystemMotion<C extends { readonly progress: ProgressConfig }>(
+  config: C,
+  reduced: boolean,
+): C {
+  const { progress } = config;
+  if (progress.motionChoice !== undefined || progress.reduceMotion === reduced) return config;
+  return { ...config, progress: { ...progress, reduceMotion: reduced } };
 }
 
 export function progressConfig(get: ReadSetting): ProgressConfig {

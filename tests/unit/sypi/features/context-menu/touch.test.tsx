@@ -24,7 +24,7 @@ async function conversation(options: Parameters<typeof mountMenu>[0]) {
 function onSecondCard(m: Menu, mark: string): { row: number; column: number } {
   const lines = m.view.frame().split("\n");
   const row = lines.findIndex((line) => line.includes("src/two.ts"));
-  const column = lines[row]?.indexOf(mark) ?? -1;
+  const column = lines[row]?.lastIndexOf(mark) ?? -1;
   expect(column).toBeGreaterThanOrEqual(0);
   return { row, column };
 }

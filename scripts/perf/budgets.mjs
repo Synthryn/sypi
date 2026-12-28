@@ -1,5 +1,11 @@
 // `metric` is the key a scenario reports; every limit is an upper bound.
 export const BUDGETS = [
+  {
+    metric: "startScriptKb",
+    label: "JavaScript read before the first frame",
+    limit: 3700,
+    unit: "KB",
+  },
   { metric: "coldStartMs", label: "cold start to composer", limit: 600, unit: "ms" },
   { metric: "warmStartMs", label: "warm start to composer", limit: 250, unit: "ms" },
   { metric: "echoIdleP50Ms", label: "keypress echo, idle p50", limit: 16, unit: "ms" },

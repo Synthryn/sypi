@@ -59,6 +59,8 @@ interface Completion {
 export interface ActionCatalog {
   readonly actions: readonly ResolvedAction[];
   readonly diagnostics: readonly string[];
+  /** Chords two actions were set to by hand: the person is told both. A preset taking a default is not one. */
+  readonly clashes: readonly string[];
   byKey(chord: string): ResolvedAction | undefined;
   bySlash(name: string): ResolvedAction | undefined;
   /** Canonical names only, hidden actions absent, ordered by priority then name. */
@@ -124,6 +126,7 @@ export function buildCatalog(
 ): ActionCatalog {
   const declared = new Set(specs.flatMap((spec) => (spec.slash ?? []).map(normalizeSlash)));
   const diagnostics: string[] = [];
+  const clashes: string[] = [];
   const drafts = specs.map((spec) => {
     const command = overrides.commands[spec.id];
     const keymap = overrides.keymap[spec.id];
@@ -181,6 +184,14 @@ export function buildCatalog(
       won.set(name, winner.action);
       if (kind === "key") {
         for (const loser of ranked.slice(1)) (loser.action.lostKeys as string[]).push(name);
+        const byHand =
+          ranked.some((c) => c.rank === RANK.user) || ranked.every((c) => c.rank === RANK.default);
+        if (byHand && ranked.length > 1) {
+          const named = ranked.map((c) => `"${c.action.title}" (${c.action.id})`).join(" and ");
+          clashes.push(
+            `key ${name} is set for ${named}: only "${winner.action.title}" gets it, so change one of them`,
+          );
+        }
       }
       if (ranked.length > 1) {
         const rest = ranked.slice(1).map((c) => c.action.id);
@@ -222,6 +233,7 @@ export function buildCatalog(
   return {
     actions,
     diagnostics,
+    clashes,
     byKey: (chord) => keyOwner.get(normalizeChord(chord)),
     bySlash: (name) => slashOwner.get(normalizeSlash(name)),
     complete(prefix) {

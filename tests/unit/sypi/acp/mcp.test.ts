@@ -88,6 +88,14 @@ describe("sypi --acp: editor MCP servers", () => {
     expect(h.notices.join()).toContain('MCP server \\"fs\\" was not started');
   });
 
+  it("names the environment variables a stdio server gets, never their values", async () => {
+    const h = harness("all");
+    const env = [{ name: "API_TOKEN", value: "s3cret" }];
+    await h.mcp.attach("s1", { mcpServers: [{ ...stdio, env }] });
+    expect(JSON.stringify(h.asked[0])).toContain("With environment variables: API_TOKEN");
+    expect(JSON.stringify(h.asked[0])).not.toContain("s3cret");
+  });
+
   it("shows the exact command and arguments before it spawns, once per session", async () => {
     const h = harness("all");
     await h.mcp.attach("s1", { mcpServers: [stdio] });

@@ -20,9 +20,9 @@ function chords(config: ReturnType<typeof testConfig>, commandId: string): strin
 describe("keymap and command overrides from settings", () => {
   it("leaves out a chord it cannot read, says which, and still builds the keymap", () => {
     const config = testConfig({
-      actions: { keymap: { "run.stop": { keys: ["crtl+x", "control+x", "Esc"] } } },
+      actions: { keymap: { "run.stop": { keys: ["crtl+x", "control+y", "Esc"] } } },
     });
-    expect(chords(config, "run.stop").toSorted()).toEqual(["control+x", "escape"]);
+    expect(chords(config, "run.stop").toSorted()).toEqual(["control+y", "escape"]);
     expect(keyProblems(config)).toEqual([expect.stringContaining('cannot read "crtl+x"')]);
   });
 
@@ -31,14 +31,22 @@ describe("keymap and command overrides from settings", () => {
     "does the same for a key that does not exist",
     () => {
       const config = testConfig({
-        actions: { keymap: { "run.stop": { keys: ["ctrl+nosuchkey", "control+x"] } } },
+        actions: { keymap: { "run.stop": { keys: ["ctrl+nosuchkey", "control+y"] } } },
       });
-      expect(chords(config, "run.stop")).toEqual(["control+x"]);
+      expect(chords(config, "run.stop")).toEqual(["control+y"]);
       expect(keyProblems(config)).toEqual([
         expect.stringContaining('cannot read "ctrl+nosuchkey"'),
       ]);
     },
   );
+
+  it("tells which two actions were set to the same key", () => {
+    const [clash, ...rest] = keyProblems(testConfig({ keys: { themeNext: "alt+a" } }));
+    expect(clash).toContain("alt+a");
+    expect(clash).toContain("(theme.next)");
+    expect(clash).toContain("(agents.open)");
+    expect(rest).toEqual([]);
+  });
 
   it("Esc stops the run until a setting moves the key", () => {
     expect(chords(testConfig(), "run.stop")).toEqual(["escape"]);

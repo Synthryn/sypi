@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isRecord } from "../../../protocol/src/value-guards.ts";
+import { sessionHtml } from "./pack-html.ts";
 import { isSecretFile } from "../redaction/secret-files.ts";
 import type { Redactor } from "../redaction/redactor.ts";
 import { decodeToolCard } from "../storage/conversation.ts";
@@ -171,6 +172,8 @@ export interface BuildPackInput {
   readonly includeFiles: boolean;
   readonly maxBytes: number;
   readonly now: Date;
+  /** One readable page instead of a pack that can be imported; no files go with it. */
+  readonly html?: boolean;
 }
 
 export interface BuiltPack {
@@ -324,7 +327,7 @@ export function buildPack(input: BuildPackInput): BuiltPack {
   const skipped: { path: string; reason: string }[] = [];
   const root = realPath(input.workspace);
   for (const path of attached) {
-    if (!input.includeFiles) break;
+    if (!input.includeFiles || input.html) break;
     if (refused.has(path)) {
       skipped.push({ path, reason: "credential file" });
       continue;
@@ -391,7 +394,9 @@ export function buildPack(input: BuildPackInput): BuiltPack {
       tarEnd(),
     ]);
   // The limit is the size of the pack file itself, the same measure `unpack` checks.
-  let bytes = assemble();
+  let bytes = input.html
+    ? Buffer.from(sessionHtml(manifest().title ?? "SyPi session", masked), "utf8")
+    : assemble();
   while (bytes.length > input.maxBytes && files.length > 0) {
     const dropped = files.pop() as (typeof files)[number];
     skipped.push({ path: dropped.entry.path, reason: "over the pack size limit" });

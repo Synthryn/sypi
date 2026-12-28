@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createActionRegistry,
   type ActionRegistry,
@@ -18,7 +18,16 @@ import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import type { Feature, FeatureContext } from "../../../../apps/sypi/src/features/feature.ts";
 import {
   lazyAddresses,
+  lazyChangesReview,
+  lazyFindBar,
+  lazyForgeSetup,
   lazyHandoff,
+  lazyHttpSetup,
+  lazyInstructions,
+  lazyMemory,
+  lazyOnboarding,
+  lazyProfiles,
+  lazyTrackerSetup,
   lazyMultiplexers,
   lazyOriginals,
   lazyReplay,
@@ -54,6 +63,23 @@ function context(actions: ActionRegistry = createActionRegistry()): FeatureConte
 }
 
 const control = {} as RuntimeControl;
+// Sources these features hand on: whatever an opened page reads from one never answers.
+// A call that takes a listener returns its unsubscribe; every other one is a read that never ends.
+const silent = (): object =>
+  new Proxy(() => {}, {
+    get: (_, key) => (key === "then" ? undefined : silent()),
+    apply: (_, __, [first]: unknown[]) =>
+      typeof first === "function" ? () => {} : new Promise(() => {}),
+  });
+const nothing = silent() as never;
+const setup = { destinations: nothing, editor: nothing, extensions: nothing };
+const onboarding = (home: string) => ({
+  settings: new Settings({ registry: SETTINGS, home }),
+  themes: () => [],
+  admin: nothing,
+  extensions: nothing,
+  models: nothing,
+});
 const entries = (actions: ActionRegistry) =>
   actions
     .list()
@@ -85,6 +111,44 @@ async function real(name: string, home: string): Promise<Feature> {
       return (
         await import("../../../../apps/sypi/src/features/originals/index.tsx")
       ).originalsFeature({ control });
+    case "changes":
+      return (
+        await import("../../../../apps/sypi/src/features/changes-review/index.tsx")
+      ).changesReviewFeature({ home });
+    case "find":
+      return (await import("../../../../apps/sypi/src/features/find-bar/index.tsx")).findBarFeature;
+    case "instructions":
+      return (
+        await import("../../../../apps/sypi/src/features/instructions/index.tsx")
+      ).instructionsFeature({ control, admin: nothing });
+    case "memory":
+      return (await import("../../../../apps/sypi/src/features/memory/index.ts")).memoryFeature({
+        source: nothing,
+      });
+    case "forge":
+      return (
+        await import("../../../../apps/sypi/src/features/forge-setup/index.tsx")
+      ).forgeSetupFeature(setup);
+    case "tracker":
+      return (
+        await import("../../../../apps/sypi/src/features/tracker-setup/index.tsx")
+      ).trackerSetupFeature(setup);
+    case "http":
+      return (
+        await import("../../../../apps/sypi/src/features/http-setup/index.tsx")
+      ).httpSetupFeature(setup);
+    case "profiles":
+      return (
+        await import("../../../../apps/sypi/src/features/profiles/index.tsx")
+      ).profilesFeature({
+        settings: new Settings({ registry: SETTINGS, home }),
+        home,
+        admin: nothing,
+      });
+    case "onboarding":
+      return (
+        await import("../../../../apps/sypi/src/features/onboarding/index.tsx")
+      ).onboardingFeature({ ...onboarding(home), auto: false });
     default: {
       const settings = new Settings({ registry: SETTINGS, home });
       return (await import("../../../../apps/sypi/src/features/tour/index.tsx")).tourFeature({
@@ -102,25 +166,51 @@ const lazy: Record<string, () => Feature> = {
   handoff: () => lazyHandoff({ control }),
   addresses: () => lazyAddresses({ control }),
   originals: () => lazyOriginals({ control }),
+  changes: () => lazyChangesReview({ home }),
+  find: lazyFindBar,
+  instructions: () => lazyInstructions({ control, admin: nothing }),
+  memory: () => lazyMemory({ source: nothing }),
+  forge: () => lazyForgeSetup(setup),
+  tracker: () => lazyTrackerSetup(setup),
+  http: () => lazyHttpSetup(setup),
+  profiles: () =>
+    lazyProfiles({
+      settings: new Settings({ registry: SETTINGS, home }),
+      home,
+      admin: nothing,
+    }),
+  onboarding: () => lazyOnboarding(onboarding(home)),
   tour: () => lazyTour({ settings: new Settings({ registry: SETTINGS, home }) }),
 };
+
+/** The default actions these features only give a handler to, as the client registers them. */
+function declaredActions(): ActionRegistry {
+  const actions = createActionRegistry();
+  actions.register({ id: "find.open", title: "Find in conversation", run: () => undefined });
+  actions.register({ id: "profile.pick", title: "Choose profile", run: () => undefined });
+  return actions;
+}
 
 describe("lazy features", () => {
   for (const [name, make] of Object.entries(lazy)) {
     it(`${name}: its entries match the real feature's before and after it loads`, async () => {
-      const wanted = createActionRegistry();
+      const wanted = declaredActions();
       const uninstall = (await real(name, home)).install(context(wanted));
 
-      const actions = createActionRegistry();
+      const actions = declaredActions();
       const stop = make().install(context(actions));
       expect(entries(actions)).toEqual(entries(wanted));
 
-      const first = actions.list()[0];
+      const own = actions.list().find((a) => declaredActions().get(a.id) === undefined);
+      const first = own ?? actions.get(name === "find" ? "find.open" : "profile.pick");
       if (first === undefined) throw new Error("no entry");
-      await actions.run(first.id);
+      // The action itself may wait for a source that never answers; loading replaces its entry.
+      const lazyEntry = actions.get(first.id);
+      void actions.run(first.id);
+      await vi.waitFor(() => expect(actions.get(first.id)).not.toBe(lazyEntry), 30_000);
       expect(entries(actions)).toEqual(entries(wanted));
       stop();
-      expect(actions.list()).toEqual([]);
+      expect(entries(actions)).toEqual(entries(declaredActions()));
       uninstall();
     });
   }
