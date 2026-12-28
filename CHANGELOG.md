@@ -15,6 +15,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `sypi --screen-reader`: a conversation in plain lines, with approvals and questions as numbered
+  choices.
 - Built-in diagrams draw accented, Greek and Cyrillic labels, and a long left-to-right flow wraps into
   rows instead of being refused as too large.
 - Workspace search can be limited to one folder, and a search cut short by its file or byte limit
