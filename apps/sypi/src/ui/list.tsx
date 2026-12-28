@@ -12,6 +12,7 @@ import {
 } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { useSearchHeight, useSearchRows } from "./search-rows.ts";
+import { useNoColor } from "./no-color.ts";
 import type { IconId } from "../theme/tokens.ts";
 import { Icon, IconSlot } from "./icon.tsx";
 import { fieldInk } from "./text-box.tsx";
@@ -94,6 +95,8 @@ export function ListRow({
   const { theme } = useEnvironment();
   const metrics = useMetrics();
   const self = useRevealSelf(selected && reveal);
+  // With no fill to show the choice, a mark does.
+  const chosen = useNoColor() && selected;
   const look = plain ?? (onPress === undefined ? "flush" : undefined);
   const lead = leading ?? (icon === undefined ? null : <Icon name={icon} />);
   const subtitleType = theme.typography.footnoteSize;
@@ -101,6 +104,7 @@ export function ListRow({
     <div
       className={`flex flex-row items-center w-full min-w-0 ${gap(look !== undefined || tight ? 1 : 2)}`}
     >
+      {chosen ? <span aria-hidden>›</span> : null}
       {children ?? (
         <>
           {look !== undefined && lead === null ? null : (

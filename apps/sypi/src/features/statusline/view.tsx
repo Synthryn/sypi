@@ -8,6 +8,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/index.ts";
+import { BRACKET_CELLS, useNoColor } from "../../ui/no-color.ts";
 import type { StatuslineConfig } from "../../config/domains/statusline.ts";
 import {
   centres,
@@ -79,6 +80,7 @@ export function StatusLine({
   const owner = useRef(Symbol("statusline")).current;
   const { viewport } = useRenderContext();
   const { touch } = useMetrics();
+  const noColor = useNoColor();
   const now = useNow((appState.subscription?.length ?? 0) > 0, config.subscription.tickMs);
   const proportional = useProportionalText();
   const { widths, report } = useDrawnWidths();
@@ -151,7 +153,7 @@ export function StatusLine({
         .map((slot) => slot.slice("statusline.segment.".length))
         .filter((id) => !lists.some((ids) => ids.includes(id)))
     : [];
-  const pressPad = touch ? TOUCH_PRESS_PAD : PRESS_PAD;
+  const pressPad = (touch ? TOUCH_PRESS_PAD : PRESS_PAD) + (noColor ? BRACKET_CELLS : 0);
   const room = columns - 2 * pad - (chips ? 4 : 0);
 
   const leftItems = group(sc.unlisted === "left" ? [...left, ...extra] : left);

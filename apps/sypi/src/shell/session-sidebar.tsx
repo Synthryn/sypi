@@ -6,6 +6,7 @@ import type { AppStore } from "../state/app-state.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { useRowHeights } from "../ui/metrics.ts";
+import { useNoColor } from "../ui/no-color.ts";
 import { useProportionalText } from "./pixel-text.ts";
 import {
   ChromeButton,
@@ -87,6 +88,8 @@ export function SessionSidebar({
   hasPanels = false,
   now,
 }: SessionSidebarProps): ReactElement {
+  // The brackets SyTUI draws then take the room the key hint had.
+  const noColor = useNoColor();
   const { config, actions } = useEnvironment();
   const proportional = useProportionalText();
   const { rowNav } = useRowHeights();
@@ -210,7 +213,7 @@ export function SessionSidebar({
           testId="sidebar-new-session"
           block
           onPress={handleNewSession}
-          {...(narrow ? {} : { keys: newKey })}
+          {...(narrow || noColor ? {} : { keys: newKey })}
         />
       </div>
 
