@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { COMMAND, mount } from "./harness.tsx";
 
 const frameAt = async (columns: number, settings: Record<string, Record<string, unknown>> = {}) => {
@@ -29,6 +29,22 @@ describe("the approval dock on a narrow window", () => {
     const once = lines.find((line) => line.includes("Allow once"));
     expect(once).toContain("Deny");
     expect(once).toContain("\u2026");
+  });
+
+  it("keeps Deny and Allow once together when NO_COLOR widens the buttons", async () => {
+    vi.stubEnv("NO_COLOR", "1");
+    const t = await mount({}, 30, 100, undefined, true);
+    try {
+      await t.ask("c1", COMMAND);
+      const once = t.view
+        .frame()
+        .split("\n")
+        .find((line) => line.includes("Allow once"));
+      expect(once).toContain("Deny");
+    } finally {
+      vi.unstubAllEnvs();
+      await t.view.unmount();
+    }
   });
 
   it("keeps a long tool title on one row", async () => {
