@@ -48,7 +48,11 @@ export function acpMcp(
   const afterReply = new WeakMap<object, () => void>(); // request params -> its queued attach
 
   const allowLaunch = async (sessionId: string, entry: unknown): Promise<boolean> => {
-    const { command, args } = isRecord(entry) ? entry : { command: undefined, args: undefined };
+    const { command, args, env } = isRecord(entry)
+      ? entry
+      : { command: undefined, args: undefined, env: undefined };
+    // Names only: the values are often secrets.
+    const variables = Array.isArray(env) ? env.map(named).join(", ") : "";
     const argv = Array.isArray(args) ? args.map(String) : [];
     const shown = [String(command), ...argv].map((part) => JSON.stringify(part)).join(" ");
     const request = {
@@ -64,7 +68,9 @@ export function acpMcp(
             type: "content",
             content: {
               type: "text",
-              text: `The editor asked SyPi to start this command for this session:\n${shown}`,
+              text:
+                `The editor asked SyPi to start this command for this session:\n${shown}` +
+                (variables === "" ? "" : `\nWith environment variables: ${variables}`),
             },
           },
         ],

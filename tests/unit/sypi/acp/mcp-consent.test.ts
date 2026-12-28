@@ -174,15 +174,18 @@ describe("sypi acp MCP consent", () => {
         },
       ],
     });
-    // The editor's own launch question, then the runtime's; neither belongs to a turn.
-    await eventually(() => expect(e.permissions).toHaveLength(2));
-    expect(e.permissions[1]).toMatchObject({ toolCall: { title: "command" } });
+    // The editor's own launch question is the only one before the server starts.
+    await eventually(() => expect(e.permissions).toHaveLength(1));
+    expect(e.permissions[0]).toMatchObject({ toolCall: { title: 'Start MCP server "local"' } });
     // The server connects after the approval, so an early turn does not have its tool yet.
     await eventually(async () => {
       await expect(go(e, sessionId)).resolves.toEqual({ stopReason: "end_turn" });
       expect(consents(e)).toHaveLength(1);
     });
     expect(readFileSync(calls, "utf8")).toContain('"name":"echo"');
+    expect(e.permissions.map((asked) => JSON.stringify(asked))).not.toContainEqual(
+      expect.stringContaining('"title":"command"'),
+    );
     await e.close();
   });
 
