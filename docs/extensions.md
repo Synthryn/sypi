@@ -89,6 +89,9 @@ it disappears on its own when the asker stops waiting. The card's wording and co
   client id you configure), runs the PKCE code flow on a loopback redirect or, when no browser can
   reach the machine (SSH), asks you to paste the address the browser ended on, and keeps the tokens
   in its private credential store per profile and server. Sign out revokes them.
+  If the authorization server accepts a Client ID Metadata Document, set
+  `transport.oauth.clientMetadataUrl` to the https address of one and it is used as the client id;
+  unset (the default) registers a client. The document names `http://127.0.0.1/callback`.
 - A remote server may also carry **extra request headers** (`transport.headers`, for example a team
   or API-key header). Settings hold only the names; the values live in the runtime's private
   credential store, bound to the server's origin (pointing the server elsewhere drops them), and
