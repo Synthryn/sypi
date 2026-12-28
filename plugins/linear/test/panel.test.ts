@@ -88,7 +88,7 @@ describe("/linear", () => {
     ]);
     const panel = h.panel();
     expect(panel).toContain("ENG-1 Fix the header");
-    expect(panel).toContain("jarod · Bug · Website · Cycle 12");
+    expect(panel).toContain("sam · Bug · Website · Cycle 12");
     expect(panel).toContain("ana: Reproduced on Safari.");
     expect(buttons(h).filter((id) => id.startsWith("move:ENG-1:"))).toHaveLength(4);
     expect(panel).not.toContain("Move to In Progress");
@@ -141,7 +141,7 @@ describe("/linear", () => {
     await h.press("open:ENG-2");
     expect(h.panel()).toContain("ENG-2 Add dark mode");
     await h.press("close");
-    expect(h.panel()).not.toContain("jarod ·");
+    expect(h.panel()).not.toContain("sam ·");
     await h.press("link:ENG-2");
     expect(h.panel()).toContain("Linked to this session");
     expect(h.panel()).toContain("Linked this session to ENG-2 Add dark mode (Todo).");

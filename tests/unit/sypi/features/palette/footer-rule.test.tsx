@@ -16,7 +16,7 @@ describe("the palette's footer rule", () => {
     [100, "full"],
     [50, "full"],
     [100, "minimal"],
-  ])("ends at the card's edges at %i columns in %s mode", async (columns, mode) => {
+  ])("stops inside the card's border at %i columns in %s mode", async (columns, mode) => {
     const m = await mountFeature(paletteFeature, ["palette"], {
       columns,
       rows: 30,
@@ -28,7 +28,9 @@ describe("the palette's footer rule", () => {
     const lines = m.view.frame().split("\n");
     const top = lines.find((line) => line.includes("╭")) ?? "";
     const rule = lines.find((line) => /─{20}/u.test(line) && !/[╭╰]/u.test(line)) ?? "";
-    expect(rule.search(/─/u)).toBe(top.indexOf("╭"));
-    expect(rule.lastIndexOf("─")).toBe(top.lastIndexOf("╮"));
+    expect(rule[top.indexOf("╭")]).toBe("│");
+    expect(rule[top.lastIndexOf("╮")]).toBe("│");
+    expect(rule[top.indexOf("╭") + 1]).toBe("─");
+    expect(rule[top.lastIndexOf("╮") - 1]).toBe("─");
   });
 });

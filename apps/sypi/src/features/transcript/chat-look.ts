@@ -44,14 +44,43 @@ export function markdownClasses(chat: ChatConfig): MarkdownProps["classes"] {
  * or a bare web address.
  */
 const WEB_LINK =
-  /(`+)[^`]*?\1|\[([^\]\n]+)\]\(<?(https?:\/\/[^)\s>]+)>?(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\)|\[([^\]\n]+)\](?:\[([^\]\n]*)\])?(?![([:\]])|https?:\/\/[^\s<>()[\]"'`]+/giu;
+  /(`+)[^`]*?\1|\[((?:[^[\]\n]|\[[^[\]\n]*\])+)\]\(<?(https?:\/\/[^)\s>]+)>?(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\)|\[([^\]\n]+)\](?:\[([^\]\n]*)\])?(?![([:\]])|https?:\/\/[^\s<>()[\]"'`]+/giu;
 
 /** `[name]: address`, the far end of a reference link. */
 const DEFINITION = /^ {0,3}\[([^\]\n]+)\]:[ \t]*<?(https?:\/\/[^\s>]+)/gimu;
 
-/** A word that reads as an address; the group is its host. */
+/** A word that reads as an address: its scheme or `www.`, host, last label and what follows. */
 const ADDRESS =
-  /^(?:https?:\/\/)?((?:[^\s./?#@:]+\.)+(?:\p{L}{2,}|xn--[a-z\d-]+))\.?(?::\d+)?(?:[/?#]\S*)?$/iu;
+  /^(https?:\/\/|www\.)?((?:[^\s./?#@:]+\.)+(\p{L}{2,}|xn--[a-z\d-]+))\.?((?::\d+)?(?:[/?#]\S*)?)$/iu;
+
+/** Endings of everyday file names, a few of which are also country domains. */
+const FILE_ENDING = /^(?:md|rs|sh|py|so|pl|pm|ps|js|ts|cs|rb|go|kt|hs|cc|mm|am|in|db|gz)$/iu;
+
+/** Longer endings that are domains; every two-letter and non-Latin one counts. */
+const DOMAIN_ENDING =
+  /^(?:com|org|net|edu|gov|mil|int|info|biz|name|pro|app|dev|xyz|top|site|online|shop|store|tech|cloud|page|link|blog|wiki|live|news|zip|mov|bank|email|support|security|login|download|software|systems|network|digital|example|test|invalid|local|localhost|xn--[a-z\d-]+)$/iu;
+
+const namedHost = (word: string): string | undefined => {
+  const [, scheme, host, ending = "", rest = ""] = ADDRESS.exec(word) ?? [];
+  if (host === undefined || scheme !== undefined) return host;
+  if (rest === "" && FILE_ENDING.test(ending)) return undefined;
+  const known = ending.length === 2 || DOMAIN_ENDING.test(ending) || /\P{ASCII}/u.test(ending);
+  return known ? host : undefined;
+};
+
+const ENTITY = /&(?:#(\d+)|#x([\da-f]+)|(period|sol|colon|amp));/giu;
+const NAMED = { period: ".", sol: "/", colon: ":", amp: "&" } as const;
+
+/** A label as a reader sees it: entities and escapes resolved, invisible characters gone. */
+const seen = (label: string): string =>
+  label
+    .replace(ENTITY, (found, decimal?: string, hex?: string, name?: string) => {
+      if (name !== undefined) return NAMED[name.toLowerCase() as keyof typeof NAMED];
+      const code = Number.parseInt(decimal ?? hex ?? "", decimal === undefined ? 16 : 10);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : found;
+    })
+    .normalize("NFKC")
+    .replace(/[\p{Default_Ignorable_Code_Point}\\]/gu, "");
 
 const LOOKALIKE = /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}]/u;
 
@@ -66,11 +95,11 @@ const mixesScripts = (host: string): boolean =>
 
 /** Whether the label's words name a host other than the one the link opens. */
 const namesAnotherHost = (label: string, host: string): boolean =>
-  label
-    .replace(/[*`~<>()]/gu, " ")
+  seen(label)
+    .replace(/[*`~<>()[\]{}"'“”‘’«»,;!|]/gu, " ")
     .split(/\s+/u)
     .some((word) => {
-      const named = ADDRESS.exec(word)?.[1];
+      const named = namedHost(word.replace(/[.:?]+$/u, ""));
       return named !== undefined && hostOf(`http://${named}`) !== host;
     });
 

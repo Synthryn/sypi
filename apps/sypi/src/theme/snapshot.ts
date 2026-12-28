@@ -3,6 +3,9 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { sypiHome } from "../config/home.ts";
 import { parseTailwindSnapshot, tailwindSnapshotKey } from "@synthryn/sytui";
+import { tailwindThemeCss } from "./css.ts";
+import { applyOverrides } from "./registry.ts";
+import type { Theme } from "./tokens.ts";
 
 /** Where the build writes the precompiled stylesheets: `tailwind/` next to the bundle's `chunks/`. */
 const BUILD_DIRECTORY = fileURLToPath(new URL("../tailwind/", import.meta.url));
@@ -26,3 +29,7 @@ export function tailwindOptions(
     return { theme: themeCss, snapshotFile: cacheFile }; // no file for this key, or not a snapshot
   }
 }
+
+/** The `tailwind` run option for a theme with the user's token overrides on it. */
+export const themeTailwind = (theme: Theme, overrides: Parameters<typeof applyOverrides>[1]) =>
+  tailwindOptions(tailwindThemeCss(applyOverrides(theme, overrides)));

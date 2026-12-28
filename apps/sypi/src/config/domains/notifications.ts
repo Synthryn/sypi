@@ -102,6 +102,13 @@ const notificationChannels = {
   ),
   ntfy: sensitive(channelFlag("ntfy", false, "Send a push message to the ntfy topic below.")),
 };
+const notificationsNativeAlways = boolSetting({
+  id: "notifications.nativeAlways",
+  default: false,
+  description:
+    "Raise the system and multiplexer messages even when the terminal already raised a notification.",
+  ui: ui("Always use the system channel"),
+});
 const eventTexts = Object.fromEntries(
   NOTIFICATION_EVENTS.map((event) => [
     event,
@@ -173,6 +180,7 @@ export const NOTIFICATION_SETTINGS = [
   notificationsEnabled,
   ...Object.values(notificationEvents),
   ...Object.values(notificationChannels),
+  notificationsNativeAlways,
   notificationMinRunSeconds,
   notificationQuietEnabled,
   notificationQuietFrom,
@@ -187,6 +195,7 @@ export interface NotificationsConfig {
   readonly enabled: boolean;
   readonly events: Readonly<Record<NotificationEvent, boolean>>;
   readonly channels: Readonly<Record<NotificationChannel, boolean>>;
+  readonly nativeAlways: boolean;
   readonly minRunSeconds: number;
   readonly quiet: { readonly enabled: boolean; readonly from: string; readonly to: string };
   readonly ntfy: { readonly url: string; readonly tokenEnv: string; readonly priority: string };
@@ -217,6 +226,7 @@ export function notificationsConfig(get: ReadSetting): NotificationsConfig {
       native: get(notificationChannels.native),
       ntfy: get(notificationChannels.ntfy),
     },
+    nativeAlways: get(notificationsNativeAlways),
     minRunSeconds: get(notificationMinRunSeconds),
     quiet: {
       enabled: get(notificationQuietEnabled),

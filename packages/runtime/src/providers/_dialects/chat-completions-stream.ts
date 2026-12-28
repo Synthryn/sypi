@@ -67,7 +67,8 @@ function repeatsFinish(state: StreamState, value: ControlValue | undefined): boo
   );
 }
 
-/** A block arrives in fragments that share its type and index; their text is joined. */
+/** A block arrives in fragments that share its type and index; their text is joined. A new id, or a second
+ *  piece of encrypted data, starts another block. */
 function appendReasoningDetails(state: StreamState, value: unknown): void {
   if (value === undefined || value === null) return;
   if (!Array.isArray(value)) protocolError("unsupported-reasoning-details");
@@ -77,17 +78,28 @@ function appendReasoningDetails(state: StreamState, value: unknown): void {
     state.reasoningBytes += bytes(JSON.stringify(fragment));
     if (state.reasoningBytes > MAX_TEXT_BYTES) protocolError("reasoning-content-limit-exceeded");
     const last = blocks.at(-1);
-    if (!last || last["type"] !== fragment["type"] || last["index"] !== fragment["index"]) {
+    const { id } = fragment;
+    if (
+      !last ||
+      last["type"] !== fragment["type"] ||
+      last["index"] !== fragment["index"] ||
+      (typeof id === "string" && typeof last["id"] === "string" && id !== last["id"]) ||
+      (typeof fragment["data"] === "string" && typeof last["data"] === "string")
+    ) {
       blocks.push({ ...fragment });
       continue;
     }
     for (const [key, item] of Object.entries(fragment)) {
       const held = last[key];
+      if (item === null) continue;
       if (key === "text" || key === "summary" || key === "data") {
-        if (typeof item !== "string" || typeof held !== "string")
+        if (
+          typeof item !== "string" ||
+          (held !== undefined && held !== null && typeof held !== "string")
+        )
           protocolError("unsupported-reasoning-details");
-        last[key] = held + item;
-      } else if (item !== null) last[key] = item;
+        last[key] = (held ?? "") + item;
+      } else last[key] = item;
     }
   }
 }
@@ -196,7 +208,10 @@ export function appendToolDelta(
   }
   const continuation = state.calls.has(index);
   const acceptsNullContinuationMetadata =
-    continuation && (state.options.service === "deepinfra" || state.options.service === "openai");
+    continuation &&
+    (state.options.service === "deepinfra" ||
+      state.options.service === "openai" ||
+      state.options.service === "local");
   let call = state.calls.get(index);
   if (!call) {
     if (state.calls.size >= MAX_TOOL_CALLS) protocolError("tool-call-count-limit-exceeded");
@@ -322,9 +337,11 @@ export function finish(state: StreamState): ChatCompletionsResult {
   }
   const calls = finalizedCalls(state);
   if (state.streamedDetails !== undefined) {
-    if (!supportedOpenRouterReasoningDetails(state.streamedDetails))
-      protocolError("unsupported-reasoning-details");
-    state.reasoningDetails = freezeTree(state.streamedDetails);
+    // A block the next request could not carry is dropped, never the reply; positions are renumbered.
+    const blocks = state.streamedDetails
+      .filter((block) => supportedOpenRouterReasoningDetails([{ ...block, index: 0 }]))
+      .map((block, index) => (Object.hasOwn(block, "index") ? { ...block, index } : block));
+    if (blocks.length > 0) state.reasoningDetails = freezeTree(blocks);
   }
   if ((reason === "tool_calls") !== calls.length > 0) {
     protocolError("finish-reason-tool-call-mismatch");
@@ -359,6 +376,11 @@ function recordRouterFields(state: StreamState, chunk: ControlObject): void {
   if (isObject(metadata)) state.openrouterMetadata = freezeTree(metadata);
 }
 
+/** Proxies and local servers send `null` for fields they do not use; it means absent. */
+function withoutNulls(value: ControlObject): ControlObject {
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== null));
+}
+
 export function processEvent(
   state: StreamState,
   event: ChatCompletionsRawEvent,
@@ -371,7 +393,8 @@ export function processEvent(
   }
   state.events.push(freezeTree(event));
   if (event.payload === null) return finish(state);
-  const chunk = event.payload;
+  const local = state.options.service === "local";
+  const chunk = local ? withoutNulls(event.payload) : event.payload;
   if (
     state.options.service === "mistral" &&
     hasUnsupportedFields(chunk, ["id", "object", "created", "model", "choices", "usage", "error"])
@@ -406,7 +429,8 @@ export function processEvent(
       }
     }
   }
-  if (chunk["object"] !== "chat.completion.chunk") protocolError("unexpected-chunk-object");
+  if (chunk["object"] !== "chat.completion.chunk" && !(local && chunk["object"] === undefined))
+    protocolError("unexpected-chunk-object");
   const id = requiredText(chunk["id"], "malformed-completion-id");
   if (state.completionId !== undefined && state.completionId !== id) {
     protocolError("completion-id-mismatch");
@@ -415,6 +439,8 @@ export function processEvent(
   if (state.options.service === "openrouter") recordRouterFields(state, chunk);
   updateUsage(state, chunk["usage"], groqMetadata?.["usage"]);
   const rawChoices = chunk["choices"];
+  if (local && (rawChoices === undefined || (Array.isArray(rawChoices) && rawChoices.length === 0)))
+    return undefined;
   if (state.options.service === "cerebras" && (rawChoices === undefined || rawChoices === null)) {
     if (state.finishReason === undefined) protocolError("empty-choices-before-finish");
     return undefined;
@@ -455,7 +481,8 @@ export function processEvent(
   }
   const reason = choice["finish_reason"];
   const rawDelta = choice["delta"];
-  const delta = object(rawDelta);
+  const rawFields = object(rawDelta);
+  const delta = local && rawFields ? withoutNulls(rawFields as ControlObject) : rawFields;
   const terminalWithoutDelta =
     state.options.service === "cerebras" &&
     (rawDelta === undefined || rawDelta === null) &&
@@ -469,6 +496,7 @@ export function processEvent(
     protocolError("unsupported-reasoning-field");
   }
   if (
+    !local &&
     Reflect.ownKeys(acceptedDelta).some(
       (key) =>
         key !== "role" &&
@@ -477,10 +505,7 @@ export function processEvent(
         !(
           typeof key === "string" && streamedReasoningFields(state.options.service).includes(key)
         ) &&
-        !(
-          key === "reasoning_details" &&
-          (state.options.service === "openrouter" || state.options.service === "local")
-        ) &&
+        !(key === "reasoning_details" && state.options.service === "openrouter") &&
         !(state.options.service === "openrouter" && (key === "refusal" || key === "annotations")) &&
         !(
           state.options.service === "mistral" &&

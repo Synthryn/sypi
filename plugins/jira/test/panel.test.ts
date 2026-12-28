@@ -127,7 +127,7 @@ describe("/jira", () => {
     ]);
     const panel = h.panel();
     expect(panel).toContain("ENG-1 Fix the header");
-    expect(panel).toContain("Jarod K · Task · bug · due 2026-12-01");
+    expect(panel).toContain("Sam K · Task · bug · due 2026-12-01");
     expect(panel).toContain("Ana L: Reproduced on `Safari`");
     expect(
       h
@@ -188,7 +188,7 @@ describe("/jira", () => {
     await h.press("open:ENG-2");
     expect(h.panel()).toContain("ENG-2 Add dark mode");
     await h.press("close");
-    expect(h.panel()).not.toContain("Jarod K ·");
+    expect(h.panel()).not.toContain("Sam K ·");
     await h.press("link:ENG-2");
     expect(h.panel()).toContain("Linked to this session");
     expect(h.panel()).toContain(

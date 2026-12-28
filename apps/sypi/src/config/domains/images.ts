@@ -277,6 +277,8 @@ const IMAGES_TEXT = textTable(
     ],
     whyFormat: ["only PNG and JPEG are drawn", "Reason: format", "Why a GIF or WebP is not drawn."],
     whySize: ["over {limit}", "Reason: size", "Why a large image is not drawn; {limit}."],
+    limitPixels: ["4 megapixels", "Pixel limit", "The area limit named in the size reason."],
+    limitSide: ["4096 pixels a side", "Side limit", "The side limit named in the size reason."],
   },
 );
 

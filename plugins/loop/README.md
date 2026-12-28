@@ -1,7 +1,7 @@
 # Loop
 
 `/loop <prompt>` runs a prompt again and
-again until a stop condition holds, so you can say "keep checking the deploy" or "keep fixing until the tests pass"
+again until a stop condition holds, so you can say "keep checking the deploy" or "keep watching until the tests pass"
 once and walk away.
 
 ## Install

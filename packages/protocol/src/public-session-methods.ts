@@ -64,8 +64,10 @@ export const methods = {
     }>,
     result: object({ snapshot: contributionSnapshot, viewBindings: array(binding) }),
   },
-  // Not served: no runtime answers this yet. A window speaks the private protocol instead.
+  // "Not served" below: no runtime answers that call yet. A window speaks the private protocol instead.
+  // Not served.
   "client.handshake": { params: handshake, result: handshakeResult },
+  // Not served.
   "plugin.handshake": { params: handshake, result: handshakeResult },
   "client.session.open": {
     params: union(
@@ -74,6 +76,7 @@ export const methods = {
     ),
     result: object({ identity, attachmentId: id, snapshot, viewBindings: array(binding) }),
   },
+  // Not served.
   "client.session.detach": {
     params: object({ attachmentId: id }),
     result: object({ status: union(literal("detached"), literal("already-detached")) }),
@@ -88,6 +91,7 @@ export const methods = {
     }),
     result: object({ operation }),
   },
+  // Not served.
   "client.session.cancel": {
     params: object({ attachmentId: id, target }),
     result: object({
@@ -104,6 +108,7 @@ export const methods = {
       decision,
     }),
   },
+  // Not served.
   "client.session.replay": {
     params: object({ attachmentId: id, identity, afterCursor: cursor, limit: integer(1, 128) }),
     result: union(
@@ -121,6 +126,7 @@ export const methods = {
       }),
     ),
   },
+  // Not served.
   "client.session.snapshot": {
     params: object({ attachmentId: id }),
     result: object({ attachmentId: id, snapshot, viewBindings: array(binding) }),
@@ -133,6 +139,7 @@ export const methods = {
     params: object({ subscriptionId: id }),
     result: object({ status: union(literal("unsubscribed"), literal("already-unsubscribed")) }),
   },
+  // Not served.
   "plugin.contribution.describe": {
     params: object({
       expectedRegistryRevision: revision,

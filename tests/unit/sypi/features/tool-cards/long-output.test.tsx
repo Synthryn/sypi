@@ -39,3 +39,31 @@ describe("tool cards with very long text", () => {
     expect(m.view.frame()).not.toContain("could not be drawn");
   });
 });
+
+describe("very long coloured and command output", () => {
+  it.each([
+    [
+      "coloured terminal output",
+      { name: "command", input: "{}", output: `\u001b[31m${"x".repeat(70_000)}` },
+    ],
+    [
+      "a command result",
+      {
+        name: "acme_run",
+        input: "{}",
+        output: JSON.stringify({
+          command: "yes",
+          exitCode: 0,
+          stdout: "x".repeat(70_000),
+          stderr: "",
+        }),
+      },
+    ],
+  ])("draws one line of 70,000 characters in %s", async (_name, call) => {
+    const m = await mount([{ id: "c1", ok: true, ...call }], {
+      tools: { collapsedOther: false, collapsedBash: false },
+    });
+    expect(m.view.frame()).toContain("x".repeat(20));
+    expect(m.view.frame()).not.toContain("could not be drawn");
+  });
+});

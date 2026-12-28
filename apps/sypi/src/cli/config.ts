@@ -26,9 +26,13 @@ const redactor = new Redactor();
 
 const text = (v: unknown): string => JSON.stringify(v) ?? "null";
 
-/** A value safe to show: a changed sensitive setting is hidden, any other has secrets masked. */
+/**
+ * A value safe to show: secrets are masked, and a changed sensitive value that could hold one is
+ * hidden. An on/off or choice setting cannot, and a person has to see which is in force.
+ */
 export function maskedValue(definition: SettingDefinition, value: unknown): unknown {
-  if (definition.sensitive && text(value) !== text(definition.default)) return HIDDEN;
+  const closed = definition.type === "boolean" || definition.type === "enum";
+  if (definition.sensitive && !closed && text(value) !== text(definition.default)) return HIDDEN;
   return redactor.data("display", value);
 }
 

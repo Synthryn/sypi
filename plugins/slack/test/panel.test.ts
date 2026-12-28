@@ -67,7 +67,7 @@ describe("/slack", () => {
   it("clips a message to the characters setting", async () => {
     const h = start({ messageChars: 50 });
     await h.command("#general");
-    expect(h.panel()).toContain("Deploy is out @Jarod K :tada: release notes (http…");
+    expect(h.panel()).toContain("Deploy is out @Sam K :tada: release notes (https:…");
   });
 
   it("reads a thread from a message's button, then goes back to the channel", async () => {

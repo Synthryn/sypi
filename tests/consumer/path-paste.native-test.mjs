@@ -15,6 +15,7 @@ const EMPTY_BOX = "Message SyPi";
 void describe("image files dropped on a real terminal", () => {
   void it(
     "become attachments whether quoted, escaped or a file address",
+    // test-lint-allow no-timeout-override: node --test has no default limit, so a hung terminal would hang the run
     { timeout: 60_000 },
     async (t) => {
       const { root, launch } = fixture(t);

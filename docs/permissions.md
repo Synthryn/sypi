@@ -443,9 +443,12 @@ macOS, program names match regardless of case.
   and through the scripts of `sh`, `bash`, `zsh`, `dash`, `ksh`, `mksh`, `csh`, `tcsh` and
   `fish` run with `-c`, including command substitutions. A wrapper option that is not on the
   wrapper's known list (`env -S`, say) cannot be read, so the command is treated as critical and
-  asks a person. Not followed: `python -c`, script files, text piped to a shell, `xargs`,
-  `find -exec` (apart from the delete shape above), `sudo`, names built from variables or globs,
-  existing git aliases, and `cd` before git. Anything nested too deeply or unreadable asks a person.
+  asks a person. So do `xargs`, `parallel`, `watch`, `setsid`, `flock`, `busybox` and similar
+  programs that start another one, `find -exec`, a program name built from a variable,
+  substitution or glob, text piped to a shell, and anything nested too deeply or unreadable.
+  `sudo`, `su`, `doas` and `pkexec` are refused. Not followed: what an interpreter runs
+  (`python -c`, `perl -e`, `awk`), script files (`bash x.sh`, `source x.sh`), `make --eval`,
+  `BASH_ENV`, commands given to `ssh`, existing git aliases, and a `cd` before git.
 
 - **Git guard** (`runtime.gitGuard`, off by default): in a main checkout (not a linked worktree) it
   refuses `git stash` (except `list` and `show`), `reset --hard`, `clean` (except a dry run),

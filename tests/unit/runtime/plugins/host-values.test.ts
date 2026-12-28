@@ -99,6 +99,13 @@ it("passes only the runtime variables the package's settings name or prefix", ()
       hostValueEnvironment(["environmentPassthrough"], given)["SYPI_PLUGIN_ENVIRONMENT"] ?? "",
     ),
   ).toEqual({ DATABASE_URL: "pg://x", AWS_PROFILE: "dev", AWS_REGION: "eu" });
+  const listed = hostValueEnvironment(["environmentPassthrough"], {
+    ...given,
+    configuration: { passEnv: ["DATABASE_URL", 7] },
+  });
+  expect(Object.keys(JSON.parse(listed["SYPI_PLUGIN_ENVIRONMENT"] ?? "") as object)).toEqual([
+    "DATABASE_URL",
+  ]);
   for (const configuration of [undefined, null, [], { envPassthroughPrefixes: "" }])
     expect(hostValueEnvironment(["environmentPassthrough"], { ...given, configuration })).toEqual({
       SYPI_PLUGIN_ENVIRONMENT: "{}",
