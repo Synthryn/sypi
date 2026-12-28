@@ -323,8 +323,9 @@ and `--offline`, and shown on the status line while on (`privacy.privateLabel`,
   the library, is never erased. Nothing is hidden while SyPi runs: the messages are saved like any
   session's, and a crash or a killed terminal leaves them until you delete the session in the
   library. A run without the screen (`sypi --print`) erases the sessions it started when it ends.
-  Erasing also removes the session's stored originals and saved views, and a private session's title is
-  never written to `home-activity.json`. It leaves usage receipts, permissions that are still
+  Erasing also removes the session's stored originals and saved views, the checkpoints plugin's
+  prompts and file copies, and the change review's kept and reverted marks; a private session's title
+  is never written to `home-activity.json`. It leaves usage receipts, permissions that are still
   active, package permission receipts, and MCP server launch and context records.
 - **Offline mode** (`privacy.offline`, off). Every network request and background model call a
   plugin makes (prompt suggestions, for one) is refused with "offline mode is on" before any
