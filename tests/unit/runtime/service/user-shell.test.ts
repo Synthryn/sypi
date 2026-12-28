@@ -517,7 +517,7 @@ it("a command with a huge output keeps its start and its end, and the session st
     why: "print a lot",
   });
   await submit(run, "big-1", { text: "run it" });
-  await expect.poll(() => run.requests.length, { timeout: 90_000 }).toBe(2);
+  await expect.poll(() => run.requests.length, { timeout: 7000 }).toBe(2);
   const done = await run.until((snapshot) =>
     snapshot.transcript.some((item) => item.tool === "command" && item.status === "completed"),
   );
@@ -526,8 +526,7 @@ it("a command with a huge output keeps its start and its end, and the session st
   expect(card).toContain("row 39999 ");
   expect(card).toContain("bytes not shown");
   expect(card.length).toBeLessThan(100_000);
-  // test-lint-allow no-timeout-override: stores 2.5 MB, which a busy machine does slowly
-}, 120_000);
+});
 
 it("pages the middle of an output far larger than the card holds, after the session reopens", async () => {
   const run = await start({
