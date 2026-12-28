@@ -5,6 +5,7 @@ import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
 import { createInstructions } from "./model.ts";
 import { InstructionsView } from "./view.tsx";
+import { INSTRUCTIONS_PREVIEW, INSTRUCTIONS_RELOAD } from "./ids.ts";
 
 /** Adds the sources to the profile in use and saves it; refuses to save other unsaved edits along. */
 export async function enableRuleSources(
@@ -23,10 +24,6 @@ export async function enableRuleSources(
   const saved = await editor.save(id);
   return saved.ok ? undefined : saved.reason;
 }
-
-export const INSTRUCTIONS_PREVIEW = "instructions.preview";
-/** Re-reads an open preview; the runtime reads rule files afresh for every message anyway. */
-export const INSTRUCTIONS_RELOAD = "instructions.reload";
 
 /**
  * `/instructions`: the composed instructions the next message would be admitted with. Reading

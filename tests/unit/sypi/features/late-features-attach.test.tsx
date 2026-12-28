@@ -96,7 +96,6 @@ function lateApp() {
     effortOnce: createEffortOnce(),
     config: createStore(configFrom(settings, home)),
     profiles: () => [],
-    onboard: false,
   });
   const feature = (id: string) => {
     const found = features.find((candidate) => candidate.id === id);

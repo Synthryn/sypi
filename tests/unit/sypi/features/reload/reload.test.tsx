@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { reloadFeature, RELOAD } from "../../../../../apps/sypi/src/features/reload/index.ts";
-import { INSTRUCTIONS_RELOAD } from "../../../../../apps/sypi/src/features/instructions/index.tsx";
+import { INSTRUCTIONS_RELOAD } from "../../../../../apps/sypi/src/features/instructions/ids.ts";
 import { SKILLS_RELOAD } from "../../../../../apps/sypi/src/features/skills/index.tsx";
 import { createSkills } from "../../../../../apps/sypi/src/features/skills/model.ts";
 import { type SkillEntry } from "../../../../../apps/sypi/src/runtime/skill-settings.ts";
