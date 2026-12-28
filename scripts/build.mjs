@@ -13,9 +13,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { rolldown } from "rolldown";
 import { writeTailwindSnapshots } from "./tailwind-snapshots.mjs";
+import { settingTexts } from "./setting-texts.mjs";
 import { workerUrl } from "./worker-url.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -69,6 +70,9 @@ async function bundleClient() {
   renameSync(join(DIST, "apps", "sypi"), PERF_MODULES);
   // Its relative imports reach the other packages, which stay in dist.
   symlinkSync(join(DIST, "packages"), join(PERF_MODULES, "..", "..", "packages"));
+  const { SETTINGS } = await import(
+    pathToFileURL(join(PERF_MODULES, "src", "config", "definitions.js"))
+  );
   const bundle = await rolldown({
     input: {
       main: join(ROOT, "apps", "sypi", "src", "main.ts"),
@@ -88,6 +92,7 @@ async function bundleClient() {
     external: [/^[^./]/u],
     // `sypi --gc` opens the runtime journal in-process, and the journal runs its database in a worker.
     plugins: [
+      settingTexts(SETTINGS.definitions),
       workerUrl({
         module: join(ROOT, "packages", "runtime", "src", "storage", "journal.ts"),
         worker: join(ROOT, "packages", "runtime", "src", "storage", "journal-worker.ts"),

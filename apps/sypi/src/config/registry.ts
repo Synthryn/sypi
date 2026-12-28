@@ -1,3 +1,5 @@
+import { settingText } from "./setting-text.ts";
+
 /** Layers a value can come from, lowest precedence first (the built-in default sits below all). */
 export const SCOPES = ["global", "project", "profile", "live"] as const;
 export type Scope = (typeof SCOPES)[number];
@@ -79,7 +81,9 @@ function define<T>(
     id: spec.id,
     type,
     default: spec.default,
-    description: spec.description,
+    get description() {
+      return settingText(spec.description);
+    },
     ui: spec.ui,
     scopes: spec.scopes ?? SCOPES,
     sensitive: false,
@@ -91,21 +95,34 @@ function define<T>(
   };
 }
 
+/** A copy with `patch` on top. A spread would call the description getter and read the wording. */
+const derived = <T>(
+  definition: SettingDefinition<T>,
+  patch: Partial<SettingDefinition<T>>,
+): SettingDefinition<T> =>
+  Object.defineProperties(
+    {},
+    {
+      ...Object.getOwnPropertyDescriptors(definition),
+      ...Object.getOwnPropertyDescriptors(patch),
+    },
+  ) as SettingDefinition<T>;
+
 /**
  * Marks a setting that names a program, reaches a URL or path data is sent to, or weakens a
  * protection or a consent. A repository writes its own `.sypi/*.toml`, so such a setting takes only
  * the trusted layers: a project file that sets it is reported and the value ignored.
  */
-export const sensitive = <T>(definition: SettingDefinition<T>): SettingDefinition<T> => ({
-  ...definition,
-  sensitive: true,
-  scopes: definition.scopes.filter((scope) => scope !== "project"),
-});
+export const sensitive = <T>(definition: SettingDefinition<T>): SettingDefinition<T> =>
+  derived(definition, {
+    sensitive: true,
+    scopes: definition.scopes.filter((scope) => scope !== "project"),
+  });
 
 export const appliesWhen = <T>(
   definition: SettingDefinition<T>,
   applies: Applies,
-): SettingDefinition<T> => ({ ...definition, applies });
+): SettingDefinition<T> => derived(definition, { applies });
 
 /**
  * Accepts a list word the setting used to show, `from`, and loads it as `to`, so a config saved
@@ -118,19 +135,18 @@ export const renamesWord = (
   to: string,
 ): SettingDefinition<string> => {
   const word = new RegExp(`\\b${from}\\b`, "gu");
-  return {
-    ...definition,
+  return derived(definition, {
     parse: (value) => {
       const checked = definition.parse(value);
       return "error" in checked ? checked : { value: checked.value.replace(word, to) };
     },
-  };
+  });
 };
 
 export const withEditor = <T>(
   definition: SettingDefinition<T>,
   editor: ListEditor,
-): SettingDefinition<T> => ({ ...definition, editor });
+): SettingDefinition<T> => derived(definition, { editor });
 
 export const boolSetting = (spec: Common<boolean>): SettingDefinition<boolean> =>
   define(spec, "boolean", (v) =>
