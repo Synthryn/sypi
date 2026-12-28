@@ -89,7 +89,7 @@ function canonicalChord(chord: string): string | undefined {
   const parsed = parseKeySequence(chord);
   if (!parsed.ok) return undefined;
   const strokes = parsed.value.map(({ key, modifiers }) => {
-    const mods = modifiers.map((m) => (m === "control" ? "ctrl" : m));
+    const mods = (modifiers ?? []).map((m) => (m === "control" ? "ctrl" : m));
     // `+` separates the parts of a chord, so the key itself keeps its name.
     return normalizeStroke([...mods, key === "+" ? "plus" : key].join("+"));
   });
