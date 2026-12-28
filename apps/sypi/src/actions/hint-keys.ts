@@ -13,7 +13,7 @@ const VSCODE_KEEPS = new Set([
 /** Chords Ghostty keeps on Linux; its macOS defaults differ. */
 const GHOSTTY_LINUX_KEEPS = new Set(["ctrl+,", "ctrl+enter"]);
 
-function arrives(chord: string, env: SytuiEnvironment): boolean {
+export function arrives(chord: string, env: SytuiEnvironment): boolean {
   const first = chord.split(" ", 1)[0] ?? "";
   const terminal = env.terminal.value;
   if (terminal === "vscode" && VSCODE_KEEPS.has(first)) return false;

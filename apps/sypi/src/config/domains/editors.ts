@@ -99,7 +99,7 @@ const TEXTS = {
     "Key hints of the status line editor.",
   ],
   hintThemes: [
-    "Type to search  Up/Down preview  Enter keep  Alt+Shift+I edit  Ctrl+N new  Left/Right option  Esc back",
+    "Type to search  Up/Down preview  Enter keep  Alt+Shift+I edit{newTheme}  Left/Right option  Esc back",
     "Themes hints",
     "Key hints of the themes editor.",
   ],

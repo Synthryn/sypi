@@ -39,7 +39,7 @@ function catalogOf(actions: ActionRegistry, overrides: SypiConfig["actions"]): A
 }
 
 /** The terminal as its own replies describe it; its name decides until they arrive. */
-function useTerminal(): SytuiEnvironment {
+export function useTerminal(): SytuiEnvironment {
   try {
     return useTerminalEnvironment();
   } catch {

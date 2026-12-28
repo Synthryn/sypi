@@ -3331,7 +3331,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `library.close` (default `"Close"`): Close button
 - `library.placeholder` (default `"Search sessions"`): Search hint
 - `library.noMatches` (default `"No session matches"`): No matches
-- `library.noSessions` (default `"Start one with Ctrl+N or /new. It is listed here once you have."`): No sessions
+- `library.noSessions` (default `"Start one with {newSession}. It is listed here once you have."`): No sessions
 - `library.noSessionsTitle` (default `"No sessions yet"`): No sessions title
 - `library.loading` (default `"Loading sessions"`): Loading
 - `library.unavailable` (default `"This runtime keeps no session catalogue"`): Unavailable
@@ -4770,7 +4770,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `editors.buttonUp` (default `"Up"`): Move up button
 - `editors.buttonDown` (default `"Down"`): Move down button
 - `editors.hintStatusline` (default `"Up/Down choose  Shift+Left/Right change group  Shift+Up/Down reorder  Alt+Up/Down priority  Esc back"`): Status line hints
-- `editors.hintThemes` (default `"Type to search  Up/Down preview  Enter keep  Alt+Shift+I edit  Ctrl+N new  Left/Right option  Esc back"`): Themes hints
+- `editors.hintThemes` (default `"Type to search  Up/Down preview  Enter keep  Alt+Shift+I edit{newTheme}  Left/Right option  Esc back"`): Themes hints
 - `editors.capture` (default `"Press the new keys (Esc cancels)"`): Capture prompt
 - `editors.conflict` (default `"{keys} already runs {action}"`): Conflict notice
 - `editors.swapHint` (default `"press {swap} to swap, anything else to cancel"`): Swap hint
@@ -5190,7 +5190,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `onboarding.themeHints` (default `"↑↓ choose  ←→ dark or light  Esc skip all"`): Theme key hints
 - `onboarding.providerHints` (default `"m catalogs  Esc skip all"`): Provider key hints
 - `onboarding.doneTitle` (default `"You are all set"`): Done title
-- `onboarding.doneBody` (default `"Send a message to start, or press Ctrl+K for every command. Settings has the rest."`): Done text
+- `onboarding.doneBody` (default `"Send a message to start, or press {commands} for every command. Settings has the rest."`): Done text
 - `onboarding.unavailable` (default `"Not available yet; use Settings later."`): Unavailable notice
 - `onboarding.back` (default `"Back"`): Back button
 - `onboarding.next` (default `"Continue"`): Next button
@@ -5220,7 +5220,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Labels: Onboarding
 
 - `onboarding.doneNoProviderTitle` (default `"Connect a provider to start"`): Done title without a provider
-- `onboarding.doneNoProviderBody` (default `"Nothing can answer yet. Type /login to sign in; Ctrl+K lists every command."`): Done text without a provider
+- `onboarding.doneNoProviderBody` (default `"Nothing can answer yet. Type /login to sign in; {commands} lists every command."`): Done text without a provider
 - `onboarding.tourButton` (default `"Take the tour (t)"`): Tour button
 
 ### Labels: Reload

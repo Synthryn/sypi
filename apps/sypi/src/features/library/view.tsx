@@ -3,6 +3,7 @@ import { useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
+import { useShortcut } from "../../ui/shortcut.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
   Button,
@@ -53,6 +54,7 @@ export function LibraryView({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.library;
+  const newKey = useShortcut("session.new");
   const { rows: screenRows, columns } = useRenderContext().viewport;
   const metrics = useMetrics();
   const state = useStore(library.state, (s) => s);
@@ -335,7 +337,9 @@ export function LibraryView({
                   icon="session"
                   iconTone="accent"
                   title={ui.noSessionsTitle}
-                  hint={ui.noSessions}
+                  hint={fill(ui.noSessions, {
+                    newSession: newKey === undefined ? "/new" : `${newKey} or /new`,
+                  })}
                 />
               )}
               {shown.length === 0 && !isLoading && !isUnavailable && !fresh && (
