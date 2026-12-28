@@ -82,7 +82,11 @@ export function runtimeOwner(
     if (owner === null || typeof owner !== "object" || !("pid" in owner)) continue;
     const { pid } = owner;
     if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) continue;
-    const state = lockOwnerState(pid, "startedAt" in owner ? owner.startedAt : undefined);
+    const state = lockOwnerState(
+      pid,
+      "startedAt" in owner ? owner.startedAt : undefined,
+      "start" in owner ? owner.start : undefined,
+    );
     if (state !== "dead") return { pid, verified: state === "same", record };
   }
   return undefined;
