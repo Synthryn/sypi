@@ -381,7 +381,8 @@ already here (or was imported before) becomes a fork of it, never an overwrite. 
 
 `/retry` (send your last message again), `/pin` and `/unpin` (the open session), `/remove-dir <path>` and `/forget-approvals` are
 hidden in the slash list. Show one with `commands.<id>.hidden=false`, for example
-`commands.session.retry.hidden=false`. `/copy` opens a list with a snippet of each reply to pick; `/copy N` copies reply N (counted from the
+`commands.session.retry.hidden=false`. `/export [file]` writes the open session to one HTML page with secrets masked
+(default `sypi-session-<id>.html`); `sypi --pack <id> <file>.html` does the same from a shell. `/copy` opens a list with a snippet of each reply to pick; `/copy N` copies reply N (counted from the
 first reply) without the list, `/copy last` the last reply, `/copy code [N]` a code block of the last reply (OSC 52, so it
 works over SSH). `/scrollback` writes the whole conversation to the terminal's normal screen, where it stays in the scrollback,
 and returns to SyPi. `/open-in-editor` opens it in `$VISUAL` (else `$EDITOR`) as a temporary file that is deleted when the
