@@ -382,7 +382,16 @@ async function startWorker(databasePath: string): Promise<void> {
               database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
               // A set-aside journal may be the only copy of other sessions, so it is named, not erased.
               const setAside = setAsideHolding(databasePath, message.identity.sessionId);
-              if (setAside.length > 0) value = { status: "deleted", setAside };
+              // Plugins keep state by session, so the helpers' ids go back with the answer.
+              const helpers = erased
+                .filter((owned) => owned.historyId === message.identity.historyId)
+                .map((owned) => owned.sessionId)
+                .filter((id) => id !== message.identity.sessionId);
+              value = {
+                status: "deleted",
+                ...(setAside.length > 0 && { setAside }),
+                ...(helpers.length > 0 && { helpers }),
+              };
             }
             break;
           }

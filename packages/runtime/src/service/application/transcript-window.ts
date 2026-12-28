@@ -168,7 +168,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     if (flying === undefined) return {};
     return flying.plugin === undefined
       ? {
-          tool: flying.kind,
+          tool: flying.mcp ?? flying.kind,
           input: JSON.stringify(flying.arguments ?? {}),
           // A running command shows what it has printed, not a word about its missing outcome.
           ...(flying.kind === "command" ? { content: readableOutput(flying.tail?.() ?? "") } : {}),
@@ -249,7 +249,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         id: `tool-${scope.submissionId}-${effect.effectId}`,
         kind: "tool",
         status:
-          effect.outcome === "completed"
+          effect.outcome === "completed" && call?.failed !== true
             ? "completed"
             : effect.outcome === "cancelled"
               ? "cancelled"

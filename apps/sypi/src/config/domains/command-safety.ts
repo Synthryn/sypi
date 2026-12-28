@@ -146,8 +146,8 @@ export const sandboxGitOverSsh = sensitive(
 const pluginSandbox = sensitive(
   boolSetting({
     id: "plugins.sandbox",
-    default: false,
-    description: `Run plugins that request no capabilities and declare no direct use of this computer in an operating-system sandbox (sandbox-exec on macOS, bubblewrap on Linux), each in a process of its own: no network, no files but its own package and state, and nothing it started outlives it. Such a plugin does not start when the sandbox cannot. Other plugins run as before, with your full rights.${RESTART}`,
+    default: true,
+    description: `Run plugins other than the official ones in an operating-system sandbox (sandbox-exec on macOS, bubblewrap on Linux), each in a process of its own. One that declares no direct use of this computer gets no network and no files but its own package and state; a declaration opens only its kind. Such a plugin does not start when the sandbox cannot. Has no effect on Windows, which has no sandbox.${RESTART}`,
     ui: { tab: "Runtime", group: "Commands", label: "Plugin sandbox" },
     ...knob,
   }),

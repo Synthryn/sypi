@@ -32,6 +32,8 @@ export class FakeLibrary implements LibraryControl {
   readonly removed: string[] = [];
   /** Session ids whose deletion the runtime refuses, with its words. */
   readonly refuseRemove = new Map<string, string>();
+  /** What the runtime says beside a deletion it did. */
+  readonly removeNotes = new Map<string, string>();
   /** Holds every update until released, to act while one is on its way. */
   gate: Promise<void> | undefined;
   sessions: LibrarySession[];
@@ -52,7 +54,8 @@ export class FakeLibrary implements LibraryControl {
     if (refused !== undefined) return { ok: false, reason: refused };
     this.removed.push(session.id);
     this.sessions = this.sessions.filter((item) => item.id !== session.id);
-    return { ok: true };
+    const note = this.removeNotes.get(session.id);
+    return note === undefined ? { ok: true } : { ok: true, note };
   };
   update = async (session: LibrarySession, change: LibraryChange): Promise<LibraryResult> => {
     await this.gate;

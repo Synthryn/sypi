@@ -1,7 +1,7 @@
 import type { Registration } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
-import { CHANGES_REVIEW_OPEN } from "../changes-review/index.tsx";
+import { CHANGES_REVIEW_OPEN } from "../changes-review/ids.ts";
 import { sameChanges, selectChanges, totalsOf, type FileChange } from "./model.ts";
 import { ChangesList } from "./view.tsx";
 import { fill } from "../../text/template.ts";

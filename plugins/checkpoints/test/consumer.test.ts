@@ -6,7 +6,9 @@ import type {
 } from "@synthryn/sypi/sdk/host";
 import { Consumer, type Request } from "../src/consumer.ts";
 import type { Node } from "../src/panel.ts";
-import { sandbox } from "./helpers.ts";
+import { Context } from "../src/context.ts";
+import { Hooks } from "../src/hooks.ts";
+import { sandbox, settings } from "./helpers.ts";
 
 const boxes: ReturnType<typeof sandbox>[] = [];
 afterEach(() => boxes.splice(0).forEach((box) => box.remove()));
@@ -251,5 +253,32 @@ describe("commands and panel", () => {
     await t.command("redo");
     await t.command("undo");
     expect(t.buttons()).toContain("client:insert:payload:freed");
+  });
+});
+
+describe("the agent after an undo", () => {
+  it("is told which files changed, for every request of the next run only", async () => {
+    const t = app({ "a.txt": "one\n" });
+    t.box.agentWrites("r1", "a.txt", "two\n");
+    await t.command("undo");
+    const hooks = new Hooks(
+      t.box.checkpoints,
+      new Context(t.box.checkpoints.store.directory),
+      async () => settings(),
+    );
+    const told = async (runId: string) => {
+      const outcome = await hooks.handle("occ", {
+        phase: "model.before_request",
+        scope: { sessionId: "session", runId },
+        run: { kind: "root" },
+        instructions: [],
+      } as never);
+      return JSON.stringify(outcome).includes("checkpoints: a.txt");
+    };
+    expect([await told("next"), await told("next"), await told("later")]).toEqual([
+      true,
+      true,
+      false,
+    ]);
   });
 });

@@ -18,39 +18,6 @@ npm init -y && npm pkg set type=module
 npm install --save-dev @synthryn/sypi esbuild
 ```
 
-`plugin-manifest.json` is what a person reviews before installing:
-
-```json file=plugin-manifest.json
-{
-  "manifestVersion": 1,
-  "displayName": "Hello",
-  "identity": {
-    "origin": "local:hello",
-    "id": "hello",
-    "version": "0.1.0",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-  },
-  "hostProtocol": "1.x",
-  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
-  "dependencies": [],
-  "entry": { "kind": "process", "command": "node", "args": ["dist/main.js"] },
-  "runtimes": [{ "kind": "node", "range": "^22.22.3 || ^24.15.0 || ^26.0.0", "managed": false }],
-  "commands": [{ "id": "hello", "name": "hello", "description": "Show the hello panel" }],
-  "tools": [],
-  "hooks": [],
-  "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },
-  "state": { "schema": 0, "concurrentGenerationWrites": false },
-  "requestedCapabilities": ["presentation.publish"],
-  "impact": {
-    "staticPrompt": [],
-    "conditionalPrompt": [],
-    "modelCalls": { "beforeInvocation": "none", "afterInvocation": "none" },
-    "contextBytes": { "status": "estimated", "value": 0 },
-    "tokens": { "status": "estimated", "value": 0 }
-  }
-}
-```
-
 `src/declarations.ts` says what the plugin adds: the command, and the view it draws into.
 
 ```ts file=src/declarations.ts
@@ -108,19 +75,37 @@ definePlugin({
 });
 ```
 
-Build one file, pack it and install it:
+`manifest.ts` writes `sypi-plugin.json`, which is what a person reviews before installing.
+`pluginManifest` takes the commands, tools and panels from the declarations; pass any other manifest
+field to replace its default, such as `requestedCapabilities` or `impact`:
 
-```sh
-npx esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/main.js
-tar --format ustar -czf hello.tgz package.json plugin-manifest.json dist/main.js
-sypi --plugin install ./hello.tgz
+```ts file=manifest.ts
+import { writeFileSync } from "node:fs";
+import { pluginManifest } from "@synthryn/sypi/sdk/contributions";
+import { declarations } from "./src/declarations.ts";
+
+const manifest = pluginManifest(declarations, {
+  id: "hello",
+  version: "0.1.0",
+  displayName: "Hello",
+});
+writeFileSync("sypi-plugin.json", `${JSON.stringify(manifest, null, 2)}\n`);
 ```
 
-The install prints what the plugin asks for. Then start `sypi` and type `/hello`. After a change,
-build and pack again, `sypi --plugin remove hello`, and install.
+Say which built files the plugin ships, then build, write the manifest, check and install the
+folder. SyPi packs the folder itself:
 
-For a shorter loop, `sypi --plugin check .` reports what would refuse the folder, and
-`sypi --plugin install .` installs the folder itself.
+```sh file=install.sh
+npm pkg set 'files[0]=dist/main.js'
+npx esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/main.js
+node manifest.ts
+sypi --plugin check .
+sypi --plugin install .
+```
+
+`check` reports what would refuse the folder. The install prints what the plugin asks for. Then
+start `sypi` and type `/hello`. After a change, run the `esbuild` and `node manifest.ts` lines
+again, `sypi --plugin remove hello`, and install.
 
 ## The start sequence
 

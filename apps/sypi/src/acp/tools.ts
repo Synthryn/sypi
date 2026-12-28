@@ -6,6 +6,9 @@ import { inputOf, kindOf, placeOf } from "./mapping.ts";
 type Started = Extract<HeadlessEvent, { type: "tool_started" }>;
 type Finished = Extract<HeadlessEvent, { type: "tool_finished" }>;
 
+/** The line the runtime puts on a card it has no result text for; an editor shows the status itself. */
+const isPlaceholder = (output: string): boolean => output.startsWith("Tool result · ");
+
 export function toolReporter(
   client: ClientStore,
   workspace: string,
@@ -50,7 +53,7 @@ export function toolReporter(
     /** Output so far of a running call; the editor replaces the content each time. */
     running(id: string, callId: string): void {
       const output = client.get().entities.toolCalls[callId]?.output;
-      if (output === undefined || diffed.has(callId)) return;
+      if (output === undefined || isPlaceholder(output) || diffed.has(callId)) return;
       update(id, {
         sessionUpdate: "tool_call_update",
         toolCallId: callId,
@@ -59,17 +62,17 @@ export function toolReporter(
     },
     finished(id: string, event: Finished): void {
       describe(id, event.id, false);
-      // "unknown": the runtime has not read the result back yet; the real one follows.
-      if (event.status === "unknown") return;
+      // "unknown" is only reported once the run has been read back: the call has no result.
+      const output = isPlaceholder(event.output) ? "" : event.output;
       update(id, {
         sessionUpdate: "tool_call_update",
         toolCallId: event.id,
         status: event.status === "done" ? "completed" : "failed",
-        rawOutput: event.output,
-        ...(event.output === "" || diffed.has(event.id)
+        rawOutput: output,
+        ...(output === "" || diffed.has(event.id)
           ? {}
           : {
-              content: [{ type: "content", content: { type: "text", text: event.output } }],
+              content: [{ type: "content", content: { type: "text", text: output } }],
             }),
       });
     },

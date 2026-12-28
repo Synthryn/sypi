@@ -23,10 +23,16 @@ import { PluginHostReservationModel } from "../../../../packages/runtime/src/plu
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
 import { instanceStateKey } from "../../../../packages/runtime/src/plugins/reviewed-record.ts";
 import {
-  runsSandboxed,
+  confinesPlugin,
+  pluginPlacement,
   sandboxPlacement,
   setPluginSandbox,
 } from "../../../../packages/runtime/src/plugins/sandbox-placement.ts";
+import { readBundledPackageCatalog } from "../../../../packages/runtime/src/plugins/catalog.ts";
+import {
+  setSandbox,
+  setSandboxStateDirectory,
+} from "../../../../packages/runtime/src/commands/sandbox.ts";
 import { runDeclaredStateMigration } from "../../../../packages/runtime/src/plugins/state-migration.ts";
 
 /** A plugin that tries to get out, and prints what each attempt came to. */
@@ -84,6 +90,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   setPluginSandbox(false);
+  setSandboxStateDirectory(undefined);
   vi.restoreAllMocks();
   for (const pid of strays.splice(0))
     try {
@@ -227,16 +234,61 @@ describe("the plugin sandbox", () => {
     expect(start).not.toHaveBeenCalled();
   });
 
-  it("covers only plugins that ask for nothing, and only when switched on", () => {
-    const plain = { requestedCapabilities: [] };
-    expect(runsSandboxed(plain)).toBe(false);
+  it("confines everything but the official catalog's own bytes, and only when switched on", () => {
+    const entry = readBundledPackageCatalog().packages[0];
+    if (entry === undefined) throw new Error("the catalog is empty");
+    const official = { origin: entry.origin, id: entry.id, digest: entry.artifactSha256 };
+    const posing = { ...official, digest: `sha256:${"0".repeat(64)}` };
+    expect(confinesPlugin(posing)).toBe(false);
     setPluginSandbox(true);
-    expect(runsSandboxed(plain)).toBe(true);
-    expect(runsSandboxed({ requestedCapabilities: ["state.read"] })).toBe(false);
-    expect(runsSandboxed({ ...plain, permissionMode: "inherit-profile" })).toBe(false);
-    expect(
-      runsSandboxed({ requestedCapabilities: [], machineUse: { network: ["Calls example.com"] } }),
-    ).toBe(false);
+    expect(confinesPlugin(official)).toBe(false);
+    expect(confinesPlugin(posing)).toBe(true);
+    const nothing = { requestedCapabilities: [] };
+    expect(pluginPlacement(nothing, official, root)).toBeUndefined();
+    expect(pluginPlacement(nothing, posing, root)).toBe(sandboxPlacement);
+  });
+
+  it("opens to a confined plugin only the kind it declares", async () => {
+    setPluginSandbox(true);
+    // Installed packages and their data live under it, so they must stay usable while the rest is hidden.
+    setSandboxStateDirectory(root);
+    const identity = { origin: "https://example.com", id: "sample", digest: "a" };
+    const declared = async (kind: "network" | "programs") => {
+      const placement = pluginPlacement(
+        { requestedCapabilities: [], machineUse: { [kind]: ["x"] } },
+        identity,
+        join(root, "package"),
+      );
+      if (placement === undefined) throw new Error("not confined");
+      return attempts(placement);
+    };
+    const network = await declared("network");
+    expect(network).toMatchObject({
+      network: "done",
+      readOwn: "done",
+      writeState: "done",
+      readPrivate: "stopped",
+    });
+    expect(network["child"]).toBe(process.platform === "darwin" ? "stopped" : "done");
+    expect(await declared("programs")).toMatchObject({ network: "stopped", child: "done" });
+  });
+
+  it("with runtime.sandbox on, holds a program-starting official plugin as the command tool", () => {
+    setPluginSandbox(true);
+    const entry = readBundledPackageCatalog().packages[0];
+    if (entry === undefined) throw new Error("the catalog is empty");
+    const official = { origin: entry.origin, id: entry.id, digest: entry.artifactSha256 };
+    const programs = { requestedCapabilities: [], machineUse: { programs: ["git"] } };
+    expect(pluginPlacement(programs, official, root)).toBeUndefined();
+    setSandbox("workspace");
+    try {
+      expect(pluginPlacement(programs, official, root)).toBeDefined();
+      expect(
+        pluginPlacement({ requestedCapabilities: ["command.prepare"] }, official, root),
+      ).toBeUndefined();
+    } finally {
+      setSandbox("off");
+    }
   });
 });
 

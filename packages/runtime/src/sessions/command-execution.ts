@@ -428,6 +428,16 @@ export class RuntimeCommandExecutionOwner {
     }
   }
 
+  /** Whether a configured grant has a person asked about this command each time. */
+  holdsForPerson(action: CommandAction): boolean {
+    return this.#grants.some(
+      (grant) =>
+        grant.requireUserApproval &&
+        grant.executable === action.executable &&
+        relativeWithin(grant.resolvedDirectory, action.cwd),
+    );
+  }
+
   createTurnExecutor(input: Parameters<typeof createCommandTurnExecutor>[1]): CommandToolExecutor {
     return createCommandTurnExecutor(
       {

@@ -86,6 +86,29 @@ it("packs a session without credentials, keeps an allowed file, and reads it bac
   expect(back.submissions[0]?.records[0]?.contentJson).toContain("plain notes");
 });
 
+it("writes a .html export as one page with secrets masked and markup inert", () => {
+  const built = buildPack({
+    sourceSessionId: "source",
+    title: "<img src=x>",
+    profileName: "Work",
+    submissions: [turn("run <script>alert(1)</script>", `your key is ${KEY}`)],
+    redactor: new Redactor(),
+    workspace: tempWorkspace(),
+    privateRoots: [],
+    secretFiles: [],
+    includeFiles: true,
+    maxBytes: 1_000_000,
+    now: new Date(0),
+    html: true,
+  });
+  const page = built.bytes.toString("utf8");
+  expect(page).toContain("<h2>You</h2>\n<pre>run &#60;script&#62;alert(1)");
+  expect(page).not.toContain("<script>");
+  expect(page).not.toContain("<img");
+  expect(page).not.toContain(KEY);
+  expect(page).not.toContain("private");
+});
+
 it("imports a session that is already here as a fork, and a foreign one as a plain session", async () => {
   const f = await recordedServiceFixture("pack", "client.session.fork");
   try {
