@@ -314,7 +314,9 @@ export function LibraryView({
           <LibraryToolbar {...{ library, state, ui, refocus, pad: inner, list, previewShown }} />
         )}
         {saved === undefined && (
-          <span className={`truncate ${inner} pt-row-1 ${theme.typography.footnote}`}>
+          <span
+            className={`truncate ${inner} pt-row-1 pixel:pb-row-1 ${theme.typography.footnote}`}
+          >
             {fill(ui.summary, summary)}
           </span>
         )}

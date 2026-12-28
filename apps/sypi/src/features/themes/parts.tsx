@@ -45,7 +45,7 @@ export function Field({
           // A path with no space to break at would shrink to fit one line; the ends are what tell paths apart.
           <button
             data-testid={"themes-field-collapsed"}
-            className={`flex-1 min-w-0 text-left text-ink rounded-field ${ROW_SURFACE}`}
+            className={`flex-1 min-w-0 overflow-hidden whitespace-nowrap text-left text-ink rounded-field ${ROW_SURFACE}`}
             onFocus={() => setEditing(true)}
             onClick={() => setEditing(true)}
           >

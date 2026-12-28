@@ -108,9 +108,11 @@ export function LibraryToolbar({
         </div>
         {!minimal && (
           <>
-            <div className="flex-1" />
-            {filterButton}
-            {moreButton}
+            {/* One group, so a wrap moves both to the right of the next line. */}
+            <div className="flex flex-row shrink-0 ml-auto">
+              {filterButton}
+              {moreButton}
+            </div>
           </>
         )}
       </div>
