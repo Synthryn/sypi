@@ -79,6 +79,12 @@ describe("the CLI entry", () => {
     await runtime.settled();
   });
 
+  it("ends quietly when the reader closes the pipe", async () => {
+    const run = sypi(await start(), ["--help"]);
+    run.child.stdout.destroy();
+    expect([(await run.ended)[0], run.seen.err]).toEqual([0, ""]);
+  }, 30_000);
+
   it("says the run was lost when the runtime goes away", async () => {
     const runtime = await start();
     const run = sypi(runtime, ["--print", "hang forever"]);
@@ -87,7 +93,7 @@ describe("the CLI entry", () => {
     await runtime.die();
     expect((await run.ended)[0]).toBe(1);
     expect(run.seen.err).not.toContain("top-level await");
-    expect(run.seen.err).toContain("sypi: ");
+    expect(run.seen.err).toContain("sypi: the runtime stopped");
   });
 
   it("runs in a new session while another client's run is going", async () => {

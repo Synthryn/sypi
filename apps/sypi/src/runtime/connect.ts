@@ -206,6 +206,7 @@ export async function connectRuntime(
     if (opened.runtime.selectionRevision !== undefined)
       await peer.loadDraft(opened.runtime.profile.id);
     session.setConnection("connected");
+    client.setLost(false);
     const contextListeners = new Set<() => void>();
     const opens = pluginOpenFeed(() => session.snapshot?.projection.identity.sessionId);
     apply(opened, openCommand);
@@ -227,6 +228,7 @@ export async function connectRuntime(
     const lostListeners = new Set<() => void>();
     const stopOnDisconnect = connection.onDisconnect?.(() => {
       session.setConnection("disconnected");
+      client.setLost(true);
       endRuns(client);
       for (const listener of lostListeners) listener();
     });

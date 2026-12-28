@@ -1,4 +1,5 @@
 import type { ActionRegistry } from "../actions/registry.ts";
+import { floatingChords } from "../features/approvals/above-sheets.tsx";
 import { COMPOSER_INTERRUPT } from "../features/composer/exit-keys.ts";
 import { matchesChord } from "../features/composer/model.ts";
 import { PLUGIN_PANEL_CLOSE } from "../features/plugin-views/commands.ts";
@@ -24,6 +25,11 @@ export function shellKeys(actions: ActionRegistry, panelOpen: boolean) {
         event.preventDefault();
         event.stopPropagation();
         void actions.run(COMPOSER_INTERRUPT);
+        return;
+      }
+      if (floatingChords.current?.(event) === true) {
+        event.preventDefault();
+        event.stopPropagation();
         return;
       }
       void typeAhead.take(event);

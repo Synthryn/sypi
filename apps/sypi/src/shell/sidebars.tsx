@@ -154,7 +154,8 @@ export function Drawer({
         width={config.layout.leftSidebarWidth}
         onClose={close}
         testId="sidebar-left-drawer"
-        className="p-0 bg-surface border-r-0"
+        flush
+        className="bg-surface border-r-0"
       >
         <CloseChord id={SIDEBAR_TOGGLE.left} close={close} />
         <div {...regionProps("sidebarLeft")} className="flex flex-col flex-1 min-h-0 w-full">

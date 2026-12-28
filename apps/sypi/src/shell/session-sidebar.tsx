@@ -91,7 +91,9 @@ export function SessionSidebar({
   const { config, actions } = useEnvironment();
   const proportional = useProportionalText();
   const { rowNav } = useRowHeights();
-  const { columns } = useRenderContext().viewport;
+  const { columns, rows } = useRenderContext().viewport;
+  // A short drawer keeps its rows for the sessions; the docked sidebar has the panels.
+  const panelsShown = onClose === undefined || rows >= 24;
   const narrow = columns < config.responsive.narrowColumns;
   const notifications = config.notifications;
   const newKey = useShortcut("session.new") ?? formatChord("ctrl+n");
@@ -215,7 +217,7 @@ export function SessionSidebar({
 
       <ListHeading>Sessions</ListHeading>
       {/* Drawn as pixels, the lifted selected row covers half of a heading right above it. */}
-      {proportional && <div className="h-row-1 shrink-0" />}
+      <div className={`shrink-0 pixel:h-row-1 ${proportional ? "h-row-1" : ""}`} />
 
       <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto pl-col-1">
         {entries.map((entry) => {
@@ -246,48 +248,50 @@ export function SessionSidebar({
       </div>
       <MoreBelow below={more.below} scroller={more.scroller} />
 
-      <div
-        data-testid="sidebar-left-panels"
-        className="flex flex-col shrink-0 max-h-[45%] -mr-col-1 pr-col-1 border-t border-hair overflow-y-auto"
-      >
-        <ListHeading>Panels</ListHeading>
-        {hasPanels && (
+      {panelsShown && (
+        <div
+          data-testid="sidebar-left-panels"
+          className="flex flex-col shrink-0 max-h-[45%] -mr-col-1 pr-col-1 border-t border-hair overflow-y-auto"
+        >
+          <ListHeading>Panels</ListHeading>
+          {hasPanels && (
+            <Disclosure
+              title="Sidebar panels"
+              defaultOpen
+              indent={1}
+              testId="sidebar-left-panels-disclosure"
+            >
+              <Slot id="sidebar.left" />
+            </Disclosure>
+          )}
+          <CheckpointsGroup app={app} client={client} />
           <Disclosure
-            title="Sidebar panels"
+            title="Notifications"
             defaultOpen
             indent={1}
-            testId="sidebar-left-panels-disclosure"
+            className="pt-row-1"
+            testId="sidebar-notifications"
+            badge={notifications.enabled ? undefined : "off"}
           >
-            <Slot id="sidebar.left" />
+            <div className="flex flex-col pt-row-1">
+              {Object.entries(notifications.channels)
+                .filter(([channel]) => channel in CHANNEL_NAMES)
+                .map(([channel, on]) => (
+                  <div
+                    key={channel}
+                    className={`flex flex-row items-center min-w-0 ${px(1)} ${gap(1)}`}
+                  >
+                    <span className={on ? "text-success" : "text-subtle"}>
+                      {config.appearance.ascii ? "*" : "\u25cf"}
+                    </span>
+                    <span className="flex-1 min-w-0 truncate">{CHANNEL_NAMES[channel]}</span>
+                    <Muted size="xs">{on ? "on" : "off"}</Muted>
+                  </div>
+                ))}
+            </div>
           </Disclosure>
-        )}
-        <CheckpointsGroup app={app} client={client} />
-        <Disclosure
-          title="Notifications"
-          defaultOpen
-          indent={1}
-          className="pt-row-1"
-          testId="sidebar-notifications"
-          badge={notifications.enabled ? undefined : "off"}
-        >
-          <div className="flex flex-col pt-row-1">
-            {Object.entries(notifications.channels)
-              .filter(([channel]) => channel in CHANNEL_NAMES)
-              .map(([channel, on]) => (
-                <div
-                  key={channel}
-                  className={`flex flex-row items-center min-w-0 ${px(1)} ${gap(1)}`}
-                >
-                  <span className={on ? "text-success" : "text-subtle"}>
-                    {config.appearance.ascii ? "*" : "\u25cf"}
-                  </span>
-                  <span className="flex-1 min-w-0 truncate">{CHANNEL_NAMES[channel]}</span>
-                  <Muted size="xs">{on ? "on" : "off"}</Muted>
-                </div>
-              ))}
-          </div>
-        </Disclosure>
-      </div>
+        </div>
+      )}
       <SidebarWorkspace app={app} />
     </div>
   );

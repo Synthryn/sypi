@@ -70,7 +70,7 @@ export async function openRuntime(
   const settings = load(options.settings);
   // An unreadable file is named by the error that stops the run.
   for (const problem of settings.problems.filter((entry) => entry.unreadable !== true))
-    process.stderr.write(`sypi: ${formatProblem(problem)}\n`);
+    writeStderr(`sypi: ${formatProblem(problem)}\n`);
   // Nobody can be asked here, so an unreadable file stops the run.
   await confirmSettingsReadable(settings, { interactive: false, ask: async () => "" });
   const config = configFrom(settings, home);
@@ -117,12 +117,11 @@ export async function openRuntime(
     runtime.access,
     { policy: () => ({ enableScope, settleMode, purgeOnRemove }) },
     () => "",
-    (text) => process.stderr.write(`sypi: ${text}\n`),
+    (text) => writeStderr(`sypi: ${text}\n`),
   );
   // The runtime only tunes requests (cache retention among them) by what it has been told.
   const told = await session.setPolicy(runtimePolicy(config));
-  if (!told.ok)
-    process.stderr.write(`sypi: warning: the runtime refused your settings: ${told.reason}\n`);
+  if (!told.ok) writeStderr(`sypi: warning: the runtime refused your settings: ${told.reason}\n`);
   const opened = Object.assign(session, { hostToolsEnabled, handoff });
   if (!privacy.private) return opened;
   // A private run erases the sessions it started; one it only continued is kept.

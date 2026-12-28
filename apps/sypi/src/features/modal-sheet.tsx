@@ -11,7 +11,7 @@ import {
 import { SheetFrame } from "../ui/sheet.tsx";
 import { Contained } from "../ui/contained.tsx";
 import { useEnvironment } from "../theme/context.tsx";
-import { aboveSheets, sheetRefocus, useModalOpen } from "../ui/modals-open.ts";
+import { paletteOpen, aboveSheets, sheetRefocus, useModalOpen } from "../ui/modals-open.ts";
 import { useStore } from "../state/store.ts";
 
 /** The part of a key press a sheet's handler reads. */
@@ -78,6 +78,13 @@ export function ModalSheet({
   const { columns, rows } = useRenderContext().viewport;
   const { actions } = useEnvironment();
   const fullscreen = useFullscreen() && !fit;
+  // Ahead of the open count, so a waiting card never floats for a frame over the palette.
+  const quiet = spotlight !== undefined;
+  useEffect(() => {
+    if (!quiet) return;
+    paletteOpen.set(true);
+    return () => paletteOpen.set(false);
+  }, [quiet]);
   const invokerId = useModalOpen(actions);
   const root = useRef<DirectHandle>(null);
   const manager = useFocusManagerRef(root);
@@ -120,7 +127,7 @@ export function ModalSheet({
       onClose={onClose}
       fill={fullscreen ? "bg-canvas" : "bg-overlay"}
       fullscreen={fullscreen}
-      quiet={spotlight !== undefined}
+      quiet={quiet}
       onScroll={scrolled}
       {...(pinned === undefined ? {} : { pinned })}
       {...(scrollRef === undefined || fixedBodyHeight !== undefined ? {} : { scrollRef })}

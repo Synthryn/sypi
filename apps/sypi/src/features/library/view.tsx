@@ -19,7 +19,6 @@ import {
   useBarRule,
   useMetrics,
 } from "../../ui/index.ts";
-import { useGraphicsProven } from "../../shell/graphics.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { HintLine } from "../hint-line.tsx";
 import { SearchField } from "../../ui/list.tsx";
@@ -203,11 +202,8 @@ export function LibraryView({
   const pad = px(metrics.page);
   const { frame, rule } = useBarRule();
   // A pixel rule overlays the header's last row: the page header is then its own padded row, otherwise the rule row is the border.
-  const headPad = useGraphicsProven()
-    ? "pt-row-1 pb-row-1 mb-row-1"
-    : frame === ""
-      ? "pb-row-2"
-      : "pb-row-1";
+  const headPad =
+    rule !== null ? "pt-row-1 pb-row-1 mb-row-1" : frame === "" ? "pb-row-2" : "pb-row-1";
   // The column has a fixed width that the content fills, padded only where the window is no wider.
   const width = minimal ? ui.minimalWidth : ui.width;
   const inner = columns > width && !(previewShown && !stacked) ? "" : pad;

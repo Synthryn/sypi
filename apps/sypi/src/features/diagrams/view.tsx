@@ -132,26 +132,28 @@ export function DiagramBlock({
         <span className={`${theme.typography.chrome} text-subtle`}>
           {config.copy.showLanguage && !showing ? block.language : " "}
         </span>
-        <Button
-          testId="diagram-open"
-          label={t.openLarger}
-          variant="quiet"
-          size="compact"
-          iconOnly={false}
-          onPress={() =>
-            void openImage(drawn.image, undefined).then((result) =>
-              setFailure(result.ok ? undefined : result.reason),
-            )
-          }
-        />
-        <Button
-          testId="diagram-source-toggle"
-          label={showing ? t.diagramLabel : t.sourceLabel}
-          variant="quiet"
-          size="compact"
-          iconOnly={false}
-          onPress={() => setSource(!showing)}
-        />
+        <div className={`flex flex-row shrink-0 ${theme.spacing[config.density].gap}`}>
+          <Button
+            testId="diagram-open"
+            label={t.openLarger}
+            variant="quiet"
+            size="compact"
+            iconOnly={false}
+            onPress={() =>
+              void openImage(drawn.image, undefined).then((result) =>
+                setFailure(result.ok ? undefined : result.reason),
+              )
+            }
+          />
+          <Button
+            testId="diagram-source-toggle"
+            label={showing ? t.diagramLabel : t.sourceLabel}
+            variant="quiet"
+            size="compact"
+            iconOnly={false}
+            onPress={() => setSource(!showing)}
+          />
+        </div>
       </div>
       {failure !== undefined && <span className="text-danger break-words">{failure}</span>}
       {showing ? code : <ImageView image={drawn.image} columns={t.columns} rows={t.rows} />}
