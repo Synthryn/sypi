@@ -33,7 +33,7 @@ import { probes, useProbes } from "./probes.ts";
 import { placement, separatorOf } from "./placement.ts";
 import { Ruler, useDrawnWidths } from "./ruler.tsx";
 import { useProportionalText } from "../../shell/pixel-text.ts";
-import { graphemes } from "../../text/graphemes.ts";
+import { cells as textCells } from "../../text/graphemes.ts";
 import { fill as fillTemplate } from "../../text/template.ts";
 import {
   clip,
@@ -135,7 +135,7 @@ export function StatusLine({
   const separator = chips
     ? "   "
     : separatorOf(sc.separatorStyle, sc.separator, config.appearance.ascii);
-  const joint = drawnCells(SEPARATOR_ID).cells ?? graphemes(separator).length;
+  const joint = drawnCells(SEPARATOR_ID).cells ?? textCells(separator);
   const side = (settings === undefined ? placement(sc, columns) : sc.position) === "side";
   const [pad, padClass] = barPadding(sc.density, config.density);
   const narrow =
@@ -180,7 +180,7 @@ export function StatusLine({
   if (hiddenPlugins > 0) {
     const overflowAction = OVERFLOW_ACTIONS.find((id) => actions.get(id) !== undefined);
     const overflowReserve =
-      graphemes(overflowText(hiddenPlugins)).length +
+      textCells(overflowText(hiddenPlugins)) +
       joint +
       (overflowAction === undefined ? 0 : pressPad);
     if (room > overflowReserve + 4) {
@@ -218,7 +218,7 @@ export function StatusLine({
       [leftItems, centerItems, rightItems],
       sc.priority,
       joint,
-      room - joint - (ellipsis.cells ?? graphemes(sc.ellipsis).length),
+      room - joint - (ellipsis.cells ?? textCells(sc.ellipsis)),
       columns >= sc.narrowBelow,
       pressPad,
     );

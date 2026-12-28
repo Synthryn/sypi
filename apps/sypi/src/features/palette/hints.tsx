@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { cells } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 
@@ -13,11 +14,11 @@ export function hintRows(hints: string, scopes: readonly string[], width: number
   let rows = 0;
   let used = 0;
   for (const word of words(hints, scopes)) {
-    const cells = word.length;
-    if (rows === 0 || used + 1 + cells > width) {
+    const wide = cells(word);
+    if (rows === 0 || used + 1 + wide > width) {
       rows += 1;
-      used = cells;
-    } else used += 1 + cells;
+      used = wide;
+    } else used += 1 + wide;
   }
   return rows;
 }
