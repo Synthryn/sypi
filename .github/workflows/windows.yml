@@ -1,5 +1,5 @@
-# SyPi's runtime on Windows. The terminal app and its tests are not run: the published SyTUI has no
-# Windows binary. What `tests/unit/` leaves out, and why, is in tests/windows/posix-only.ts.
+# SyPi on Windows. The terminal app and the tests that draw it are not run: the published SyTUI has no
+# Windows binary. What the runtime selection leaves out, and why, is in tests/windows/posix-only.ts.
 name: Windows
 
 on:
@@ -44,6 +44,9 @@ jobs:
       - name: unit tests
         if: success() || failure()
         run: node_modules/.bin/vitest run -c vitest.windows.ts tests/unit
+      - name: client tests that need no SyTUI binary
+        if: success() || failure()
+        run: node_modules/.bin/vitest run -c vitest.windows-client.ts
 
   # The plugins tests/windows/plugins.ts expects to work. A manifest gains `win32-x64` only after
   # its tests pass here.
