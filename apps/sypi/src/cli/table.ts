@@ -221,6 +221,13 @@ export const FLAGS: readonly FlagSpec[] = [
     detail: "Any level the chosen model lists; a level it does not take is refused with its own.",
   },
   {
+    flag: "--system-prompt",
+    section: "model",
+    value: "text|@file",
+    setting: "context.basePrompt",
+    summary: "Replace the agent's base instructions with this text or file.",
+  },
+  {
     flag: "--append-instructions",
     section: "model",
     value: "text",

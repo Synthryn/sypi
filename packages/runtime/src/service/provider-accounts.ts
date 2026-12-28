@@ -533,7 +533,7 @@ export class ProviderAccounts {
     return this.windows.get(`${provider}\0${model}`);
   }
   private readonly asked = new Map<string, Promise<unknown>>();
-  /** Lists a saved account's models once, so a turn knows the window though no picker was opened. */
+  /** Lists a saved account's models once, so a turn knows the window unasked; a failure retries later. */
   async learnWindow(credentialId: string, model: string): Promise<void> {
     const found = this.auth.store.records().find((r) => r.id === credentialId);
     if (found === undefined) return;
@@ -541,8 +541,12 @@ export class ProviderAccounts {
     if (this.supportedWindow(provider, model) !== undefined || agentProvider(provider)) return;
     let listing = this.asked.get(credentialId);
     if (listing === undefined) {
-      // A list that fails leaves the window unknown, as before; it is not asked for on every turn.
-      listing = this.models(credentialId, AbortSignal.timeout(5000)).catch(() => undefined);
+      listing = this.models(credentialId, AbortSignal.timeout(5000))
+        .catch(() => undefined)
+        .finally(() => {
+          if (!this.listedByProvider(credentialId))
+            setTimeout(() => this.asked.delete(credentialId), 5 * 60_000).unref();
+        });
       this.asked.set(credentialId, listing);
     }
     await listing;

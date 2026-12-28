@@ -29,6 +29,25 @@ function withheldSuffixLength(text: string, credential: string): number {
   return 0;
 }
 
+/** Looking at a whole long reply on every frame costs time in the square of its length. */
+const LONG_TEXT = 16 * 1024;
+const LONG_TEXT_INTERVAL_MS = 50;
+
+/**
+ * Says whether a text of this length is looked at now: always while short, then at a fixed rate.
+ * shortcut: the last words of a long reply wait for the next frame or the end; a timer if that shows.
+ */
+export function createPacer(): (length: number) => boolean {
+  let last = 0;
+  return (length) => {
+    if (length <= LONG_TEXT) return true;
+    const now = Date.now();
+    if (now - last < LONG_TEXT_INTERVAL_MS) return false;
+    last = now;
+    return true;
+  };
+}
+
 /** Projects only visible text, withholding enough trailing characters to catch split keys. */
 export function createSafeProgress(
   apiKey: string,
@@ -36,8 +55,11 @@ export function createSafeProgress(
 ): (text: string, complete?: boolean) => boolean {
   const escapedKey = JSON.stringify(apiKey).slice(1, -1);
   let published = "";
+  const due = createPacer();
 
   return (text, complete = false) => {
+    // Nothing is shown unchecked: a skipped frame publishes nothing, and the end checks everything.
+    if (!complete && !due(text.length)) return true;
     if (reflectsSelectedCredential(text, apiKey)) return false;
     let withheld = 0;
     if (!complete) {

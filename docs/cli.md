@@ -173,7 +173,7 @@ screen go before it, and prompt words cannot be combined with a mode. All modes 
 
 | Usage                                                                     | Does                                                                                                                                                          |
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sypi --config get <key>`                                                 | Prints a setting, where its value comes from, and any layer it shadows. A changed sensitive value shows as `<hidden>`.                                        |
+| `sypi --config get <key>`                                                 | Prints a setting, where its value comes from, and any layer it shadows. A changed sensitive value that is free text, a number or a list shows as `<hidden>`.  |
 | `sypi --config set <key> <value> [--scope global\|project\|profile]`      | Writes a setting through the same check as the settings page (default scope `global`).                                                                        |
 | `sypi --config list [--changed] [prefix]`                                 | Lists settings, or only the ones changed from their default.                                                                                                  |
 | `sypi --debug config [--all]`                                             | The changed settings (or all), masked, with their source and any file problems.                                                                               |
@@ -304,7 +304,7 @@ each was read from. It then prints the size of each part of the state folder, th
 any lock left
 behind and whether a runtime is running. With no runtime running it also checks a temporary copy of
 the journal: its integrity, its format version, turns left running by a crash and sessions this
-folder cannot open. It exits 0 when nothing is wrong and 1 otherwise. `sypi --doctor --fix` closes
+folder cannot open. It exits 0 when nothing is wrong and 1 otherwise; a stale lock is named but does not count, since the next start removes it. `sypi --doctor --fix` closes
 the cut-off turns and replaces a damaged journal with what can be read from it, keeping the old file
 beside it, as a start does. It changes nothing while a runtime is running.
 

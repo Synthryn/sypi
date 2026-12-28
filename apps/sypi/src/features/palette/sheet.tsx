@@ -341,7 +341,12 @@ export function PaletteSheet({
             }}
           />
         ) : hints === "" ? null : (
-          <PaletteHints hints={hints} scopes={scopeWordsList} quiet={spotlight !== undefined} />
+          <PaletteHints
+            hints={hints}
+            scopes={scopeWordsList}
+            quiet={spotlight !== undefined}
+            fullscreen={fullscreen}
+          />
         )}
         {footer}
       </div>

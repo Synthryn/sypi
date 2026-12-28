@@ -15,3 +15,9 @@ export const px = (cols: Cols): string => PX[cols];
 export const gap = (cols: Cols): string => GAP[cols];
 export const py = (rows: Rows): string => PY[rows];
 export const gapY = (rows: Rows): string => GAP_Y[rows];
+
+/**
+ * The air a bordered card needs inside its top and bottom edge: a row on pixels, where the line
+ * takes none and the text would touch it; nothing on cells, where the line is that row.
+ */
+export const EDGE_PAD = "pixel:py-row-1";

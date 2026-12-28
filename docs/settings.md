@@ -1556,7 +1556,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `header.showTitle` (boolean, default `false`): Show the app title beside the mark.
 - `header.showMark` (boolean, default `true`): Show the mark at the left of the header.
 - `header.showSettings` (boolean, default `true`): Show the settings icon button at the right of the header.
-- `header.showGear` (boolean, default `true`): Show a gear icon button at the far right edge of the header, after Commands.
+- `header.showGear` (boolean, default `false`): Show a gear icon button at the far right edge of the header, after Commands.
 
 ### Layout: Small screens
 
@@ -2226,7 +2226,6 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Panels and menus: Command palette
 
 - `palette.featured` (default `"help.open cheatsheet.open model.pick model.effort model.fast session.new session.switch session.tree"`): Commands listed first
-- `palette.chordFirst` (default `"session.new cheatsheet.open settings.open"`): Commands shown by their key
 - `palette.title` (default `"Command palette"`): Title
 - `palette.placeholder` (default `"Type a command, session or setting"`): Placeholder
 

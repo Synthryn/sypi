@@ -1,5 +1,6 @@
 import { createGuard, spendOf } from "../../headless/limits.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
+import type { SubagentSource } from "../../runtime/subagents.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { postNotice } from "../../state/notice.ts";
 
@@ -12,12 +13,13 @@ export function watchMaxCost(
   maxCost: number,
   client: ClientStore,
   control: Pick<RuntimeControl, "usage" | "stop">,
+  agents: SubagentSource["agents"],
   pollMs?: number,
 ): void {
   const guard = createGuard(
     { maxCost, maxTime: undefined, warnCost: undefined },
     {
-      cost: async () => spendOf(await control.usage?.()),
+      cost: async () => spendOf(await control.usage?.(), agents.get()),
       stop: () => control.stop(),
       breached: (_limit, message) => postNotice(client, `${message}; the run was stopped`),
       warn: (message) => postNotice(client, message),
