@@ -36,7 +36,7 @@ const headerShowSettings = boolSetting({
 });
 const headerShowGear = boolSetting({
   id: "header.showGear",
-  default: true,
+  default: false,
   description: "Show a gear icon button at the far right edge of the header, after Commands.",
   ui: ui("Show gear button"),
 });

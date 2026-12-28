@@ -16,13 +16,15 @@ interface SheetProps {
   readonly className?: string;
   readonly testId?: string;
   readonly children: ReactNode;
+  /** No padding and no fill of its own: the content draws its rows edge to edge. */
+  readonly flush?: boolean;
 }
 
 const SHEET_EDGE: Readonly<Record<SheetSide, string>> = {
-  left: "border-r border-hair",
-  right: "border-l border-hair",
-  top: "border-b border-hair",
-  bottom: "border-t border-hair",
+  left: "border-0 rounded-none border-r border-hair",
+  right: "border-0 rounded-none border-l border-hair",
+  top: "border-0 rounded-none border-b border-hair",
+  bottom: "border-0 rounded-none border-t border-hair",
 };
 
 export function Sheet({
@@ -34,6 +36,7 @@ export function Sheet({
   onClose,
   className = "",
   testId,
+  flush = false,
   children,
 }: SheetProps): ReactElement | null {
   const { columns } = useRenderContext().viewport;
@@ -55,7 +58,7 @@ export function Sheet({
       // This panel is the sheet's one frame. A function replaces the library's border, corners and
       // half-window size; plain classes would be added to them.
       className={() =>
-        `flex flex-col bg-overlay text-ink ${SHEET_EDGE[side]} ${px(2)} ${py(1)} ${className}`
+        `flex flex-col text-ink ${SHEET_EDGE[side]} ${flush ? "" : `bg-overlay ${px(2)} ${py(1)}`} ${className}`
       }
       {...(horizontal
         ? { style: ({ defaultStyle }) => ({ ...defaultStyle, width: `${clampedWidth}ch` }) }

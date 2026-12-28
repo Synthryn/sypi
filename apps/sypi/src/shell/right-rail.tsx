@@ -1,3 +1,4 @@
+import { ROW_FOCUS } from "../ui/surfaces.tsx";
 import { useState, useSyncExternalStore, type ReactElement } from "react";
 import { Button as Pressable, Tab, TabList, Tabs as SytuiTabs } from "@synthryn/sytui";
 import { selectChanges } from "../features/changes/model.ts";
@@ -155,7 +156,7 @@ export function RightRail({
                   id={item.id}
                   textValue={item.label}
                   className={({ isSelected, isHovered }) =>
-                    `flex flex-row items-center shrink-0 rounded-control px-1 ${theme.typography.chrome} ${
+                    `flex flex-row items-center shrink-0 rounded-control px-1 ${theme.typography.chrome} ${ROW_FOCUS} ${
                       isSelected
                         ? "bg-selected text-ink font-semibold"
                         : isHovered
