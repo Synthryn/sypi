@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -111,6 +112,22 @@ describe("MCP OAuth", () => {
       body: "{}",
     });
     expect(accepted.status).toBe(200);
+  });
+
+  it("answers 400 to a request whose address does not parse, and keeps listening", async () => {
+    const h = await setup();
+    const challenge = await h.service.begin("p", h.server, new AbortController().signal);
+    const redirect = new URL(new URL(challenge.url).searchParams.get("redirect_uri") ?? "");
+    const status = await new Promise((resolve, reject) => {
+      request({ host: redirect.hostname, port: redirect.port, path: "//[" }, (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      })
+        .on("error", reject)
+        .end();
+    });
+    expect(status).toBe(400);
+    await h.service.complete("p", h.server, await approve(challenge.url));
   });
 
   it("finishes from a pasted redirect address or code, and refuses a foreign state", async () => {
