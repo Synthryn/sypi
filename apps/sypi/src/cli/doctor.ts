@@ -222,8 +222,9 @@ function staleLocks(state: string): string {
         const owner = JSON.parse(readFileSync(join(state, name), "utf8")) as {
           pid: number;
           startedAt?: unknown;
+          start?: unknown;
         };
-        return lockOwnerState(owner.pid, owner.startedAt) === "dead"
+        return lockOwnerState(owner.pid, owner.startedAt, owner.start) === "dead"
           ? `stale lock: ${name} (the next start removes it)\n`
           : "";
       } catch {

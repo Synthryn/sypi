@@ -154,7 +154,7 @@ it("discovers enabled skill metadata without loading resources or following path
   await makeSkill(
     canonicalRoot,
     "bad-metadata",
-    "---\nname: bad-metadata\ndescription: values must be strings\nmetadata:\n  count: 1\n---\n",
+    "---\nname: bad-metadata\ndescription: numbers become text\nmetadata:\n  count: 1\n  nested: [a]\n---\n",
   );
 
   const acceptedUnicodeId = `${"中".repeat(63)}𐐨`;
@@ -228,6 +228,7 @@ it("discovers enabled skill metadata without loading resources or following path
 
     expect(result.skills.map(({ metadata }) => metadata.name)).toEqual([
       "reader",
+      "bad-metadata",
       acceptedUnicodeId,
     ]);
     expect(result.skills[0]).toEqual({
@@ -253,7 +254,7 @@ it("discovers enabled skill metadata without loading resources or following path
     expect(diagnostics.get("aliases")).toBe("invalid-metadata");
     expect(diagnostics.get("tagged")).toBe("invalid-metadata");
     expect(diagnostics.get("wrong-name")).toBe("invalid-metadata");
-    expect(diagnostics.get("bad-metadata")).toBe("invalid-metadata");
+    expect(result.skills[1]?.metadata.metadata).toEqual({ count: "1" });
     expect(diagnostics.get("directory-link")).toBe("unsafe-path");
     expect(diagnostics.get("file-link")).toBe("unsafe-path");
     expect(diagnostics.get("nonregular")).toBe("unsafe-path");

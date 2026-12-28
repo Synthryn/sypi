@@ -88,11 +88,11 @@ export function CheckpointCard({
   const detail = checkpointDetail(t.checkpointDetail, found);
   return (
     <div
-      className={`flex flex-col w-full bg-surface rounded-card ring-1 ring-hair ${theme.typography.chrome}`}
+      className={`flex flex-col w-full bg-surface rounded-card cell:border cell:border-hair pixel:ring-1 pixel:ring-hair ${theme.typography.chrome}`}
     >
       <div
         data-testid={`checkpoint-${messageId}`}
-        className={`flex flex-row items-center pt-[0.5rem] ${px(1)} ${gap(1)}`}
+        className={`flex flex-row items-center pixel:pt-[0.5rem] ${px(1)} ${gap(1)}`}
       >
         <Icon name="clock" className="text-subtle" />
         <span className={`${theme.typography.strong} text-ink`}>{t.checkpointTitle}</span>
@@ -101,7 +101,14 @@ export function CheckpointCard({
       </div>
       <div className="flex flex-col rounded-b-card border-t border-hair">
         <div className={`flex flex-row items-center ${px(1)}`}>
-          <span className="text-subtle">{t.checkpointNote}</span>
+          {/* Word by word: the engine would break a command after its slash. */}
+          <div className="flex flex-row flex-wrap gap-x-1 text-subtle">
+            {t.checkpointNote.split(" ").map((word, at) => (
+              <span key={at} className="whitespace-nowrap">
+                {word}
+              </span>
+            ))}
+          </div>
         </div>
       </div>
     </div>

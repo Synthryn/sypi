@@ -5,7 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { Button } from "../../ui/button.tsx";
-import { LongText } from "../../ui/long-text-view.tsx";
+import { LongMarkdown } from "../../ui/long-text-view.tsx";
 import {
   interruptedPrompt,
   isLastMessage,
@@ -83,7 +83,7 @@ export function FailedCard({
                   : t.failedTitle}
         </span>
       </div>
-      {partial && text !== "" && <LongText className="text-ink" text={text} />}
+      {partial && text !== "" && <LongMarkdown source={text} streaming={false} />}
       {details !== "" && <p className="break-words text-ink">{details}</p>}
       <div className={`flex flex-row flex-wrap ${gap}`}>
         {stuck && t.newSessionLabel !== "" && (

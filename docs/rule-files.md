@@ -8,8 +8,11 @@ guidance: they cannot grant tools or permissions.
 | Name                              | Read                                                        |
 | --------------------------------- | ----------------------------------------------------------- |
 | `AGENTS.md`                       | the file (**on by default**)                                |
+| `AGENTS.override.md`              | the file                                                    |
 | `CLAUDE.md`, `GEMINI.md`          | the file                                                    |
-| `.cursor/rules`                   | `*.mdc` and `*.md` rules: see below                         |
+| `.claude/CLAUDE.md`               | the file                                                    |
+| `CLAUDE.local.md`                 | the file                                                    |
+| `.cursor/rules`                   | `*.mdc` and `*.md` rules, subfolders included: see below    |
 | `.cursorrules`, `.windsurfrules`  | the file                                                    |
 | `.github/copilot-instructions.md` | the file                                                    |
 | `.clinerules`                     | the file, or `*.md` / `*.txt` inside it when it is a folder |

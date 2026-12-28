@@ -91,6 +91,12 @@ afterEach(async () => {
 });
 
 describe("a failed turn", () => {
+  it("keeps the text it had formatted", async () => {
+    const m = await failedTurn({ content: "## Plan\n\nsome text", reason: "429 rate limit" });
+    expect(m.view.frame()).toContain("Plan");
+    expect(m.view.frame()).not.toContain("## Plan");
+  });
+
   it("is an error card with the provider's reason, not a plain reply", async () => {
     const m = await failedTurn({ error: "429 rate limit exceeded" });
     const frame = m.view.frame();

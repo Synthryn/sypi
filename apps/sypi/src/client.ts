@@ -61,6 +61,7 @@ import { queueFeature } from "./features/queue/index.ts";
 import { quitFeature } from "./features/quit/index.ts";
 import { createAppStore } from "./state/app-state.ts";
 import { createClientStore } from "./state/client-store.ts";
+import { postNotice } from "./state/notice.ts";
 import { createStore } from "./state/create-store.ts";
 import { tailwindThemeCss } from "./theme/css.ts";
 import { tailwindOptions } from "./theme/snapshot.ts";
@@ -320,7 +321,8 @@ async function main(): Promise<void> {
         // The palette and the shortcut sheet read the registry: it follows the key settings.
         const shipped = shippedCatalog(next, NO_OVERRIDES).actions;
         actions.rekey(new Map(shipped.map((a) => [a.id, a.keys])));
-        if (!compiles(next)) return; // an invalid chord keeps the working keymap
+        for (const problem of keyProblems(next)) postNotice(client, problem);
+        if (!compiles(next)) return; // a keymap SyTUI refuses keeps the working one
         keymap = { key: keys, compiled: buildKeymap(next) };
         handle.setKeymap(keymap.compiled);
       }

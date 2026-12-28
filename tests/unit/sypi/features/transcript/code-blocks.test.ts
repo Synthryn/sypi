@@ -132,3 +132,16 @@ describe("keepSegments", () => {
     expect(closed[0]).toMatchObject({ block: { code: "one\ntwo" }, unclosed: false });
   });
 });
+
+describe("a reply cut around its code", () => {
+  it("counts a block inside a quote, in reading order", () => {
+    const source = "```sh\none\n```\n> ```sh\n> two\n> ```\n```sh\nthree\n```";
+    expect(codeBlocks(source).map((block) => block.code)).toEqual(["one", "two", "three"]);
+  });
+
+  it("keeps a reference link working when its address comes after a code block", () => {
+    const [first] = segments("See [the docs][d].\n\n```sh\nls\n```\n\n[d]: https://a.dev/x");
+    expect(first).toMatchObject({ kind: "prose" });
+    expect(first).toHaveProperty("text", "See [the docs][d].\n\n[d]: https://a.dev/x");
+  });
+});

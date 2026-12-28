@@ -52,7 +52,7 @@ const separator = text(
 );
 const timeGap = text(
   "timeGap",
-  "  ",
+  " \u00b7 ",
   "Time gap",
   "Between a turn header's facts and its time of day in Full; Zen and Minimal use the separator.",
 );
