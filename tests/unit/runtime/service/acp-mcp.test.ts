@@ -26,6 +26,13 @@ const attach = (
     servers: [{ type, name, url: endpoint, headers: [] }],
   });
 
+const created = async (shown: Window) =>
+  (
+    (await shown.rpc("client.session.create", { profileId: profileOf(shown) }))[
+      "session"
+    ] as ControlObject
+  )["id"] as string;
+
 async function offered(shown: Window, requests: string[]): Promise<string[]> {
   Object.assign(shown.opened, await shown.rpc("client.runtime.open"));
   await expect(shown.run("read:f.txt")).resolves.toBe("completed");
@@ -237,6 +244,35 @@ it("a command only a person may approve is still asked about after the editor's 
       highRiskConfirmed: false,
     });
     await expect(attached).resolves.toMatchObject({ connected: [] });
+  });
+});
+
+it("a command allowed for one ACP session is asked again for another session's server", async () => {
+  await withFolders(async ({ folders, window, commandAsked }) => {
+    const windows = [await window("window-b1", folders.b), await window("window-b2", folders.b)];
+    const sessions: (readonly [Window, string])[] = [];
+    for (const shown of windows) sessions.push([shown, await created(shown)]);
+    const connected = { connected: ["local"], failed: [] };
+    const allowForSession = async (shown: Window) => {
+      const target = targetOf(await commandAsked());
+      const offers = await shown.rpc("client.command.approval.offers.get", { target });
+      await shown.rpc("client.command.approval.session", {
+        target,
+        offerId: offers["defaultOfferId"],
+        revision: offers["revision"],
+        expectedEpoch: offers["epoch"],
+        highRiskConfirmed: false,
+      });
+    };
+    for (const [shown, sessionId] of sessions) {
+      // The editor's yes starts it once; the next start asks, whatever the other session allowed.
+      await expect(stdio(shown, sessionId, "starts.txt")).resolves.toEqual(connected);
+      const again = stdio(shown, sessionId, "starts.txt");
+      await allowForSession(shown);
+      await expect(again).resolves.toEqual(connected);
+    }
+    for (const [shown, sessionId] of sessions)
+      await shown.rpc("client.acp.mcp.detach", { sessionId });
   });
 });
 
