@@ -25,13 +25,14 @@ const REPLACEMENTS: Readonly<Record<string, string>> = {
   "\t": "  ",
 };
 
-/** Text the face can draw: printable ASCII; common typographic characters are mapped, the rest become `?`. */
+/**
+ * Text the face can draw: Latin, Greek and Cyrillic letters and common signs (see make-font.mjs). Other
+ * typographic characters are mapped to ASCII; the rest, CJK included, become `?`.
+ */
 export function drawable(text: string): string {
   let out = "";
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    out += code >= 0x20 && code < 0x7f ? char : (REPLACEMENTS[char] ?? "?");
-  }
+  for (const char of text.normalize("NFC"))
+    out += Object.hasOwn(OUTLINES, char) ? char : (REPLACEMENTS[char] ?? "?");
   return out;
 }
 
@@ -49,8 +50,7 @@ const cache = new Map<string, Bitmap>();
 
 /** `char` filled from its outline at `em` pixels per em, edges anti-aliased by distance. */
 export function glyph(char: string, em: number): Bitmap | undefined {
-  const index = char.charCodeAt(0) - 0x20;
-  const shapes = OUTLINES[index];
+  const shapes = OUTLINES[char];
   if (!shapes || shapes.length === 0) return undefined;
   const name = `${char}${em.toFixed(2)}`;
   const known = cache.get(name);

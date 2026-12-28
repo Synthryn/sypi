@@ -27,6 +27,7 @@ import { MODES, SHELLS } from "./modes.ts";
 import { MAINTENANCE_FLAGS } from "./maintenance-flags.ts";
 import { PLUGIN_DIR_FLAG } from "./plugin-dir-flag.ts";
 import { PLAN_FLAG } from "./plan-flag.ts";
+import { PRINT_FLAGS } from "./print-flags.ts";
 
 export type SectionId =
   | "session"
@@ -282,14 +283,7 @@ export const FLAGS: readonly FlagSpec[] = [
     summary: "Block plugin network access and the version check for this run.",
   },
   PLAN_FLAG,
-  {
-    flag: "--print",
-    short: "-p",
-    detail:
-      "Prompt words come first, then anything piped on stdin. Pair it with --json for a single JSON object.",
-    section: "output",
-    summary: "Run once without the UI: the prompt words, then piped input, are the prompt.",
-  },
+  ...PRINT_FLAGS,
   {
     flag: "--mode",
     section: "output",

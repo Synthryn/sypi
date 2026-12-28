@@ -164,6 +164,19 @@ describe("terminal status", () => {
     expect(t.out.at(-1)).toBe("\x1b]7501;state=clear\x1b\\");
   });
 
+  it("writes the clears of a stop with the writer that does not queue", () => {
+    const last: string[] = [];
+    const t = rig(
+      { busyIndicator: false, programStatus: "on" },
+      {},
+      { quitWrite: (text) => last.push(text) },
+    );
+    const live = t.out.length;
+    t.stop();
+    expect(last).toContain("\x1b]7501;state=clear\x1b\\");
+    expect(t.out).toHaveLength(live);
+  });
+
   it("wraps for tmux with doubled escapes", () => {
     expect(forMultiplexer("\x1b]9;4;3\x07", { TMUX: "1" })).toBe(
       "\x1bPtmux;\x1b\x1b]9;4;3\x07\x1b\\",

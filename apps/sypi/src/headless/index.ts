@@ -17,6 +17,7 @@ import { connectRuntimeFor, stateDirectoryFor } from "../runtime/open.ts";
 import { runtimePolicy } from "../runtime/policy.ts";
 import { resolveWorkspace, runtimeArguments } from "../runtime/launch-args.ts";
 import { createClientStore, type ClientStore } from "../state/client-store.ts";
+import { runScreenReader } from "../features/screen-reader/index.ts";
 import { parseHeadless, unknownAllowed, type HeadlessOptions } from "./args.ts";
 import type { HostToolsGate } from "./host-tools.ts";
 import { runNdjson } from "./ndjson.ts";
@@ -201,16 +202,12 @@ export async function runHeadless(
       await quiesce(client, { timeoutMs: 1500 });
       await erase();
     });
-    return options.mode === "print"
-      ? await runPrint(session, client, options, prompt, io)
-      : await runNdjson(
-          session,
-          client,
-          options,
-          // The iterator is made at once: a line read before it exists is lost.
-          lines ?? createInterface({ input: io.stdin })[Symbol.asyncIterator](),
-          io.stdout,
-        );
+    if (options.mode === "print") return await runPrint(session, client, options, prompt, io);
+    // The iterator is made at once: a line read before it exists is lost.
+    const input = lines ?? createInterface({ input: io.stdin })[Symbol.asyncIterator]();
+    if (options.mode === "ndjson")
+      return await runNdjson(session, client, options, input, io.stdout);
+    return await runScreenReader(session, client, options, input[Symbol.asyncIterator](), io);
   } catch (error) {
     io.stderr(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;

@@ -5,6 +5,8 @@ export interface Look {
   readonly palette: Palette;
   /** Drawing units per font pixel. */
   readonly textSize: number;
+  /** Drawing units that fit across the picture at full size; a longer left-to-right flow wraps. */
+  readonly wrapWidth?: number;
 }
 
 /** A diagram laid out: its size in drawing units and how to paint it. */
