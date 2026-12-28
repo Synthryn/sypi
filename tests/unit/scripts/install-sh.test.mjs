@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const INSTALLER = fileURLToPath(new URL("../../../packaging/install.sh", import.meta.url));
 
 /** Runs the installer with a mocked system; returns the result and the npm command lines. */
-function install(args, { os = "Darwin", arch = "arm64", glibc = true, env = {} } = {}) {
+function install(args, { os = "Darwin", arch = "arm64", glibc = true, env = {}, ...fail } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "sypi-install-sh-"));
   try {
     const log = join(directory, "npm.log");
@@ -20,12 +20,14 @@ function install(args, { os = "Darwin", arch = "arm64", glibc = true, env = {} }
     };
     tool("uname", `[ "$1" = -s ] && echo ${os} || echo ${arch}`);
     tool("getconf", `exit ${glibc ? 0 : 1}`);
-    tool("node", "echo v0.0.0");
+    // `node -e` is the installer's native-library check.
+    tool("node", `[ "$1" = -e ] && exit ${fail.native ? 1 : 0}\necho v0.0.0`);
     // An install also leaves the command the installer runs afterwards.
     tool(
       "npm",
       `echo "$@" >> '${log}'
 [ "$1" = install ] || exit 0
+${fail.npm ? `echo '${fail.npm}' >&2; exit 1` : ""}
 mkdir -p "$4/bin"
 printf '#!/bin/sh\\necho 0.0.0\\n' > "$4/bin/sypi"
 chmod +x "$4/bin/sypi"`,
@@ -101,4 +103,43 @@ void test("refuses unsupported systems before npm runs", () => {
     assert.deepEqual(run.commands, []);
   }
   assert.equal(install([], { os: "Linux", arch: "aarch64" }).status, 0);
+});
+
+void test("names Node only for an engine error and says nothing was installed", () => {
+  const engine = install([], { npm: "npm error code EBADENGINE" });
+  assert.equal(engine.status, 1);
+  assert.match(engine.stderr, /nothing was installed: this Node\.js, v0\.0\.0, is not supported/u);
+  const other = install([], { npm: "npm error code ENOTFOUND" });
+  assert.equal(other.status, 1);
+  assert.match(other.stderr, /ENOTFOUND[\s\S]*nothing was installed/u);
+  assert.doesNotMatch(other.stderr, /Node\.js/u);
+});
+
+void test("fails when the native library does not load", () => {
+  const run = install([], { native: true });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /native library does not load/u);
+});
+
+void test("refuses a relative prefix before npm runs", () => {
+  const run = install([], { env: { SYPI_PREFIX: "tools" } });
+  assert.equal(run.status, 2, run.stderr);
+  assert.deepEqual(run.commands, []);
+});
+
+void test("the Homebrew formula starts both commands on Homebrew's Node with the entry's flags", () => {
+  const formula = readFileSync(
+    new URL("../../../packaging/homebrew/sypi.rb.tmpl", import.meta.url),
+    "utf8",
+  );
+  const manifest = JSON.parse(
+    readFileSync(new URL("../../../package.json", import.meta.url), "utf8"),
+  );
+  for (const [command, built] of Object.entries(manifest.bin)) {
+    const source = built.replace("./dist/", "../../../").replace(/\.js$/u, ".ts");
+    const [shebang] = readFileSync(new URL(source, import.meta.url), "utf8").split("\n");
+    const flags = shebang.split(" ").filter((part) => part.startsWith("--"));
+    const line = [command, built.slice(2), ...flags];
+    assert.ok(formula.includes(`"${line.join('", "')}"`), `${command}: ${line.join(" ")}`);
+  }
 });

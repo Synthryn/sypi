@@ -9,8 +9,20 @@ class Sypi < Formula
   depends_on "node"
 
   def install
-    system "npm", "install", *std_npm_args
-    bin.install_symlink Dir["#{libexec}/bin/*"]
+    # Homebrew refuses a release younger than a day; the tap already waits, and ours are exempt.
+    system "npm", "install", *std_npm_args, "--min-release-age-exclude=@synthryn/*"
+    # Homebrew's own Node, by full path: the first `node` on PATH may be a version SyPi refuses.
+    package = libexec/"lib/node_modules/@synthryn/sypi"
+    [
+      ["sypi", "dist/apps/sypi/src/main.js", "--no-memory-reducer", "--max-semi-space-size=4"],
+      ["sypi-runtime", "dist/packages/runtime/src/main.js"],
+    ].each do |command, entry, *flags|
+      (bin/command).write <<~SH
+        #!/bin/sh
+        exec "#{Formula["node"].opt_bin}/node" #{flags.join(" ")} "#{package/entry}" "$@"
+      SH
+      chmod 0755, bin/command
+    end
   end
 
   test do
