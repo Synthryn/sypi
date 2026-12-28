@@ -975,7 +975,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `redaction.log` (boolean, default `true`): Mask secrets in runtime logs and failure messages.
 - `redaction.display` (boolean, default `true`): Mask secrets in this client's panels, such as permission arguments.
 - `redaction.patterns` (object, default `[]`): Extra regular expressions whose matches are masked, beside the built-in key, token and password shapes.
-- `redaction.secretFiles` (object, default `[".env*","*.env"]`): Globs of files whose every value is masked in permission panels, diffs and tool cards (keys stay visible). A glob without a slash matches the file name in any folder.
+- `redaction.secretFiles` (object, default `[".env*","*.env",".netrc","_netrc",".npmrc",".pypirc",".docker/config.json",".kube/config"]`): Globs of files whose every value is masked in permission panels, diffs and tool cards (keys stay visible). A glob without a slash matches the file name in any folder.
 - `redaction.heldMinLength` (integer, default `8`; 4 to 64): Once a secret has been masked in a conversation, later bare occurrences of it are masked too when it is at least this many characters; shorter ones are left alone because they would match ordinary text.
 - `redaction.storedSecrets` (boolean, default `true`): Mask every secret SyPi holds (provider accounts, plugin secrets, network and MCP credentials) wherever its text appears in tool output, transcripts and model text, even when no pattern recognizes it. Secrets shorter than the shortest remembered secret are left alone. Turning this off lets a stored secret that matches no pattern through.
 

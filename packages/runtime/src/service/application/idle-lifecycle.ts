@@ -121,6 +121,8 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     ctx.publishQueue();
     const startedStopping = !active.controller.signal.aborted;
     if (startedStopping) active.controller.abort();
+    // The file tools get no run signal, so their secret-file card is closed here.
+    ctx.runTools.asks.withdraw(active.identity, "env-files");
     // A stopped session leaves no command running behind it, unless the jobs setting keeps them.
     await ctx.runTools.jobs.stopForRun(todoSessionKey(active.identity));
     ctx.childWork.stop(active.execution.runId);

@@ -108,6 +108,13 @@ const skillsSources = switchSetting({
   ui: { tab: "Skills", group: "Skills", label: "Skill sources" },
 });
 
+/** The ticked sources inside the workspace; the runtime lists their skills to the model. */
+export function workspaceSkillFolders(get: ReadSetting): readonly string[] {
+  return chosenFolders(get(skillsSources), SOURCE_FOLDERS).filter(
+    (folder) => !folder.startsWith("~/"),
+  );
+}
+
 /** `composer.skillRoots` followed by the chosen skill sources, `~/` made absolute, each root once. */
 export function allSkillRoots(get: ReadSetting): string {
   const chosen = chosenFolders(get(skillsSources), SOURCE_FOLDERS).map((folder) =>

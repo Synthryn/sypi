@@ -22,6 +22,7 @@ import {
 } from "./jobs.ts";
 import { turnGuardTuning } from "./turn-guards.ts";
 import { toolsTuning } from "./core-tools.ts";
+import { workspaceSkillFolders } from "./skills.ts";
 import { TOOL_NAMES, promptKnobsTuning } from "./prompt-knobs.ts";
 
 const knob = { tab: "Runtime", scopes: ["global"], hot: false } as const;
@@ -358,6 +359,7 @@ export function runtimeTuning(get: ReadSetting): Record<string, unknown> {
     waitMaxSeconds: get(waitMaxSeconds),
     readMaxBytes: get(readMaxBytes),
     searchExcludes: names(get(searchExcludes)),
+    skillFolders: workspaceSkillFolders(get),
     withholdTools: names(get(withholdTools)),
     toolIntent: get(toolIntent),
     toolDescriptions: get(toolDescriptionOverrides),

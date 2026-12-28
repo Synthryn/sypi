@@ -23,7 +23,10 @@ import { TREE_SKIP } from "./workspace-tree.ts";
  */
 export const RULE_FILE_SOURCES = [
   "AGENTS.md",
+  "AGENTS.override.md",
   "CLAUDE.md",
+  ".claude/CLAUDE.md",
+  "CLAUDE.local.md",
   "GEMINI.md",
   ".cursor/rules",
   ".cursorrules",
@@ -169,13 +172,14 @@ async function folderFiles(
   root: string,
   folder: string,
   suffixes: readonly string[],
+  deep: boolean,
 ): Promise<string[] | typeof OUTSIDE> {
   try {
     const real = await realpath(join(root, folder));
     if (outside(root, real)) return OUTSIDE;
-    const names = (await readdir(real, { withFileTypes: true }))
+    const names = (await readdir(real, { withFileTypes: true, recursive: deep }))
       .filter((entry) => !entry.isDirectory() && suffixes.some((s) => entry.name.endsWith(s)))
-      .map((entry) => entry.name)
+      .map((entry) => relative(real, join(entry.parentPath, entry.name)).split(sep).join("/"))
       .toSorted();
     return names.slice(0, MAX_FOLDER_FILES).map((name) => `${folder}/${name}`);
   } catch {
@@ -437,7 +441,7 @@ export async function loadRuleFiles(
   const skip = (path: string, why: string): void => {
     sources.push({ kind: "rule-file-skipped", id: `${path} (${why})` });
   };
-  const add = (path: string, text: string, truncated: boolean): boolean => {
+  const add = (path: string, text: string, truncated: boolean, note = ""): boolean => {
     const body = text.trim();
     if (body === "") return (skip(path, "empty"), false);
     const digest = createHash("sha256").update(body).digest("hex");
@@ -449,7 +453,8 @@ export async function loadRuleFiles(
     blocks.push(`### ${path}\n${body}`);
     sources.push({
       kind: "rule-file",
-      id: truncated ? `${path} (truncated at ${Math.round(maxFileBytes / 1024)} KiB)` : path,
+      id:
+        (truncated ? `${path} (truncated at ${Math.round(maxFileBytes / 1024)} KiB)` : path) + note,
     });
     return true;
   };
@@ -519,6 +524,7 @@ export async function loadRuleFiles(
     path: string,
     file: Candidate,
     cursor: boolean,
+    note = "",
   ): Promise<void> => {
     const label = dir === root ? path : shown(join(dir, path));
     const twin = seenReal.get(file.real);
@@ -530,7 +536,7 @@ export async function loadRuleFiles(
     // Other files stay whole unless their front matter lists globs; then they apply like a cursor rule.
     const whole = rule.always || rule.globs.length === 0;
     if (!whole && !(await globsApply(dir, label, rule.globs))) return;
-    if (add(label, whole && !cursor ? file.text : rule.body, file.truncated))
+    if (add(label, whole && !cursor ? file.text : rule.body, file.truncated, note))
       await follow(file.real, file.text, 0, [boundary]);
   };
   const personal = limits.userFile;
@@ -568,7 +574,10 @@ export async function loadRuleFiles(
     for (const name of RULE_FILE_SOURCES) {
       if (!enabled.includes(name) && !(standIn && name === "CLAUDE.md")) continue;
       const suffixes = FOLDER_SOURCES[name];
-      const folder = suffixes === undefined ? [] : await folderFiles(dir, name, suffixes);
+      const folder =
+        suffixes === undefined
+          ? []
+          : await folderFiles(dir, name, suffixes, name === ".cursor/rules");
       if (folder === OUTSIDE) {
         skip(dir === root ? name : shown(join(dir, name)), OUTSIDE);
         continue;
@@ -587,12 +596,9 @@ export async function loadRuleFiles(
           skip(dir === root ? path : shown(join(dir, path)), OUTSIDE);
           continue;
         }
-        await load(dir, path, file, name === ".cursor/rules");
-        if (standIn && name === "CLAUDE.md")
-          sources.push({
-            kind: "rule-file",
-            id: `${dir === root ? path : shown(join(dir, path))} (read because this folder has no AGENTS.md)`,
-          });
+        const note =
+          standIn && name === "CLAUDE.md" ? " (read because this folder has no AGENTS.md)" : "";
+        await load(dir, path, file, name === ".cursor/rules", note);
       }
     }
   }
