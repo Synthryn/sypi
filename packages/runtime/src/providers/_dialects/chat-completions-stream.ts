@@ -378,9 +378,7 @@ function recordRouterFields(state: StreamState, chunk: ControlObject): void {
 
 /** Proxies and local servers send `null` for fields they do not use; it means absent. */
 function withoutNulls(value: ControlObject): ControlObject {
-  return Object.fromEntries(
-    Object.entries(value).filter(([, item]) => item !== null),
-  ) as ControlObject;
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== null));
 }
 
 export function processEvent(
@@ -396,7 +394,7 @@ export function processEvent(
   state.events.push(freezeTree(event));
   if (event.payload === null) return finish(state);
   const local = state.options.service === "local";
-  const chunk = local ? withoutNulls(event.payload as ControlObject) : event.payload;
+  const chunk = local ? withoutNulls(event.payload) : event.payload;
   if (
     state.options.service === "mistral" &&
     hasUnsupportedFields(chunk, ["id", "object", "created", "model", "choices", "usage", "error"])

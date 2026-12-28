@@ -732,8 +732,14 @@ it("a Stop while the finished reply waits for a background agent keeps the reply
   const release = gate<void>();
   const joined = gate<void>();
   // Stands in for a background child that runs until Stop reaches it.
-  const realJoin = RuntimeChildWork.prototype.join;
-  const realStop = RuntimeChildWork.prototype.stop;
+  type Real<K extends "join" | "stop"> = (
+    this: RuntimeChildWork,
+    ...args: Parameters<RuntimeChildWork[K]>
+  ) => ReturnType<RuntimeChildWork[K]>;
+  const real: { readonly join: Real<"join">; readonly stop: Real<"stop"> } =
+    RuntimeChildWork.prototype;
+  const realJoin = real.join;
+  const realStop = real.stop;
   const joinSpy = vi.spyOn(RuntimeChildWork.prototype, "join").mockImplementation(async function (
     this: RuntimeChildWork,
     ...args
