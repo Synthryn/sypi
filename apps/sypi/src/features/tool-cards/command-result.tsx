@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { formatElapsed } from "../intent/model.ts";
 import { Chip } from "../plugin-views/grid.tsx";
+import { AnsiRow } from "./ansi-row.tsx";
 import { ansiSpans } from "./ansi-spans.ts";
 import { Limited } from "./limited.tsx";
 import type { CommandOutput } from "./structured-model.ts";
@@ -23,17 +24,12 @@ function Stream({
       render={(shown) => (
         <div className="flex flex-col">
           {shown.map((line, row) => (
-            <div key={row} className="flex flex-row flex-wrap">
-              {ansiSpans(line === "" ? " " : line, config.tools.shellColors).map((piece, at) => (
-                // Pieces have no identity but their position in the text.
-                <span
-                  key={at}
-                  className={`${piece.className === "" ? tone : piece.className} break-words ${theme.typography.mono}`}
-                >
-                  {piece.text}
-                </span>
-              ))}
-            </div>
+            <AnsiRow
+              key={row}
+              pieces={ansiSpans(line, config.tools.shellColors)}
+              tone={tone}
+              face={`break-words ${theme.typography.mono}`}
+            />
           ))}
         </div>
       )}
