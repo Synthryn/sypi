@@ -141,7 +141,7 @@ describe("assertive events", () => {
         remote: () => true,
         channels: {
           terminal: terminalChannel(() => (request) => {
-            sent.push(request.always);
+            sent.push("always" in request ? request.always : undefined);
             return Promise.resolve({ emitted: true } as never);
           }),
           native: undefined,
