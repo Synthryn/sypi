@@ -70,14 +70,19 @@ export function KeyHints({
   hints,
   align = "",
   inset = 4,
+  width,
 }: {
   readonly hints: string;
   readonly align?: string;
   readonly inset?: number;
+  /** The measured width of the line's box; the window less `inset` without one. */
+  readonly width?: number | undefined;
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const { columns } = useRenderContext().viewport;
-  const shown = config.layout.hintsOneRow ? fitHints(hints, columns - inset) : parseHints(hints);
+  const shown = config.layout.hintsOneRow
+    ? fitHints(hints, width ?? columns - inset)
+    : parseHints(hints);
   return (
     <div className={`flex flex-row flex-wrap gap-x-3 ${align} ${theme.typography.chrome}`}>
       {shown.map(([key, meaning]) => (

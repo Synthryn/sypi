@@ -34,6 +34,11 @@ export function answerChord(
   return choice !== undefined || scroll !== undefined;
 }
 
+/** The chords of the card floating now: the shell reads them too, for when Escape or a sheet has the keys. */
+export const floatingChords: {
+  current: Parameters<typeof AboveSheets>[0]["onChord"] | null;
+} = { current: null };
+
 /**
  * Floats `children` at the bottom of the window above every open sheet. The page's key bindings
  * do not reach a modal, so `onChord` reads the keys pressed inside and says whether it took one.
@@ -52,6 +57,12 @@ export function AboveSheets({
 }): ReactElement {
   // A passive key catcher takes the focus first: the card's first button would answer on the Enter meant for the sheet.
   const catcher = useRef<DirectHandle>(null);
+  useEffect(() => {
+    floatingChords.current = onChord;
+    return () => {
+      floatingChords.current = null;
+    };
+  });
   useEffect(
     () => () => {
       // After the card's own focus restore: that one may point at the composer or at a control that is gone.
@@ -80,7 +91,7 @@ export function AboveSheets({
               <TextArea
                 data-testid="approval-sheet-keys"
                 ref={catcher}
-                className={() => "h-full w-full text-ink"}
+                className={() => "h-full w-full text-ink caret-canvas"}
                 onKeyDown={(event) => {
                   // Typed letters and Enter must not pile up in it; chords bubble to the card.
                   if (event.key.length === 1 || event.key === "Enter") event.preventDefault();

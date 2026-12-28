@@ -67,6 +67,8 @@ export function ApprovalDock({
   const room = useCardRoom(app, columns, rows);
   const narrow = columns < config.responsive.narrowColumns;
   const short = cardIsShort(rows);
+  // Card actions take the regular button size; a short window keeps them one row.
+  const tight = rows < config.responsive.compactBelowRows ? "compact" : undefined;
   const maxRows = Math.min(config.layout.dockMaxRows, cardRows(rows));
   const wide = !narrow && room >= config.approvals.inlineColumns;
   const [argsOpen, setArgsOpen] = useState<Opened>(undefined);
@@ -362,7 +364,8 @@ export function ApprovalDock({
       ) : (
         <DockActions>
           {loadingNote}
-          {inlineChoices.map(([choice]) => (
+          <MoreMenu items={more} approvals={approvals} />
+          {inlineChoices.toReversed().map(([choice]) => (
             <Button
               key={choice}
               testId={`approval-${choice}`}
@@ -373,12 +376,11 @@ export function ApprovalDock({
                   ? { icon: "danger" as const }
                   : {})}
               variant={choice === "once" ? "primary" : choice === "deny" ? "cancel" : "secondary"}
-              size="compact"
+              size={tight}
               iconOnly={false}
               onPress={() => void approvals.decide(current.id, choice)}
             />
           ))}
-          <MoreMenu items={more} approvals={approvals} />
         </DockActions>
       )}
     </DockCard>
