@@ -4,6 +4,9 @@ import { preparePinnedMcpFetch } from "./pinned-http.ts";
 /** What the authorization server and the protected resource told us, enough to run the code flow. */
 export interface OAuthEndpoints {
   readonly issuer: string;
+  /** RFC 9207: what `iss` in the authorization response must equal, and whether it must be there. */
+  readonly responseIssuer: string;
+  readonly responseIssuerRequired: boolean;
   readonly authorizationEndpoint: string;
   readonly tokenEndpoint: string;
   readonly registrationEndpoint?: string;
@@ -184,6 +187,8 @@ export async function discoverOAuth(
   const revocation = text(meta["revocation_endpoint"]);
   return {
     issuer,
+    responseIssuer: stated ?? issuer,
+    responseIssuerRequired: meta["authorization_response_iss_parameter_supported"] === true,
     authorizationEndpoint: checkedUrl(meta["authorization_endpoint"], "authorization endpoint"),
     tokenEndpoint: checkedUrl(meta["token_endpoint"], "token endpoint"),
     ...(registration === undefined

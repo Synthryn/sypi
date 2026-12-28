@@ -59,6 +59,8 @@ interface RunToolsOptions {
 interface InFlightCall {
   readonly kind: string;
   readonly plugin?: { readonly packageId: string; readonly contributionId: string };
+  /** For an MCP server's tool, the `server.tool` its card is named. */
+  readonly mcp?: string;
   readonly arguments?: Readonly<Record<string, unknown>>;
   /** Set by a running command: the last lines it has printed, control characters escaped. */
   tail?: () => string;
@@ -84,6 +86,10 @@ interface SettleSkippedTurn {
 
 const MAX_REFUSED_SUBMISSIONS = 64;
 const MAX_REFUSED_PER_SUBMISSION = 32;
+
+/** How a card names an MCP server's tool, as a package's tool is `package.tool`. */
+export const mcpToolLabel = (server: string | undefined, tool: string): string =>
+  `${server ?? "mcp"}.${tool}`;
 
 /** Key of `RunTools.inFlight`: the submission and the call within it. */
 export const inFlightKey = (submissionId: string, callId: string): string =>
@@ -227,6 +233,11 @@ interface IntentSubject {
   readonly skillId?: string;
   readonly alias?: string;
   readonly binding?: {
+    readonly serverName?: string;
+    readonly entry?: {
+      readonly descriptor?: unknown;
+      readonly provenance?: { readonly name: string };
+    };
     readonly alias?: string;
     readonly plugin?: {
       readonly key: { readonly packageId: string; readonly contributionId: string };
@@ -392,6 +403,12 @@ export class BatchActivity {
     this.#inFlight.set(inFlightKey(this.#scope.submissionId, callId), {
       kind: call.kind,
       ...(plugin === undefined ? {} : { plugin, arguments: call.arguments ?? {} }),
+      ...(call.binding?.entry?.provenance === undefined
+        ? {}
+        : {
+            mcp: mcpToolLabel(call.binding.serverName, call.binding.entry.provenance.name),
+            arguments: call.arguments ?? {},
+          }),
       ...(command === undefined ? {} : { arguments: command }),
     });
     this.#sink({

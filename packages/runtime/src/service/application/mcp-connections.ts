@@ -118,12 +118,14 @@ type McpLaunch = ConstructorParameters<typeof McpConnectionRuntime>[0]["launch"]
 
 /**
  * Starts an MCP server's command in `folder` under its grants and approvals. `approvalSession`
- * names the session a launch of that profile asks its command approval in.
+ * names the session a launch of that profile asks its command approval in. `approvedByPerson`
+ * takes a yes someone already gave about a server's command line.
  */
 export function mcpLauncher(
   ctx: RuntimeContext,
   folder: Pick<FolderOwners, "workspace" | "grants" | "commands" | "addedRoots">,
   approvalSession: (profileId: string) => string,
+  approvedByPerson?: (serverId: string) => boolean,
 ): McpLaunch {
   const { mcpAdmission, mcpCredentials } = ctx;
   return async ({ profileId, server, signal, isCurrent, onStdout }) => {
@@ -189,13 +191,20 @@ export function mcpLauncher(
       resolveSession = resolveReady;
       rejectSession = rejectReady;
     });
+    const approve = approveCommandsIn(ctx, folder);
     const executor = folder.commands.createTurnExecutor({
       admitted,
       journal: ctx.journal,
       approval: ctx.commandApprovalOptionsFor(profileId),
       grants: folder.grants.enforcement,
       ...(ctx.usageReceipts === undefined ? {} : { usageReceipts: ctx.usageReceipts }),
-      requestUserApproval: approveCommandsIn(ctx, folder),
+      // A yes already given stands for this question, never for a command policy holds for a person.
+      requestUserApproval: (prompt, action) =>
+        prompt.personMustDecide === undefined &&
+        !folder.commands.holdsForPerson(action) &&
+        approvedByPerson?.(server.id) === true
+          ? { status: "approved", binding: prompt.bindings.decision, approvalId: randomUUID() }
+          : approve(prompt, action),
       isCurrentOperation: () => !signal.aborted && isCurrent(),
       session: {
         maxPendingStdinBytes: 1024 * 1024,

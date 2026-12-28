@@ -127,6 +127,21 @@ const keyOf = (folder: string, sessionId: string) => `${folder}\0${sessionId}`;
  */
 export class AcpMcpSessions {
   readonly #entries = new Map<string, Entry>();
+  /** The stdio launches each session's editor approval has already started. */
+  readonly #taken = new Map<string, Set<string>>();
+
+  /**
+   * True the first time a session asks for `launch`: the editor asks its person once per launch
+   * and session, so one yes starts it once. Forgotten when the session's servers end.
+   */
+  takeApproval(folder: string, sessionId: string, launch: string): boolean {
+    const key = keyOf(folder, sessionId);
+    const taken = this.#taken.get(key) ?? new Set<string>();
+    this.#taken.set(key, taken);
+    if (taken.has(launch)) return false;
+    taken.add(launch);
+    return true;
+  }
 
   /**
    * Replaces the session's servers with `servers` and connects them; a failure is reported, never
@@ -257,6 +272,7 @@ export class AcpMcpSessions {
     const entry = this.#entries.get(id);
     if (entry?.connectionId !== connectionId) return;
     this.#entries.delete(id);
+    this.#taken.delete(id);
     await entry.runtime.close();
   }
 
@@ -266,6 +282,7 @@ export class AcpMcpSessions {
         .filter(([, entry]) => entry.connectionId === connectionId)
         .map(async ([id, entry]) => {
           this.#entries.delete(id);
+          this.#taken.delete(id);
           await entry.runtime.close();
         }),
     );
@@ -274,6 +291,7 @@ export class AcpMcpSessions {
   async closeAll(): Promise<void> {
     const all = [...this.#entries.values()];
     this.#entries.clear();
+    this.#taken.clear();
     await Promise.all(all.map((entry) => entry.runtime.close()));
   }
 }

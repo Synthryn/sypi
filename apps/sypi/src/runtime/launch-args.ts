@@ -7,6 +7,8 @@ import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 export interface Arguments {
   readonly stateDirectory: string | undefined;
   readonly workspace: string | undefined;
+  /** `--connect`: the state directory holds someone else's runtime, to be attached to and left alone. */
+  readonly connectOnly?: boolean;
   readonly config: string | undefined;
   /** Run against a scripted fixture runtime instead of a provider-backed one. */
   readonly fixture: string | undefined;
@@ -133,7 +135,8 @@ export function parseArguments(
         : { kind: "id", id }
       : undefined;
   return {
-    stateDirectory: textOf(parsed, "--state-directory"),
+    stateDirectory: textOf(parsed, "--connect") ?? textOf(parsed, "--state-directory"),
+    ...(textOf(parsed, "--connect") === undefined ? {} : { connectOnly: true }),
     workspace: textOf(parsed, "--workspace"),
     config: textOf(parsed, "--config-file"),
     fixture: textOf(parsed, "--fixture"),

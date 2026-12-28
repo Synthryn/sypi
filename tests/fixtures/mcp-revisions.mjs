@@ -120,6 +120,7 @@ export function revisionPeer(version, emit, options = {}) {
           id: message.id,
           result: {
             content: [{ type: "text", text: version }],
+            ...(message.params.arguments.fail ? { isError: true } : {}),
             ...(["2025-06-18", "2025-11-25"].includes(version) ||
             message.params.arguments.forceStructured
               ? { structuredContent: { revision: version } }

@@ -50,6 +50,20 @@ describe("library delete", () => {
     expect(listed[0]).toContain("Session 003");
   });
 
+  it("says where deleted text is still held, even when another deletion fails", async () => {
+    const library = new FakeLibrary(fixture(3));
+    library.removeNotes.set("s001", "Still in bad-1.");
+    library.removeNotes.set("s002", "Still in bad-2.");
+    library.refuseRemove.set("s003", "it is being used");
+    const m = await mountLibrary(library);
+    await m.open();
+    await m.keys(ALT_SHIFT("a"));
+    await m.keys(CTRL("x"));
+    await m.keys("{Enter}");
+    for (const text of ["it is being used", "Still in bad-1.", "Still in bad-2."])
+      expect(m.frame()).toContain(text);
+  });
+
   it("delete all keeps pinned sessions and the open session, and always asks", async () => {
     const sessions = fixture(5).map((session) =>
       session.id === "s002" ? { ...session, pinned: true } : session,

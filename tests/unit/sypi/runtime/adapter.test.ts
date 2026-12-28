@@ -171,6 +171,22 @@ describe("runtime adapter", () => {
     await done;
   });
 
+  it("stopping while an approval waits resolves it, so its card can close", async () => {
+    const clock = manualClock();
+    const runtime = createFixtureRuntime({ script: FIXTURE_SCRIPTS.tools, clock });
+    const client = createClientStore({ schedule: () => () => undefined });
+    const adapter = createRuntimeAdapter(client);
+    const attached = attachFixture(runtime);
+    const done = runtime.run();
+    await clock.drain(); // runs until the approval waits
+    runtime.cancel();
+    await clock.drain();
+    await done;
+    adapter.ingest(attached.snapshot.get());
+    client.flush();
+    expect(client.get().entities.approvals["approval-1"]?.status ?? "gone").not.toBe("pending");
+  });
+
   it("a snapshot's todos alone reach the activity entity, and a cleared list clears it", () => {
     const client = createClientStore({ schedule: () => () => undefined });
     const adapter = createRuntimeAdapter(client);
