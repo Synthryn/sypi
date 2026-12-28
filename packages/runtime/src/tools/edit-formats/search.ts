@@ -3,6 +3,11 @@ import { type EditOptions, type EditOutcome, refuse, similarWindows, squash } fr
 // Blanks after a marker are forgiven; the search text itself still says which place is meant.
 const BLOCK = /<{7} SEARCH[ \t]*\r?\n([\s\S]*?)\r?\n={7}[ \t]*\r?\n([\s\S]*?)\r?\n?>{7} REPLACE/gu;
 
+const MARKER = /^(?:<{7}|>{7}|={7}[ \t]*\r?$)/mu;
+const BLOCK_MARKER = /^(?:<{7} SEARCH|>{7} REPLACE|={7}[ \t]*\r?$)/mu;
+// Nothing at all between the separator and the end marker, as opposed to one blank line.
+const DELETION = /\n={7}[ \t]*\r?\n>{7} REPLACE$/u;
+
 /** Applies search/replace blocks in order; each search text must occur exactly once. */
 export function applySearchReplace(
   text: string,
@@ -13,6 +18,14 @@ export function applySearchReplace(
   if (blocks.length === 0)
     return refuse(
       "no SEARCH/REPLACE blocks found: send `<<<<<<< SEARCH`, the existing lines, `=======`, the new lines, `>>>>>>> REPLACE`, each marker on its own line",
+    );
+  // A missing or misspelt marker would otherwise drop a block or write markers into the file.
+  if (
+    MARKER.test(payload.replaceAll(BLOCK, "")) ||
+    blocks.some((block) => BLOCK_MARKER.test(block[1] ?? "") || BLOCK_MARKER.test(block[2] ?? ""))
+  )
+    return refuse(
+      "malformed SEARCH/REPLACE payload: a marker is outside a complete block or inside one; each block is `<<<<<<< SEARCH`, `=======`, `>>>>>>> REPLACE` in that order, and no text in it may be a marker line",
     );
   const crlf = text.includes("\r\n");
   let current = crlf ? text.replaceAll("\r\n", "\n") : text;
@@ -85,6 +98,19 @@ export function applySearchReplace(
       );
     }
     if (first === -1) return refuse(`${label} not found: the search text is not in the file`);
+    // Deleted whole lines take their line break with them.
+    const end = first + length;
+    if (
+      DELETION.test(block[0]) &&
+      (first === 0 || current[first - 1] === "\n") &&
+      (end === current.length || current[end] === "\n")
+    ) {
+      if (end < current.length) length += 1;
+      else if (first > 0) {
+        first -= 1;
+        length += 1;
+      }
+    }
     current = current.slice(0, first) + replace + current.slice(first + length);
   }
   return { ok: true, text: crlf ? current.replaceAll("\n", "\r\n") : current };

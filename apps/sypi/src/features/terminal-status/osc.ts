@@ -118,12 +118,14 @@ export const forMultiplexer = (sequence: string, env: NodeJS.ProcessEnv = proces
  * Writes to the controlling terminal, skipping the app's captured stdout. Silent where there is
  * none (no TTY, headless, CI).
  */
-export function ttyWriter(): (text: string) => void {
+export function ttyWriter(platform: NodeJS.Platform = process.platform): (text: string) => void {
+  // Windows has no /dev/tty; CONOUT$ is the console output of the process.
+  const device = platform === "win32" ? "\\\\.\\CONOUT$" : "/dev/tty";
   let fd: number | null | undefined;
   return (text) => {
     if (fd === undefined) {
       try {
-        fd = process.stdout.isTTY ? openSync("/dev/tty", "w") : null;
+        fd = process.stdout.isTTY ? openSync(device, "w") : null;
       } catch {
         fd = null;
       }

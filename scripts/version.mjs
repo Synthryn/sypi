@@ -2,6 +2,8 @@
 // The one version every SyPi manifest carries (lockstep with SyTUI).
 //
 //   node scripts/version.mjs current                  print the root version
+//   node scripts/version.mjs changelog <version>      move CHANGELOG.md's Unreleased notes to it
+//   node scripts/version.mjs notes <version>          print that version's notes
 //   node scripts/version.mjs set <version>            write it into every versioned manifest
 //   node scripts/version.mjs check                    fail when any manifest differs from the root
 //   node scripts/version.mjs next [--date YYYYMMDD]   print the nightly version after the latest v* tag
@@ -15,7 +17,7 @@ const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
 // Production tags only: other shapes (old betas, nightlies) never decide the next version.
 const PROD_TAG = /^v(\d+)\.(\d+)\.(\d+)(?:-alpha\.(\d+))?$/u;
 const USAGE =
-  "Usage: node scripts/version.mjs current | set <version> | check | next [--date YYYYMMDD]";
+  "Usage: node scripts/version.mjs current | set <version> | changelog <version> | notes <version> | check | next [--date YYYYMMDD]";
 
 /** The nightly version for `date`, given the repository's tags. */
 export function nextVersion(tags, date) {
@@ -128,7 +130,37 @@ export function driftedFiles(root) {
     .map(({ file }) => file);
 }
 
+// CHANGELOG.md is written by hand under "Unreleased"; a release gives that section its version.
+const UNRELEASED = "## [Unreleased]\n";
+
+/** The text under a version's heading, up to the next release. */
+export function releaseNotes(changelog, version) {
+  const start = changelog.indexOf(`\n## [${version}]`);
+  const body = start === -1 ? "" : changelog.slice(changelog.indexOf("\n", start + 1));
+  const end = body.indexOf("\n## [");
+  const notes = (end === -1 ? body : body.slice(0, end)).trim();
+  if (!notes) throw new Error(`CHANGELOG.md has no notes for ${version}`);
+  return notes;
+}
+
+/** `changelog` with everything under "Unreleased" now under `version`, dated `date`. */
+export function cutChangelog(changelog, version, date) {
+  if (!VERSION.test(version)) throw new Error(`not a version: ${version}`);
+  if (changelog.includes(`\n## [${version}]`)) throw new Error(`${version} is already there`);
+  releaseNotes(changelog, "Unreleased");
+  const link = `https://github.com/Synthryn/sypi/releases/tag/v${version}`;
+  return changelog.replace(UNRELEASED, `${UNRELEASED}\n## [${version}](${link}) - ${date}\n`);
+}
+
 function main([command, ...args], root) {
+  const changelog = join(root, "CHANGELOG.md");
+  if (command === "notes" && args.length === 1)
+    return console.log(releaseNotes(readFileSync(changelog, "utf8"), args[0]));
+  if (command === "changelog" && args.length === 1) {
+    const date = new Date().toISOString().slice(0, 10);
+    writeFileSync(changelog, cutChangelog(readFileSync(changelog, "utf8"), args[0], date));
+    return;
+  }
   if (command === "current" && args.length === 0) return console.log(currentVersion(root));
   if (command === "set" && args.length === 1) {
     const changed = setVersion(root, args[0]);

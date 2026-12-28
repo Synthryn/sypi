@@ -74,12 +74,15 @@ export function thinkingBlock(
         <button
           data-testid={`thinking-${blockId}`}
           aria-expanded={open}
-          className={`flex flex-row items-center gap-1 self-start rounded-control ${PRESSED} ${theme.typography.chrome} text-subtle data-[hovered]:bg-mist data-[hovered]:text-ink`}
+          className={`flex flex-col self-start max-w-full rounded-control ${PRESSED} ${theme.typography.chrome} text-subtle data-[hovered]:bg-mist data-[hovered]:text-ink`}
           onClick={() => client.toggleExpanded(sessionId, blockId)}
         >
-          <Chevron open={open} closed={closedGlyph} opened={openGlyph} />
-          <span className="italic">{heading}</span>
-          {!open && summary !== "" && <span className="truncate">{summary}</span>}
+          {/* The kit lets a button wrap, so the line is one unwrapping row inside it. */}
+          <div className="flex flex-row flex-nowrap items-center gap-1 w-full min-w-0">
+            <Chevron open={open} closed={closedGlyph} opened={openGlyph} />
+            <span className="shrink-0 italic">{heading}</span>
+            {!open && summary !== "" && <span className="min-w-0 truncate">{summary}</span>}
+          </div>
         </button>
         <Collapse open={open}>
           <div

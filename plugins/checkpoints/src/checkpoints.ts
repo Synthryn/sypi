@@ -15,6 +15,8 @@ const DAY = 86_400_000;
  */
 export class Checkpoints {
   readonly store: Store;
+  /** Files the user reverted or redid that the model has not been told about yet, per session. */
+  readonly restored = new Map<string, { paths: Set<string>; runId?: string }>();
   constructor(
     readonly workspace: string,
     dataDirectory: string,
@@ -167,6 +169,7 @@ export class Checkpoints {
       }
       turn.files.push(file);
     }
+    if (turn && paths.length > 256) turn.unkept = (turn.unkept ?? 0) + paths.length - 256;
     rmSync(objects, { recursive: true, force: true });
     return true;
   }

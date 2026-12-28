@@ -92,9 +92,15 @@ test("not the runtime's other variables", () => { assert.strictEqual(process.env
       expect(without["summary"]).toMatch(/1 passed, 1 failed/u);
       const given = await harness(env, { passEnv: ["TR_VISIBLE"] }).invoke({});
       expect([given["ok"], given["passed"]]).toEqual([true, 2]);
+      // As in a running package: the variable arrives only through the host value.
+      delete process.env["TR_VISIBLE"];
+      process.env["SYPI_PLUGIN_ENVIRONMENT"] = JSON.stringify({ TR_VISIBLE: "yes" });
+      const handed = await harness(env, { passEnv: ["TR_VISIBLE"] }).invoke({});
+      expect([handed["ok"], handed["passed"]]).toEqual([true, 2]);
     } finally {
       delete process.env["TR_VISIBLE"];
       delete process.env["TR_HIDDEN"];
+      delete process.env["SYPI_PLUGIN_ENVIRONMENT"];
       env.remove();
     }
   });

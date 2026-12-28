@@ -75,12 +75,13 @@ function homeDirectory({ processEnv }: HostValueContext) {
 
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
-// Comma-separated names or prefixes; malformed entries are dropped.
+// A list, or comma-separated names or prefixes; malformed entries are dropped.
 function variableList(settings: Readonly<Record<string, unknown>>, key: string): string[] {
   const value = settings[key];
-  if (typeof value !== "string") return [];
-  return value
-    .split(",")
+  const entries: unknown = typeof value === "string" ? value.split(",") : value;
+  if (!Array.isArray(entries)) return [];
+  return entries
+    .filter((entry): entry is string => typeof entry === "string")
     .map((entry) => entry.trim())
     .filter((entry) => VARIABLE.test(entry));
 }
@@ -90,7 +91,11 @@ function environmentPassthrough({ processEnv, configuration }: HostValueContext)
     typeof configuration === "object" && configuration !== null && !Array.isArray(configuration)
       ? (configuration as Readonly<Record<string, unknown>>)
       : {};
-  const names = new Set(variableList(settings, "envPassthroughNames"));
+  const names = new Set([
+    ...variableList(settings, "envPassthroughNames"),
+    // The test runner's own name for the same choice.
+    ...variableList(settings, "passEnv"),
+  ]);
   const prefixes = variableList(settings, "envPassthroughPrefixes");
   const passed: Record<string, string> = {};
   for (const [name, value] of Object.entries(processEnv))

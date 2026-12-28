@@ -98,7 +98,7 @@ describe("built-in renderer", () => {
 
   it("refuses labels its font would draw as question marks, but not real ones", async () => {
     await expect(draw("flowchart TD\n A[Привет] --> B[漢字]")).rejects.toThrow(
-      /Latin letters only.*П/u,
+      /plain ASCII letters only.*П/u,
     );
     await expect(
       draw("flowchart TD\n %% Привет\n A{Ready?} --> B[“quoted” …]"),

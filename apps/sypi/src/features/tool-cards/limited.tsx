@@ -1,8 +1,9 @@
 import { useState, type ReactElement, type ReactNode } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
+import { STEP_ROWS } from "./rows.tsx";
 
-/** The first `resultRows` items, with a button that shows the rest and one that shortens again. */
+/** The first `resultRows` items, with a button that shows more in steps and one that shortens again. */
 export function Limited<T>({
   items,
   render,
@@ -12,19 +13,27 @@ export function Limited<T>({
 }): ReactElement {
   const { config } = useEnvironment();
   const labels = config.pluginViews;
-  const [all, setAll] = useState(false);
-  const hidden = Math.max(0, items.length - labels.resultRows);
+  const [opened, setOpened] = useState(0);
+  const count = Math.max(labels.resultRows, opened);
+  const hidden = Math.max(0, items.length - count);
+  const step = Math.min(STEP_ROWS, hidden);
+  const button = (label: string, rows: number): ReactElement => (
+    <Button
+      label={label}
+      variant="quiet"
+      size="compact"
+      iconOnly={false}
+      onPress={() => setOpened(rows)}
+    />
+  );
   return (
     <div className="flex flex-col">
-      {render(all || hidden === 0 ? items : items.slice(0, labels.resultRows))}
-      {hidden > 0 && (
-        <Button
-          label={all ? labels.lessLabel : labels.moreLabel.replace("{n}", String(hidden))}
-          variant="quiet"
-          size="compact"
-          iconOnly={false}
-          onPress={() => setAll(!all)}
-        />
+      {render(hidden === 0 ? items : items.slice(0, count))}
+      {items.length > labels.resultRows && (
+        <div className="flex flex-row flex-wrap gap-2">
+          {hidden > 0 && button(labels.moreLabel.replace("{n}", String(step)), count + step)}
+          {opened > labels.resultRows && button(labels.lessLabel, 0)}
+        </div>
       )}
     </div>
   );

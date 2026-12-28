@@ -25,7 +25,8 @@ import {
   type OwnedCommandResult,
 } from "../commands/process-runner.ts";
 import type { JobManager } from "../commands/jobs.ts";
-import { SandboxRefused, sandboxed, sandboxedEnvironment } from "../commands/sandbox.ts";
+import { sandboxed, sandboxedEnvironment } from "../commands/sandbox.ts";
+import { SandboxRefused } from "../commands/sandbox-git.ts";
 import { createHandover } from "./command-handover.ts";
 import { watchTail } from "./command-tail.ts";
 import { capturedStreams } from "./command-stream.ts";

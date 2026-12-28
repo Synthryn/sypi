@@ -281,6 +281,7 @@ describe("skills model", () => {
 });
 
 /** Long enough for a change to be seen and read once. */
+// test-lint-allow no-real-sleep: a file watcher that rightly ignores a change emits nothing to await
 const settled = () => new Promise((resolve) => setTimeout(resolve, 600));
 
 describe("following the skill folders", () => {

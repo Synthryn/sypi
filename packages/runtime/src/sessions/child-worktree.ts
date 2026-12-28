@@ -17,6 +17,8 @@ export interface ChildWorktree {
   readonly cow?: string;
   /** Why Apply is refused: the checkout the child worked for cannot be told or is gone. */
   readonly blocked?: string;
+  /** The commit a git worktree started from; the child's own commits are changes since it. */
+  readonly base?: string;
 }
 
 interface ChildWorktreeDiff {
@@ -149,16 +151,16 @@ export class ChildWorktrees {
     // Git for Windows writes `/`: the checkout is named in this platform's spelling.
     const top = resolve((await checked(workspace, ["rev-parse", "--show-toplevel"])).trim());
     const prefix = (await checked(workspace, ["rev-parse", "--show-prefix"])).trim();
-    await checked(top, ["rev-parse", "--verify", "HEAD"]);
+    const base = (await checked(top, ["rev-parse", "--verify", "HEAD"])).trim();
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const path = join(await realpath(this.directory), id);
     const branch = `${this.branchPrefix}${id.slice(0, 8)}`;
     this.live.add(path);
-    await checked(top, ["worktree", "add", "--quiet", "-b", branch, path, "HEAD"]);
+    await checked(top, ["worktree", "add", "--quiet", "-b", branch, path, base]);
     await writeFile(checkoutRecord(path), `${top}\n`);
     const gitDirectory = (await checked(path, ["rev-parse", "--absolute-git-dir"])).trim();
     await writeFile(join(gitDirectory, OWNER), `${process.pid}\n`);
-    return { root: resolve(path, prefix), path, branch, repository: top };
+    return { root: resolve(path, prefix), path, branch, repository: top, base };
   }
   /**
    * Refuses a worktree whose git directory no longer leads back to its own repository: `commondir`
@@ -176,7 +178,7 @@ export class ChildWorktrees {
       throw new WorktreeError("the child's worktree no longer belongs to this repository");
   }
   /** Everything the child changed, as one reviewable patch; nothing is committed anywhere. */
-  async diff(worktree: ChildWorktree, base = "HEAD"): Promise<ChildWorktreeDiff> {
+  async diff(worktree: ChildWorktree, base = worktree.base ?? "HEAD"): Promise<ChildWorktreeDiff> {
     if (worktree.cow !== undefined) {
       const cwd = worktree.repository;
       const [names, stat, patch] = await Promise.all([
@@ -210,7 +212,7 @@ export class ChildWorktrees {
     return found;
   }
   /** Applies the child's changes to the workspace's files, leaving them uncommitted; refuses on a conflict. */
-  async apply(worktree: ChildWorktree, base = "HEAD"): Promise<ChildWorktreeDiff> {
+  async apply(worktree: ChildWorktree, base = worktree.base ?? "HEAD"): Promise<ChildWorktreeDiff> {
     if (worktree.blocked !== undefined) throw new WorktreeError(worktree.blocked);
     if (!existsSync(worktree.repository))
       throw new WorktreeError(`${worktree.repository} is gone; the worktree is kept`);
@@ -387,11 +389,11 @@ export class ChildWorktrees {
     // Read-only: the child's index stays as it left it; Apply and Discard stage on the user's say.
     const flags = ["--no-ext-diff", "--no-textconv", "--no-color"];
     const [changed, untracked, stat] = await Promise.all([
-      checked(path, ["diff", ...flags, "--name-only", base]),
-      checked(path, ["ls-files", "--others", "--exclude-standard"]),
+      checked(path, ["diff", ...flags, "--name-only", "-z", base]),
+      checked(path, ["ls-files", "--others", "--exclude-standard", "-z"]),
       checked(path, ["diff", ...flags, "--stat", base]),
     ]);
-    const files = [...changed.split("\n"), ...untracked.split("\n")].filter(Boolean);
+    const files = [...changed.split("\0"), ...untracked.split("\0")].filter(Boolean);
     const found = { id, path, branch, repository, base, files, stat: stat.trim(), ahead };
     return blocked === undefined ? found : { ...found, blocked };
   }

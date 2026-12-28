@@ -96,5 +96,5 @@ describe("--model", () => {
       server.close();
       rmSync(root, { recursive: true, force: true });
     }
-  }, 60_000);
+  });
 });

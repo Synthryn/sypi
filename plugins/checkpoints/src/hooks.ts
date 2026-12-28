@@ -39,6 +39,21 @@ export class Hooks {
     private readonly settings: Settings,
   ) {}
 
+  /** Told in every request of the first run after the restore, then dropped. */
+  private restoredNote(sessionId: string, runId: string): string[] {
+    const note = this.checkpoints.restored.get(sessionId);
+    if (!note) return [];
+    note.runId ??= runId;
+    if (note.runId !== runId) {
+      this.checkpoints.restored.delete(sessionId);
+      return [];
+    }
+    const names = [...note.paths];
+    return [
+      `The user reverted or redid file changes with checkpoints: ${names.slice(0, 20).join(", ")}${names.length > 20 ? ", …" : ""}. What you last read or wrote there may be gone; read a file again before relying on it.`,
+    ];
+  }
+
   async handle(occurrenceId: string, input: PluginTransformInput): Promise<Outcome> {
     let step: keyof typeof FAILED = "settings";
     try {
@@ -57,15 +72,19 @@ export class Hooks {
       } else if (input.phase === "model.before_request") {
         this.checkpoints.settle(scope.sessionId, config);
         const goal = this.context.goal(scope.sessionId);
-        if (goal !== undefined && input.run.kind === "root" && input.instructions.length < 128)
+        if (input.run.kind !== "root") return UNCHANGED;
+        const added = [
+          ...(goal === undefined
+            ? []
+            : [
+                `A checkpoint is open (${goal}). When the exploration is done, call rewind with a short report: it replaces the work since the checkpoint in your context.`,
+              ]),
+          ...this.restoredNote(scope.sessionId, scope.runId),
+        ];
+        if (added.length > 0 && input.instructions.length + added.length <= 128)
           return {
             status: "replaced",
-            value: {
-              instructions: [
-                ...input.instructions,
-                `A checkpoint is open (${goal}). When the exploration is done, call rewind with a short report: it replaces the work since the checkpoint in your context.`,
-              ],
-            },
+            value: { instructions: [...input.instructions, ...added] },
           };
       } else if (input.phase === "tool.before_effect") {
         this.checkpoints.settle(scope.sessionId, config, input.batchId);

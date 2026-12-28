@@ -24,6 +24,7 @@ import {
 import { runtimeIdFor } from "../../../../packages/runtime/src/storage/runtime-id.ts";
 import { runtimeOwner } from "../runtime/attach.ts";
 import { defaultStateDirectory } from "../runtime/open.ts";
+import { silenceSqliteExperimentalWarning } from "../../../../packages/runtime/src/sqlite-warning.ts";
 import { processIo, splitFlags, WHERE_FLAGS, type Io } from "./shared-io.ts";
 import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
@@ -138,6 +139,7 @@ async function inspect(state: string): Promise<Finding> {
   try {
     copyFileSync(source, copy);
     if (existsSync(`${source}-wal`)) copyFileSync(`${source}-wal`, `${copy}-wal`);
+    silenceSqliteExperimentalWarning();
     const { DatabaseSync } = await import("node:sqlite");
     database = new DatabaseSync(copy);
     const rows = database.prepare("PRAGMA integrity_check(20)").all();
@@ -222,8 +224,9 @@ function staleLocks(state: string): string {
         const owner = JSON.parse(readFileSync(join(state, name), "utf8")) as {
           pid: number;
           startedAt?: unknown;
+          start?: unknown;
         };
-        return lockOwnerState(owner.pid, owner.startedAt) === "dead"
+        return lockOwnerState(owner.pid, owner.startedAt, owner.start) === "dead"
           ? `stale lock: ${name} (the next start removes it)\n`
           : "";
       } catch {

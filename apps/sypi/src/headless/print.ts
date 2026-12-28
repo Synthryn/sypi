@@ -3,7 +3,7 @@ import type { SessionUsage } from "../runtime/control.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { SubagentView } from "../runtime/subagents.ts";
 import { allows, type HeadlessOptions } from "./args.ts";
-import { codeOfError, exitStatusOf, type FailureCode } from "./failure-code.ts";
+import { codeOfError, exitStatusOf, headlessReason, type FailureCode } from "./failure-code.ts";
 import { prepareSession } from "./session.ts";
 import { createGuard, spendOf } from "./limits.ts";
 import { checkAnswer } from "./output-schema.ts";
@@ -89,7 +89,7 @@ export async function runPrint(
   });
   let stopped = false;
   const guard = createGuard(options, {
-    cost: async () => spendOf(await control.usage?.()),
+    cost: async () => spendOf(await control.usage?.(), session.subagents.agents.get()),
     stop: () => control.stop(),
     breached: (limit, message) => {
       stopped = true;
@@ -281,7 +281,7 @@ export async function runPrint(
     return { ok: false as const, reason: guard.breach() ?? "" };
   });
   if (sent.ok) watch.claim(sent.submissionId);
-  if (!sent.ok) settle({ ok: false, error: guard.breach() ?? sent.reason });
+  if (!sent.ok) settle({ ok: false, error: guard.breach() ?? headlessReason(sent) });
   const settledOutcome = await settled;
   const children = session.subagents.agents.get().filter((agent) => !earlier.has(agent.id));
   const failed = children.find((agent) => agent.state === "failed");

@@ -51,7 +51,8 @@ export async function openLaunchSession(deps: {
             ? await startNew(control, real.sessionId, report)
             : await resumeLastSession(real, where, config, deps.diagnostics);
   adoptSession(client, opened, carry);
-  if (args.maxCost !== undefined) watchMaxCost(args.maxCost, client, real.control);
+  if (args.maxCost !== undefined)
+    watchMaxCost(args.maxCost, client, real.control, real.subagents.agents);
   for (const problem of deps.startProblems ?? []) postNotice(client, problem);
   await addLaunchDirectories(real.control, args.addDirs, where.workspace, report);
   if (args.resume?.kind === "pick") void deps.actions.run(LIBRARY_OPEN);

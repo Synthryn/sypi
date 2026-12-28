@@ -55,7 +55,7 @@ const EMPTY: ExplorerState = {
   dirty: new Set(),
   inRepo: false,
   noStatus: false,
-  pending: false,
+  pending: true,
   agent: new Map(),
   agentDirs: new Set(),
 };
@@ -286,7 +286,8 @@ export function createExplorer(deps: {
         move(Number.MAX_SAFE_INTEGER);
         return true;
       case "Enter":
-        activate(cursor);
+        // The rows still belong to the last filter until the search lands.
+        if (!state.get().pending) activate(cursor);
         return true;
       case "ArrowRight":
         if (filter !== "" || row === undefined || !row.dir) return false;

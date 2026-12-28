@@ -90,11 +90,11 @@ describe("discord_read_channel", () => {
     expect(found.rows[0]).toEqual([
       "2025-11-20 10:30",
       "Ana L",
-      "Deploy is out @jarod :tada: :ship: in #channel @role",
+      "Deploy is out @sam :tada: :ship: in #channel @role",
       `${THREAD_CHANNEL.id} (2)`,
       "500000000000000001",
     ]);
-    expect(found.rows[1]?.slice(1, 3)).toEqual(["jarod", "Thanks @Ana L, at 2025-11-20 10:20"]);
+    expect(found.rows[1]?.slice(1, 3)).toEqual(["sam", "Thanks @Ana L, at 2025-11-20 10:20"]);
     // A bot's post of a file and an embed has no text but still says what it carries.
     expect(found.rows[2]?.slice(1, 3)).toEqual(["ci-bot", "[file: report.pdf] [1 embed]"]);
     expect(found.notes).toEqual([expect.stringContaining("A Thread id is a channel")]);
@@ -215,7 +215,7 @@ describe("discord_read_channel", () => {
     expect(h.panelIds()).not.toContain("opened");
     await read(h, { channel: "general" });
     expect(h.panel()).toContain("#general");
-    expect(h.panel()).toContain("Deploy is out @jarod");
+    expect(h.panel()).toContain("Deploy is out @sam");
   });
 
   it("is refused when no GET destination covers the endpoint, or nothing is connected", async () => {

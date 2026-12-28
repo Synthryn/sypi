@@ -9,11 +9,16 @@ export const terminalChannel =
   async (notice) => {
     const send = notify();
     if (send === undefined) return;
-    await send({
+    const receipt = await send({
       title: notice.title,
       body: notice.body,
       urgency: notice.event === "error" ? "critical" : "normal",
     });
+    if (receipt.emitted) return true;
+    // Withheld because the window has the focus counts too: the person is looking at it.
+    // Published SyTUI does not list "focused" among its reasons yet; newer builds send it.
+    const reason: string = receipt.reason;
+    return reason === "focused";
   };
 
 type Exec = (file: string, args: readonly string[]) => void;

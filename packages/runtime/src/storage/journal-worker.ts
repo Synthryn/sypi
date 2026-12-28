@@ -15,6 +15,7 @@ import { forkConversation, linkHandoff, readForkLinks } from "./conversation-for
 import { dropContext, readContextBlocks, stampProviderRequest } from "./session-context.ts";
 import { removeSessionFiles } from "./session-files.ts";
 import { purgeSession } from "./session-purge.ts";
+import { setAsideHolding } from "./journal/recovery.ts";
 import { repairBackupPath } from "./journal/repair-backup.ts";
 import type { SessionDeleteResult } from "../../../protocol/src/session-catalog.ts";
 import { findExisting, importConversation, readPackSource } from "./session-pack.ts";
@@ -379,6 +380,9 @@ async function startWorker(databasePath: string): Promise<void> {
               // The copy from before the first repair and the write-ahead log still hold it.
               rmSync(repairBackupPath(databasePath), { force: true });
               database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+              // A set-aside journal may be the only copy of other sessions, so it is named, not erased.
+              const setAside = setAsideHolding(databasePath, message.identity.sessionId);
+              if (setAside.length > 0) value = { status: "deleted", setAside };
             }
             break;
           }

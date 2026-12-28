@@ -8,6 +8,7 @@ const NAMES: Readonly<Record<string, string>> = {
   arrowright: "right",
   arrowup: "up",
   " ": "space",
+  "+": "plus",
   esc: "escape",
   return: "enter",
   del: "delete",

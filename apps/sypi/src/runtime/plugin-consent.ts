@@ -120,7 +120,9 @@ function operationLines(operation: string): string[] {
       ...[...Object.entries(args), ...fields.filter(([key]) => key !== "preview")].map(
         ([key, value]) => `${key}: ${show(value)}`,
       ),
-    ].map((line) => showForApproval(line, "\n\t")),
+    ]
+      // Indented after a line break, so a value cannot pass for another argument.
+      .map((line) => showForApproval(line, "\n\t").replaceAll("\n", "\n  ")),
     // Indented, so no line of what the package says reads as a fact of the request.
     ...(typeof preview === "string" && effect["kind"] === "tool.invoke"
       ? [

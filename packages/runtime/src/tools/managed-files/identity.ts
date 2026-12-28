@@ -258,10 +258,6 @@ export function checkText(value: unknown): { readonly text: string; readonly byt
   return { text: value, bytes };
 }
 
-/**
- * A file path as a model may name it: relative to the workspace, or absolute with no empty, dot or
- * parent segment. Whether an absolute one lies inside a root the session added is the tools' call.
- */
 /** Folders whose files git or a package store links on purpose; a second name there is not suspect. */
 const LINKING_FOLDERS = new Set([".git", "node_modules", ".pnpm", ".venv", "target"]);
 
@@ -294,6 +290,10 @@ export function needsOwnConfirmation(path: string, operation: "read" | "write" |
   }
 }
 
+/**
+ * A file path as a model may name it: relative to the workspace, or absolute with no empty, dot or
+ * parent segment. Whether an absolute one lies inside a root the session added is the tools' call.
+ */
 export function validateManagedFilePath(value: unknown, label: string): void {
   if (typeof value === "string" && isAbsolute(value) && !value.includes("\0")) {
     if (
