@@ -418,7 +418,7 @@ sypi --config list [--changed] [prefix]
 
 `set` checks the value against the setting's type and range and refuses a layer the setting
 may not use (a project file cannot set a sensitive setting). A changed sensitive value is shown
-as `<hidden>`. An unknown key lists the closest settings.
+as `<hidden>`, except an on/off or choice setting, which cannot hold a secret. An unknown key lists the closest settings.
 
 `sypi --debug config [--all]` prints the changed settings with secrets masked, `sypi --debug auth`
 lists each provider's sign-in state (never a token), and `sypi --debug bundle [--out file]` writes

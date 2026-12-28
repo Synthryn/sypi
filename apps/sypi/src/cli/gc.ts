@@ -10,6 +10,7 @@ import {
   PrivateFileBusyError,
   type PrivateFileLease,
 } from "../../../../packages/runtime/src/storage/private-files.ts";
+import { silenceSqliteExperimentalWarning } from "../../../../packages/runtime/src/sqlite-warning.ts";
 import { storageConfig } from "../config/domains/storage.ts";
 import { sypiHome } from "../config/home.ts";
 import { parseActivity } from "../features/home/activity.ts";
@@ -126,6 +127,7 @@ const megabytes = (bytes: number): string => (bytes / 1_048_576).toFixed(1);
 /** Gives the space of deleted rows back to the disk. */
 async function compact(journal: string): Promise<string> {
   const before = statSync(journal).size;
+  silenceSqliteExperimentalWarning();
   const { DatabaseSync } = await import("node:sqlite");
   const database = new DatabaseSync(journal);
   try {
