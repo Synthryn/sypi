@@ -975,7 +975,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `redaction.log` (boolean, default `true`; not in project files): Mask secrets in runtime logs and failure messages.
 - `redaction.display` (boolean, default `true`; not in project files): Mask secrets in this client's panels, such as permission arguments.
 - `redaction.patterns` (object, default `[]`; not in project files): Extra regular expressions whose matches are masked, beside the built-in key, token and password shapes.
-- `redaction.secretFiles` (object, default `[".env*","*.env"]`; not in project files): Globs of files whose every value is masked in permission panels, diffs and tool cards (keys stay visible). A glob without a slash matches the file name in any folder.
+- `redaction.secretFiles` (object, default `[".env*","*.env",".netrc","_netrc",".npmrc",".pypirc",".docker/config.json",".kube/config"]`; not in project files): Globs of files whose every value is masked in permission panels, diffs and tool cards (keys stay visible). A glob without a slash matches the file name in any folder.
 - `redaction.heldMinLength` (integer, default `8`; 4 to 64; not in project files): Once a secret has been masked in a conversation, later bare occurrences of it are masked too when it is at least this many characters; shorter ones are left alone because they would match ordinary text.
 - `redaction.storedSecrets` (boolean, default `true`; not in project files): Mask every secret SyPi holds (provider accounts, plugin secrets, network and MCP credentials) wherever its text appears in tool output, transcripts and model text, even when no pattern recognizes it. Secrets shorter than the shortest remembered secret are left alone. Turning this off lets a stored secret that matches no pattern through.
 
@@ -1299,7 +1299,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Chat: Code blocks
 
 - `chat.codeBorder` (enum, default `"none"`; one of `"none"`, `"line"`): A thin outline around fenced code.
-- `chat.codeBackground` (enum, default `"sunk"`; one of `"card"`, `"sunk"`, `"none"`): Fill behind fenced code: the card colour, the darker page colour, or none (code sits on the bubble).
+- `chat.codeBackground` (enum, default `"card"`; one of `"card"`, `"sunk"`, `"none"`): Fill behind fenced code: the card colour, the darker page colour, or none (code sits on the bubble).
 - `chat.codeWrap` (boolean, default `true`): Fold long code lines onto further rows instead of clipping them at the edge.
 
 ### Chat: Activity line
@@ -2333,7 +2333,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Chat and tool text: Turn headers
 
 - `turns.separator` (default `"  ·  "`): Separator
-- `turns.timeGap` (default `"  "`): Time gap
+- `turns.timeGap` (default `" · "`): Time gap
 - `turns.checkpointTitle` (default `"Checkpoint"`): Checkpoint title
 - `turns.checkpointRule` (default `"Checkpoints"`): Checkpoint rule label
 - `turns.checkpointDetail` (default `"turn {turn} · {files}"`): Checkpoint detail
@@ -2569,6 +2569,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `images.undrawable` (default `"not drawn: {why}"`): Not drawn note
 - `images.whyFormat` (default `"only PNG and JPEG are drawn"`): Reason: format
 - `images.whySize` (default `"over {limit}"`): Reason: size
+- `images.limitPixels` (default `"4 megapixels"`): Pixel limit
+- `images.limitSide` (default `"4096 pixels a side"`): Side limit
 
 ### Chat and tool text: Diagram text
 

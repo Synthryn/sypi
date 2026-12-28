@@ -73,7 +73,8 @@ export function createSearchOperations(ctx: ManagedFileContext) {
     const resource = filePath(root, args["path"]);
     const denied = ctx.deniedRefusal(resource.path);
     if (denied) return denied;
-    const envRefused = await ctx.envFileRefusal(resource.path);
+    const askForSecret = () => ctx.envFileRefusal(resource.path, workspace?.signal);
+    const envRefused = await (workspace ? workspace.holdDeadline(askForSecret) : askForSecret());
     if (envRefused) return envRefused;
     const query = args["query"];
     validateFileSearchQuery(query);

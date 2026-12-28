@@ -13,6 +13,7 @@ import {
 import type { ClientStore } from "../../state/client-store.ts";
 import { Rows, type RowsProps } from "./rows.tsx";
 import { useStore } from "../../state/store.ts";
+import { AnsiRow } from "./ansi-row.tsx";
 import { ansiSpans, maskedTerminalText } from "./ansi-spans.ts";
 import { AddressLink } from "./address-link.tsx";
 import { Arguments } from "./arguments.tsx";
@@ -151,19 +152,12 @@ export function Body(props: BodyProps): ReactElement | null {
       for (const piece of ansiSpans(text, config.tools.shellColors))
         piece.text.split("\n").forEach((part, at) => {
           if (at > 0) lines.push([]);
-          if (part !== "") lines.at(-1)?.push({ text: part, className: piece.className || tone });
+          if (part !== "") lines.at(-1)?.push({ text: part, className: piece.className });
         });
       return (
         <div className="flex flex-col">
           {lines.map((line, row) => (
-            <div key={row} className="flex flex-row flex-wrap">
-              {(line.length === 0 ? [{ text: " ", className: tone }] : line).map((piece, at) => (
-                // Pieces have no identity but their position in the text.
-                <span key={at} className={`${piece.className} ${face}`}>
-                  {piece.text}
-                </span>
-              ))}
-            </div>
+            <AnsiRow key={row} pieces={line} tone={tone} face={face} />
           ))}
         </div>
       );

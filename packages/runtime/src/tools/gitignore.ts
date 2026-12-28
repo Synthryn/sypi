@@ -9,13 +9,13 @@ export type VisibleFiles = {
 
 const OUTPUT_LIMIT = 64 * 1024 * 1024;
 
+const LIST = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
+
 /**
  * The tracked and not-ignored files under `root` (workspace-relative, `/` separators), or undefined
  * when there is no repository or git cannot answer, in which case nothing is left out. Throws where
  * SyPi refuses to run git: the ignored files are there, and must not show up unannounced.
  */
-const LIST = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
-
 export async function visibleFiles(root: string): Promise<VisibleFiles | undefined> {
   const safe = await safeGit(root, LIST).catch((error: unknown) => {
     if (error instanceof GitRefused) throw error;

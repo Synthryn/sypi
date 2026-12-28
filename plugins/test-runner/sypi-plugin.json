@@ -194,7 +194,7 @@
       "activation": "enabled"
     }
   ],
-  "hostValues": ["dataDirectory"],
+  "hostValues": ["dataDirectory", "environmentPassthrough"],
   "ui": {
     "portable": true,
     "surfaces": ["session-panel"],

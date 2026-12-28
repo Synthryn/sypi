@@ -125,9 +125,9 @@ describe("what the approval reads", () => {
     "reads the script of %s",
     (shell) => {
       expect(shellScript(shell, ["-c", "a && b"])).toBe("a && b");
-      expect(criticalCommandReason(commandPieces(shell, ["-c", "RM.EXE -rf /c"]))).toContain(
-        "recursively deletes",
-      );
+      expect(
+        criticalCommandReason(commandPieces(shell, ["-c", "RM.EXE -rf /c"]), "/c/work"),
+      ).toContain("recursively deletes");
     },
   );
 

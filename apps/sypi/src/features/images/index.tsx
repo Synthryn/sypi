@@ -1,4 +1,5 @@
 import type { Feature } from "../feature.ts";
+import { sweepOpenerFolders } from "../../open-external.ts";
 import { type ImageIntake } from "./intake.ts";
 import { AttachmentTray } from "./tray.tsx";
 import { fill } from "../../text/template.ts";
@@ -13,6 +14,7 @@ export { createImageIntake, localImageSource, type ImageIntake } from "./intake.
 export const imagesFeature = (intake: ImageIntake): Feature => ({
   id: "images",
   install({ slots, client, actions, config }) {
+    void sweepOpenerFolders();
     slots.declare("composer.attachments", () => <AttachmentTray client={client} intake={intake} />);
     return actions.provide({
       id: "images.attach",

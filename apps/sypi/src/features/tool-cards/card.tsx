@@ -165,6 +165,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const { toolDensity } = config.chat;
   const compactDensity =
     toolDensity === "compact" || (toolDensity === "auto" && config.density !== "comfortable");
+  // Pixels need half a row inside the frame; on cells that would be a whole row.
+  const roomy = toolDensity !== "compact";
+  const headerPad = compactDensity ? (roomy ? "pixel:py-[0.5rem]" : "") : "py-[0.5rem]";
   const closedGlyph = ascii && t.closedGlyph === "\u25b8" ? ">" : t.closedGlyph;
   const openGlyph = ascii && t.openGlyph === "\u25be" ? "v" : t.openGlyph;
   const { heading, summary, ranBy, batch, labels, tasks, packaged, failedPackage, stats } =
@@ -182,7 +185,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
       >
         <OnCardProvider value>
           <div
-            className={`flex flex-row flex-nowrap items-center w-full ${padX} ${compactDensity ? "" : "py-[0.5rem]"} ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] data-[hovered]:bg-mist`}
+            className={`flex flex-row flex-nowrap items-center w-full ${padX} ${headerPad} ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] data-[hovered]:bg-mist`}
           >
             <button
               data-testid={`tool-card-${toolCallId}`}
@@ -270,7 +273,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
             </div>
           )}
           <Collapse open={open}>
-            <div className="flex flex-col rounded-b-card border-t border-hair">
+            <div
+              className={`flex flex-col rounded-b-card border-t border-hair ${roomy ? "pixel:pb-[0.5rem]" : ""}`}
+            >
               <div className={`flex flex-col ${flat ? "" : padX}`}>
                 {waiting && kind === "edit" && (
                   // Nothing to copy or open yet: the change is in the approval panel.

@@ -21,7 +21,10 @@ interface Entry {
 }
 const MASK = "[redacted]";
 /** Parameter names that carry a secret only in an address: a sign-in code, a short password, a session, a signature. */
-const ADDRESS_SECRET = /^(?:code|key|pass|passphrase|passwd|pwd|sid|sig|ticket)$/iu;
+const ADDRESS_SECRET =
+  /^(?:assertion|code|code_verifier|jwt|key|nonce|otp|pass|passphrase|passwd|pwd|relaystate|samlrequest|samlresponse|sid|sig|state|ticket)$/iu;
+/** A long mixed-case piece with digits and no dot: a token in a path, such as a magic link. */
+const RANDOM = /^(?=[^A-Z]*[A-Z])(?=[^a-z]*[a-z])(?=\D*\d)[\w~-]{24,}$/u;
 const USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)[^/?#\s]*@/iu;
 /** A `name=value`, or a piece without one that may be an encoded address itself. */
 const PIECE = /((?:^|[?&#;])([^=&#?;\s]*)=)([^&#\s]+)|[^?&#;=/\s]+/gu;
@@ -38,7 +41,10 @@ const clean = (value: string, depth = 0): string =>
     value
       .replace(USERINFO, `$1${MASK}@`)
       .replace(PIECE, (piece: string, prefix?: string, name = "", inner = "") => {
-        if (prefix === undefined) return piece.includes("%") ? cleanInner(piece, depth) : piece;
+        if (prefix === undefined) {
+          if (RANDOM.test(piece)) return MASK;
+          return piece.includes("%") ? cleanInner(piece, depth) : piece;
+        }
         const lead = prefix.slice(0, prefix.length - name.length - 1);
         return `${lead}${name.includes("%") ? cleanInner(name, depth) : name}=${secretParameter(name) ? MASK : cleanInner(inner, depth)}`;
       }),
@@ -160,7 +166,9 @@ export class HarRecorder {
           const time =
             entry.ended === undefined ? 0 : Math.max(0, (entry.ended - entry.started) * 1000);
           const address = clean(entry.request.url);
-          const url = new URL(address, "http://invalid.local/");
+          // The redactor can mask so much of an address that it no longer parses.
+          const base = "http://invalid.local/";
+          const query = URL.canParse(address, base) ? [...new URL(address, base).searchParams] : [];
           return {
             pageref: "page_1",
             startedDateTime: new Date(entry.wallTime * 1000).toISOString(),
@@ -171,7 +179,7 @@ export class HarRecorder {
               httpVersion: entry.response?.protocol ?? "unknown",
               cookies: [],
               headers: headers(entry.request.headers),
-              queryString: [...url.searchParams].map(([name, value]) => ({ name, value })),
+              queryString: query.map(([name, value]) => ({ name, value })),
               headersSize: -1,
               bodySize: -1,
             },

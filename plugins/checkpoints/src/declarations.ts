@@ -18,6 +18,7 @@ const OBSERVER = {
   outputContract: "observed-v1",
 };
 const FINISHED = { ...OBSERVER, id: "checkpoints-tool-finished" };
+const DELETED = { ...OBSERVER, id: "checkpoints-session-deleted" };
 export const TOOLS = ["context-checkpoint", "context-rewind", "new-context"] as const;
 export const HOOKS = ["checkpoints-message", "checkpoints-model", "checkpoints-tool"];
 export const root = {
@@ -107,6 +108,7 @@ export const declarations: readonly ContributionDescriptor[] = [
   hook(HOOKS[2] as string, "tool.before_effect"),
   { kind: "observer", contributionId: OBSERVER.id, phase: "run.settled", handler: OBSERVER },
   { kind: "observer", contributionId: FINISHED.id, phase: "tool.finished", handler: FINISHED },
+  { kind: "observer", contributionId: DELETED.id, phase: "session.deleted", handler: DELETED },
   {
     kind: "notification",
     contributionId: NOTICE,

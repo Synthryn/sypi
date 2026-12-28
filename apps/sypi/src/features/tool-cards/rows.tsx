@@ -20,7 +20,7 @@ export interface RowsProps {
 
 const CHUNK_ROWS = 200;
 /** Rows one "show more" adds: laying out a very long output at once stalls the app. */
-const STEP_ROWS = 500;
+export const STEP_ROWS = 500;
 const CHUNK_BYTES = 8 * 1024;
 
 /**

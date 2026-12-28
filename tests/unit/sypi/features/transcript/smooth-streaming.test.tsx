@@ -67,3 +67,35 @@ describe("transcript.smoothStreaming", () => {
     }
   });
 });
+
+describe("text shown during a pause", () => {
+  it("stays when the next piece arrives", async () => {
+    const m = await stream({});
+    try {
+      m.emit({
+        sessionId: S,
+        seq: 6,
+        type: "block.delta",
+        messageId: "a",
+        blockId: "b",
+        text: "\nZEBRA",
+      });
+      await eventually(async () => {
+        await m.settle();
+        expect(m.view.frame()).toContain("ZEBRA");
+      });
+      m.emit({
+        sessionId: S,
+        seq: 7,
+        type: "block.delta",
+        messageId: "a",
+        blockId: "b",
+        text: " more",
+      });
+      await m.settle();
+      expect(m.view.frame()).toContain("ZEBRA");
+    } finally {
+      await m.view.unmount();
+    }
+  });
+});

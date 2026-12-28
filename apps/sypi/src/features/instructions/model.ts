@@ -26,15 +26,20 @@ export function unreadSources(
   const names = (preview?.sources ?? []).flatMap(({ id }) => {
     if (!id.endsWith(suffix)) return [];
     const path = id.slice(0, -suffix.length);
-    return RULE_FILE_SOURCES.filter((name) => path === name || path.endsWith(`/${name}`));
+    // The longest name: `.claude/CLAUDE.md` is not also a `CLAUDE.md`.
+    const found = RULE_FILE_SOURCES.filter(
+      (name) => path === name || path.endsWith(`/${name}`),
+    ).toSorted((a, b) => b.length - a.length);
+    return found.slice(0, 1);
   });
   return [...new Set(names)];
 }
 
 /** Top-level names rule files live under; their change re-reads an open preview. */
 const RULE_NAME =
-  /^(AGENTS|CLAUDE|GEMINI|copilot-instructions)\.md$|^\.(cursorrules|windsurfrules|clinerules|cursor|github|claude|windsurf)$/u;
+  /^(AGENTS|AGENTS\.override|CLAUDE|CLAUDE\.local|GEMINI|copilot-instructions)\.md$|^\.(cursorrules|windsurfrules|clinerules|cursor|github|claude|windsurf)$/u;
 const RULE_FOLDERS = [
+  ".claude",
   ".claude/rules",
   ".cursor/rules",
   ".github",

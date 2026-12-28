@@ -33,7 +33,7 @@ export const THREAD_CHANNEL = {
 };
 
 const ana = { id: "400000000000000001", username: "ana", global_name: "Ana L", bot: false };
-const jarod = { id: "400000000000000002", username: "jarod", global_name: null, bot: false };
+const sam = { id: "400000000000000002", username: "sam", global_name: null, bot: false };
 const bot = { id: "400000000000000003", username: "ci-bot", global_name: null, bot: true };
 
 export const PARENT = {
@@ -43,7 +43,7 @@ export const PARENT = {
   content:
     "Deploy is out <@400000000000000002> :tada: <:ship:600000000000000001> in <#200000000000000003> <@&700000000000000001>",
   timestamp: "2025-11-20T10:30:00.123000+00:00",
-  mentions: [jarod],
+  mentions: [sam],
   attachments: [],
   embeds: [],
   thread: { id: THREAD_CHANNEL.id, name: THREAD_CHANNEL.name, message_count: 2 },
@@ -51,7 +51,7 @@ export const PARENT = {
 export const SECOND = {
   id: "500000000000000002",
   channel_id: GENERAL.id,
-  author: jarod,
+  author: sam,
   content: "Thanks <@!400000000000000001>, at <t:1763634000:t>",
   timestamp: "2025-11-20T10:35:00.000000+00:00",
   mentions: [ana],
@@ -87,7 +87,7 @@ export const IN_THREAD = [
   {
     id: "500000000000000011",
     channel_id: THREAD_CHANNEL.id,
-    author: jarod,
+    author: sam,
     content: "On it",
     timestamp: "2025-11-20T10:31:00.000000+00:00",
     mentions: [],

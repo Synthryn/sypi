@@ -24,6 +24,8 @@ describe("the command gate", () => {
   it("refuses a privilege program anywhere in a script and says what to do instead", () => {
     for (const script of [
       "echo x | sudo tee /etc/x",
+      "sudoedit /etc/x",
+      "true && /usr/bin/run0 id",
       "true && /usr/bin/doas id",
       "nice su -c id",
       "bash <<'EOF'\nsudo id\nEOF",

@@ -33,10 +33,13 @@ const searchPath = (config: Configuration, root: string): string[] => [
 
 /** The fixed environment of a program the plugin starts: no credentials unless `passEnv` names them. */
 export function programEnv(config: Configuration, root: string): NodeJS.ProcessEnv {
+  // The plugin process has a filtered environment: the host hands over the named variables apart.
+  const source: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...(JSON.parse(process.env["SYPI_PLUGIN_ENVIRONMENT"] ?? "{}") as Record<string, string>),
+  };
   const passed = Object.fromEntries(
-    config.passEnv.flatMap((name) =>
-      process.env[name] === undefined ? [] : [[name, process.env[name]]],
-    ),
+    config.passEnv.flatMap((name) => (source[name] === undefined ? [] : [[name, source[name]]])),
   );
   const tmp = process.env["TMPDIR"];
   return {

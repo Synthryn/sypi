@@ -264,3 +264,19 @@ describe("what the model is told", () => {
     expect(refused("replace", file, "  return 2;\n")).toContain("`<<<<<<< SEARCH`");
   });
 });
+
+describe("search/replace payload edges", () => {
+  it("refuses a half-read payload instead of applying part of it", () => {
+    const payload =
+      "<<<<<<< SEARCH\nalpha\n=======\none\n>>>>>>> REPLACE\n<<<<<<< SEARCH\nbeta\n=======\ntwo\n";
+    expect(applyEdit("replace", "alpha\nbeta\n", payload).ok).toBe(false);
+  });
+
+  it("removes the line break with a deleted line", () => {
+    const payload = "<<<<<<< SEARCH\nbeta\n=======\n>>>>>>> REPLACE";
+    expect(applyEdit("replace", "alpha\nbeta\ngamma\n", payload)).toEqual({
+      ok: true,
+      text: "alpha\ngamma\n",
+    });
+  });
+});

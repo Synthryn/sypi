@@ -97,9 +97,13 @@ export function libraryControl(
           async remove(session) {
             try {
               const result = await deleteSession(session.id);
-              return result.status === "refused"
-                ? { ok: false, reason: result.reason }
-                : { ok: true };
+              if (result.status === "refused") return { ok: false, reason: result.reason };
+              if (result.status === "not-found" || result.setAside === undefined)
+                return { ok: true };
+              return {
+                ok: true,
+                note: `Deleted. A damaged journal set aside earlier still holds its text; delete it yourself if you no longer need it: ${result.setAside.join(", ")}`,
+              };
             } catch (error) {
               return failure(error);
             }
