@@ -58,7 +58,7 @@ export class Consumer {
     readonly instance: PluginHostInstance,
     private readonly request: Request,
     private readonly registrations: Registrations,
-    private readonly checkpoints: Checkpoints,
+    readonly checkpoints: Checkpoints,
   ) {}
 
   /** The package settings admitted for the occurrence, read once per configuration revision. */
@@ -176,6 +176,16 @@ export class Consumer {
       return `Nothing was written: ${plural(outcome.conflicts.length, "file")} not as the agent left ${outcome.conflicts.length === 1 ? "it" : "them"}.`;
     }
     this.waiting.delete(sessionId);
+    if (outcome.done.length > 0) {
+      const restored = this.checkpoints.restored.get(sessionId);
+      this.checkpoints.restored.set(sessionId, {
+        paths: new Set([...(restored?.paths ?? []), ...outcome.done]),
+      });
+    }
+    const unkept = [...new Set(targets.map((target) => target.turn))].reduce(
+      (sum, turn) => sum + (turn.unkept ?? 0),
+      0,
+    );
     const skipped = outcome.unavailable.map((item) => `${item.path} (${item.why})`);
     const verb = direction === "undo" ? "Restored" : "Redid";
     return [
@@ -183,6 +193,9 @@ export class Consumer {
         ? `${verb} nothing.`
         : `${verb} ${plural(outcome.done.length, "file")}: ${outcome.done.slice(0, 6).join(", ")}${outcome.done.length > 6 ? ", …" : ""}.`,
       ...(skipped.length > 0 ? [`Could not put back: ${skipped.slice(0, 4).join("; ")}.`] : []),
+      ...(unkept > 0
+        ? [`${plural(unkept, "more file")} a command changed were not kept and stay as they are.`]
+        : []),
     ].join(" ");
   }
 

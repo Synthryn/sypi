@@ -53,6 +53,7 @@ test("a tab that moves while the question is open is not attached", async () => 
       onInstalled: listener,
     },
   });
+  // @ts-expect-error the extension is plain JavaScript
   await import("../extension/background.js");
   await vi.waitFor(() => expect(page.message.length).toBe(1));
   page.message({ data: "{}" }); // the pairing proof

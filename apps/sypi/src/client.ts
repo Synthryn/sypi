@@ -33,6 +33,7 @@ import { relaunch, restartAction, type RestartRequest } from "./features/quit/re
 import { signal } from "./runtime/signal.ts";
 import { finishQuit } from "./features/terminal-status/index.ts";
 import { privateSessions } from "./features/private/session.ts";
+import { forgettingMarks } from "./features/changes-review/review.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
 import { FIRST_SCREEN, installFeatures } from "./features/index.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
@@ -194,7 +195,7 @@ async function main(): Promise<void> {
       ready,
     });
     const privates = privateSessions(() => configStore.get().privacy.private);
-    const control = privates.track(effort.wrap(chain.control));
+    const control = privates.track(forgettingMarks(effort.wrap(chain.control), home));
     const composer = createComposerFeature(
       runtimeSources(sources, control, {
         arguments: { models: session.models, mcp: session.mcp, themes: () => catalog },
