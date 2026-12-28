@@ -6,13 +6,13 @@
 export const SITE_CLOUD = "https://acme.atlassian.net";
 export const SITE_DC = "https://jira.example.org/jira";
 
-export const ME = { accountId: "a-me", displayName: "Jarod K", emailAddress: "jarod@example.org" };
+export const ME = { accountId: "a-me", displayName: "Sam K", emailAddress: "sam@example.org" };
 export const ANA = { accountId: "a-ana", displayName: "Ana L", emailAddress: "ana@example.org" };
 export const ME_DC = {
-  name: "jarod",
-  key: "jarod",
-  displayName: "Jarod K",
-  emailAddress: "jarod@example.org",
+  name: "sam",
+  key: "sam",
+  displayName: "Sam K",
+  emailAddress: "sam@example.org",
 };
 export const ANA_DC = {
   name: "ana",
@@ -118,7 +118,7 @@ export const ADF_COMMENTS = {
           plain("Reproduced on "),
           plain("Safari", [{ type: "code" }]),
           plain(" with "),
-          { type: "mention", attrs: { text: "@Jarod" } },
+          { type: "mention", attrs: { text: "@Sam" } },
           plain("."),
         ),
       ),

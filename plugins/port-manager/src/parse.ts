@@ -141,7 +141,7 @@ export function netstat(text: string): Socket[] {
   return sockets;
 }
 
-/** `ps -o pid=,user=,lstart=,args=`: `4242 jarod Mon Nov 28 10:00:00 2026 node server.js`. */
+/** `ps -o pid=,user=,lstart=,args=`: `4242 sam Mon Nov 28 10:00:00 2026 node server.js`. */
 export function ps(text: string): Map<number, Process> {
   const processes = new Map<number, Process>();
   for (const line of text.split("\n")) {
