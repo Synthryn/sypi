@@ -262,6 +262,30 @@ it("a live notification listener preserves selections until graceful EOF retires
   }
 });
 
+it("takes a server request on the legacy listener stream", async () => {
+  const fetch: typeof globalThis.fetch = async (_input, init) =>
+    init?.method === "GET"
+      ? new Response(
+          new ReadableStream<Uint8Array>({
+            start: (controller) =>
+              controller.enqueue(
+                encoder.encode(sse(encodeRpcRequest("roots/list", "from-server"))),
+              ),
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        )
+      : new Response(null, { status: 202 });
+  const real = transport(fetch, new AbortController().signal);
+  try {
+    await real.listen?.();
+    expect(new TextDecoder().decode((await real.receive()) ?? new Uint8Array())).toContain(
+      "roots/list",
+    );
+  } finally {
+    await real.close();
+  }
+});
+
 it("anonymous loopback HTTP transport fences revoked and closed work", async () => {
   let fetchCalls = 0;
   let cancelCount = 0;
