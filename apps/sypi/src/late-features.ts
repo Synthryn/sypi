@@ -120,7 +120,7 @@ export function lateFeatures(deps: {
   readonly connected?: Promise<unknown>;
 }): Feature[] {
   const { settings, catalog, home, session, control, config } = deps;
-  const bundles = createAppBundleHost(settings, session.mcp);
+  const bundles = createAppBundleHost(settings, session.mcp, deps.stateDirectory);
   const attached =
     session.onAttach === undefined ? {} : { onAttach: session.onAttach.bind(session) };
   /** A write the settings file refuses still applies to this session. */
