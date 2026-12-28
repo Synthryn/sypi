@@ -32,7 +32,7 @@ lies under one of them, and a listed folder inside the workspace stays hidden.
 `runtime.sandboxGitOverSsh` shows `~/.ssh` again.
 
 - Linux (bubblewrap): the command also gets its own process list, IPC and `/dev/shm`, so `ps` shows
-  only its own processes. Programs that `runtime.commandDeny` names outright (`curl`, not
+  only its own processes. Programs that `grants.commandDeny` names outright (`curl`, not
   `git push`) cannot be run by any route. The per-user socket folder and the Docker, containerd,
   Podman, CRI-O, D-Bus and systemd sockets are hidden, and so are those of running tmux, screen,
   Zellij, WezTerm and kitty servers; `runtime.sandboxNetwork` `block` hides the SSH agent too. Unix

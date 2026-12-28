@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+# A throwaway key for the HTTPS tests; it protects nothing.
+[allowlist]
+paths = ['''tests/fixtures/mcp-https-key\.pem''']

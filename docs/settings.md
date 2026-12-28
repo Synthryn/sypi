@@ -27,7 +27,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### General: Project config
 
 - `config.projectWalkUp` (boolean, default `true`; not in project files): Also read `.sypi/*.toml` from the folders above the workspace, up to the repository root (up to your home folder when there is no repository); the nearest folder wins for each key. Files read this way follow the same rules as the workspace's: a setting a project file may not set is ignored there too. Off, only the workspace's own `.sypi` is read.
-- `workspace.requireTrust` (boolean, default `false`; not in project files): Ask before SyPi opens a folder for the first time. Until you answer yes, nothing starts there: no git command, no rule file, no plugin. A run with no terminal to ask in stops instead. Each folder is trusted by its own real path (a subfolder asks again); answers are kept in trusted-folders.json in the SyPi home.
+- `workspace.requireTrust` (boolean, default `false`; not in project files): Ask before SyPi opens a folder for the first time. Until you answer yes, nothing starts there: no git command, no rule file, no plugin. A run with no terminal to ask in stops instead. Each folder is trusted by its own real path (a subfolder asks again); answers are kept in trust/folders.json in the SyPi home.
 
 ### General: Reload
 
