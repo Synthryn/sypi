@@ -35,18 +35,19 @@ for this run only; nothing is written to a file.
 
 ### Session and resume
 
-| Flag                               | Value     | Setting    | Does                                                                                                                                                                                                              |
-| ---------------------------------- | --------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-c`, `--continue[=id]`            | id        |            | Continues the session with that id, or this workspace's newest one.                                                                                                                                               |
-| `-r`, `--resume[=id]`, `--session` | id        |            | Resumes the session with that id, or opens the session list to pick one.                                                                                                                                          |
-| `--profile <name>`                 | name      |            | Starts a new session under a runtime profile; the `SYPI_PROFILE` environment variable does the same when the flag is absent. Cannot be combined with `--continue` or `--resume`: a session keeps its own profile. |
-| `--workspace <dir>`, `--cwd`       | dir       |            | Work in this directory (default: the current one).                                                                                                                                                                |
-| `--add-dir <dir>`                  | dir       |            | Also lets the agent work in this directory for this run. Repeatable. A refused directory is reported and the run goes on.                                                                                         |
-| `--fork <id>`                      | id        |            | Starts a new session as a fork of that session. Cannot be combined with `--continue`, `--resume` or `--profile`.                                                                                                  |
-| `--state-directory <dir>`          | dir       |            | Keep runtime state here (default: `<home>/state`).                                                                                                                                                                |
-| `--config-file <file>`             | file      |            | Read settings from this one file in place of the global settings layer.                                                                                                                                           |
-| `--set <key=value>`                | key=value |            | Overrides one setting for this run. Repeatable. See below.                                                                                                                                                        |
-| `--theme <id>`                     | id        | `theme.id` | Use this theme for this run.                                                                                                                                                                                      |
+| Flag                               | Value     | Setting    | Does                                                                                                                                                                                                                   |
+| ---------------------------------- | --------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-c`, `--continue[=id]`            | id        |            | Continues the session with that id, or this workspace's newest one.                                                                                                                                                    |
+| `-r`, `--resume[=id]`, `--session` | id        |            | Resumes the session with that id, or opens the session list to pick one.                                                                                                                                               |
+| `--profile <name>`                 | name      |            | Starts a new session under a runtime profile; the `SYPI_PROFILE` environment variable does the same when the flag is absent. Cannot be combined with `--continue` or `--resume`: a session keeps its own profile.      |
+| `--workspace <dir>`, `--cwd`       | dir       |            | Work in this directory (default: the current one).                                                                                                                                                                     |
+| `--add-dir <dir>`                  | dir       |            | Also lets the agent work in this directory for this run. Repeatable. A refused directory is reported and the run goes on.                                                                                              |
+| `--fork <id>`                      | id        |            | Starts a new session as a fork of that session. Cannot be combined with `--continue`, `--resume` or `--profile`.                                                                                                       |
+| `--state-directory <dir>`          | dir       |            | Keep runtime state here (default: `<home>/state`).                                                                                                                                                                     |
+| `--connect <dir>`                  | dir       |            | Attaches to the runtime already serving that folder (its `runtime.sock` and `runtime-user.token`, or a relay of them), and never starts or replaces one. Paths, `--workspace` among them, are the runtime's machine's. |
+| `--config-file <file>`             | file      |            | Read settings from this one file in place of the global settings layer.                                                                                                                                                |
+| `--set <key=value>`                | key=value |            | Overrides one setting for this run. Repeatable. See below.                                                                                                                                                             |
+| `--theme <id>`                     | id        | `theme.id` | Use this theme for this run.                                                                                                                                                                                           |
 
 ### Model and effort
 
@@ -380,7 +381,8 @@ already here (or was imported before) becomes a fork of it, never an overwrite. 
 
 `/retry` (send your last message again), `/pin` and `/unpin` (the open session), `/remove-dir <path>` and `/forget-approvals` are
 hidden in the slash list. Show one with `commands.<id>.hidden=false`, for example
-`commands.session.retry.hidden=false`. `/copy` opens a list with a snippet of each reply to pick; `/copy N` copies reply N (counted from the
+`commands.session.retry.hidden=false`. `/export [file]` writes the open session to one HTML page with secrets masked
+(default `sypi-session-<id>.html`); `sypi --pack <id> <file>.html` does the same from a shell. `/copy` opens a list with a snippet of each reply to pick; `/copy N` copies reply N (counted from the
 first reply) without the list, `/copy last` the last reply, `/copy code [N]` a code block of the last reply (OSC 52, so it
 works over SSH). `/scrollback` writes the whole conversation to the terminal's normal screen, where it stays in the scrollback,
 and returns to SyPi. `/open-in-editor` opens it in `$VISUAL` (else `$EDITOR`) as a temporary file that is deleted when the

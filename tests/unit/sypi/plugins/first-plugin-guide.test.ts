@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createSync } from "tar";
+import { createRequire } from "node:module";
 import { expect, it } from "vitest";
 import type {
   ContributionDescriptor,
@@ -13,6 +14,7 @@ import {
   activatePluginFixture,
   makePluginFixtureWritable,
 } from "../../../helpers/plugin-activation.ts";
+import { packFolder } from "../../../../apps/sypi/src/runtime/extensions-artifact.ts";
 import { ContributionRegistry } from "../../../../packages/runtime/src/plugins/contribution-registry.ts";
 import { PluginCommandDispatcher } from "../../../../packages/runtime/src/plugins/dispatch.ts";
 import { PluginPresentationBackend } from "../../../../packages/runtime/src/plugins/dispatch-presentation.ts";
@@ -24,6 +26,10 @@ import { stageLocalArtifact } from "../../../../packages/runtime/src/plugins/ins
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
 
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
+// The bundler as a plugin of this repository has it; the root package does not depend on it.
+const { buildSync } = createRequire(join(repository, "plugins/github/package.json"))("esbuild") as {
+  buildSync: (options: object) => unknown;
+};
 const guide = readFileSync(join(repository, "docs/plugin-sdk.md"), "utf8");
 const block = (file: string): string => {
   const found = new RegExp(`\`\`\`\\w+ file=${file}\\n([\\s\\S]*?)\`\`\``).exec(guide)?.[1];
@@ -33,21 +39,42 @@ const block = (file: string): string => {
 /** The published package name, pointed at this checkout's SDK sources. */
 const local = (source: string): string =>
   source.replaceAll(/"@synthryn\/sypi\/sdk\/(host|contributions)"/g, (_, entry: string) =>
-    JSON.stringify(pathToFileURL(join(repository, `packages/plugin-sdk/src/${entry}.ts`)).href),
+    JSON.stringify(join(repository, `packages/plugin-sdk/src/${entry}.ts`)),
   );
 
 it("the first-plugin guide's code installs, registers and draws its panel", async () => {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-guide-")));
   const source = join(root, "hello");
-  for (const file of ["plugin-manifest.json", "src/declarations.ts", "src/main.ts"]) {
+  for (const file of ["manifest.ts", "src/declarations.ts", "src/main.ts"]) {
     mkdirSync(dirname(join(source, file)), { recursive: true });
     writeFileSync(join(source, file), local(block(file)));
   }
   let host: ProcessPluginHost | undefined;
+  let packed: string | undefined;
   try {
-    const manifest = JSON.parse(block("plugin-manifest.json"));
-    const artifactPath = join(root, "hello.tgz");
-    createSync({ cwd: source, file: artifactPath, gzip: true }, ["plugin-manifest.json"]);
+    // The guide's own commands, in its order: `npm init`'s package.json, `npm pkg set`, the build
+    // (esbuild's API with the same settings) and the manifest script; then the packing `install .` does.
+    writeFileSync(
+      join(source, "package.json"),
+      '{"name":"hello","version":"1.0.0","type":"module"}',
+    );
+    const command = (start: string): string =>
+      block("install.sh")
+        .split("\n")
+        .find((line) => line.startsWith(start)) ?? "";
+    execFileSync("sh", ["-c", command("npm pkg set")], { cwd: source });
+    expect(command("npx esbuild")).toContain("--outfile=dist/main.js");
+    buildSync({
+      entryPoints: [join(source, "src/main.ts")],
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      target: "node22",
+      outfile: join(source, "dist/main.js"),
+    });
+    execFileSync(process.execPath, command("node ").split(" ").slice(1), { cwd: source });
+    const { archive: artifactPath, manifest } = packFolder(source);
+    packed = artifactPath;
     stageLocalArtifact({
       artifactPath,
       stagingDirectory: join(root, "staged"),
@@ -117,7 +144,7 @@ it("the first-plugin guide's code installs, registers and draws its panel", asyn
     scope.generation = instance.generation;
     host = await ProcessPluginHost.start({
       executable: realpathSync(process.execPath),
-      argv: [join(source, "src/main.ts")],
+      argv: [join(source, "dist/main.js")],
       cwd: source,
       env: {
         SYPI_PLUGIN_PACKAGE: JSON.stringify(instance.package),
@@ -153,5 +180,6 @@ it("the first-plugin guide's code installs, registers and draws its panel", asyn
     await host?.shutdown("failed");
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
+    if (packed) rmSync(dirname(packed), { recursive: true, force: true });
   }
 });

@@ -16,6 +16,7 @@ export interface Regions {
 export interface SidebarPrefs {
   readonly left?: boolean | undefined;
   readonly right?: boolean | undefined;
+  readonly rightDocked?: boolean | undefined;
 }
 
 /**
@@ -46,7 +47,7 @@ export function regionsFor(
     dock: rows >= layout.condenseRows,
     todosInSidebar: right && layout.todosInSidebar,
     drawer:
-      full && !fitsRight && prefs.right === true
+      full && !fitsRight && prefs.right === true && prefs.rightDocked !== true
         ? "right"
         : full && !fitsLeft && prefs.left === true
           ? "left"

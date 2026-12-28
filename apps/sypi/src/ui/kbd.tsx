@@ -23,8 +23,8 @@ interface KbdProps {
 /**
  * Quiet monospace key chip.
  * On the pixel route it draws a hairline `rounded-sm` key cap; on cell and ASCII routes it stays
- * single-row dim text without a box or fill. Inside a button (`flat`) the pixel cap is a ring, which
- * takes no row of its own; on an accent fill (`on`) it is a faint on-accent tint.
+ * single-row dim text without a box or fill. Inside a button (`flat`) the pixel cap is a faint fill: a
+ * one-row ring draws only its two sides; on an accent fill (`on`) it is a faint on-accent tint.
  */
 export function Kbd({
   keys,
@@ -54,7 +54,7 @@ export function Kbd({
   // Cells have no room for a cap: the chord is dim text.
   const surface = on
     ? "text-on-accent pixel:rounded-sm pixel:bg-on-accent/15"
-    : `text-subtle pixel:rounded-sm ${flat ? "pixel:ring-1 pixel:ring-hair" : "pixel:border pixel:border-hair"}`;
+    : `text-subtle pixel:rounded-sm ${flat ? "pixel:bg-ink/10" : "pixel:border pixel:border-hair"}`;
   return (
     <span
       {...(testId === undefined ? {} : { "data-testid": testId })}

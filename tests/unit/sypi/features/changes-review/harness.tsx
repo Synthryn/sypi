@@ -6,10 +6,8 @@ import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 import { PANES_NVIM } from "../../../../../apps/sypi/src/features/panes/model.ts";
 import { mountFeature } from "../testing.tsx";
 import { copySink } from "../../../../../apps/sypi/src/features/tool-cards/copy.ts";
-import {
-  CHANGES_REVIEW_OPEN,
-  changesReviewFeature,
-} from "../../../../../apps/sypi/src/features/changes-review/index.tsx";
+import { CHANGES_REVIEW_OPEN } from "../../../../../apps/sypi/src/features/changes-review/ids.ts";
+import { changesReviewFeature } from "../../../../../apps/sypi/src/features/changes-review/index.tsx";
 
 export const TWO_HUNKS = [
   "--- a/src/app.ts",

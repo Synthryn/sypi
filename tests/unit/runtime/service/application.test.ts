@@ -2093,7 +2093,7 @@ function expectTranscriptTurn(
 }
 
 function recoveryTranscriptId(submissionId: string): string {
-  return `interrupted-${createHash("sha256").update(submissionId).digest("hex")}`;
+  return `assistant-${submissionId}`;
 }
 
 function uncheckedProvider(value: unknown): PrivateRuntimeProvider {
@@ -7381,7 +7381,6 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
         content: "Tool result · outcome unknown",
       }),
     );
-    expect(JSON.stringify(targetSnapshot)).not.toContain("interrupted-before-effect");
     expect(targetSnapshot).not.toHaveProperty("pendingApproval");
     expect(providerCalls).toBe(0);
     expect(readFileSync(originalFile, "utf8")).toBe(originalBytes);

@@ -10,7 +10,7 @@ import { useReplyView } from "../transcript/prose-look.ts";
 import type { Finder, FindState, Toggle } from "./finder.ts";
 import { fill } from "../../text/template.ts";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
-import { useSearchHeight } from "../../ui/list.tsx";
+import { useSearchHeight } from "../../ui/search-rows.ts";
 
 /** The text beside the field: where the current match sits, or why there is none. */
 function countText(

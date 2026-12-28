@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, it } from "vitest";
-import { run } from "../../../../apps/sypi/src/cli/gc.ts";
+import { describe, run } from "../../../../apps/sypi/src/cli/gc.ts";
 import { runGc, type GcInput } from "../../../../apps/sypi/src/cli/gc-run.ts";
 import {
   openJournal,
@@ -230,13 +230,15 @@ it("gc deletes a session past the age limit with its files, only on --apply", as
     const present = () =>
       files.map((file) => file.paths.map((path) => existsSync(join(root, path))));
 
+    const aside = join(root, "journal.sqlite.bad-1");
+    writeFileSync(aside, "old");
+
     expect((await runGc(input, journal)).expired).toEqual({ eligible: 1, deleted: 0 });
     expect(present().flat()).not.toContain(false);
 
-    expect((await runGc({ ...input, apply: true }, journal)).expired).toEqual({
-      eligible: 1,
-      deleted: 1,
-    });
+    const report = await runGc({ ...input, apply: true }, journal);
+    expect(report.expired).toEqual({ eligible: 1, deleted: 1, setAside: [aside] });
+    expect(describe(report, true)).toContain(`still holds deleted text`);
     expect(present()).toEqual([
       [false, false, false, false],
       [true, true, true, true],

@@ -4,8 +4,7 @@ import { fileStorage } from "../ledger/file-storage.ts";
 import { bindPage } from "../page.ts";
 import { createReview } from "./review.ts";
 import { ReviewView } from "./view.tsx";
-
-export const CHANGES_REVIEW_OPEN = "changes.review";
+import { CHANGES_REVIEW_OPEN } from "./ids.ts";
 
 /**
  * The Review changes page: every file the session's edits changed with a diff per change, and per

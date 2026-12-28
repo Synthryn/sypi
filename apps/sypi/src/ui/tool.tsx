@@ -3,7 +3,6 @@ import { Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { Badge, StatusDot } from "./badge.tsx";
-import { Button } from "./button.tsx";
 import { Chevron, Collapse } from "./collapse.tsx";
 import { Icon } from "./icon.tsx";
 import { FramedCard } from "./surfaces.tsx";
@@ -149,86 +148,5 @@ export function ToolCardFrame({
         </div>
       )}
     </FramedCard>
-  );
-}
-
-interface ApproveCardProps {
-  readonly title: string;
-  readonly target?: string;
-  readonly badgeLabel?: string;
-  readonly approveLabel?: string;
-  readonly sessionLabel?: string;
-  readonly denyLabel?: string;
-  readonly note?: string;
-  readonly onApprove?: () => void;
-  readonly onApproveSession?: () => void;
-  readonly onDeny?: () => void;
-  readonly className?: string;
-  readonly testId?: string;
-  readonly children?: ReactNode;
-}
-
-export function ApproveCard({
-  title,
-  target,
-  badgeLabel = "Needs approval",
-  approveLabel = "Allow",
-  sessionLabel,
-  denyLabel = "Deny",
-  note,
-  onApprove,
-  onApproveSession,
-  onDeny,
-  className = "",
-  testId,
-  children,
-}: ApproveCardProps): ReactElement {
-  const { theme } = useEnvironment();
-  return (
-    <ToolCardFrame
-      icon="shield"
-      title={title}
-      {...(target === undefined ? {} : { arg: target })}
-      status="warning"
-      badge={<Badge tone="warning">{badgeLabel}</Badge>}
-      className={className}
-      {...(testId === undefined ? {} : { testId })}
-      footer={
-        <>
-          {onApprove === undefined ? null : (
-            <Button label={approveLabel} variant="primary" size="compact" onPress={onApprove} />
-          )}
-          {sessionLabel !== undefined && onApproveSession !== undefined ? (
-            <Button
-              label={sessionLabel}
-              variant="secondary"
-              size="compact"
-              onPress={onApproveSession}
-            />
-          ) : null}
-          {onDeny === undefined ? null : (
-            <Button label={denyLabel} variant="quiet" size="compact" onPress={onDeny} />
-          )}
-          {note === undefined ? null : (
-            <>
-              <div className="flex-1" />
-              <span className={theme.typography.caption}>{note}</span>
-            </>
-          )}
-        </>
-      }
-    >
-      {children === undefined ? null : (
-        <div className="text-ink">
-          {typeof children === "string" ? (
-            <span className={`${theme.typography.mono} ${theme.typography.chrome}`}>
-              {children}
-            </span>
-          ) : (
-            children
-          )}
-        </div>
-      )}
-    </ToolCardFrame>
   );
 }

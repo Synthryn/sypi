@@ -81,3 +81,15 @@ describe("captureCommands", () => {
     expect(box.checkpoints.turns("session")).toEqual([]);
   });
 });
+
+describe("a command that changed more files than are kept", () => {
+  it("says how many an undo leaves as they are", () => {
+    const names = Array.from({ length: 260 }, (_, i) => `f${String(i).padStart(3, "0")}`);
+    const box = repo(Object.fromEntries(names.map((name) => [name, "old\n"])));
+    const config = settings({ captureCommands: true });
+    box.checkpoints.beforeCommand("session", turn, "b1", 1 << 26);
+    for (const name of names) box.put(name, "new\n");
+    box.checkpoints.settle("session", config);
+    expect(turnAt(box, 0)).toMatchObject({ unkept: 4 });
+  }, 300_000);
+});

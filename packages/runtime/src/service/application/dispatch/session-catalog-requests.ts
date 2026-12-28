@@ -322,7 +322,7 @@ export async function handleSessionCatalogRequest(
           reason: "this session is open in another window; close it there first",
         });
       const { runtimeId } = sessionIdentity(stateDirectory, own().profile.id);
-      const result = await ctx.journal.deleteSession({
+      const { helpers = [], ...result } = await ctx.journal.deleteSession({
         runtimeId,
         historyId: HISTORY_ID,
         sessionId: params["sessionId"],
@@ -330,22 +330,20 @@ export async function handleSessionCatalogRequest(
       const gone = ctx.sessions.get(params["sessionId"]);
       if (result.status === "deleted") {
         if (gone !== undefined) releaseDirenv(gone.identity);
-        // A session never loaded here is announced from the serving one, under its own id.
         const serving = ctx.pluginSessions.get(own().identity.sessionId);
-        if (serving && !ctx.pluginSessions.has(params["sessionId"]))
-          ctx.pluginSessions.set(params["sessionId"], {
-            ...serving,
-            context: {
-              kind: "session",
-              runtimeId,
-              historyId: HISTORY_ID,
-              sessionId: params["sessionId"],
-            },
-          });
-        // Plugins keep state by session: closed ends it for now, deleted means erase it.
-        ctx.sessionPluginEvent(params["sessionId"], "session.closed");
-        ctx.sessionPluginEvent(params["sessionId"], "session.deleted");
-        ctx.pluginSessions.delete(params["sessionId"]);
+        // Its helpers have sessions of their own, erased with it.
+        for (const sessionId of [params["sessionId"], ...helpers]) {
+          // A session never loaded here is announced from the serving one, under its own id.
+          if (serving && !ctx.pluginSessions.has(sessionId))
+            ctx.pluginSessions.set(sessionId, {
+              ...serving,
+              context: { kind: "session", runtimeId, historyId: HISTORY_ID, sessionId },
+            });
+          // Plugins keep state by session: closed ends it for now, deleted means erase it.
+          ctx.sessionPluginEvent(sessionId, "session.closed");
+          ctx.sessionPluginEvent(sessionId, "session.deleted");
+          ctx.pluginSessions.delete(sessionId);
+        }
       }
       return response(call, result);
     }

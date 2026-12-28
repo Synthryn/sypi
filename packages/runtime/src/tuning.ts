@@ -333,7 +333,8 @@ export function applyRuntimeTuning(tuning: RuntimeTuning, workspace = process.cw
     gitOverSsh: tuning.sandboxGitOverSsh ?? false,
     ...(tuning.sandboxHiddenFolders ? { hiddenFolders: tuning.sandboxHiddenFolders } : {}),
   });
-  setPluginSandbox(tuning.pluginSandbox ?? false);
+  // Windows has no sandbox to confine anything with.
+  setPluginSandbox(process.platform !== "win32" && (tuning.pluginSandbox ?? true));
   setCommandWrap({
     idleSeconds: tuning.commandIdleSeconds ?? 0,
     prefix: tuning.commandPrefix ?? [],

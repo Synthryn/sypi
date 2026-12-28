@@ -2,63 +2,10 @@ import { useState, type ReactElement, type ReactNode } from "react";
 import { Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { Button } from "./button.tsx";
-import { Chevron, Collapse } from "./collapse.tsx";
 import { gap, px, py } from "./space.ts";
 import { ProgressBar } from "./spinner.tsx";
 import { TONE_TEXT, type Tone } from "./tone.ts";
 import { SMALL_CONTROL } from "./control-size.ts";
-
-interface ThinkingProps {
-  readonly secs?: number;
-  readonly live?: boolean;
-  readonly defaultOpen?: boolean;
-  readonly label?: string;
-  readonly className?: string;
-  readonly testId?: string;
-  readonly children: ReactNode;
-}
-
-export function Thinking({
-  secs = 0,
-  live = false,
-  defaultOpen = false,
-  label,
-  className = "",
-  testId,
-  children,
-}: ThinkingProps): ReactElement {
-  const { theme } = useEnvironment();
-  const [open, setOpen] = useState(defaultOpen);
-  const heading = label ?? (live ? "Thinking…" : `Thought for ${secs}s`);
-
-  return (
-    <div
-      {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={`flex flex-col text-subtle ${className}`}
-    >
-      <Pressable
-        variant="quiet"
-        size={SMALL_CONTROL}
-        aria-expanded={open}
-        aria-label={heading}
-        onPress={() => setOpen((prev) => !prev)}
-        className={({ isHovered }) =>
-          `flex flex-row items-center self-start rounded-control ${px(1)} ${gap(1)} ${theme.typography.chrome} ${
-            isHovered ? "bg-mist text-ink" : "text-subtle"
-          }`
-        }
-      >
-        <Chevron open={open} closed={theme.icons.chevronRight} opened={theme.icons.chevronDown} />
-        <span>{heading}</span>
-      </Pressable>
-      <Collapse open={open}>
-        <div className={`ml-col-1 border-l border-hair pl-col-2 ${theme.typography.footnote}`}>
-          {children}
-        </div>
-      </Collapse>
-    </div>
-  );
-}
 
 export function contextGaugeTone(pct: number): Tone {
   if (pct >= 90) return "danger";

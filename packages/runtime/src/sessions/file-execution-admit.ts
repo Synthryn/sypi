@@ -286,6 +286,14 @@ export function executeAdmission(
         commandAuthorityAvailable: frozen?.commandAuthorityAvailable === true,
         skillInstructions,
         ruleFiles,
+        folderRules: {
+          root: workspaceRoot,
+          below: (folders: readonly string[]) =>
+            loadConfiguredRuleFiles(workspaceRoot, contextValues, process.env, {
+              folders,
+              loaded: ruleFiles.text,
+            }),
+        },
         ...(layout === "" ? {} : { workspaceTree: layout }),
         ...(environmentSection === "" ? {} : { environment: environmentSection }),
         ...(addressRun && addressServices?.runtime

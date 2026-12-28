@@ -5,14 +5,14 @@ export { Row } from "./layout.tsx";
 export { Kbd } from "./kbd.tsx";
 export { Badge, Chip, StatusDot } from "./badge.tsx";
 export { ProgressBar, Spinner } from "./spinner.tsx";
-export { Banner, ErrorState, Loading, Skeleton } from "./feedback.tsx";
+export { ErrorState, Loading, Skeleton } from "./feedback.tsx";
 export { Card, Divider, EmptyState, Notice } from "./card.tsx";
 export { Sheet } from "./dialog.tsx";
 export { SearchField, Segmented } from "./fields.tsx";
 export { Disclosure, List, ListHeading, type TabItem } from "./nav.tsx";
 export { KeyValue, Stats } from "./key-value.tsx";
-export { ContextGauge, Output, Thinking, contextGaugeTone } from "./chat.tsx";
-export { ApproveCard, ToolCardFrame } from "./tool.tsx";
+export { ContextGauge, Output, contextGaugeTone } from "./chat.tsx";
+export { ToolCardFrame } from "./tool.tsx";
 
 export { CardHeader } from "./card-header.tsx";
 export { ChromeButton } from "./chrome-button.tsx";

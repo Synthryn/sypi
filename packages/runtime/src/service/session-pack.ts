@@ -46,6 +46,7 @@ export async function packSession(
     identity,
   );
   const built = buildPack({
+    html: request.path.endsWith(".html"),
     sourceSessionId: identity.sessionId,
     title: metadata?.title ?? null,
     profileName: deps.profileName(source.profileId ?? ""),

@@ -1,7 +1,8 @@
 import { useRef, type ReactElement, type ReactNode } from "react";
 import { Autocomplete, type DirectHandle, type KeyboardEvent } from "@synthryn/sytui";
 import { ModalSheet, scrollKey, type SheetKeyEvent } from "../features/modal-sheet.tsx";
-import { SearchField, useSearchRows } from "./list.tsx";
+import { SearchField } from "./list.tsx";
+import { useSearchRows } from "./search-rows.ts";
 
 /** The search field of a `SearchSheet`. */
 export interface SheetSearch {
@@ -17,7 +18,8 @@ export interface SheetSearch {
 }
 
 /** Rows of a sheet of fixed height that the field and its spacing take from the results. */
-export const fieldChromeRows = (fieldRows: 2 | 3): number => fieldRows + (fieldRows === 2 ? 1 : 2);
+export const fieldChromeRows = (fieldRows: 1 | 2 | 3): number =>
+  fieldRows === 1 ? 1 : fieldRows + (fieldRows === 2 ? 1 : 2);
 
 /**
  * Every modal with a search bar: the sheet's title, the search field pinned under it and the

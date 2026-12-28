@@ -28,3 +28,15 @@ it("the sidebar foot names the workspace and its Settings button opens settings"
   await t.view.user.press(t.view.getByRole("button", { name: "Workspace settings" }));
   expect(opened).toBe(1);
 });
+
+it("never breaks the sidebar's right line at a section rule on cells", async () => {
+  const t = await mountShell([sidebarsFeature], {}, { columns: 140, rows: 30 });
+  mounted = t;
+  await t.settle();
+  const rows = t.view.frame().split("\n");
+  const edge = rows.findIndex((row) => row.includes("Panels"));
+  const column = rows[edge]?.indexOf("│") ?? -1;
+  expect(column).toBeGreaterThan(0);
+  // The rule above the panels ends beside the line, not across it.
+  expect(rows[edge - 2]?.[column]).toBe("│");
+});
