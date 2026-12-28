@@ -15,7 +15,6 @@ import {
 import type { SavedSessionView, SavedMarker } from "../../storage/session-views.ts";
 import type { PrivateRuntimeSnapshot } from "./types.ts";
 import { MAX_HISTORY_TEXT, MAX_HISTORY_ENTRIES } from "./runtime-state.ts";
-import { digest } from "./rpc-frames.ts";
 
 /** True when the request failed before any connection existed, so the provider never saw it. */
 export function connectionNeverMade(error: unknown): boolean {
@@ -173,7 +172,8 @@ export function visibleTranscriptEntries(
       submissionId: submission.scope.submissionId,
       scope: { ...submission.scope, profileId },
       entry: {
-        id: `interrupted-${digest(submission.scope.submissionId)}`,
+        // The reply's own name, so it joins what a client already drew of the turn.
+        id: `assistant-${submission.scope.submissionId}`,
         kind: "assistant" as const,
         status: "failed" as const,
         title: INTERRUPTED_TURN_TITLE,
