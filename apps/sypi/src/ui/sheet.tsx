@@ -87,14 +87,18 @@ export function SheetFrame({
   const below = !fullscreen || quiet ? "" : "pb-row-1";
   // On pixels a pinned field's hairline sits mid-row and leaves a gap under itself; a cell border needs a blank row.
   const graphics = useGraphics();
-  const pinGap = graphics ? "" : "pb-row-1";
+  // A short window keeps its rows for the content, not for the air around the title and field.
+  const short = rows < 16;
+  const pinGap = graphics || short ? "" : "pb-row-1";
   return (
     <OnCardProvider value>
       <div
         className={`flex flex-col min-h-0 ${fill} ${fullscreen ? "" : "rounded-dialog"} ${fullscreen ? "flex-1 w-full" : "max-h-full"}`}
       >
         {pinned === undefined ? null : (
-          <div className={`order-2 shrink-0 flex flex-col ${side} pt-row-1 ${pinGap}`}>
+          <div
+            className={`order-2 shrink-0 flex flex-col ${side} ${short ? "" : "pt-row-1"} ${pinGap}`}
+          >
             {pinned}
           </div>
         )}
@@ -123,7 +127,7 @@ export function SheetFrame({
         )}
         {/* After the content in focus order, so a modal opens with its own controls focused. */}
         <div
-          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${quiet ? "pb-row-1" : !fullscreen ? "" : "pt-1"}`}
+          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${quiet ? (short ? "" : "pb-row-1") : !fullscreen ? "" : "pt-1"}`}
         >
           <div className="flex flex-row flex-1 min-w-0 items-center self-stretch">
             <span
