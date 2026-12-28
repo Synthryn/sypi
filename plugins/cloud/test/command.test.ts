@@ -153,3 +153,13 @@ describe("the default production pattern", () => {
     expect(isProduction(config, name)).toBe(false),
   );
 });
+
+it.each([
+  "aws kms decrypt --ciphertext-blob abc",
+  "aws rds generate-db-auth-token --hostname db --port 5432 --username u",
+  "aws cognito-idp admin-initiate-auth --user-pool-id p",
+  "gcloud beta secrets versions access 1 --secret=s",
+  "gcloud services api-keys get-key-string k",
+])("never runs %s, which returns a secret", (line) => {
+  expect(() => parse(line)).toThrow("returns credentials or secrets");
+});

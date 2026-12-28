@@ -89,6 +89,17 @@ const SECRETS = [
   "aws iam create-access-key",
   "aws eks get-token",
   "aws connect get-federation-token",
+  "aws iam create-service-specific-credential",
+  "aws iam reset-service-specific-credential",
+  "aws kms decrypt",
+  "aws kms generate-data-key*",
+  "aws rds generate-db-auth-token",
+  "aws dsql generate-db-*",
+  "aws ec2 create-key-pair",
+  "aws iot create-keys-and-certificate",
+  "aws apigateway create-api-key",
+  "aws appsync create-api-key",
+  "aws cognito-idp *initiate-auth",
   "aws gamelift get-instance-access",
   "aws lambda get-function",
   "aws lambda get-function-configuration",
@@ -104,6 +115,7 @@ const SECRETS = [
   "gcloud auth application-default print-access-token",
   "gcloud config config-helper",
   "gcloud sql generate-login-token",
+  "gcloud services api-keys get-key-string",
   "gcloud iam service-accounts keys create",
   "az keyvault secret show",
   "az keyvault secret download",
@@ -156,7 +168,10 @@ function names(pattern: string, provider: Provider, args: readonly string[]): bo
   });
 }
 
-function refuseSecretsAndFiles(provider: Provider, args: readonly string[]) {
+function refuseSecretsAndFiles(provider: Provider, given: readonly string[]) {
+  // `gcloud beta secrets ...` is the same operation as `gcloud secrets ...`.
+  const args =
+    provider === "gcloud" && (given[0] === "alpha" || given[0] === "beta") ? given.slice(1) : given;
   const secret = SECRETS.find((pattern) => names(pattern, provider, args));
   if (secret)
     throw new CloudError(
