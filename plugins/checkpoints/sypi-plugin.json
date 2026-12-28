@@ -194,6 +194,10 @@
     {
       "event": "tool.finished",
       "activation": "on-demand"
+    },
+    {
+      "event": "session.deleted",
+      "activation": "on-demand"
     }
   ],
   "ui": {

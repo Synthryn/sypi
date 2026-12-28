@@ -61,8 +61,9 @@ export function detect(
   config: Choice,
   platform: string = process.platform,
   searchPath: string | undefined = process.env["PATH"],
+  defaultPath = DEFAULT_PATH,
 ): Engine | { readonly problem: string } {
-  const search = [searchPath, DEFAULT_PATH].filter(Boolean).join(delimiter);
+  const search = [searchPath, defaultPath].filter(Boolean).join(delimiter);
   const known = CANDIDATES[platform] ?? [];
   if (config.engine === "piper" || config.engine === "custom")
     return detectModelEngine(config, config.engine, search);

@@ -277,11 +277,12 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         .map((call) => [call.callId, call]),
     );
     // After a restart only the saved words are left.
-    for (const { effectId, outcome } of ran) {
-      if (outcome === "completed" || refusals.has(effectId)) continue;
-      const saved = ctx.toolTimings?.readRefusal(scope, effectId);
-      if (saved) refusals.set(effectId, saved);
-    }
+    const completed = new Set(
+      ran.flatMap(({ effectId, outcome }) => (outcome === "completed" ? [effectId] : [])),
+    );
+    for (const saved of ctx.toolTimings?.readRefusals(scope) ?? [])
+      if (!completed.has(saved.callId) && !refusals.has(saved.callId))
+        refusals.set(saved.callId, saved);
     for (const refused of refusals.values()) {
       // An edit that did not fit the file is a failed call the model can correct: nobody refused it.
       const title =

@@ -57,7 +57,7 @@ The database address is read from the workspace's env files (`envFiles`, default
 variable `urlVariable` (default `DATABASE_URL`); it is passed to the tool, and the commands get no other inherited
 environment. When `guard` is `refuse` (default), **apply and rollback ask you first** if the address looks like
 production, naming the host; declining, or a session that cannot show the question, refuses the run. It looks like
-production when it matches one of `productionPatterns` (by default `prod`, `prd` or `live` anywhere) or, with
+production when it matches one of `productionPatterns` (by default `prod` but not `nonprod`, `prd` or `live` as a word) or, with
 `remoteIsProduction`, when its host is not this machine (`localhost`, loopback, `*.local`, `host.docker.internal`, a bare
 service name such as `db`). Creating a migration is not guarded. No address found means no guard; the status note says
 so. The address and its password are never shown: tool output and notes have them replaced by `[redacted]`.
@@ -89,7 +89,7 @@ Settings > Plugins tab > Package settings > Database migrations settings; every 
 | `path`                                         | `[]`                                             | Absolute folders searched for programs first.                            |
 | `guard`                                        | `refuse`                                         | `refuse` or `off`.                                                       |
 | `urlVariable` / `envFiles`                     | `DATABASE_URL` / `.env.local`, `.env`            | The variable and the files it is read from.                              |
-| `productionPatterns`                           | `prod(uction)?`, `prd`, `live`                   | Regular expressions on the address that make it production.              |
+| `productionPatterns`                           | `prod` (not `nonprod`), `prd`, `live` as words   | Regular expressions on the address that make it production.              |
 | `remoteIsProduction`                           | `true`                                           | A host other than this machine counts as production.                     |
 | `timeoutSeconds` / `cacheSeconds`              | 60 / 30                                          | Status command time limit; how long a scan is reused.                    |
 | `waitSeconds` / `runTimeoutSeconds`            | 60 / 600                                         | How long a call waits for a run; how long a run may take.                |

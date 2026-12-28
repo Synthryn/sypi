@@ -24,35 +24,39 @@ afterEach(() => {
 
 it("finds the system engine for the platform on the search path, in order of preference", () => {
   const linux = engine("spd-say");
-  expect(detect({ engine: "auto", command: undefined }, "linux", linux.directory)).toEqual({
+  expect(detect({ engine: "auto", command: undefined }, "linux", linux.directory, "")).toEqual({
     kind: "spd-say",
     path: linux.path,
   });
   const both = engine("espeak-ng");
   const search = `${both.directory}:${linux.directory}`;
-  expect(detect({ engine: "auto", command: undefined }, "linux", search)).toMatchObject({
+  expect(detect({ engine: "auto", command: undefined }, "linux", search, "")).toMatchObject({
     kind: "espeak-ng",
   });
   // Choosing an engine skips the others.
-  expect(detect({ engine: "spd-say", command: undefined }, "linux", search)).toMatchObject({
+  expect(detect({ engine: "spd-say", command: undefined }, "linux", search, "")).toMatchObject({
     kind: "spd-say",
   });
   const mac = engine("say");
-  expect(detect({ engine: "auto", command: undefined }, "darwin", mac.directory)).toMatchObject({
-    kind: "say",
-  });
+  expect(detect({ engine: "auto", command: undefined }, "darwin", mac.directory, "")).toMatchObject(
+    {
+      kind: "say",
+    },
+  );
 });
 
 it("with no engine it explains what to install instead of failing, and downloads nothing", () => {
   const empty = engine("unrelated");
-  const linux = detect({ engine: "auto", command: undefined }, "linux", empty.directory);
+  const linux = detect({ engine: "auto", command: undefined }, "linux", empty.directory, "");
   expect(linux).toMatchObject({ problem: expect.stringContaining("espeak-ng") });
   expect(linux).toMatchObject({ problem: expect.stringContaining("never downloads") });
-  const named = detect({ engine: "spd-say", command: undefined }, "linux", empty.directory);
+  const named = detect({ engine: "spd-say", command: undefined }, "linux", empty.directory, "");
   expect(named).toMatchObject({
     problem: expect.stringContaining("spd-say speech engine was not found"),
   });
-  expect(detect({ engine: "auto", command: undefined }, "win32", empty.directory)).toMatchObject({
+  expect(
+    detect({ engine: "auto", command: undefined }, "win32", empty.directory, ""),
+  ).toMatchObject({
     problem: expect.stringContaining("No speech engine is known for this platform"),
   });
 });

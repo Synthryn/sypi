@@ -43,7 +43,7 @@ it("waits for a plugin's asynchronous cleanup", async () => {
 it("ends a plugin whose cleanup never settles", async () => {
   const result = await ended("stuck", `() => new Promise(() => setInterval(() => {}, 1_000))`);
   expect(result).toMatchObject({ code: 0, signal: null });
-}, 15_000);
+});
 
 it("still exits, naming the fault, when cleanup fails", async () => {
   const result = await ended("broken", `async () => { throw new Error("cleanup broke"); }`);

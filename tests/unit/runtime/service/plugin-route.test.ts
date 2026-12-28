@@ -869,7 +869,8 @@ it.each([false, true])(
       expect(await rpc("client.session.delete", { sessionId: gone.sessionId })).toEqual({
         status: "deleted",
       });
-      expect(captures.at(-1)?.event).toMatchObject({ phase: "session.closed", context: gone });
+      expect(captures.at(-2)?.event).toMatchObject({ phase: "session.closed" });
+      expect(captures.at(-1)?.event).toMatchObject({ phase: "session.deleted", context: gone });
       await client.close();
       await application.close();
       const openings = captures.filter(({ event }) => event.phase === "session.opened");
@@ -905,6 +906,7 @@ it.each([false, true])(
           "session.attached",
           "session.detached",
           "session.closed",
+          ...(index === 0 ? ["session.deleted"] : []),
         ]);
         for (const captured of lifecycle) {
           expect(captured.origin).toEqual(opening.origin);

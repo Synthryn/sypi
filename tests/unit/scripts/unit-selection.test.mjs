@@ -184,3 +184,21 @@ void test("a file a test only names, without importing it, is reported as not im
     repo.remove();
   }
 });
+
+void test("a plugin SDK file selects the tests that import it by its package name", () => {
+  const repo = repository({
+    ...sources,
+    "package.json": JSON.stringify({
+      exports: { "./sdk/host": { import: "./dist/packages/plugin-sdk/src/host.js" } },
+    }),
+    "packages/plugin-sdk/src/host.ts": "export const host = 1;\n",
+    "plugins/x/test/x.test.ts": 'import { host } from "@synthryn/sypi/sdk/host";\n',
+  });
+  try {
+    assert.deepEqual(select(repo, "packages/plugin-sdk/src/host.ts").files, [
+      "plugins/x/test/x.test.ts",
+    ]);
+  } finally {
+    repo.remove();
+  }
+});

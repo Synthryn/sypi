@@ -41,6 +41,7 @@ import {
   recordText,
   snapSource,
   RECORD_LIMIT_BLOCKED,
+  RECORD_LIMIT_DECLINED,
   splitPrompts,
   withPrompts,
 } from "./compaction-text.ts";
@@ -599,11 +600,13 @@ export async function preflightCompaction(input: {
     const tooLarge = `The request is ${Buffer.byteLength(JSON.stringify(input.body))} bytes, over the ${settings.maxRequestBytes}-byte limit the provider accepts, and compaction was declined. Run /compact, or raise Context maxRequestBytes.`;
     publish(
       input.signal?.aborted ? "cancelled" : "declined",
-      choice === "settings"
-        ? "Open Context settings and explicitly Save; this admitted ask snapshot is unchanged."
-        : capacity.trigger === "request-byte-limit"
-          ? tooLarge
-          : "No summary request or checkpoint was created.",
+      byRecords && !optional && !input.signal?.aborted
+        ? RECORD_LIMIT_DECLINED
+        : choice === "settings"
+          ? "Open Context settings and explicitly Save; this admitted ask snapshot is unchanged."
+          : capacity.trigger === "request-byte-limit"
+            ? tooLarge
+            : "No summary request or checkpoint was created.",
     );
     if (choice === "send-unchanged" && capacity.trigger === "estimated-overflow") {
       input.onSendUnchanged?.();
@@ -828,6 +831,9 @@ export async function preflightCompaction(input: {
         error instanceof Error ? error.message : "compaction failed",
       );
     }
+    // Nobody needed this compaction: a failed summary must not fail a message that fits unchanged.
+    if (optional && !input.signal?.aborted && !(error instanceof ContextBlockedError))
+      return input.body;
     throw error instanceof ContextBlockedError && !input.signal?.aborted
       ? error
       : new ContextBlockedError(

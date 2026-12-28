@@ -38,6 +38,7 @@ describe("plan access tokens from the environment", () => {
     const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter((one) =>
       one.isFile(),
     );
+    expect(files.length).toBeGreaterThan(0);
     for (const file of files)
       expect(readFileSync(join(file.parentPath, file.name), "latin1"), file.name).not.toContain(
         token,

@@ -38,7 +38,7 @@ describe("the default production pattern", () => {
   it.each(["prodeu", "prodblue", "app-prd", "eu-live", "production"])("matches %s", (name) => {
     expect(pattern.test(name)).toBe(true);
   });
-  it.each(["delivery", "dev", "staging"])("leaves %s alone", (name) => {
+  it.each(["delivery", "nonprod", "non-prod-eu", "dev", "staging"])("leaves %s alone", (name) => {
     expect(pattern.test(name)).toBe(false);
   });
 });

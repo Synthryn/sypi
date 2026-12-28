@@ -147,9 +147,12 @@ const ops = {
       if (!(await askPerson(t, actual))) throw "You declined";
     }
     const t = await chrome.tabs.get(tabId);
+    // The page can move while the question is open: only the origin the person saw is approved.
+    if (!created.has(tabId) && originOf(t.url) !== origin)
+      throw "The tab is no longer on the approved origin";
     await chrome.debugger.attach({ tabId }, "1.3");
     attached.add(tabId);
-    guard.track(tabId, created.has(tabId) ? "" : originOf(t.url), t.url);
+    guard.track(tabId, created.has(tabId) ? "" : origin, t.url);
     return {};
   },
   async detach({ tabId }) {

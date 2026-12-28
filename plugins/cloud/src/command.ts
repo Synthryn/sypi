@@ -89,6 +89,17 @@ const SECRETS = [
   "aws iam create-access-key",
   "aws eks get-token",
   "aws connect get-federation-token",
+  "aws iam create-service-specific-credential",
+  "aws iam reset-service-specific-credential",
+  "aws kms decrypt",
+  "aws kms generate-data-key*",
+  "aws rds generate-db-auth-token",
+  "aws dsql generate-db-*",
+  "aws ec2 create-key-pair",
+  "aws iot create-keys-and-certificate",
+  "aws apigateway create-api-key",
+  "aws appsync create-api-key",
+  "aws cognito-idp *initiate-auth",
   "aws gamelift get-instance-access",
   "aws lambda get-function",
   "aws lambda get-function-configuration",
@@ -104,6 +115,19 @@ const SECRETS = [
   "gcloud auth application-default print-access-token",
   "gcloud config config-helper",
   "gcloud sql generate-login-token",
+  "gcloud services api-keys get-key-string",
+  // Whatever the service, an operation named after a secret answers with one. `describe-*` and
+  // `list-*` of these names return metadata and stay allowed.
+  "aws * get-*credentials*",
+  "aws * get-*token*",
+  "aws * get-*api-key*",
+  "aws * get-*password",
+  // Function, build and app settings carry environment variables, where keys are commonly kept.
+  "aws lambda list-functions",
+  "aws lambda list-versions-by-function",
+  "aws codebuild batch-get-projects",
+  "aws amplify get-app",
+  "aws amplify list-apps",
   "gcloud iam service-accounts keys create",
   "az keyvault secret show",
   "az keyvault secret download",
@@ -156,7 +180,10 @@ function names(pattern: string, provider: Provider, args: readonly string[]): bo
   });
 }
 
-function refuseSecretsAndFiles(provider: Provider, args: readonly string[]) {
+function refuseSecretsAndFiles(provider: Provider, given: readonly string[]) {
+  // `gcloud beta secrets ...` is the same operation as `gcloud secrets ...`.
+  const args =
+    provider === "gcloud" && (given[0] === "alpha" || given[0] === "beta") ? given.slice(1) : given;
   const secret = SECRETS.find((pattern) => names(pattern, provider, args));
   if (secret)
     throw new CloudError(

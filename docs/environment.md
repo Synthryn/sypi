@@ -117,6 +117,11 @@ many times taller than wide a cell is. `images.enabled` off always shows the pla
 `images.maxInline` (0, no cap) limits how many pictures of one tool result are drawn; the rest show
 the placeholder.
 
+## Text drawn as pixels
+
+Where SyPi draws text as pixels, the terminal's own selection, search and copy cannot read it.
+Set `SYTUI_TEXT=terminal` to draw real terminal text instead.
+
 ## Copy on select
 
 `environment.copyOnSelect` is `auto`, `on` or `off`. When a mouse selection ends it is copied to

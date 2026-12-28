@@ -3,7 +3,7 @@ import type { SessionUsage } from "../runtime/control.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { SubagentView } from "../runtime/subagents.ts";
 import { allows, type HeadlessOptions } from "./args.ts";
-import { codeOfError, exitStatusOf, type FailureCode } from "./failure-code.ts";
+import { codeOfError, exitStatusOf, headlessReason, type FailureCode } from "./failure-code.ts";
 import { prepareSession } from "./session.ts";
 import { createGuard, spendOf } from "./limits.ts";
 import { checkAnswer } from "./output-schema.ts";
@@ -89,7 +89,7 @@ export async function runPrint(
   });
   let stopped = false;
   const guard = createGuard(options, {
-    cost: async () => spendOf(await control.usage?.()),
+    cost: async () => spendOf(await control.usage?.(), session.subagents.agents.get()),
     stop: () => control.stop(),
     breached: (limit, message) => {
       stopped = true;
@@ -248,6 +248,31 @@ export async function runPrint(
       }),
     );
   });
+  // --print has nobody to ask, and the run waits until the question is answered: compact once, say so.
+  let answering = false;
+  const stopCompaction = control.onContextChanged?.(() => {
+    if (answering || stopped) return;
+    answering = true;
+    void (async () => {
+      const view = await control.context?.();
+      if (view?.phase !== "awaiting-consent") return;
+      const decided = await control.decideCompaction?.("once");
+      if (decided?.ok === true) {
+        out.stderr(
+          `sypi: warning: compacted the conversation without asking (${view.trigger?.replaceAll("-", " ") ?? "context limit"})\n`,
+        );
+        return;
+      }
+      stopped = true;
+      await control.stop();
+      settle({
+        ok: false,
+        error: `the runtime asked to compact the conversation and could not be answered${decided === undefined ? "" : `: ${decided.reason}`}; set the profile's Context compaction to auto`,
+      });
+    })().finally(() => {
+      answering = false;
+    });
+  });
   const earlier = new Set(session.subagents.agents.get().map((agent) => agent.id));
   await guard.begin();
   const sent = await control.send(prompt).catch((error: unknown) => {
@@ -256,7 +281,7 @@ export async function runPrint(
     return { ok: false as const, reason: guard.breach() ?? "" };
   });
   if (sent.ok) watch.claim(sent.submissionId);
-  if (!sent.ok) settle({ ok: false, error: guard.breach() ?? sent.reason });
+  if (!sent.ok) settle({ ok: false, error: guard.breach() ?? headlessReason(sent) });
   const settledOutcome = await settled;
   const children = session.subagents.agents.get().filter((agent) => !earlier.has(agent.id));
   const failed = children.find((agent) => agent.state === "failed");
@@ -278,6 +303,7 @@ export async function runPrint(
   watch.stop();
   stopMcp();
   stopHeld();
+  stopCompaction?.();
   if (thinking) out.stderr("\n");
   if (!options.json && text !== "" && !text.endsWith("\n")) out.stdout("\n");
   return finish(out, options, {

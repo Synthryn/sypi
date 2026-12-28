@@ -194,7 +194,9 @@ function Tree({
   const searching = state.filter !== "";
   const searched = state.pending
     ? ui.searching
-    : fill(ui.matches, { n: `${state.rows.length}${state.capped ? "+" : ""}` });
+    : fill(state.rows.length === 1 && !state.capped ? ui.match : ui.matches, {
+        n: `${state.rows.length}${state.capped ? "+" : ""}`,
+      });
   const feed = useRef<VirtualFeedHandle>(null);
   // A feed that shows the end of its list mounts every row added after it, so a short tree that becomes a
   // long one would draw thousands of rows for a moment.
@@ -207,7 +209,7 @@ function Tree({
     feed.current?.scrollToIndex(state.cursor, "nearest");
   }, [state.cursor, state.filter, state.pending, feedKey]);
   const summary = [
-    searching ? searched : fill(ui.summary, { root: state.root }),
+    ...(searching ? [searched] : state.root === "" ? [] : [fill(ui.summary, { root: state.root })]),
     ...(state.noStatus && ui.markers ? [ui.noStatus] : []),
     ...(!searching && state.capped ? [ui.cut] : []),
     ...(ui.markers && state.inRepo && !state.noStatus

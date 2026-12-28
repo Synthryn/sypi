@@ -82,7 +82,7 @@ export interface PluginManifestChildRole {
  * - homeDirectory: the runtime's own home folder (SYPI_PLUGIN_HOME), for packages that read
  *   per-user files such as `~/.ssh/config` without asking the operating system for another home.
  * - environmentPassthrough: the runtime's environment variables the user named in the package's own
- *   settings `envPassthroughNames` and `envPassthroughPrefixes` (comma-separated), as a JSON
+ *   settings `envPassthroughNames`, `passEnv` and `envPassthroughPrefixes` (lists or comma-separated), as a JSON
  *   object (SYPI_PLUGIN_ENVIRONMENT), fixed when the package starts.
  */
 export const PLUGIN_HOST_VALUES = [

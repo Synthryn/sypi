@@ -151,6 +151,13 @@ export function peerExtensions(
 ): ExtensionsSource {
   const { plugins, contributions, checkout } = deps;
   const pending = new Map<string, { review: ExtensionReview; origin: string }>();
+  // A folder's freshly packed archive: the runtime reads it again at install, so it outlives the
+  // review. The next review replaces it, so at most one stays in the temporary folder.
+  let packed: string | undefined;
+  const dropPacked = () => {
+    if (packed !== undefined) rmSync(packed, { recursive: true, force: true });
+    packed = undefined;
+  };
   // A change to the packages moves the runtime's selection revision; the next send needs the new one.
   const run = async (work: () => Promise<void>): Promise<ControlResult> => {
     const result = await guard(work);
@@ -226,11 +233,9 @@ export function peerExtensions(
       try {
         const archive = archiveOf(target, checkout);
         read = archive.path;
-        // The runtime stages its own copy at review, so a freshly packed folder is done with here.
-        const reviewed = await plugins.reviewPlugin(archive.path, archive.sha256).finally(() => {
-          if (archive.packedFrom !== undefined)
-            rmSync(dirname(archive.path), { recursive: true, force: true });
-        });
+        dropPacked();
+        if (archive.packedFrom !== undefined) packed = dirname(archive.path);
+        const reviewed = await plugins.reviewPlugin(archive.path, archive.sha256);
         const { manifest } = reviewed.binding;
         if (archive.entry !== undefined && !catalogManifestMatches(archive.entry, manifest)) {
           return {
@@ -286,7 +291,7 @@ export function peerExtensions(
         const held = pending.get(token);
         if (held === undefined) throw new Error("review the package first");
         pending.delete(token);
-        const after = await plugins.approvePlugin(token, options);
+        const after = await plugins.approvePlugin(token, options).finally(dropPacked);
         const { id } = held.review.details;
         const staged = after.packages.find(({ binding }) => binding.manifest.identity.id === id);
         // An update starts the new version beside the old one; settle the old one's work.

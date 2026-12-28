@@ -528,6 +528,7 @@ export function isCapturedDescriptor(
           "session.attached",
           "session.detached",
           "session.closed",
+          "session.deleted",
         ]) &&
         isPluginHostHandler(value["handler"])
       );

@@ -42,7 +42,7 @@ describe("the default production pattern", () => {
       expect(pattern.test(name)).toBe(true);
     },
   );
-  it.each(["delivery", "dev", "staging"])("leaves %s alone", (name) => {
+  it.each(["delivery", "nonprod", "non-prod-eu", "dev", "staging"])("leaves %s alone", (name) => {
     expect(pattern.test(name)).toBe(false);
   });
 });
