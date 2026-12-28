@@ -5,8 +5,8 @@ import type { IconId } from "../theme/tokens.ts";
 import { Badge, StatusDot } from "./badge.tsx";
 import { Button } from "./button.tsx";
 import { Chevron, Collapse } from "./collapse.tsx";
-import { OnCardProvider } from "./ground.ts";
 import { Icon } from "./icon.tsx";
+import { FramedCard } from "./surfaces.tsx";
 import { gap, px, py } from "./space.ts";
 import { isDangerTone, TONE_TEXT, type Tone } from "./tone.ts";
 import { SMALL_CONTROL } from "./control-size.ts";
@@ -111,47 +111,44 @@ export function ToolCardFrame({
   );
 
   return (
-    <div
+    <FramedCard
       {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={`flex flex-col ${className} bg-raised rounded-card border border-hair`}
+      fill="bg-raised"
+      className={className}
     >
-      <OnCardProvider value>
-        {collapsible ? (
-          <Pressable
-            variant="quiet"
-            size={SMALL_CONTROL}
-            aria-expanded={isOpen}
-            aria-label={title}
-            onPress={toggle}
-            className={({ isHovered }) =>
-              `flex flex-row items-center w-full ${px(2)} ${py(0)} ${isHovered ? "bg-mist" : ""}`
-            }
-          >
-            {headerContent}
-          </Pressable>
-        ) : (
-          <div className={`flex flex-row items-center w-full ${px(2)} ${py(0)}`}>
-            {headerContent}
-          </div>
-        )}
-        {children === undefined ? null : (
-          <Collapse open={isOpen}>
-            <div
-              className={`flex flex-col border-t border-border ${flush ? "" : `${px(2)} ${py(1)}`}`}
-            >
-              {children}
-            </div>
-          </Collapse>
-        )}
-        {footer === undefined ? null : (
+      {collapsible ? (
+        <Pressable
+          variant="quiet"
+          size={SMALL_CONTROL}
+          aria-expanded={isOpen}
+          aria-label={title}
+          onPress={toggle}
+          className={({ isHovered }) =>
+            `flex flex-row items-center w-full ${px(2)} ${py(0)} ${isHovered ? "bg-mist" : ""}`
+          }
+        >
+          {headerContent}
+        </Pressable>
+      ) : (
+        <div className={`flex flex-row items-center w-full ${px(2)} ${py(0)}`}>{headerContent}</div>
+      )}
+      {children === undefined ? null : (
+        <Collapse open={isOpen}>
           <div
-            className={`flex flex-row flex-wrap items-center border-t border-border ${gap(1)} ${px(2)} ${py(0)}`}
+            className={`flex flex-col border-t border-border ${flush ? "" : `${px(2)} ${py(1)}`}`}
           >
-            {footer}
+            {children}
           </div>
-        )}
-      </OnCardProvider>
-    </div>
+        </Collapse>
+      )}
+      {footer === undefined ? null : (
+        <div
+          className={`flex flex-row flex-wrap items-center border-t border-border ${gap(1)} ${px(2)} ${py(0)}`}
+        >
+          {footer}
+        </div>
+      )}
+    </FramedCard>
   );
 }
 

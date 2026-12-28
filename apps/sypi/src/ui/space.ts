@@ -21,3 +21,9 @@ export const gapY = (rows: Rows): string => GAP_Y[rows];
  * takes none and the text would touch it; nothing on cells, where the line is that row.
  */
 export const EDGE_PAD = "pixel:py-row-1";
+
+/** Half a row of air on pixels only, where cells would round it up to a whole row: a framed card's header. */
+export const HALF_PAD_Y = "pixel:py-[0.5rem]";
+
+/** `HALF_PAD_Y` under a framed card's body only, so its last line stands off the border. */
+export const HALF_PAD_BOTTOM = "pixel:pb-[0.5rem]";
