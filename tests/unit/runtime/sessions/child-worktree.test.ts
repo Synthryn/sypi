@@ -318,3 +318,15 @@ test("a child that rewrites its marker or record cannot send Apply to an unliste
   expect(existsSync(join(main, "pkg", "new.txt"))).toBe(false);
   expect(existsSync(join(feature, "new.txt"))).toBe(false);
 });
+
+test("commits the child made are applied, and its non-ASCII names are listed unquoted", async () => {
+  const { workspace, worktrees } = repository();
+  const tree = await worktrees.create("committed-1");
+  writeFileSync(join(tree.root, "é.txt"), "kept\n");
+  git(tree.path, "add", "-A");
+  git(tree.path, "commit", "-qm", "child");
+  expect((await worktrees.diff(tree)).files).toEqual(["pkg/é.txt"]);
+  await worktrees.apply(tree);
+  await worktrees.remove(tree);
+  expect(readFileSync(join(workspace, "pkg", "é.txt"), "utf8")).toBe("kept\n");
+});
