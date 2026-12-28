@@ -151,6 +151,7 @@ export function PaneTerminal({
 /** A button's padding (two) and the gap after it; a tab's close button adds three. */
 const BUTTON_CELLS = 3;
 const TAB_CELLS = BUTTON_CELLS + 3;
+const STRIP_PAD_CELLS = 4;
 
 function Tabs({
   host,
@@ -171,7 +172,11 @@ function Tabs({
   const fullscreenText = fullscreen ? p.restoreLabel : p.fullscreenLabel;
   // Narrowing order: the key hint, then the other tabs (a count cycles them), then the button's words.
   const tabCells = (panes: typeof state.panes): number =>
-    panes.reduce((sum, pane) => sum + cells(pane.title) + TAB_CELLS, 0);
+    panes.reduce((sum, pane) => sum + cells(pane.title) + TAB_CELLS, 0) +
+    // The strip's own side padding and the gaps between its parts take room too.
+    STRIP_PAD_CELLS +
+    panes.length +
+    1;
   const labelled = cells(fullscreenText) + BUTTON_CELLS + 2;
   const room = width ?? Infinity;
   const showChord =

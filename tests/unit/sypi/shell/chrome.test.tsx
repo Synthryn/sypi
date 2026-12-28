@@ -116,7 +116,8 @@ describe("shell header, sidebars, right rail and banner", () => {
     expect(frame).toContain("Bug triage");
     expect(frame).toContain("Sidebar panels");
     expect(frame).toContain("LEFTBAR");
-    expect(t.view.queryByRole("button", { name: "Workspace settings" })).not.toBeNull();
+    // The header has the Settings button, so the foot does not repeat it.
+    expect(t.view.queryByRole("button", { name: "Workspace settings" })).toBeNull();
 
     await t.view.user.press(t.view.getByRole("button", { name: "New session" }));
     expect(ran).toEqual(["new"]);
