@@ -227,7 +227,7 @@ describe("chat.code*", () => {
     const plain = rows(m).filter((line) => /[\u2500-\u257f]/u.test(line)).length;
     await apply(m, { chat: { codeBorder: "line" } });
     expect(rows(m).filter((line) => /[\u2500-\u257f]/u.test(line)).length).toBeGreaterThan(plain);
-    expect(codeBlockProps(chat({}), false).classes?.root).toContain("bg-canvas");
+    expect(codeBlockProps(chat({}), false).classes?.root).toContain("bg-card");
     expect(codeBlockProps(chat({ codeBackground: "card" }), false).classes?.root).toContain(
       "bg-card",
     );
