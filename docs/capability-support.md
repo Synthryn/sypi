@@ -19,15 +19,15 @@ account, server or terminal behaves the same way.
 
 ## Agent and context
 
-| Feature                     | Status  | Limits                                                                                                                                                                                                             |
-| --------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Files, search and commands  | Works   | Edits and commands ask for approval according to your [permissions](permissions.md).                                                                                                                               |
-| Command sandbox             | Partial | [`runtime.sandbox`](permissions.md) is off by default, covers the `command` tool only, and needs `sandbox-exec` (macOS) or `bwrap` (Linux). Plugins have their own switch, `plugins.sandbox`, also off by default. |
-| MCP over stdio              | Partial | Protocol revisions up to `2025-11-25`. `2026-07-28` over stdio is not supported.                                                                                                                                   |
-| MCP over HTTP(S)            | Partial | Bearer tokens and OAuth. OAuth is tested only against a scripted authorization server. See [MCP](mcp.md).                                                                                                          |
-| Skills                      | Works   | Folders with a `SKILL.md`. A skill grants no tool permission.                                                                                                                                                      |
-| Import from other tools     | Partial | Instructions, skills and MCP servers (imported disabled). Credentials, permissions and hooks are not imported. See [import settings](import-settings.md).                                                          |
-| Editor server, headless use | Works   | See [ACP](acp.md) and [headless](headless.md). One ACP session runs at a time.                                                                                                                                     |
+| Feature                     | Status  | Limits                                                                                                                                                                                                |
+| --------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Files, search and commands  | Works   | Edits and commands ask for approval according to your [permissions](permissions.md).                                                                                                                  |
+| Command sandbox             | Partial | [`runtime.sandbox`](permissions.md) is off by default and needs `sandbox-exec` (macOS) or `bwrap` (Linux). Plugins have their own switch, `plugins.sandbox`, on by default there for unofficial ones. |
+| MCP over stdio              | Partial | Protocol revisions up to `2025-11-25`. `2026-07-28` over stdio is not supported.                                                                                                                      |
+| MCP over HTTP(S)            | Partial | Bearer tokens and OAuth. OAuth is tested only against a scripted authorization server. See [MCP](mcp.md).                                                                                             |
+| Skills                      | Works   | Folders with a `SKILL.md`. A skill grants no tool permission.                                                                                                                                         |
+| Import from other tools     | Partial | Instructions, skills and MCP servers (imported disabled). Credentials, permissions and hooks are not imported. See [import settings](import-settings.md).                                             |
+| Editor server, headless use | Works   | See [ACP](acp.md) and [headless](headless.md). One ACP session runs at a time.                                                                                                                        |
 
 ## Interface and platforms
 
