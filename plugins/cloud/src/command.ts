@@ -116,6 +116,18 @@ const SECRETS = [
   "gcloud config config-helper",
   "gcloud sql generate-login-token",
   "gcloud services api-keys get-key-string",
+  // Whatever the service, an operation named after a secret answers with one. `describe-*` and
+  // `list-*` of these names return metadata and stay allowed.
+  "aws * get-*credentials*",
+  "aws * get-*token*",
+  "aws * get-*api-key*",
+  "aws * get-*password",
+  // Function, build and app settings carry environment variables, where keys are commonly kept.
+  "aws lambda list-functions",
+  "aws lambda list-versions-by-function",
+  "aws codebuild batch-get-projects",
+  "aws amplify get-app",
+  "aws amplify list-apps",
   "gcloud iam service-accounts keys create",
   "az keyvault secret show",
   "az keyvault secret download",

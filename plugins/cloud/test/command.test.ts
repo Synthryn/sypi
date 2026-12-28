@@ -160,6 +160,11 @@ it.each([
   "aws cognito-idp admin-initiate-auth --user-pool-id p",
   "gcloud beta secrets versions access 1 --secret=s",
   "gcloud services api-keys get-key-string k",
+  "aws lambda list-functions",
+  "aws codebuild batch-get-projects --names p",
+  "aws emr get-cluster-session-credentials --cluster-id c",
+  "aws lakeformation get-temporary-glue-table-credentials --table-arn a",
+  "aws bedrock-agentcore get-resource-api-key --resource-credential-provider-name n",
 ])("never runs %s, which returns a secret", (line) => {
   expect(() => parse(line)).toThrow("returns credentials or secrets");
 });
