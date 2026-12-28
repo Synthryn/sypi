@@ -327,3 +327,48 @@ describe("chat.tool*", () => {
     expect(await follows("default")).toBe(compact);
   });
 });
+
+const link = (label: string) => `[${label}](https://evil.test/x)`;
+
+describe("a link label that names a host", () => {
+  const shown = (label: string) => showLinkUrls(link(label), chat({}), true);
+
+  it.each([
+    "bank.com.",
+    '"bank.com"',
+    "[bank.com]",
+    "bank&#46;com",
+    "bank\u200b.com",
+    "bank\uff0ecom",
+    "https://bank.md",
+  ])("adds the real address to %s", (label) => {
+    expect(shown(label)).toBe(`${link(label)} (https://evil.test/x)`);
+  });
+
+  it.each(["README.md", "setup.py", "Node.js", "std::fs.read_to_string", "See this."])(
+    "leaves %s alone",
+    (label) => {
+      expect(shown(label)).toBe(link(label));
+    },
+  );
+});
+
+describe("a closed thinking block", () => {
+  it("cuts its preview at the text column with an ellipsis", async () => {
+    const m = await conversation({ reply: "the answer" });
+    m.emit({
+      sessionId: "s1",
+      seq: ++seq,
+      type: "block.delta",
+      messageId: "a",
+      blockId: "a-t",
+      kind: "thinking",
+      text: `weighing ${"options ".repeat(30)}END`,
+    });
+    await m.settle();
+    const row = rows(m)[rowOf(m, "weighing")] ?? "";
+    expect(row).toContain("Thinking");
+    expect(row).toContain("\u2026");
+    expect(m.view.frame()).not.toContain("END");
+  });
+});
