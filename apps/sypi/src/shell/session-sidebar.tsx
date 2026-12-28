@@ -70,6 +70,7 @@ const firstSeen = new Map<string, number>();
 const CHANNEL_NAMES: Readonly<Record<string, string>> = {
   native: "Desktop",
   ntfy: "Webhook",
+  bell: "Bell",
 };
 
 function isUserSessionId(id: string): boolean {

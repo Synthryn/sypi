@@ -611,6 +611,9 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `notifications.channelTerminal` (boolean, default `true`): Notify through the terminal (OSC 9, 99 or 777, whichever it reads); works over SSH and tmux.
 - `notifications.channelNative` (boolean, default `true`): Notify through the operating system (osascript or notify-send); only used when running locally.
 - `notifications.channelNtfy` (boolean, default `false`; not in project files): Send a push message to the ntfy topic below.
+- `notifications.channelBell` (boolean, default `false`): Ring the terminal bell for an approval, a question, a finished run or a failed one.
+- `notifications.nativeAlways` (boolean, default `false`): Raise the system and multiplexer messages even when the terminal already raised a notification.
+- `notifications.whileFocused` (boolean, default `false`): Announce approvals, questions, finished and failed runs through the terminal also while it has the focus, for a screen reader.
 - `notifications.minRunSeconds` (integer, default `10`; 0 to 86400): Runs shorter than this many seconds do not notify when they finish.
 - `notifications.quietEnabled` (boolean, default `false`): Hold every notification during the quiet hours.
 - `notifications.ntfyUrl` (string, default `""`; not in project files): The ntfy topic URL.
@@ -733,7 +736,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `multiplexers.splitPercent` (integer, default `50`; 10 to 90): Share of the space a native split takes (tmux, herdr, rex).
 - `multiplexers.focusNew` (boolean, default `true`): Move focus to a native pane when it opens.
 - `multiplexers.titleTarget` (enum, default `"pane"`; one of `"pane"`, `"tab"`): Whether the title names this pane or its tab (tmux: window).
-- `multiplexers.terminalTitle` (boolean, default `false`): When no multiplexer takes the title, name the terminal window or tab the same way; the old title returns on exit where the terminal keeps one.
+- `multiplexers.terminalTitle` (boolean, default `true`): When no multiplexer takes the title, name the terminal window or tab the same way; the old title returns on exit where the terminal keeps one.
 - `multiplexers.titleSpinner` (boolean, default `false`): While the agent works, a spinner leads the terminal window title; with reduced motion it stays still.
 - `multiplexers.shellCommand` (string, default `""`; not in project files): Program of the shell pane; empty is your login shell.
 - `multiplexers.layoutEditor` (boolean, default `true`): The workspace layout opens the editor pane.
@@ -2141,10 +2144,12 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Environment and editors: Multiplexers
 
-- `multiplexers.titleFormat` (default `"{title} · {status}"`): Title format
+- `multiplexers.titleFormat` (default `"{status} · {title}"`): Title format
 - `multiplexers.statusRunning` (default `"running"`): Running status
-- `multiplexers.statusWaiting` (default `"waiting for approval"`): Waiting status
+- `multiplexers.statusWaiting` (default `"needs you"`): Waiting status
 - `multiplexers.statusIdle` (default `"ready"`): Idle status
+- `multiplexers.statusFailed` (default `"failed"`): Failed status
+- `multiplexers.statusDone` (default `"done"`): Done status
 - `multiplexers.unavailable` (default `"{reason}"`): Unavailable message
 
 ### Environment and editors: Panes
@@ -2527,6 +2532,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Chat and tool text: Changed files
 
 - `changes.segment` (default `"{files} files +{added} -{removed}"`): Status line text
+- `changes.segmentOne` (default `"{files} file +{added} -{removed}"`): Status line text, one file
 - `changes.title` (default `"Changes {files}"`): Sidebar title
 - `changes.row` (default `"{path} +{added} -{removed}"`): Row text
 - `changes.more` (default `"+{n} more files"`): More text
@@ -4485,6 +4491,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `explorer.title` (default `"Files"`): Title
 - `explorer.placeholder` (default `"Filter files"`): Filter placeholder
 - `explorer.summary` (default `"{root}/"`): Summary
+- `explorer.match` (default `"1 file matches"`): One match
 - `explorer.matches` (default `"{n} files match"`): Match count
 - `explorer.changed` (default `"{n} changed"`): Changed count
 - `explorer.clean` (default `"no changes"`): No changes

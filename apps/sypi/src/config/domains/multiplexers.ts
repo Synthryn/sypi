@@ -92,7 +92,7 @@ const multiplexersTitleTarget = choiceSetting({
 });
 const multiplexersTitleFormat = text(
   "titleFormat",
-  "{title} · {status}",
+  "{status} · {title}",
   "Title format",
   "Pane title; {title} is the session title, {status} one of the status texts below.",
 );
@@ -104,7 +104,7 @@ const multiplexersStatusRunning = text(
 );
 const multiplexersStatusWaiting = text(
   "statusWaiting",
-  "waiting for approval",
+  "needs you",
   "Waiting status",
   "Title status while an approval waits for you.",
 );
@@ -113,6 +113,18 @@ const multiplexersStatusIdle = text(
   "ready",
   "Idle status",
   "Title status while nothing runs.",
+);
+const multiplexersStatusFailed = text(
+  "statusFailed",
+  "failed",
+  "Failed status",
+  "Status text after a run that failed.",
+);
+const multiplexersStatusDone = text(
+  "statusDone",
+  "done",
+  "Done status",
+  "Status text after a run.",
 );
 const multiplexersShell = sensitive(
   text(
@@ -143,7 +155,7 @@ const multiplexersUnavailable = text(
 
 const multiplexersTerminalTitle = boolSetting({
   id: "multiplexers.terminalTitle",
-  default: false,
+  default: true,
   description:
     "When no multiplexer takes the title, name the terminal window or tab the same way; the old title returns on exit where the terminal keeps one.",
   ui: ui("Terminal window title"),
@@ -171,6 +183,8 @@ export const MULTIPLEXER_SETTINGS = [
   multiplexersStatusRunning,
   multiplexersStatusWaiting,
   multiplexersStatusIdle,
+  multiplexersStatusFailed,
+  multiplexersStatusDone,
   multiplexersTerminalTitle,
   multiplexersTitleSpinner,
   multiplexersShell,
@@ -194,6 +208,8 @@ export interface MultiplexersConfig {
   readonly statusRunning: string;
   readonly statusWaiting: string;
   readonly statusIdle: string;
+  readonly statusFailed: string;
+  readonly statusDone: string;
   readonly terminalTitle: boolean;
   readonly titleSpinner: boolean;
   readonly shellCommand: string;
@@ -218,6 +234,8 @@ export function multiplexersConfig(get: ReadSetting): MultiplexersConfig {
     statusRunning: get(multiplexersStatusRunning),
     statusWaiting: get(multiplexersStatusWaiting),
     statusIdle: get(multiplexersStatusIdle),
+    statusFailed: get(multiplexersStatusFailed),
+    statusDone: get(multiplexersStatusDone),
     terminalTitle: get(multiplexersTerminalTitle),
     titleSpinner: get(multiplexersTitleSpinner),
     shellCommand: get(multiplexersShell),
