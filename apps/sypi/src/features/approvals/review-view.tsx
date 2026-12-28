@@ -166,7 +166,7 @@ export function ReviewList({
 }
 
 /**
- * The key hints and the field that takes the keys while the review is open (outside the scrolling
+ * The key hints and the box that takes the keys while the review is open (outside the scrolling
  * part, so focusing it never scrolls the changes): the keys named in the settings move, keep or
  * drop and rewrite; Enter applies what is kept. The composer gets the keys back afterwards.
  */
@@ -224,7 +224,6 @@ export function ReviewKeys({
       });
     else if (key === "enter") handled(event, () => void approvals.decide(approvalId, "once"));
     else if (key === "escape") handled(event, onLeave);
-    // The field only catches keys: typed letters must not pile up in it.
     else if (event.key.length === 1) event.preventDefault();
   };
 

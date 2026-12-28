@@ -388,5 +388,6 @@ describe("tool switches", () => {
     await press(m, /^read$/u, "switch");
     expect(m.view.frame()).toContain("At least one tool stays on.");
     await press(m, /^write$/u, "switch");
+    expect(allowed(m)).toBe("read,write");
   });
 });
