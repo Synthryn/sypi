@@ -15,6 +15,7 @@ import { Refocus, Reveal } from "./page-focus.ts";
 import { px } from "./space.ts";
 import { useMetrics } from "./metrics.ts";
 import { testIdKey } from "./test-id.ts";
+import { FOCUS_INK } from "./surfaces.tsx";
 import { REGULAR_CONTROL, SMALL_CONTROL, withoutFocusColors } from "./control-size.ts";
 
 /**
@@ -76,12 +77,12 @@ export function recolor(classes: string, variant: ButtonVariant): string {
 const FOCUS: Readonly<Record<ButtonVariant, string>> = {
   primary:
     "data-[focus-visible]:bg-[color-mix(in_srgb,var(--color-primary)_70%,var(--color-surface))]",
-  secondary: "data-[focus-visible]:bg-selected",
+  secondary: `data-[focus-visible]:bg-selected ${FOCUS_INK}`,
   destructive:
     "data-[focus-visible]:bg-[color-mix(in_srgb,var(--color-destructive)_70%,var(--color-surface))]",
-  quiet: "data-[focus-visible]:bg-selected",
+  quiet: `data-[focus-visible]:bg-selected ${FOCUS_INK}`,
   cancel: "data-[focus-visible]:bg-danger data-[focus-visible]:text-on-accent",
-  close: "data-[focus-visible]:bg-selected",
+  close: `data-[focus-visible]:bg-selected ${FOCUS_INK}`,
 };
 
 const DISABLED: Readonly<Partial<Record<ButtonVariant, string>>> = {
@@ -126,6 +127,9 @@ const rounded = (classes: string): string =>
 /** True inside a page whose own field keeps the focus (Settings): nothing mounted there grabs it. */
 export const FocusHeld = createContext(false);
 
+/** The height a card gives its buttons that name none of their own. */
+export const CardButtonSize = createContext<ButtonProps["size"]>(undefined);
+
 const iconPadding = { compact: px(1), regular: "px-button-x", large: px(3) } as const;
 
 /** The margin that pulls an icon-only button back by its own side padding, so its glyph lines up with the text above it. */
@@ -164,12 +168,10 @@ export function Button(props: ButtonProps): ReactElement {
     (icon !== undefined &&
       (props.iconOnly ?? (words === "none" || (words === "primary" && variant !== "primary"))));
   const large = iconOnly && config.ui.iconSize === "large";
+  const cardSize = useContext(CardButtonSize);
+  const asked = props.size ?? cardSize;
   const size =
-    props.size === undefined
-      ? metrics.button
-      : props.size === "regular"
-        ? REGULAR_CONTROL
-        : SMALL_CONTROL;
+    asked === undefined ? metrics.button : asked === "regular" ? REGULAR_CONTROL : SMALL_CONTROL;
   const drawn = metrics.touch || large ? REGULAR_CONTROL : size;
   // `ui.iconSize`: compact squeezes an icon-only button to its glyph, regular keeps the button's padding, large adds height and width.
   const side = iconOnly

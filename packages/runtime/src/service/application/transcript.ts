@@ -3,7 +3,7 @@ import {
   type ConversationScope,
   type JournalDiscoveryBatch,
 } from "../../storage/journal.ts";
-import { RECORD_LIMIT_BLOCKED } from "../../context/compaction-text.ts";
+import { RECORD_LIMIT_REASONS } from "../../context/compaction-text.ts";
 import { providerExplanation } from "../provider-failure.ts";
 import {
   BLOCKED_SESSION_TITLE,
@@ -58,7 +58,7 @@ const STATUS_MESSAGES: Readonly<Record<string, string>> = {
 /** A detail that is the whole message, not a reason behind a general one. */
 const saysItself = (view: { failure?: string; detail?: string }): boolean =>
   view.failure === "request-refused" ||
-  (view.failure === "context-unavailable" && view.detail === RECORD_LIMIT_BLOCKED);
+  (view.failure === "context-unavailable" && RECORD_LIMIT_REASONS.has(view.detail ?? ""));
 const withReason = (message: string, detail: string | undefined): string =>
   detail === undefined ? message : `${message}\nReason: ${detail}`;
 

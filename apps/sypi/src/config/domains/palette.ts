@@ -168,15 +168,6 @@ const paletteFeatured = textSetting({
   ui: ui("Commands listed first"),
 });
 
-const paletteChordFirst = textSetting({
-  id: "palette.chordFirst",
-  default: "session.new cheatsheet.open settings.open",
-  empty: true,
-  description:
-    "Action ids, space separated, whose key chord the palette shows before the slash command; other actions show the slash command first. A narrow window shows only the first.",
-  ui: ui("Commands shown by their key"),
-});
-
 const PALETTE_TEXT = textTable(
   "palette",
   { group: "Command palette" },
@@ -213,7 +204,6 @@ export const PALETTE_SETTINGS = [
   paletteRecentsKept,
   paletteRecentsHalfLife,
   paletteFeatured,
-  paletteChordFirst,
   paletteProfiles,
   paletteMessages,
   paletteMessageExcerpt,
@@ -252,7 +242,6 @@ export type PaletteConfig = TextValues<typeof PALETTE_TEXT> & {
   readonly recentsKept: number;
   readonly recentsHalfLife: number;
   readonly featured: string;
-  readonly chordFirst: string;
   readonly profiles: boolean;
   readonly messages: boolean;
   readonly messageExcerpt: number;
@@ -267,7 +256,6 @@ export function paletteConfig(get: ReadSetting): PaletteConfig {
     recentsKept: get(paletteRecentsKept),
     recentsHalfLife: get(paletteRecentsHalfLife),
     featured: get(paletteFeatured),
-    chordFirst: get(paletteChordFirst),
     profiles: get(paletteProfiles),
     messages: get(paletteMessages),
     messageExcerpt: get(paletteMessageExcerpt),
