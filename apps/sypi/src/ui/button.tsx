@@ -34,8 +34,12 @@ const BASE: Readonly<Record<ButtonVariant, "primary" | "secondary" | "destructiv
   close: "quiet",
 };
 
-/** The text colour of a variant's icon, which a graphics terminal draws as pixels and so cannot inherit it. */
-const ICON_INK: Readonly<Record<ButtonVariant, string>> = {
+/**
+ * The resting text colour of a variant, for its words and its icon alike. The icon needs it by name:
+ * SyPi's icons follow the theme's icon pack, drawn on a graphics terminal by a `Canvas`, which takes a
+ * literal colour and cannot inherit the button's (SyTUI's own `Icon` has no such pack).
+ */
+const INK: Readonly<Record<ButtonVariant, string>> = {
   primary: "text-on-accent",
   secondary: "text-ink",
   destructive: "text-on-accent",
@@ -47,9 +51,9 @@ const ICON_INK: Readonly<Record<ButtonVariant, string>> = {
 /** The resting, hover and pressed colours of the variants SyTUI does not have. */
 const OWN_COLORS: Readonly<Partial<Record<ButtonVariant, string>>> = {
   cancel:
-    "bg-danger-soft text-danger data-[hovered]:bg-danger data-[hovered]:text-on-accent data-[pressed]:bg-danger/80 data-[pressed]:text-on-accent",
+    "bg-danger-soft data-[hovered]:bg-danger data-[hovered]:text-on-accent data-[pressed]:bg-danger/80 data-[pressed]:text-on-accent",
   close:
-    "text-foreground data-[hovered]:bg-danger data-[hovered]:text-on-accent data-[pressed]:bg-danger/80 data-[pressed]:text-on-accent",
+    "data-[hovered]:bg-danger data-[hovered]:text-on-accent data-[pressed]:bg-danger/80 data-[pressed]:text-on-accent",
 };
 
 const LIBRARY_COLOR = /^(?:data-\[(?:hovered|pressed)\]:)?(?:bg|text)-/u;
@@ -64,9 +68,19 @@ export function recolor(classes: string, variant: ButtonVariant): string {
   // A quiet button has no surface: disabled, its words dim but no muted pill appears out of nowhere.
   if (BASE[variant] === "quiet") classes = classes.replace(/\bdata-\[disabled\]:bg-\S+/u, "");
   const own = OWN_COLORS[variant];
-  if (own === undefined) return classes;
-  const kept = classes.split(" ").filter((name) => !LIBRARY_COLOR.test(name));
-  return `${kept.join(" ")} ${own}`;
+  const dropped = own === undefined ? /^text-/u : LIBRARY_COLOR;
+  const kept = classes.split(" ").filter((name) => !dropped.test(name));
+  return `${kept.join(" ")} ${INK[variant]} ${own ?? ""}`;
+}
+
+/** The colour of a button's icon: its words' colour, through the states that recolour the words. */
+export function iconInk(variant: ButtonVariant, disabled: boolean, hovered: boolean): string {
+  // Disabled, a filled button greys to the muted pill and its words to ink.
+  if (disabled && BASE[variant] !== "quiet") return "text-ink";
+  // Cancel and Close turn red under the pointer, their words to the colour that reads on red.
+  if (hovered && OWN_COLORS[variant] !== undefined) return "text-on-accent";
+  // A quiet icon rests subtle and lights to ink under the pointer, like a ghost button on the web.
+  return BASE[variant] === "quiet" && !hovered ? "text-subtle" : INK[variant];
 }
 
 // On pixels every button shows SyTUI's ring. A solid one keeps it outside: the ring's colour would
@@ -188,28 +202,19 @@ export function Button(props: ButtonProps): ReactElement {
   const squeeze = (classes: string): string => padded(classes, side);
   // A `text-*` class of the caller replaces the variant's own ink.
   const ink = /(?:^|\s)text-[a-z-]+(?=\s|$)/u.test(className);
+  const colored = (defaultClassName: string): string => {
+    const own = recolor(squeeze(defaultClassName), variant);
+    return ink ? own.replace(/(?<=^|\s)text-\S+/gu, "") : own;
+  };
   const classes = (defaultClassName: string | undefined): string =>
     fill(
-      rounded(
-        `${recolor(squeeze(ink ? (defaultClassName ?? "").replace(/(?<=^|\s)text-\S+/gu, "") : (defaultClassName ?? "")), variant)} ${focus} ${DISABLED[variant] ?? ""}`,
-      ),
+      rounded(`${colored(defaultClassName ?? "")} ${focus} ${DISABLED[variant] ?? ""}`),
       sunk && variant === "secondary",
     );
   const content = ({ isHovered }: { readonly isHovered: boolean }): ReactElement => (
     <div className="flex flex-row items-center justify-center gap-2 min-w-0">
       {icon === undefined ? null : (
-        <Icon
-          name={icon}
-          className={
-            // Disabled, a filled button greys to the muted pill and its words to ink, so its icon follows the words.
-            props.disabled === true && BASE[variant] !== "quiet"
-              ? "text-ink"
-              : // A quiet icon rests subtle and lights to ink under the pointer, like a ghost button on the web.
-                BASE[variant] === "quiet" && !isHovered
-                ? "text-subtle"
-                : ICON_INK[variant]
-          }
-        />
+        <Icon name={icon} className={iconInk(variant, props.disabled === true, isHovered)} />
       )}
       {props.lead === undefined ? null : <span>{props.lead}</span>}
       {iconOnly ? null : <span className="min-w-0 truncate">{label}</span>}
