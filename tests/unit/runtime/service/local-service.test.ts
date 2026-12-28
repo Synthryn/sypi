@@ -1068,6 +1068,7 @@ it.each(["permissions", "symlink", "bind-before-listen"] as const)(
       expect(await closed).toEqual({ code: null, signal: "SIGKILL" });
       const target = join(root, "unrelated-token");
       writeFileSync(target, "preserve unrelated bytes", { mode: 0o600 });
+      // test-lint-allow vacuous-universal: only the permissions case has modes to try
       for (const mode of unsafe === "permissions" ? [0o400, 0o700, 0o644] : []) {
         chmodSync(unsafePath, mode);
         await refuseContender();

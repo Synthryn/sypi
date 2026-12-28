@@ -353,7 +353,12 @@ export interface RuntimeContext {
   ) => boolean;
   sessionPluginEvent: (
     sessionId: string,
-    phase: "session.opened" | "session.attached" | "session.detached" | "session.closed",
+    phase:
+      | "session.opened"
+      | "session.attached"
+      | "session.detached"
+      | "session.closed"
+      | "session.deleted",
   ) => void;
   trackSessionAttachment: (connectionId: string, sessionId: string, encoded: RpcEnvelope) => void;
   /** Reads a session's unfinished submissions once, so its snapshot can say what a restart interrupted. */

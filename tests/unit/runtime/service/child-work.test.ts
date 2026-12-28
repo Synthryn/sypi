@@ -13,7 +13,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createSync } from "tar";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { RuntimeChildWork } from "../../../../packages/runtime/src/sessions/child-work.ts";
 import { eventually } from "../../../helpers/eventually.ts";
 import { pluginToolFixture, toolSelector } from "../../../helpers/plugin-tools.ts";
 import { makePluginFixtureWritable } from "../../../helpers/plugin-activation.ts";
@@ -723,6 +724,48 @@ it("a window that does not show the subagent's tree cannot steer it; the owner's
     f.release.resolve();
     await terminal;
   } finally {
+    await f.close();
+  }
+});
+
+it("a Stop while the finished reply waits for a background agent keeps the reply complete", async () => {
+  const release = gate<void>();
+  const joined = gate<void>();
+  // Stands in for a background child that runs until Stop reaches it.
+  type Real<K extends "join" | "stop"> = (
+    this: RuntimeChildWork,
+    ...args: Parameters<RuntimeChildWork[K]>
+  ) => ReturnType<RuntimeChildWork[K]>;
+  const real: { readonly join: Real<"join">; readonly stop: Real<"stop"> } =
+    RuntimeChildWork.prototype;
+  const realJoin = real.join;
+  const realStop = real.stop;
+  const joinSpy = vi.spyOn(RuntimeChildWork.prototype, "join").mockImplementation(async function (
+    this: RuntimeChildWork,
+    ...args
+  ) {
+    joined.resolve();
+    await release.promise;
+    return realJoin.apply(this, args);
+  });
+  const stopSpy = vi.spyOn(RuntimeChildWork.prototype, "stop").mockImplementation(function (
+    this: RuntimeChildWork,
+    ...args
+  ) {
+    release.resolve();
+    return realStop.apply(this, args);
+  });
+  const f = await fixture();
+  try {
+    const { terminal } = await f.submit("Hello");
+    await joined.promise;
+    const opened = await f.rpc("client.runtime.open");
+    const { status: _status, ...exact } = opened["activeStop"] as ControlObject;
+    await f.rpc("client.session.stop", exact);
+    expect((await terminal).params).toMatchObject({ status: "completed" });
+  } finally {
+    joinSpy.mockRestore();
+    stopSpy.mockRestore();
     await f.close();
   }
 });

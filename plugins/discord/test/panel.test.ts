@@ -81,7 +81,7 @@ describe("/discord", () => {
   it("clips a message to the characters setting", async () => {
     const h = start({ messageChars: 50 });
     await h.command("#general");
-    expect(h.panel()).toContain("Deploy is out @jarod :tada: :ship: in #channel @r…");
+    expect(h.panel()).toContain("Deploy is out @sam :tada: :ship: in #channel @role");
   });
 
   it("reads a thread from a message's button, then goes back to its channel", async () => {

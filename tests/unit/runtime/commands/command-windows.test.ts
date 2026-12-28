@@ -246,7 +246,7 @@ describe("the job helper", () => {
   it("gives each reported step of a start its own time, and names the step it stopped in", async () => {
     await expect(helper(slow(`console.log("ready")`)).ready()).resolves.toBeUndefined();
     await expect(helper(slow(`setInterval(()=>{},1000)`)).ready()).rejects.toThrow("load step");
-  }, 15_000);
+  });
 
   it("refuses a failed assignment, and its death fails what it held", async () => {
     await expect(helper(serve(`console.log(key+" fail denied")`)).add(1)).rejects.toThrow("denied");
@@ -294,6 +294,7 @@ describe("a Windows command", () => {
         ready: async () => {},
         add: async (pid) => {
           anchor = pid;
+          // test-lint-allow no-real-sleep: the command must not run during this gap, and that gives no event
           await new Promise((resolve) => setTimeout(resolve, 200));
           events.push(existsSync(marker) ? "ran early" : "assigned");
           return {

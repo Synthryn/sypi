@@ -86,6 +86,9 @@ export function turnCounts(store: Store, turn: Turn): { added: number; removed: 
   return { added, removed };
 }
 
+const unkeptNote = (count: number) =>
+  `${count} more files a command changed were not kept; they cannot be restored.`;
+
 export function cardText(store: Store, turn: Turn, max = 8): string {
   const lines = turn.files.slice(0, max).map((file) => {
     const { stats } = describe(store, file, 0);
@@ -97,6 +100,7 @@ export function cardText(store: Store, turn: Turn, max = 8): string {
     `Files changed in turn #${turn.n}: ${turn.files.length} (+${added} -${removed})`,
     ...lines,
     ...(more > 0 ? [`… ${more} more`] : []),
+    ...(turn.unkept ? [unkeptNote(turn.unkept)] : []),
     "/rewind shows the diffs; /undo reverts the turn.",
   ].join("\n");
 }
@@ -146,6 +150,7 @@ function turnNode(view: View, turn: Turn, lines: number, last: boolean): Node {
     children: [
       ...files,
       ...(extra > 0 ? [text(`more:${turn.n}`, `${extra} more files in this turn.`)] : []),
+      ...(turn.unkept ? [text(`unkept:${turn.n}`, unkeptNote(turn.unkept))] : []),
       ...buttons,
     ],
   };

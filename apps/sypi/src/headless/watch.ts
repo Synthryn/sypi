@@ -262,11 +262,13 @@ export function watchRun(
         ?.text.replace(/\s+/gu, " ")
         .trim();
     const error =
-      failure?.failure !== undefined
-        ? `the model's turn failed${why === undefined || why === "" ? "" : `: ${why}`}`
-        : bad === undefined
-          ? undefined
-          : `the run ${bad.status === "cancelled" ? "was cancelled" : "failed"}`;
+      bad !== undefined && client.get().lost === true
+        ? "the runtime stopped"
+        : failure?.failure !== undefined
+          ? `the model's turn failed${why === undefined || why === "" ? "" : `: ${why}`}`
+          : bad === undefined
+            ? undefined
+            : `the run ${bad.status === "cancelled" ? "was cancelled" : "failed"}`;
     const closed = runs.length;
     if (continuous) {
       // What this report covered is old news for the next one.

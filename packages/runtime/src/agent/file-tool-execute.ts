@@ -517,11 +517,10 @@ async function runBatchCalls(
               execution,
               scope,
             });
+            // The entry was current when the call started (invokeTool refuses otherwise); a new tool
+            // list announced during the call must not throw its result away.
             const projectable =
-              authorization === true &&
-              binding.catalogue.stale !== true &&
-              binding.catalogue.entries?.includes(binding.entry) === true &&
-              !signal?.aborted;
+              authorization === true && binding.catalogue.entries !== undefined && !signal?.aborted;
             const echoedCredential = (selectedMcpCredentials.get(binding) ?? []).some(
               (credential) => mcpValueReflectsCredential(invocation.value, credential),
             );

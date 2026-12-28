@@ -342,7 +342,9 @@ export function supportedOpenRouterReasoningDetails(
       supported.length === 0 ||
       keys.some((key) => typeof key !== "string" || !supported.includes(key)) ||
       (Object.hasOwn(item, "id") && item["id"] !== null && typeof item["id"] !== "string") ||
-      (Object.hasOwn(item, "format") && typeof item["format"] !== "string") ||
+      (Object.hasOwn(item, "format") &&
+        item["format"] !== null &&
+        typeof item["format"] !== "string") ||
       (Object.hasOwn(item, "index") && item["index"] !== index)
     ) {
       return false;

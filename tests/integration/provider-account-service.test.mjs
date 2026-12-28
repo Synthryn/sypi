@@ -260,8 +260,9 @@ for (const reflected of ["access-private-socket-7654321", "refresh-private-socke
     let connection;
     const projections = [];
     try {
-      globalThis.fetch = async () => {
-        sends++;
+      globalThis.fetch = async (url) => {
+        // The account also lists its models at start; only the turns are counted.
+        if (new URL(url).pathname === "/v1/messages") sends++;
         const chunks = [text.slice(0, 9), text.slice(9)];
         const events = [
           {

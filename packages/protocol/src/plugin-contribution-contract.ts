@@ -226,7 +226,8 @@ export type ContributionDescriptor = NamedContribution &
           | "session.opened"
           | "session.attached"
           | "session.detached"
-          | "session.closed";
+          | "session.closed"
+          | "session.deleted";
         readonly handler: PluginHostHandler;
       }
     | {

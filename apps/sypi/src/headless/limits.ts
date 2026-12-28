@@ -1,14 +1,21 @@
 import type { SessionUsage } from "../runtime/control.ts";
+import type { SubagentView } from "../runtime/subagents.ts";
 import type { HeadlessOptions } from "./args.ts";
 
 /** US dollars; `null` before any answer, "unpriced" when answered requests have no price. */
 export type Spend = number | null | "unpriced";
 
-export function spendOf(usage: SessionUsage | undefined): Spend {
-  if (usage === undefined) return null;
+export function spendOf(
+  usage: SessionUsage | undefined,
+  agents: readonly Pick<SubagentView, "usage">[] = [],
+): Spend {
+  const children = agents.reduce((sum, agent) => sum + (agent.usage?.costMicroUsd ?? 0), 0) / 1e6;
+  if (usage === undefined) return children > 0 ? children : null;
   const answered = usage.input.value !== null || usage.output.value !== null;
-  // shortcut: a session with only some requests priced is held to the priced ones.
-  return usage.cost.value ?? (answered ? "unpriced" : null);
+  // shortcut: a session or child with only some requests priced is held to the priced ones.
+  const own = usage.cost.value;
+  if (own === null && answered) return "unpriced";
+  return children > 0 ? (own ?? 0) + children : own;
 }
 
 export interface GuardHooks {
@@ -99,7 +106,8 @@ export function createGuard(
       if (limits.maxTime !== undefined) {
         timer = setTimeout(
           () => trip("max-time", `the run passed --max-time ${limits.maxTime}s`),
-          limits.maxTime * 1000,
+          // Node fires a longer timer at once.
+          Math.min(limits.maxTime * 1000, 2 ** 31 - 1),
         );
       }
       if (watchesCost)

@@ -385,5 +385,6 @@ it("lowers a longer time limit to the user's cap, and a cap of 0 removes it", as
       [ask({ timeoutSeconds: 3600 })],
     );
   }
+  // test-lint-allow no-wall-clock-assertion: the deadline is a clock time, rounded to 10 s, so the cap shows only against the start
   expect(limits).toEqual([60, null]);
 });

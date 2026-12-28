@@ -81,7 +81,7 @@ describe("keyboard focus on a row", () => {
   it("shows on a row that is already selected, with a fill that is not the selected one", async () => {
     // The frame shows text, not colour: the focus fill is probed with an indent in its place.
     // The renamed SyTUI build centres a small button in its column; the probe needs it at the left.
-    const probe = `self-start ${ROW_FOCUS.replace(/bg-\[.*\]/u, "pl-4")}`;
+    const probe = `self-start ${ROW_FOCUS.replace(/bg-\[[^ ]*/u, "pl-4")}`;
     expect(ROW_FOCUS).not.toContain("bg-selected");
     const t = await mountKit(
       <div className="flex flex-col">

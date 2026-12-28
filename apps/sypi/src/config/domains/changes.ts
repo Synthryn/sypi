@@ -10,6 +10,11 @@ const CHANGES_TEXT = textTable(
       "Status line text",
       "Status line segment over the files the agent changed; {files}, {added} and {removed}. Empty hides it.",
     ],
+    segmentOne: [
+      "{files} file +{added} -{removed}",
+      "Status line text, one file",
+      "The same segment when one file changed. Empty hides it.",
+    ],
     title: [
       "Changes {files}",
       "Sidebar title",

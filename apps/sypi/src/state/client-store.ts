@@ -47,6 +47,7 @@ export interface ClientState {
   readonly entities: Entities;
   readonly activeSessionId: string | undefined;
   readonly ui: Readonly<Record<string, SessionUi>>;
+  readonly lost?: boolean;
 }
 
 export interface ClientStoreOptions {
@@ -64,6 +65,8 @@ export interface ClientStore extends Store<ClientState> {
   /** The entities as they will be once the queued events are applied; nothing is published. */
   pending(): Entities;
   dispose(): void;
+  /** Whether the connection to the runtime is gone. */
+  setLost(lost: boolean): void;
   switchSession(sessionId: string | undefined): void;
   /**
    * Makes `messages` (oldest first) the saved history ahead of the session's live messages,
@@ -174,6 +177,8 @@ export function createClientStore(options: ClientStoreOptions = {}): ClientStore
       queue = [];
       projected = undefined;
     },
+    setLost: (lost) =>
+      store.set((state) => ((state.lost ?? false) === lost ? state : { ...state, lost })),
     switchSession: (sessionId) =>
       store.set((state) =>
         state.activeSessionId === sessionId ? state : { ...state, activeSessionId: sessionId },

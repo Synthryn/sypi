@@ -5,6 +5,7 @@
 //   node scripts/release-pack.mjs                 dry run: the SyTUI version package.json already pins
 //   node scripts/release-pack.mjs --release       depend on the published @synthryn/sytui
 //   node scripts/release-pack.mjs --pin <version> point package.json at @synthryn/sytui <version>
+//   --nightly                                     publish the app and the SDK only
 //   --no-build                                    pack the dist/ and archives already built
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -20,7 +21,7 @@ import {
 } from "node:fs";
 import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { appNotices, checkLicences, NOTICES } from "./notices.mjs";
@@ -65,6 +66,11 @@ export function publishedManifest(root, sytuiSpec, commit) {
     // The pushed commit the package was built from.
     sypiCommit: commit,
   };
+}
+
+/** What gets published: a nightly is the app and the SDK only; the plugins ship inside the app. */
+export function publishOrder(app, sdk, plugins, nightly) {
+  return [app, ...(sdk ? [sdk] : []), ...(nightly ? [] : plugins)];
 }
 
 /** Bare packages the built JavaScript imports, so an undeclared one cannot ship. */
@@ -233,6 +239,24 @@ os.kill(pid, signal.SIGKILL)
 sys.stdout.buffer.write(drawn)
 `;
 
+/** The packages under `modules` that would run a script of their own when a user installs them. */
+export function installScripts(modules) {
+  const found = [];
+  for (const file of readdirSync(modules, { recursive: true, encoding: "utf8" })) {
+    const parts = file.split(sep);
+    const name = parts.pop();
+    // Only a package's own root: a folder directly in a node_modules, or in a scope there.
+    const own = parts.slice(parts.lastIndexOf("node_modules") + 1);
+    if (own.length !== (own[0]?.startsWith("@") ? 2 : 1)) continue;
+    if (name === "binding.gyp") found.push(`${parts.join("/")} (binding.gyp)`);
+    if (name !== "package.json") continue;
+    const { scripts = {} } = readJson(join(modules, file));
+    for (const hook of ["preinstall", "install", "postinstall"])
+      if (scripts[hook]) found.push(`${parts.join("/")} (${hook})`);
+  }
+  return found;
+}
+
 /** Installs the tarball as a stranger would and runs it with an empty home. */
 function smoke(tarball, root, release) {
   const scratch = mkdtempSync(join(tmpdir(), "sypi-release-smoke-"));
@@ -256,6 +280,9 @@ function smoke(tarball, root, release) {
         cwd: scratch,
       },
     );
+    const scripted = installScripts(join(prefix, "lib", "node_modules"));
+    if (scripted.length > 0)
+      throw new Error(`the install runs package scripts: ${scripted.join(", ")}`);
     const env = {
       PATH: `${join(prefix, "bin")}:${process.env.PATH}`,
       HOME: scratch,
@@ -305,7 +332,8 @@ async function main(args) {
     run("pnpm", ["install", "--no-frozen-lockfile", "--ignore-scripts"]);
     return;
   }
-  const unknown = args.filter((arg) => arg !== "--release" && arg !== "--no-build");
+  const known = ["--release", "--nightly", "--no-build"];
+  const unknown = args.filter((arg) => !known.includes(arg));
   if (unknown.length > 0) throw new Error(`unknown argument: ${unknown.join(" ")}`);
   const release = args.includes("--release");
   if (release && root.name !== "@synthryn/sypi")
@@ -326,7 +354,12 @@ async function main(args) {
   const sdk = stageSdk(root, release);
   const plugins = await stagePlugins(root, release);
   // Publish order: the SDK depends on the app.
-  const tarballs = [app, ...(sdk ? [pack(sdk)] : []), ...plugins.map(pack)];
+  const tarballs = publishOrder(
+    app,
+    sdk && pack(sdk),
+    plugins.map(pack),
+    args.includes("--nightly"),
+  );
   writeFileSync(join(OUT, "publish-order.txt"), `${tarballs.join("\n")}\n`);
   console.log(`release:pack: ${tarballs.length} tarballs in ${TARBALLS}`);
   smoke(app, root, release);

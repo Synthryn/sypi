@@ -18,17 +18,13 @@ const scratch = mkdtempSync(join(tmpdir(), "sypi-machine-use-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 describe("bundled plugins declare their direct machine use", () => {
-  it.each(bundled)(
-    "%s",
-    async (id) => {
-      const root = join(plugins, id);
-      const manifest = JSON.parse(readFileSync(join(root, "sypi-plugin.json"), "utf8")) as {
-        readonly machineUse?: Partial<Record<string, readonly string[]>>;
-      };
-      expect(undeclared(await sourceUse(entryFiles(root)), manifest.machineUse ?? {})).toEqual([]);
-    },
-    30_000,
-  );
+  it.each(bundled)("%s", async (id) => {
+    const root = join(plugins, id);
+    const manifest = JSON.parse(readFileSync(join(root, "sypi-plugin.json"), "utf8")) as {
+      readonly machineUse?: Partial<Record<string, readonly string[]>>;
+    };
+    expect(undeclared(await sourceUse(entryFiles(root)), manifest.machineUse ?? {})).toEqual([]);
+  });
 });
 
 describe("the source scan", () => {

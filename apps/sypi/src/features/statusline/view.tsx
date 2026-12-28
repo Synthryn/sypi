@@ -73,6 +73,7 @@ export function StatusLine({
     client,
     (s) => s.activeSessionId !== undefined && selectWaiting(s, { sessionId: s.activeSessionId }),
   );
+  const lost = useStore(client, (s) => s.lost === true);
   useStore(focusEnd, (end) => end);
   const readings = useStore(probes.readings, (all) => all);
   const owner = useRef(Symbol("statusline")).current;
@@ -114,7 +115,7 @@ export function StatusLine({
     const action = (named === undefined ? (ACTION_OF[id] ?? []) : [named]).find(
       (candidate) => actions.get(candidate) !== undefined,
     );
-    const dot = dotFor(id, appState.runtime !== undefined, run, answering);
+    const dot = dotFor(id, appState.runtime !== undefined && !lost, run, answering);
     return {
       id,
       text: `${icon === undefined ? "" : `${icon} `}${parts.map((part) => part.text).join(" ")}`,
