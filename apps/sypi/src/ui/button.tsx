@@ -126,6 +126,9 @@ const rounded = (classes: string): string =>
 /** True inside a page whose own field keeps the focus (Settings): nothing mounted there grabs it. */
 export const FocusHeld = createContext(false);
 
+/** The height a card gives its buttons that name none of their own. */
+export const CardButtonSize = createContext<ButtonProps["size"]>(undefined);
+
 const iconPadding = { compact: px(1), regular: "px-button-x", large: px(3) } as const;
 
 /** The margin that pulls an icon-only button back by its own side padding, so its glyph lines up with the text above it. */
@@ -164,12 +167,10 @@ export function Button(props: ButtonProps): ReactElement {
     (icon !== undefined &&
       (props.iconOnly ?? (words === "none" || (words === "primary" && variant !== "primary"))));
   const large = iconOnly && config.ui.iconSize === "large";
+  const cardSize = useContext(CardButtonSize);
+  const asked = props.size ?? cardSize;
   const size =
-    props.size === undefined
-      ? metrics.button
-      : props.size === "regular"
-        ? REGULAR_CONTROL
-        : SMALL_CONTROL;
+    asked === undefined ? metrics.button : asked === "regular" ? REGULAR_CONTROL : SMALL_CONTROL;
   const drawn = metrics.touch || large ? REGULAR_CONTROL : size;
   // `ui.iconSize`: compact squeezes an icon-only button to its glyph, regular keeps the button's padding, large adds height and width.
   const side = iconOnly
