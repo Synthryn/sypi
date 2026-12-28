@@ -67,7 +67,12 @@ export interface AppState {
    * Which sidebars the person asked for: absent follows the width, `false` hides one, `true`
    * shows it (as a drawer over the conversation where the width has no room beside it).
    */
-  readonly sidebars?: { readonly left?: boolean; readonly right?: boolean };
+  readonly sidebars?: {
+    readonly left?: boolean;
+    readonly right?: boolean;
+    /** The right panel was opened beside the conversation: a narrower window hides it, not covers. */
+    readonly rightDocked?: boolean;
+  };
   /** The landing motion; see {@link Stage}. */
   readonly stage?: Stage | undefined;
   /** A plugin panel is showing above the composer; kept by the plugin-views feature, read by the shell, which gives the landing's artwork up for it. */
