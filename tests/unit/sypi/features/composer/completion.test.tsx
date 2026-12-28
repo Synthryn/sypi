@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fakeSources, listed, mount, textOf, until, workspaceWithGit } from "./harness.tsx";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -152,6 +152,8 @@ describe("composer prefix completion", () => {
 
   it("turning a prefix off stops its popover, and the shell line is sent as text", async () => {
     const fake = fakeSources(async () => listed);
+    // The composer lists the workspace ahead of the first `@` on an idle timer; run that clock here.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const mounted = await mount(
       { composer: { fileEnabled: false, shellEnabled: false } },
       { sources: fake.sources },
@@ -160,6 +162,7 @@ describe("composer prefix completion", () => {
       await mounted.view.user.keyboard("@src");
       await mounted.settle();
       expect(mounted.view.frame()).not.toContain("@src/main.ts");
+      await vi.runAllTimersAsync();
       expect(fake.paths).toBe(0);
       await mounted.view.user.keyboard("{Enter}");
       expect(mounted.sent).toEqual(["@src"]);
@@ -168,6 +171,7 @@ describe("composer prefix completion", () => {
       expect(fake.commands).toEqual([]);
     } finally {
       await mounted.view.unmount();
+      vi.useRealTimers();
     }
   });
 
