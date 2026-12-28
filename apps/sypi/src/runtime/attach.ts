@@ -254,6 +254,16 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
   }
 }
 
+/** `--connect`: the endpoint of a runtime that is already listening; nothing is started or retired. */
+export async function connectedRuntime(stateDirectory: string): Promise<RuntimeEndpoint> {
+  const socketPath = resolve(stateDirectory, "runtime.sock");
+  if (!(await listening(socketPath)))
+    throw new Error(
+      `no SyPi runtime is listening at ${socketPath}; --connect never starts one, so start it (or your relay) first`,
+    );
+  return { socketPath, userCredentialPath: resolve(stateDirectory, "runtime-user.token") };
+}
+
 /**
  * Asks an idle runtime to exit so it can be replaced or removed; otherwise the reason it refused
  * (a run is active or queued, or another client is attached).

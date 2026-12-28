@@ -21,6 +21,7 @@ import {
   attachOrStartRuntime,
   beginEarlyLaunch,
   cancelEarlyLaunch,
+  connectedRuntime,
   takeEarlyLaunch,
 } from "../../../../apps/sypi/src/runtime/attach.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
@@ -338,5 +339,22 @@ setInterval(() => {}, 1000);`,
       "Runtime startup failed: journal is locked by another owner",
     );
     expect(existsSync(lock())).toBe(false);
+  });
+});
+
+describe("--connect", () => {
+  it("only attaches: an empty folder starts nothing", async () => {
+    await expect(connectedRuntime(state)).rejects.toThrow("never starts one");
+    expect(fork).not.toHaveBeenCalled();
+  });
+
+  it("takes the endpoint of whatever already listens in the folder", async () => {
+    const server = createServer((socket) => socket.end());
+    live = server;
+    await new Promise<void>((done) => server.listen(join(state, "runtime.sock"), done));
+    await expect(connectedRuntime(state)).resolves.toEqual({
+      socketPath: join(state, "runtime.sock"),
+      userCredentialPath: join(state, "runtime-user.token"),
+    });
   });
 });
