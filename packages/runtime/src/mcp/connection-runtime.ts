@@ -13,7 +13,7 @@ import {
   composeMcpInstructions,
   composeMcpInstructionsNotice,
 } from "./instructions.ts";
-import { prepareModernHttpGeneration } from "./modern-http-generation.ts";
+import { McpLegacyServerError, prepareModernHttpGeneration } from "./modern-http-generation.ts";
 import { ModernToolCatalogue } from "./modern-tool-catalogue.ts";
 import { DEFAULT_MCP_PROTOCOL_VERSION, MAX_CONNECT_TIMEOUT_MS } from "./current-lifecycle.ts";
 import { randomUUID } from "node:crypto";
@@ -21,6 +21,7 @@ import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.
 import type { McpContextEntry, McpContextPage } from "../../../protocol/src/mcp-context.ts";
 import { ModernContextCatalogue } from "./modern-context-catalogue.ts";
 import { listenModernMcp } from "./modern-listener.ts";
+import { shareMcpStdio, type SharedMcpStdio } from "./modern-stdio.ts";
 import { batchNotifications } from "./notification-batch.ts";
 import { digest, mcpContextDeclarationBinding } from "./context-consent.ts";
 import type { SelectedMcpContext } from "./context-operation.ts";
@@ -39,7 +40,7 @@ import {
 import { createLegacySseTransport } from "./legacy-sse-transport.ts";
 import { createStatelessHttpTransport } from "./streamable-http-transport.ts";
 import { httpLimits } from "./http-transport-shared.ts";
-import { openMcpStdioTransport, requireCleanup } from "./stdio-transport.ts";
+import { launchStdioServer } from "./stdio-launch.ts";
 import { preparePinnedMcpFetch } from "./pinned-http.ts";
 
 const key = (profileId: string, serverId: string): string => JSON.stringify([profileId, serverId]);
@@ -66,6 +67,8 @@ const EMPTY_EXCLUDED_TOOLS: readonly string[] = Object.freeze([]);
 /** How long a server may take to answer a request, and how long an HTTP session may live, in ms. */
 /** One call may take longer than starting the server; progress notices restart it. */
 const CALL_TIMEOUT_MS = 60_000;
+/** How long an unmarked stdio server may ignore `server/discover` before it gets `initialize`. */
+const STDIO_PROBE_MS = 3_000;
 
 export interface McpBudget {
   readonly connectMs: number;
@@ -273,8 +276,6 @@ export class McpConnectionRuntime {
     )
       throw new Error("MCP runtime connection capacity is eight");
     const protocolVersion = definition.transport.protocolVersion ?? DEFAULT_MCP_PROTOCOL_VERSION;
-    if (protocolVersion === "2026-07-28" && definition.transport.kind !== "remote")
-      throw new Error("Current-era stdio is not supported; no process was launched");
     const credential = this.#input.credential?.(profileId, definition);
     const transportBinding = this.#binding(profileId, definition);
     const identity = `sha256:${digest([this.#input.workspaceIdentity, profileId, serverId, transportBinding, credential?.revision ?? "anonymous"])}`;
@@ -333,16 +334,42 @@ export class McpConnectionRuntime {
               connection.controller.signal,
             ));
         }
-        if (protocolVersion === "2026-07-28") await this.#loadModern(connection, budget);
-        else {
+        const client = this.#input.client?.(profileId, definition);
+        if (client) {
+          this.#clients.set(connection, client);
+          connection.client = registry ? this.#routed(connection, client) : client;
+        }
+        const launch = (signal: AbortSignal) =>
+          launchStdioServer(
+            (request) => this.#input.launch(request),
+            connection,
+            definition,
+            current,
+            signal,
+          );
+        let probed: SharedMcpStdio | undefined;
+        let modern = protocolVersion === "2026-07-28";
+        if (
+          definition.transport.kind === "stdio" &&
+          (modern || definition.transport.protocolVersion === undefined)
+        ) {
+          const stdio = shareMcpStdio(await launch(connection.controller.signal));
+          connection.stdio = stdio;
+          try {
+            await this.#loadModern(connection, budget);
+            connection.protocolVersion = "2026-07-28";
+            modern = true;
+          } catch (error) {
+            // Some older servers exit on a method they do not know; `initialize` then starts them again.
+            if (modern || !(error instanceof McpLegacyServerError || stdio.failed)) throw error;
+            delete connection.stdio;
+            probed = stdio;
+          }
+        } else if (modern) await this.#loadModern(connection, budget);
+        if (!modern && protocolVersion !== "2026-07-28") {
           const catalogue = connection.catalogue;
           if (!(catalogue instanceof CurrentMcpCatalogue))
             throw new Error("Legacy catalogue is unavailable");
-          const client = this.#input.client?.(profileId, definition);
-          if (client) {
-            this.#clients.set(connection, client);
-            connection.client = registry ? this.#routed(connection, client) : client;
-          }
           await catalogue.enable({
             ...(connection.client ? { client: connection.client } : {}),
             protocolVersion,
@@ -381,47 +408,10 @@ export class McpConnectionRuntime {
                   ? createLegacySseTransport(options)
                   : createStatelessHttpTransport(options);
               }
-              const transport = openMcpStdioTransport({
-                launch: async (onStdout, launchSignal) => {
-                  const abort = () => transport.close();
-                  signal.addEventListener("abort", abort, { once: true });
-                  try {
-                    if (signal.aborted) throw new Error("MCP connection cancelled");
-                    const owned = await this.#input.launch({
-                      profileId,
-                      server: {
-                        ...definition,
-                        transport: definition.transport as Extract<
-                          McpServerSetting["transport"],
-                          { kind: "stdio" }
-                        >,
-                      },
-                      signal: launchSignal,
-                      isCurrent: current,
-                      onStdout,
-                    });
-                    connection.commandOutcome = "running";
-                    if (owned.env) connection.env = owned.env;
-                    connection.cleanup = Promise.all([
-                      owned.session.completed.then(requireCleanup),
-                      owned.settled.then((outcome) => {
-                        connection.commandOutcome = outcome;
-                        return undefined;
-                      }),
-                    ])
-                      .then(() => undefined)
-                      .finally(() => signal.removeEventListener("abort", abort));
-                    void connection.cleanup.catch(() => {});
-                    return owned.session;
-                  } catch (error) {
-                    signal.removeEventListener("abort", abort);
-                    throw error;
-                  }
-                },
-              });
-              // Command approval may wait for a person; protocol timeouts start after it.
-              await transport.ready;
-              return transport;
+              const reused = probed;
+              probed = undefined;
+              if (reused && !reused.failed) return reused.whole();
+              return await launch(signal);
             },
           });
         }
@@ -464,23 +454,35 @@ export class McpConnectionRuntime {
   ): Promise<void> {
     connection.stopListening?.();
     delete connection.stopListening;
-    if (connection.transport.kind !== "remote") throw new Error("Current-era MCP requires HTTP");
-    if (!connection.fetch) throw new Error("MCP destination is not prepared");
+    const { transport, stdio, fetch } = connection;
+    const target =
+      transport.kind === "remote"
+        ? fetch && { endpoint: transport.url, fetch }
+        : stdio && { stdio };
+    if (!target) throw new Error("MCP destination is not prepared");
     const timeout = new AbortController();
     const timer = setTimeout(
       () => timeout.abort(new Error("MCP discovery timed out")),
       budget.connectMs,
     );
     try {
+      const reach =
+        "stdio" in target && target.stdio
+          ? { stdio: target.stdio, probeMs: Math.min(STDIO_PROBE_MS, budget.connectMs / 2) }
+          : {
+              ...target,
+              ...(connection.credential
+                ? { authentication: connection.credential.authentication }
+                : {}),
+              limits: httpLimits(budget.sessionMs),
+            };
       const generation = await prepareModernHttpGeneration({
         protocolVersion: "2026-07-28",
-        endpoint: connection.transport.url,
-        fetch: connection.fetch,
-        ...(connection.credential ? { authentication: connection.credential.authentication } : {}),
+        ...reach,
+        ...(connection.client ? { client: connection.client } : {}),
         clientInfo: { name: "SyPi", version: version() },
         signal: AbortSignal.any([connection.controller.signal, timeout.signal]),
         isCurrentAuthority: () => this.#live(connection),
-        limits: httpLimits(budget.sessionMs),
       });
       if (
         !generation.toolsSupported &&

@@ -9,33 +9,40 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import type { CurrentMcpTransport } from "./current-lifecycle.ts";
 import type { ModernHttpGeneration } from "./modern-http-generation.ts";
+import { STDIO_REQUEST_PREFIX } from "./modern-stdio.ts";
+import { isControlObject } from "../../../protocol/src/value-guards.ts";
 import { McpHttpConnectionError, McpSubmissionDeniedError } from "./http-transport-shared.ts";
 import type { CurrentMcpInvocationResult } from "./invocation.ts";
 
 export interface ModernMcpRequest {
   readonly id: string;
+  readonly method: ModernMethod;
+  readonly params: ControlObject;
   readonly frame: Uint8Array;
 }
+type ModernMethod =
+  | "tools/call"
+  | "resources/list"
+  | "resources/read"
+  | "prompts/list"
+  | "prompts/get"
+  | "subscriptions/listen";
 export function prepareModernMcpRequest(
   generation: ModernHttpGeneration,
-  method:
-    | "tools/call"
-    | "resources/list"
-    | "resources/read"
-    | "prompts/list"
-    | "prompts/get"
-    | "subscriptions/listen",
+  method: ModernMethod,
   params: ControlObject,
 ): ModernMcpRequest {
-  const id = randomUUID();
+  const id = `${STDIO_REQUEST_PREFIX}${randomUUID()}`;
   return {
     id,
+    method,
+    params,
     frame: encodeRpcRequest(method, id, {
       ...params,
       _meta: {
         "io.modelcontextprotocol/protocolVersion": generation.protocolVersion,
         "io.modelcontextprotocol/clientInfo": generation.clientInfo,
-        "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientCapabilities": generation.client?.capabilities ?? {},
       },
     }),
   };
@@ -55,10 +62,64 @@ interface ModernMcpExchange {
   readonly account?: (bytes: number) => void;
 }
 
-/** One captured stateless request; neither metadata nor server messages confer authority. */
+/** Rounds of `input_required` one call may take before it is given up. */
+const MAX_INPUT_ROUNDS = 4;
+const INPUT_METHODS = new Set(["tools/call", "resources/read", "prompts/get"]);
+
+/**
+ * One captured stateless request, plus the retries a server's `input_required` asks for. Only what
+ * the person's settings offered the server is answered; anything else ends the call.
+ */
 export async function exchangeModernMcp(
   input: ModernMcpExchange,
 ): Promise<CurrentMcpInvocationResult> {
+  let request = input.request;
+  for (let round = 0; ; round++) {
+    const outcome = await exchangeOnce({ ...input, request });
+    if (!("inputRequired" in outcome)) return outcome;
+    if (round === MAX_INPUT_ROUNDS) return { status: "denied" };
+    const inputResponses = await answerInput(input, outcome.inputRequired);
+    if (!inputResponses) return { status: "denied" };
+    const state = outcome.inputRequired["requestState"];
+    request = prepareModernMcpRequest(input.generation, input.request.method, {
+      ...input.request.params,
+      inputResponses,
+      ...(typeof state === "string" ? { requestState: state } : {}),
+    });
+  }
+}
+
+async function answerInput(
+  input: ModernMcpExchange,
+  result: ControlObject,
+): Promise<ControlObject | undefined> {
+  const asked = result["inputRequests"] ?? {};
+  if (!isControlObject(asked) || Object.keys(asked).length > 16) return undefined;
+  const signal = input.signal
+    ? AbortSignal.any([input.ownerSignal, input.signal])
+    : input.ownerSignal;
+  const answers: Record<string, ControlValue> = {};
+  for (const [name, request] of Object.entries(asked)) {
+    if (!isControlObject(request) || typeof request["method"] !== "string") return undefined;
+    if (signal.aborted || !input.current()) return undefined;
+    try {
+      const reply = await input.generation.client?.handle(
+        request["method"],
+        request["params"],
+        signal,
+      );
+      if (!reply || !("result" in reply)) return undefined;
+      answers[name] = reply.result;
+    } catch {
+      return undefined;
+    }
+  }
+  return answers;
+}
+
+async function exchangeOnce(
+  input: ModernMcpExchange,
+): Promise<CurrentMcpInvocationResult | { readonly inputRequired: ControlObject }> {
   const current = () => !input.ownerSignal.aborted && !input.signal?.aborted && input.current();
   const authorized = () => {
     try {
@@ -88,6 +149,7 @@ export async function exchangeModernMcp(
   input.signal?.addEventListener("abort", stop, { once: true });
   let sent = false;
   let accepted: ControlObject | undefined;
+  let inputRequired: ControlObject | undefined;
   try {
     transport = input.generation.createTransport(authorized);
     const owned = transport;
@@ -119,6 +181,14 @@ export async function exchangeModernMcp(
         }
         if (response.kind !== "response" || response.id !== id || !("result" in response))
           throw new TypeError("Modern MCP exchange requires its correlated result");
+        if (
+          INPUT_METHODS.has(input.request.method) &&
+          isControlObject(response.result) &&
+          response.result["resultType"] === "input_required"
+        ) {
+          inputRequired = response.result;
+          return;
+        }
         const value = input.validate(response.result);
         if (
           !value ||
@@ -132,6 +202,7 @@ export async function exchangeModernMcp(
       throw new RangeError("Modern MCP exchange exceeded its frame limit");
     };
     await Promise.race([Promise.all([send, receive()]), stopped]);
+    if (inputRequired) return { inputRequired };
     if (accepted) return { status: "completed", value: accepted };
     input.invalidate();
     return { status: "unknown" };

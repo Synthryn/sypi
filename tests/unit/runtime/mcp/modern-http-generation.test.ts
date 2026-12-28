@@ -42,8 +42,10 @@ const good: ControlObject = {
   },
 };
 
+type TestFetch = (input: string, init: RequestInit) => Promise<Response>;
+
 function options(
-  fetch: ModernHttpGenerationOptions["fetch"],
+  fetch: TestFetch,
   signal = new AbortController().signal,
   isCurrentAuthority = () => true,
 ): ModernHttpGenerationOptions {
@@ -108,7 +110,7 @@ it("captures discovery and paginated schemas, excludes only invalid headers, and
   const ids = new Set<RpcId>();
   const listParams: unknown[] = [];
   let toolPages = 0;
-  const fetch: ModernHttpGenerationOptions["fetch"] = async (endpoint, init) => {
+  const fetch: TestFetch = async (endpoint, init) => {
     expect(endpoint).toBe("http://127.0.0.1:43123/mcp");
     const request = message(init);
     expect(ids.has(request.id)).toBe(false);

@@ -4,21 +4,37 @@ import type { CurrentMcpTransport } from "./current-lifecycle.ts";
 import { freezeMetadata } from "./catalogue-validation.ts";
 import { captureModernToolHeaders } from "./modern-http-headers.ts";
 import { createStatelessHttpTransport } from "./streamable-http-transport.ts";
+import type { McpClientHandlers } from "./client-requests.ts";
+import { STDIO_REQUEST_PREFIX, type SharedMcpStdio } from "./modern-stdio.ts";
 import { type StatelessHttpTransportOptions } from "./http-transport-shared.ts";
 import { isControlObject } from "../../../protocol/src/value-guards.ts";
 
-export interface ModernHttpGenerationOptions extends Omit<
-  StatelessHttpTransportOptions,
-  "protocolVersion" | "tools"
-> {
+/** Thrown when a stdio probe shows an older server, which is then started with `initialize`. */
+export class McpLegacyServerError extends Error {}
+
+type ModernTransportTools = NonNullable<StatelessHttpTransportOptions["tools"]>;
+
+export type ModernHttpGenerationOptions = {
   readonly protocolVersion: "2026-07-28";
   readonly clientInfo: ControlObject;
-}
+  /** What the client offers this server and how it answers what the server asks for. */
+  readonly client?: McpClientHandlers;
+} & (
+  | Omit<StatelessHttpTransportOptions, "protocolVersion" | "tools">
+  | {
+      readonly signal: AbortSignal;
+      readonly isCurrentAuthority: () => boolean;
+      readonly stdio: SharedMcpStdio;
+      /** How long `server/discover` may go unanswered before the server counts as older. */
+      readonly probeMs: number;
+    }
+);
 
 export interface ModernHttpGeneration {
   readonly protocolVersion: "2026-07-28";
   readonly clientInfo: ControlObject;
   readonly capabilities: ControlObject;
+  readonly client?: McpClientHandlers;
   /** Self-reported display data, not identity or authority. */
   readonly serverInfo?: ControlObject;
   /** What the server said about using it, as sent. */
@@ -42,6 +58,15 @@ function implementationInfo(value: ControlValue | undefined): value is ControlOb
   );
 }
 
+/** A modern server that refuses our version says so; anything else it refuses with is an older one. */
+function legacyOrModern(data: ControlValue | undefined): Error {
+  const supported = isControlObject(data) ? data["supported"] : undefined;
+  return Array.isArray(supported) &&
+    !supported.some((version) => typeof version === "string" && version < "2026")
+    ? new Error("MCP server does not support protocol 2026-07-28")
+    : new McpLegacyServerError("MCP server does not answer server/discover");
+}
+
 export async function prepareModernHttpGeneration(
   input: ModernHttpGenerationOptions,
 ): Promise<ModernHttpGeneration> {
@@ -60,66 +85,108 @@ export async function prepareModernHttpGeneration(
   }
   const clientInfo = captured.params["clientInfo"];
   freezeMetadata(clientInfo);
-  const options = Object.freeze({
-    protocolVersion: input.protocolVersion,
-    endpoint: input.endpoint,
-    fetch: input.fetch,
-    ...(input.authentication ? { authentication: Object.freeze({ ...input.authentication }) } : {}),
-    signal: input.signal,
-    isCurrentAuthority: input.isCurrentAuthority,
-    limits: Object.freeze({ ...input.limits }),
-  } satisfies StatelessHttpTransportOptions);
+  const stdio = "stdio" in input ? input.stdio : undefined;
+  const probeMs = "stdio" in input ? input.probeMs : 0;
+  const http =
+    "stdio" in input
+      ? undefined
+      : Object.freeze({
+          protocolVersion: input.protocolVersion,
+          endpoint: input.endpoint,
+          fetch: input.fetch,
+          ...(input.authentication
+            ? { authentication: Object.freeze({ ...input.authentication }) }
+            : {}),
+          signal: input.signal,
+          isCurrentAuthority: input.isCurrentAuthority,
+          limits: Object.freeze({ ...input.limits }),
+        } satisfies StatelessHttpTransportOptions);
+  const { signal, isCurrentAuthority, protocolVersion, client } = input;
+  const clientCapabilities = client?.capabilities ?? {};
+  const open = (tools?: ModernTransportTools, authorize?: () => boolean): CurrentMcpTransport => {
+    if (stdio) return stdio.channel(authorize);
+    if (!http) throw new Error("Modern MCP has no transport");
+    return createStatelessHttpTransport({
+      ...http,
+      ...(tools ? { tools } : {}),
+      ...(authorize ? { authorizeSubmission: authorize } : {}),
+    });
+  };
   const assertCurrent = () => {
-    if (options.signal.aborted)
-      throw options.signal.reason instanceof Error
-        ? options.signal.reason
+    if (signal.aborted)
+      throw signal.reason instanceof Error
+        ? signal.reason
         : new Error("Modern MCP generation aborted");
     let current = false;
     try {
-      current = options.isCurrentAuthority();
+      current = isCurrentAuthority();
     } catch {
       /* A broken authority predicate grants nothing. */
     }
     if (!current) throw new Error("Modern MCP generation authority is no longer current");
   };
   assertCurrent();
-  const bootstrap = createStatelessHttpTransport(options);
+  const bootstrap = open();
   let nextId = 1;
   const request = async (
     method: "server/discover" | "tools/list",
     cursor?: string,
   ): Promise<ControlObject> => {
     assertCurrent();
-    const id = nextId++;
+    const id = stdio ? `${STDIO_REQUEST_PREFIX}${nextId++}` : nextId++;
     const params: ControlObject = {
       _meta: {
-        "io.modelcontextprotocol/protocolVersion": options.protocolVersion,
+        "io.modelcontextprotocol/protocolVersion": protocolVersion,
         "io.modelcontextprotocol/clientInfo": clientInfo,
-        "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientCapabilities": clientCapabilities,
       },
       ...(cursor === undefined ? {} : { cursor }),
     };
-    await bootstrap.send(encodeRpcRequest(method, id, params));
-    assertCurrent();
-    while (true) {
-      const frame = await bootstrap.receive();
+    let probing: NodeJS.Timeout | undefined;
+    let unanswered = false;
+    if (stdio && method === "server/discover")
+      probing = setTimeout(() => {
+        unanswered = true;
+        bootstrap.close();
+      }, probeMs);
+    const stop = () => bootstrap.close();
+    signal.addEventListener("abort", stop, { once: true });
+    try {
+      await bootstrap.send(encodeRpcRequest(method, id, params));
       assertCurrent();
-      const response = parseRpcEnvelope(frame);
-      if (response.kind === "notification") continue;
-      if (
-        response.kind !== "response" ||
-        response.id !== id ||
-        !("result" in response) ||
-        !isControlObject(response.result) ||
-        (response.result["resultType"] !== undefined &&
-          response.result["resultType"] !== "complete")
-      ) {
-        throw new TypeError("Modern MCP metadata requires a correlated completed result");
+      while (true) {
+        const frame = await bootstrap.receive();
+        assertCurrent();
+        const response = parseRpcEnvelope(frame);
+        if (response.kind === "notification") continue;
+        if (
+          stdio &&
+          method === "server/discover" &&
+          response.kind === "response" &&
+          "error" in response
+        )
+          throw legacyOrModern(response.error.data);
+        if (
+          response.kind !== "response" ||
+          response.id !== id ||
+          !("result" in response) ||
+          !isControlObject(response.result) ||
+          (response.result["resultType"] !== undefined &&
+            response.result["resultType"] !== "complete")
+        ) {
+          throw new TypeError("Modern MCP metadata requires a correlated completed result");
+        }
+        if (response.result["_meta"] !== undefined && !isControlObject(response.result["_meta"])) {
+          throw new TypeError("Modern MCP metadata has malformed result metadata");
+        }
+        return response.result;
       }
-      if (response.result["_meta"] !== undefined && !isControlObject(response.result["_meta"])) {
-        throw new TypeError("Modern MCP metadata has malformed result metadata");
-      }
-      return response.result;
+    } catch (error) {
+      if (unanswered) throw new McpLegacyServerError("MCP server did not answer server/discover");
+      throw error;
+    } finally {
+      clearTimeout(probing);
+      signal.removeEventListener("abort", stop);
     }
   };
   try {
@@ -135,7 +202,7 @@ export async function prepareModernHttpGeneration(
         (version) => typeof version !== "string" || version.length === 0 || version.length > 128,
       ) ||
       new Set(versions).size !== versions.length ||
-      !versions.includes(options.protocolVersion)
+      !versions.includes(protocolVersion)
     ) {
       throw new TypeError("Modern MCP discovery does not support the selected version");
     }
@@ -229,9 +296,10 @@ export async function prepareModernHttpGeneration(
     if (serverInfo !== undefined) freezeMetadata(serverInfo);
     assertCurrent();
     return Object.freeze({
-      protocolVersion: options.protocolVersion,
+      protocolVersion: protocolVersion,
       clientInfo,
       capabilities,
+      ...(client ? { client } : {}),
       ...(serverInfo === undefined ? {} : { serverInfo }),
       ...(typeof discovery["instructions"] === "string"
         ? { instructions: discovery["instructions"] }
@@ -242,13 +310,7 @@ export async function prepareModernHttpGeneration(
       modernToolSchemas: schemas,
       createTransport(authorizeInvocation?: () => boolean) {
         assertCurrent();
-        return createStatelessHttpTransport({
-          ...options,
-          tools: transportTools,
-          ...(authorizeInvocation === undefined
-            ? {}
-            : { authorizeSubmission: authorizeInvocation }),
-        });
+        return open(transportTools, authorizeInvocation);
       },
     });
   } finally {
