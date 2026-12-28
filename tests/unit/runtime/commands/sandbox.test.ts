@@ -1024,6 +1024,7 @@ it.runIf(systemHost.platform === "darwin" && spawnSync(lldb, ["--version"]).stat
       rmSync(root, { recursive: true, force: true });
     }
   },
+  // test-lint-allow no-timeout-override: compiles a program and attaches lldb to it twice
   120_000,
 );
 

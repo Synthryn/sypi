@@ -225,6 +225,7 @@ it("starts whichever page is damaged, and never calls an empty journal a saved o
       empty: turns === 0,
     });
   }
+  // test-lint-allow no-timeout-override: one runtime start per database page
 }, 120_000);
 
 it("refuses a damaged journal from a newer SyPi and leaves it alone", async () => {
@@ -246,6 +247,8 @@ it("keeps the recovered journal and the damaged one private", async () => {
   cutTail();
   chmodSync(file, 0o644);
   await turnsAfterStart();
-  for (const name of readdirSync(root).filter((entry) => entry.startsWith("journal.sqlite")))
+  const journals = readdirSync(root).filter((entry) => entry.startsWith("journal.sqlite"));
+  expect(journals.length).toBeGreaterThan(1);
+  for (const name of journals)
     expect([name, statSync(join(root, name)).mode & 0o777]).toEqual([name, 0o600]);
 });

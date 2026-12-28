@@ -52,7 +52,7 @@ describe("the CLI entry", () => {
     run.child.stdin.end();
     expect((await run.ended)[0]).toBe(2);
     expect(run.seen.err).toBe("sypi: no terminal: use `sypi --print`\n");
-  }, 30_000);
+  });
 
   it.each(["SIGINT", "SIGTERM", "SIGHUP"] as const)(
     "stops the run and ends by %s",
@@ -66,7 +66,6 @@ describe("the CLI entry", () => {
       // The run was stopped, not left to the model that never answers.
       await runtime.settled();
     },
-    30_000,
   );
 
   it("stops the run and ends quietly when stdout is closed", async () => {
@@ -78,7 +77,7 @@ describe("the CLI entry", () => {
     expect((await run.ended)[0]).toBe(0);
     expect(run.seen.err).toBe("");
     await runtime.settled();
-  }, 30_000);
+  });
 
   it("says the run was lost when the runtime goes away", async () => {
     const runtime = await start();
@@ -89,7 +88,7 @@ describe("the CLI entry", () => {
     expect((await run.ended)[0]).toBe(1);
     expect(run.seen.err).not.toContain("top-level await");
     expect(run.seen.err).toContain("sypi: ");
-  }, 30_000);
+  });
 
   it("runs in a new session while another client's run is going", async () => {
     let release: ((reply: Response) => void) | undefined;
@@ -104,6 +103,7 @@ describe("the CLI entry", () => {
     const second = sypi(runtime, ["--print", "hello"]);
     second.child.stdin.end();
     // The runtime takes one turn at a time: the new session's run starts when the first ends.
+    // test-lint-allow no-real-sleep: the second run must stay silent while the first is held, which gives no event
     await new Promise((resolve) => setTimeout(resolve, 3000));
     expect(second.seen.err).toBe("");
     release?.(sse({ content: "first" }, "stop"));
@@ -113,7 +113,7 @@ describe("the CLI entry", () => {
       "",
     ]);
     expect((await first.ended)[0]).toBe(0);
-  }, 30_000);
+  });
 
   it("reads lines that arrive before the runtime is open", async () => {
     const runtime = await start();
@@ -121,7 +121,7 @@ describe("the CLI entry", () => {
     run.child.stdin.end(`${JSON.stringify({ type: "prompt", text: "hello" })}\n`);
     expect((await run.ended)[0]).toBe(0);
     expect(run.seen.out).toContain('"text":"answer 1"');
-  }, 30_000);
+  });
 });
 
 describe("a --json run that is not ok", () => {
@@ -140,7 +140,7 @@ describe("a --json run that is not ok", () => {
       fetcher: () => Promise.resolve(new Response("bad key", { status: 401 })),
     });
     expect([status, json.code, json.text]).toEqual([3, "auth", ""]);
-  }, 30_000);
+  });
 
   it("names an approval and exits 4, with the plugin-style hint left runnable", async () => {
     const { status, json } = await result({
@@ -149,7 +149,7 @@ describe("a --json run that is not ok", () => {
     });
     expect([status, json.code]).toEqual([4, "approval"]);
     expect(json.error).toContain("--allow command");
-  }, 30_000);
+  });
 
   it("names a time limit and exits 5", async () => {
     const hung = await start();
@@ -157,7 +157,7 @@ describe("a --json run that is not ok", () => {
     run.child.stdin.end();
     expect((await run.ended)[0]).toBe(5);
     expect(JSON.parse(run.seen.out)).toMatchObject({ ok: false, code: "max_time" });
-  }, 60_000);
+  });
 
   it("warns about an --allow name no approval has", async () => {
     const { status, err } = await result(
@@ -166,7 +166,7 @@ describe("a --json run that is not ok", () => {
     );
     expect(status).toBe(0);
     expect(err).toContain("--allow comand: not an approval SyPi knows");
-  }, 30_000);
+  });
 
   it("says it is waiting when stdin stays open beside prompt words", async () => {
     const runtime = await start();
@@ -176,7 +176,7 @@ describe("a --json run that is not ok", () => {
     });
     run.child.stdin.end();
     expect((await run.ended)[0]).toBe(0);
-  }, 30_000);
+  });
 });
 
 const sessionOf = (run: { out: string }) =>
@@ -201,7 +201,7 @@ describe("headless flags", () => {
     expect(status).toBe(0);
     expect(frames[0]).toMatchObject({ type: "text", text: "fine" });
     expect(frames.at(-1)).toMatchObject({ type: "result", ok: true, text: "fine" });
-  }, 30_000);
+  });
 
   it("refuses settings a running runtime would ignore", async () => {
     const runtime = await start({ fetcher: answers });
@@ -209,14 +209,14 @@ describe("headless flags", () => {
     expect(status).toBe(1);
     expect(err).toContain("apply only when one starts");
     expect(runtime.bodies).toEqual([]);
-  }, 30_000);
+  });
 
   it("rejects a --set value no setting takes", async () => {
     const runtime = await start();
     const { status, err } = await finish(runtime, ["--print", "hello", "--set", "nope=1"]);
     expect(status).toBe(2);
     expect(err).toContain("nope");
-  }, 30_000);
+  });
 
   it("erases the session a --private run started", async () => {
     const runtime = await start({ fetcher: answers });
@@ -228,23 +228,19 @@ describe("headless flags", () => {
     expect(
       (await finish(runtime, ["--print", "again", `--continue=${sessionOf(before)}`])).status,
     ).toBe(0);
-  }, 60_000);
+  });
 
   it.each([
     [[], 0],
     [["--fail-on-error"], 1],
-  ])(
-    "ends ndjson after a failed run with %j as %i",
-    async (flags, expected) => {
-      const runtime = await start({
-        fetcher: () => Promise.resolve(new Response("no", { status: 401 })),
-      });
-      const run = sypi(runtime, ["--mode", "ndjson", ...flags]);
-      run.child.stdin.end(`${JSON.stringify({ type: "prompt", text: "hi" })}\n`);
-      expect((await run.ended)[0]).toBe(expected);
-    },
-    30_000,
-  );
+  ])("ends ndjson after a failed run with %j as %i", async (flags, expected) => {
+    const runtime = await start({
+      fetcher: () => Promise.resolve(new Response("no", { status: 401 })),
+    });
+    const run = sypi(runtime, ["--mode", "ndjson", ...flags]);
+    run.child.stdin.end(`${JSON.stringify({ type: "prompt", text: "hi" })}\n`);
+    expect((await run.ended)[0]).toBe(expected);
+  });
 
   it("shows the command in tool_started", async () => {
     const runtime = await start({
@@ -257,5 +253,5 @@ describe("headless flags", () => {
       timeout: 15_000,
     });
     run.child.kill("SIGKILL");
-  }, 30_000);
+  });
 });

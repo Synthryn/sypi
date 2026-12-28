@@ -106,7 +106,9 @@ describe("touch", () => {
     const m = await conversation({ columns: 40, rows: 20 });
     await tap(m, onSecondCard(m, MORE_MARK));
     expect(onScreen(m, "Copy path src/two.ts")).toBe(false);
-    for (const name of ITEMS.slice(1)) {
+    const rest = ITEMS.slice(1);
+    expect(rest.length).toBeGreaterThan(0);
+    for (const name of rest) {
       await m.view.user.keyboard("{ArrowDown}");
       await m.settle();
       expect([name, onScreen(m, name)]).toEqual([name, true]);

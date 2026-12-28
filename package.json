@@ -93,7 +93,7 @@
     "check:fast": "node scripts/check-changed.mjs",
     "release:pack": "node scripts/release-pack.mjs",
     "changelog": "git-cliff --output CHANGELOG.md",
-    "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check"
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run lint:tests && pnpm run format:check"
   },
   "dependencies": {
     "@synthryn/sytui": "0.1.0-alpha.1",
