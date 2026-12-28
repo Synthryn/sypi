@@ -237,7 +237,10 @@ describe("withWorkspaceSwitch", () => {
     const waiting = [{ sessionId: "other" }] as never;
     const t = setup(undefined, (session) => ({
       ...session,
-      queue: { ...session.queue, outside: createStore(waiting) },
+      queue: {
+        ...session.queue,
+        outside: createStore<ReturnType<RuntimeSession["queue"]["outside"]["get"]>>(waiting),
+      },
     }));
     await t.switched.control.changeDirectory?.("/b");
     expect(t.switched.queue.outside.get()).toBe(waiting);
