@@ -3,6 +3,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { sandboxed } from "../../commands/sandbox.ts";
 import { SandboxRefused } from "../../commands/sandbox-git.ts";
 import { commandSafety } from "../../sessions/command-policy.ts";
+import { confinesPlugin } from "../sandbox-placement.ts";
 import { EffectFailure, EffectRefusal, type EffectBackend } from "../effects.ts";
 import { realPath } from "../../../../protocol/src/real-path.ts";
 
@@ -39,8 +40,10 @@ function placed(root: string, cwd: string, data: string | undefined) {
 
 /**
  * `command.prepare`: applies the person's command rules to `argv` and hands back what the package has
- * to start in its place, wrapped in the sandbox the person chose. The package names neither. The
- * package's own process is not sandboxed, so this holds for packages that start only what it returns.
+ * to start in its place, wrapped in the sandbox the person chose. The package names neither. An
+ * official package's own process is not sandboxed, so this holds for packages that start only what it
+ * returns. A confined package is returned `argv` as it is: its process is already in the sandbox,
+ * which its children inherit and which cannot be entered twice.
  */
 export function createCommandBackend(
   workspace: string,
@@ -68,6 +71,8 @@ export function createCommandBackend(
           context.assertCurrent();
           // Judged again: the person may have changed a rule while the question was open.
           const { command, root, gitWrites } = check();
+          if (confinesPlugin(context.occurrence.instance.package))
+            return Promise.resolve({ executable, argv });
           try {
             const run = sandboxed({ ...command, gitWrites }, root);
             return Promise.resolve({ executable: run.executable, argv: [...run.argv] });

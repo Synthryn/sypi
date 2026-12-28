@@ -67,15 +67,28 @@ with the network blocked, commands are refused instead.
 
 ## Plugins in a sandbox
 
-Plugins run with your user's access. `plugins.sandbox` (off by default) puts the ones that request no
-capabilities (nor the profile's, with `inherit-profile`) and declare no direct use of your computer in an operating-system sandbox:
-sandbox-exec on macOS, bubblewrap on Linux. Such a plugin has no network, reads only system files
-and its own package, writes only its own state, data and themes folders, and leaves no process
-behind. If the sandbox cannot start, the plugin does not start either. Its data migrations run
-in the same sandbox.
+`plugins.sandbox` runs every plugin except the official ones in an operating-system sandbox:
+sandbox-exec on macOS, bubblewrap on Linux. It is on by default and has no effect on Windows, which
+has no sandbox. An official plugin is one whose package is byte for byte the one SyPi's catalog pins; a
+package that only names itself official is confined like any other.
 
-Every other plugin still runs with your full rights, whatever this setting says. A sandboxed plugin
-can still see file names and sizes outside its folders on macOS, though not what is in the files.
+A confined plugin that declares no direct use of your computer has no network, reads only system
+files and its own package, writes only its own state, data and themes folders, and leaves no process
+behind. A declaration (`machineUse`, `command.prepare`, `inherit-profile`) moves it to the rules of
+the [command sandbox](permissions.md), which let it read your files except SyPi's own and the hidden
+folders, and open only the declared kind: the network for `network` or `listen`, child processes for
+`programs`, writing the workspace for `workspaceWrites`. `runtime.sandbox` and
+`runtime.sandboxNetwork` can only narrow this. Its data migrations get the tight sandbox whatever
+it declares. If the sandbox cannot start, the plugin does not start either.
+
+Official plugins run with your user's access. With `runtime.sandbox` on, one that declares
+`programs` runs in the command sandbox, process and all, so what it starts is held like the `command`
+tool: the shell-hooks plugin's hooks, the loop's check command, migrations, dependency updates,
+coverage, formatters and the web preview included. A tool that writes outside the workspace and the
+cache folders, or reads a hidden folder such as `~/.aws`, then fails as such a command would.
+
+A sandboxed plugin can still see file names and sizes outside its folders on macOS, though not what
+is in the files.
 
 ## Redaction
 

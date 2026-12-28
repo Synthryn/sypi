@@ -268,7 +268,7 @@ async function main(): Promise<void> {
       quitFeature({ source: session.exit, exit: () => handle.exit() }).feature,
     ]);
     // Late features (settings, library, models, extensions...) install before the first draw: later, a click is lost.
-    const { lateFeatures } = await import("./late-features.ts");
+    const { lateFeatures, firstRun } = await import("./late-features.ts");
     const uninstallLate = installFeatures(
       context,
       lateFeatures({
@@ -280,7 +280,7 @@ async function main(): Promise<void> {
         effortOnce: effort.once,
         config: configStore,
         profiles: () => profileStore.list(),
-        onboard: fixture === undefined,
+        ...(fixture === undefined ? await firstRun(configStore.get().onboarding.done) : {}),
         settled: () => stopPolicy.settled(),
         ...(ready === undefined ? {} : { connected: ready }),
         ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),

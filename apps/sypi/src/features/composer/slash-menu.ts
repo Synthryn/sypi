@@ -32,6 +32,7 @@ const SLASH_MENU: readonly (readonly [id: string, description: string])[] = [
   ["message.edit.last", "Edit last message"],
   ["message.edit.cancel", "Cancel the edit"],
   ["session.retry", "Retry last request"],
+  ["session.export", "Export session to HTML"],
   ["run.stop", "Stop the agent"],
   ["queue.continue", "Continue the queue"],
   ["clipboard.copyLast", "Copy last reply"],

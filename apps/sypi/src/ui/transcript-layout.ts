@@ -1,5 +1,6 @@
 import { useUiMode } from "../slots/slot.tsx";
 import { useEnvironment } from "../theme/context.tsx";
+import { useMetrics } from "./metrics.ts";
 import type { SypiConfig } from "../config/schema.ts";
 
 /** Zen has no sidebars, so its centred column takes their width (cells). */
@@ -28,12 +29,13 @@ function transcriptLayout(
   zen: boolean,
   transcript: SypiConfig["transcript"],
   userAlign: "auto" | "right" | "left",
+  page: number,
 ): TranscriptLayout {
   return {
     userAlign: userAlign === "auto" ? (cli ? "left" : "right") : userAlign,
     bubbleWidth:
       transcript.bubbleWidth === "auto" ? (cli ? "full" : "4/5") : transcript.bubbleWidth,
-    gutter: number(transcript.gutter, cli ? 0 : 2),
+    gutter: number(transcript.gutter, cli ? 0 : page),
     columnWidth: number(transcript.columnWidth, cli ? 400 : zen ? ZEN_COLUMN_WIDTH : 100),
   };
 }
@@ -50,10 +52,13 @@ export function useFeedEdge(): string {
 
 export function useTranscriptLayout(): TranscriptLayout {
   const { config } = useEnvironment();
+  // The margin follows the page padding, so replies share the composer's left edge at every width.
+  const { page } = useMetrics();
   return transcriptLayout(
     useUiMode() === "minimal",
     config.ui.mode === "zen",
     config.transcript,
     config.chat.userAlign,
+    page,
   );
 }

@@ -75,6 +75,7 @@ import { derivedContextItem, projectsSnapSource } from "./compaction.ts";
 import { dropOldImages, stopNote, timeNote, withSmuggledNote } from "./request-notes.ts";
 import { checkpointSource, derivedFramesItem } from "./snapcompact.ts";
 import { prunedRecords } from "./prune.ts";
+import { folderRulesNote } from "./folder-rules.ts";
 import { runToolsFor } from "../agent/run-tools.ts";
 import { sessionMailbox } from "../addresses/kinds-session.ts";
 import { imageDelivery } from "../providers/anthropic/image-files.ts";
@@ -848,6 +849,13 @@ export async function captureProviderRequestContext(input: {
     admission.scope.submissionId,
   );
   if (messages !== undefined) history.push(derivedContextItem(input.provider, messages));
+  const { folderRules } = input.admitted;
+  // From the whole cut: a read left out of this request still says where the run works.
+  const folderNote =
+    input.tools === undefined || folderRules === undefined
+      ? undefined
+      : await folderRulesNote(folderRules, cut.records);
+  if (folderNote !== undefined) trailing = joinSections(trailing, folderNote);
   const note = await timeNote(input.journal, cut.identity, settings, Date.now());
   if (note !== undefined) history.push(derivedContextItem(input.provider, note));
   const stopped = cut.records.at(-1)?.kind === "user-message" && stopNote(input.admitted);

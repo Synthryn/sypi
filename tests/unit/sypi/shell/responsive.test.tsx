@@ -139,6 +139,10 @@ describe("sidebars without room beside the conversation", () => {
     const { layout } = testConfig();
     expect(regionsFor(layout, 40, 30).drawer).toBeUndefined();
     expect(regionsFor(layout, 40, 30, false, { right: true }).drawer).toBe("right");
+    // Docked first, then the window shrank: the panel steps aside instead of covering the chat.
+    expect(
+      regionsFor(layout, 40, 30, false, { right: true, rightDocked: true }).drawer,
+    ).toBeUndefined();
     expect(regionsFor(layout, 40, 30, false, { left: true }).drawer).toBe("left");
     expect(regionsFor(layout, 140, 30, false, { right: true }).drawer).toBeUndefined();
     expect(regionsFor(layout, 140, 30, false, { right: false }).right).toBe(false);

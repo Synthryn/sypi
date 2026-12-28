@@ -26,19 +26,21 @@ afterAll(async () => {
 });
 
 /** A model that calls the editor's `echo` tool, and answers once it has a result. */
-const fetcher = async (body: string): Promise<Response> => {
-  const { messages, tools } = JSON.parse(body) as {
-    messages: { role: string; content: unknown }[];
-    tools?: { function: { name: string } }[];
+const model =
+  (given: Record<string, unknown>) =>
+  async (body: string): Promise<Response> => {
+    const { messages, tools } = JSON.parse(body) as {
+      messages: { role: string; content: unknown }[];
+      tools?: { function: { name: string } }[];
+    };
+    const name = tools?.find((tool) => tool.function.name.includes("echo"))?.function.name;
+    if (!messages.some((message) => message.role === "tool") && name !== undefined)
+      return toolCall(name, given, "call_echo");
+    return sse({ content: "done" }, "stop");
   };
-  const name = tools?.find((tool) => tool.function.name.includes("echo"))?.function.name;
-  if (!messages.some((message) => message.role === "tool") && name !== undefined)
-    return toolCall(name, { text: "hi" }, "call_echo");
-  return sse({ content: "done" }, "stop");
-};
 
-async function open(permission: Permission) {
-  const runtime = await start({ fetcher });
+async function open(permission: Permission, given: Record<string, unknown> = { text: "hi" }) {
+  const runtime = await start({ fetcher: model(given) });
   const e = await editor(runtime, {
     args: ["--config-file", config],
     env: { SYPI_HOME: root },
@@ -152,10 +154,30 @@ describe("sypi acp MCP consent", () => {
     await expect(go(e, id)).resolves.toEqual({ stopReason: "end_turn" });
     expect(consents(e)).toHaveLength(1);
     expect(consents(e)[0]?.toolCall).toMatchObject({
-      title: 'MCP tool "echo"',
+      title: 'MCP tool "echo" on server "docs"',
       rawInput: { tool: "echo", arguments: '{"text":"hi"}' },
     });
     expect(called() - before).toBe(calls);
+    await e.close();
+  });
+
+  it.each([
+    ["completed", { text: "hi" }],
+    ["failed", { text: "hi", fail: true }],
+  ] as const)("the call's card names the tool and ends %s with its text", async (status, given) => {
+    const { e } = await open(choose("once"), given);
+    const id = await session(e);
+    await go(e, id);
+    const card = e.updates.filter((update) => String(update["toolCallId"]).endsWith("call_echo"));
+    // The consent question is about this card, not a second one.
+    expect(consents(e)[0]?.toolCall).toMatchObject({ toolCallId: card[0]?.["toolCallId"] });
+    expect(card[0]).toMatchObject({
+      sessionUpdate: "tool_call",
+      toolCallId: expect.stringContaining("call_echo"),
+      title: "docs.echo",
+    });
+    expect(card.at(-1)).toMatchObject({ status, rawOutput: "2025-11-25" });
+    expect(JSON.stringify(card)).not.toContain("Tool result");
     await e.close();
   });
 
@@ -174,15 +196,18 @@ describe("sypi acp MCP consent", () => {
         },
       ],
     });
-    // The editor's own launch question, then the runtime's; neither belongs to a turn.
-    await eventually(() => expect(e.permissions).toHaveLength(2));
-    expect(e.permissions[1]).toMatchObject({ toolCall: { title: "command" } });
+    // The editor's own launch question is the only one before the server starts.
+    await eventually(() => expect(e.permissions).toHaveLength(1));
+    expect(e.permissions[0]).toMatchObject({ toolCall: { title: 'Start MCP server "local"' } });
     // The server connects after the approval, so an early turn does not have its tool yet.
     await eventually(async () => {
       await expect(go(e, sessionId)).resolves.toEqual({ stopReason: "end_turn" });
       expect(consents(e)).toHaveLength(1);
     });
     expect(readFileSync(calls, "utf8")).toContain('"name":"echo"');
+    expect(e.permissions.map((asked) => JSON.stringify(asked))).not.toContainEqual(
+      expect.stringContaining('"title":"command"'),
+    );
     await e.close();
   });
 

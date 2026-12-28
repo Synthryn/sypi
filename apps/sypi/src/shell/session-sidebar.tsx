@@ -6,6 +6,7 @@ import type { AppStore } from "../state/app-state.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { useRowHeights } from "../ui/metrics.ts";
+import { useNoColor } from "../ui/no-color.ts";
 import { useProportionalText } from "./pixel-text.ts";
 import {
   ChromeButton,
@@ -16,7 +17,6 @@ import {
   Muted,
   formatChord,
   gap,
-  px,
   useMoreBelow,
   useShortcut,
 } from "../ui/index.ts";
@@ -89,6 +89,8 @@ export function SessionSidebar({
   hasPanels = false,
   now,
 }: SessionSidebarProps): ReactElement {
+  // The brackets SyTUI draws then take the room the key hint had.
+  const noColor = useNoColor();
   const { config, actions } = useEnvironment();
   const proportional = useProportionalText();
   const { rowNav } = useRowHeights();
@@ -212,7 +214,7 @@ export function SessionSidebar({
           testId="sidebar-new-session"
           block
           onPress={handleNewSession}
-          {...(narrow ? {} : { keys: newKey.toLowerCase() })}
+          {...(narrow || noColor ? {} : { keys: newKey })}
         />
       </div>
 
@@ -252,7 +254,7 @@ export function SessionSidebar({
       {panelsShown && (
         <div
           data-testid="sidebar-left-panels"
-          className="flex flex-col shrink-0 max-h-[45%] -mr-col-1 pr-col-1 border-t border-hair overflow-y-auto"
+          className="flex flex-col shrink-0 max-h-[45%] pixel:-mr-col-1 pixel:pr-col-1 border-t border-hair overflow-y-auto"
         >
           <ListHeading>Panels</ListHeading>
           {hasPanels && (
@@ -274,13 +276,13 @@ export function SessionSidebar({
             testId="sidebar-notifications"
             badge={notifications.enabled ? undefined : "off"}
           >
-            <div className="flex flex-col pt-row-1">
+            <div className="flex flex-col pt-row-1 pb-row-1">
               {Object.entries(notifications.channels)
                 .filter(([channel]) => channel in CHANNEL_NAMES)
                 .map(([channel, on]) => (
                   <div
                     key={channel}
-                    className={`flex flex-row items-center min-w-0 ${px(1)} ${gap(1)}`}
+                    className={`flex flex-row items-center min-w-0 pl-col-1 ${gap(1)}`}
                   >
                     <span className={on ? "text-success" : "text-subtle"}>
                       {config.appearance.ascii ? "*" : "\u25cf"}

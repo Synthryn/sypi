@@ -10,11 +10,19 @@ import type { ActionRegistry, ActionSpec } from "../actions/registry.ts";
 import type { SypiConfig } from "../config/schema.ts";
 import { useEnvironment } from "../theme/context.tsx";
 
-/** `ctrl+shift+p` as `Ctrl+Shift+P`. */
+const NAMES: Readonly<Record<string, string>> = {
+  escape: "Esc",
+  pageup: "PgUp",
+  pagedown: "PgDn",
+  arrowup: "Up",
+  arrowdown: "Down",
+};
+
+/** The one spelling of a key on screen: `ctrl+shift+p` as `Ctrl+Shift+P`. */
 export const formatChord = (chord: string): string =>
   chord
     .split("+")
-    .map((part) => (part.length === 0 ? part : part[0]?.toUpperCase() + part.slice(1)))
+    .map((part) => NAMES[part] ?? `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
     .join("+");
 
 const built = new WeakMap<

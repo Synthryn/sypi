@@ -63,6 +63,8 @@ person to finish (`contextMenu.prefillBusy` is the notice when the message alrea
 
 ## The message action bar
 
+The button under the pointer or focus is named beside the row, and the message time stays on its edge.
+
 Under each message a small bar offers the menu's own message items (copy, copy as Markdown,
 retry from here, fork from here, quote, pin), so a button does exactly what its menu item does.
 The transcript draws it in slot `message.actions`. `messageActions.show` picks `hover` (pointer

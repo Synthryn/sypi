@@ -29,13 +29,13 @@ export function createDeletion(deps: {
     const mine = deps.epoch();
     const gone = new Set<string>();
     const failed: { id: string; reason: string }[] = [];
-    let note: string | undefined;
+    const notes = new Set<string>();
     for (const id of pending.ids) {
       if (mine !== deps.epoch()) return;
       const result = await remove({ id });
       if (result.ok) {
         gone.add(id);
-        note = result.note ?? note;
+        if (result.note !== undefined) notes.add(result.note);
       } else failed.push({ id, reason: result.reason });
     }
     if (mine !== deps.epoch()) return;
@@ -45,14 +45,20 @@ export function createDeletion(deps: {
       ...s,
       sessions: s.sessions.filter((item) => !gone.has(item.id)),
       marked: new Set([...s.marked].filter((id) => !gone.has(id))),
+      // A failure must not hide that another deleted session's text is still on disk.
       notice:
-        first === undefined
-          ? note
-          : pending.ids.length === 1
-            ? first.reason
-            : `${fill(deps.config().deleteResult, { done: gone.size, failed: failed.length })}  ${
-                shown === undefined ? "" : titleOf(shown)
-              }: ${first.reason}`,
+        [
+          first === undefined
+            ? undefined
+            : pending.ids.length === 1
+              ? first.reason
+              : `${fill(deps.config().deleteResult, { done: gone.size, failed: failed.length })}  ${
+                  shown === undefined ? "" : titleOf(shown)
+                }: ${first.reason}`,
+          ...notes,
+        ]
+          .filter((part) => part !== undefined)
+          .join("  ") || undefined,
     }));
     deps.reselect();
   }

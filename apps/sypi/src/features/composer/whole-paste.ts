@@ -15,12 +15,28 @@ interface Selection {
 /** The selection each client's message box last had, with the draft it was in. */
 const selections = new WeakMap<ClientStore, { draft: string; start: number; end: number }>();
 
+/** The ends of the selection in `draft`, in order; undefined when the draft was replaced since. */
+function rangeIn(client: ClientStore, draft: string): readonly [number, number] | undefined {
+  const at = selections.get(client);
+  if (at?.draft !== draft) return undefined;
+  return [Math.min(at.start, at.end), Math.max(at.start, at.end)];
+}
+
+/** The selected part of `draft` and the draft without it; undefined while nothing is selected. */
+export function selectionIn(
+  client: ClientStore,
+  draft: string,
+): { readonly text: string; readonly rest: string } | undefined {
+  const range = rangeIn(client, draft);
+  if (range === undefined || range[0] === range[1]) return undefined;
+  const [start, end] = range;
+  return { text: draft.slice(start, end), rest: draft.slice(0, start) + draft.slice(end) };
+}
+
 /** `text` put where the caret is, over what is selected; at the end when the draft was replaced since. */
 export function pastedInto(client: ClientStore, draft: string, text: string): string {
-  const at = selections.get(client);
-  if (at?.draft !== draft) return draft + text;
-  const start = Math.min(at.start, at.end);
-  return draft.slice(0, start) + text + draft.slice(Math.max(at.start, at.end));
+  const [start, end] = rangeIn(client, draft) ?? [draft.length, draft.length];
+  return draft.slice(0, start) + text + draft.slice(end);
 }
 
 /**

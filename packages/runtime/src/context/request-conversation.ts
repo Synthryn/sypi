@@ -234,7 +234,7 @@ export async function closeStoppedConversation(
 ): Promise<boolean> {
   try {
     await settlePrepared(journal, scopeOf(admitted).identity.sessionId);
-    return await onceSpaceReturns(journal, () =>
+    return await onceSpaceReturns(journal, scopeOf(admitted).identity.sessionId, () =>
       journal.conversation.completeSubmission(scopeOf(admitted), interruptedRequestId),
     );
   } catch {
@@ -252,7 +252,7 @@ export async function closeUnknownOutcome(
 ): Promise<boolean> {
   try {
     await settlePrepared(journal, scopeOf(admitted).identity.sessionId);
-    await onceSpaceReturns(journal, () =>
+    await onceSpaceReturns(journal, scopeOf(admitted).identity.sessionId, () =>
       journal.conversation.completeSubmission(scopeOf(admitted), undefined, true),
     );
     return true;
@@ -289,7 +289,7 @@ export async function completeRefusedConversationIfSafe(
 ): Promise<boolean> {
   try {
     await settlePrepared(journal, scopeOf(admitted).identity.sessionId);
-    await onceSpaceReturns(journal, () =>
+    await onceSpaceReturns(journal, scopeOf(admitted).identity.sessionId, () =>
       journal.conversation.completeSubmission(scopeOf(admitted)),
     );
     return true;

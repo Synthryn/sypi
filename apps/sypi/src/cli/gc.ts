@@ -18,6 +18,7 @@ import { fileStorage } from "../features/ledger/file-storage.ts";
 import { runtimeAlive } from "../runtime/attach.ts";
 import { defaultStateDirectory } from "../runtime/open.ts";
 import { runGc, type GcReport } from "./gc-run.ts";
+import { setAsideNotice } from "../../../../packages/protocol/src/session-catalog.ts";
 import {
   openSettings,
   processIo,
@@ -52,6 +53,7 @@ export function describe(report: GcReport, apply: boolean): string {
         ? `sessions: deleted ${expired.deleted} of ${expired.eligible} past the age limit`
         : `sessions: ${expired.eligible} past the age limit`,
     );
+  if (expired?.setAside !== undefined) lines.push(setAsideNotice(expired.setAside));
   if (sessions === undefined) lines.push("sessions: skipped (gc.archive is off)");
   else
     lines.push(

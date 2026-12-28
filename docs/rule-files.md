@@ -44,6 +44,16 @@ settings are read from; the two use the same stopping points but switch independ
 one widens configuration and the other only guidance text, and rule-file choices live in the
 profile.
 
+**Subfolders.** Once the agent has read or changed a file in a subfolder of the workspace, the
+enabled sources of that folder, and of the folders between it and the workspace, are read too,
+starting with the next request. Reading a file in `packages/web` adds `packages/web/AGENTS.md`.
+They are sent after the conversation, so the cached part of the prompt stays the same, and they
+share the total limit with the files above. Folders named `node_modules`, `dist`, `build`,
+`target` or `vendor` are left out, and so are folders outside the workspace. At most the 64
+folders used last are looked at. After a compaction, a folder counts again once a file in it is
+used again. `/instructions` does not list these files, because it shows what a new message starts
+with.
+
 **Personal file (`rules.userFile`).** The Context row **Personal rule file** (the profile's
 `ruleUserFile`, default `rules.md`) names a `.md`, `.mdc` or `.txt` file inside SyPi's home
 folder (`SYPI_HOME`, else `~/.sypi`; see [added directories](directories.md)). It is read

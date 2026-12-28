@@ -96,7 +96,7 @@ export function CheckpointsGroup({
     >
       <div className="flex flex-col pt-row-1">
         {checkpoints.length === 0 && (
-          <div data-testid="sidebar-checkpoints-empty" className={px(2)}>
+          <div data-testid="sidebar-checkpoints-empty" className={px(3)}>
             <Muted size="xs">None yet</Muted>
           </div>
         )}

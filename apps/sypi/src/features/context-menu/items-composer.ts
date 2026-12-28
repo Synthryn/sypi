@@ -1,13 +1,13 @@
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectDraft } from "../../state/selectors.ts";
-import { pastedInto } from "../composer/whole-paste.ts";
+import { pastedInto, selectionIn } from "../composer/whole-paste.ts";
 import { replaceDraft } from "./draft.ts";
 import type { MenuEntry, MenuServices } from "./registry.ts";
 
 /**
- * The message box's items. Paste goes to the caret; the others act on the whole draft, and there is no
- * "Select all", because SyTUI exports no way to set the field's selection.
+ * The message box's items. Paste goes to the caret; cut and copy take the selection, or else the
+ * whole draft. There is no "Select all", because SyTUI exports no way to set the field's selection.
  */
 export function composerEntries(
   client: ClientStore,
@@ -28,22 +28,24 @@ export function composerEntries(
     ...(needsDraft ? { when: () => draft() !== "" } : {}),
     run: (_, services) => run(services),
   });
+  const selection = () => selectionIn(client, draft());
   return [
     entry(
       "cut",
       0,
-      (text) => text.cutDraft,
+      (text) => (selection() === undefined ? text.cutDraft : text.cutSelection),
       ({ copy }) => {
-        copy(draft());
-        replaceDraft(client, actions, "");
+        const selected = selection();
+        copy(selected?.text ?? draft());
+        replaceDraft(client, actions, selected?.rest ?? "");
       },
       true,
     ),
     entry(
       "copy",
       1,
-      (text) => text.copyDraft,
-      ({ copy }) => copy(draft()),
+      (text) => (selection() === undefined ? text.copyDraft : text.copySelection),
+      ({ copy }) => copy(selection()?.text ?? draft()),
       true,
     ),
     entry(

@@ -66,6 +66,11 @@ export type RuntimeFileExecutionResult =
       readonly skillResources?: ManagedFileToolPort["skillResources"];
       /** Rule files of other tools read at admission; a queued message keeps what it saw. */
       readonly ruleFiles?: RuleFiles;
+      /** Reads the rule files of workspace subfolders once the run has used files there. */
+      readonly folderRules?: {
+        readonly root: string;
+        below(folders: readonly string[]): Promise<RuleFiles>;
+      };
       /** The workspace layout read at admission when the profile asks for it. */
       readonly workspaceTree?: string;
       /** The kinds of meta address this run can use, as the model's instructions list them. */

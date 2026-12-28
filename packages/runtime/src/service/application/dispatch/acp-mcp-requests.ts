@@ -77,15 +77,20 @@ export async function handleAcpMcpRequest(
       `an attach takes at most ${MAX_ACP_MCP_SERVERS} servers, got ${listed.length}`,
     );
   // `stdioApproved` and `acp.mcpPassthrough` are the client's to enforce (SyPi's ACP server does);
-  // here a stdio server is parsed only when named in `stdioApproved`, and its command still goes
-  // through the folder's command approval.
+  // here a stdio server is parsed only when named there. Its command still goes through the
+  // folder's command policy, where that answer, given about this command line, stands for one
+  // approval; a command policy holds for a person is asked about again.
   const approved = new Set(stdio as string[]);
   const failed: { name: string; error: string }[] = [];
   const servers: AcpMcpServer[] = [];
+  const launches = new Map<string, string>(); // stdio server name -> the entry that was approved
   for (const raw of listed) {
     const name = (raw as { name?: unknown } | null)?.name;
     try {
-      servers.push(parseAcpMcpServer(raw, typeof name === "string" && approved.has(name)));
+      const server = parseAcpMcpServer(raw, typeof name === "string" && approved.has(name));
+      servers.push(server);
+      if (server.setting.transport.kind === "stdio")
+        launches.set(server.setting.id, JSON.stringify(raw));
     } catch (error) {
       failed.push({
         name: typeof name === "string" ? name : "?",
@@ -141,7 +146,18 @@ export async function handleAcpMcpRequest(
           workspaceIdentity: hooks.workspaceIdentity,
           credential: hooks.credential,
           settings: hooks.settings,
-          launch: mcpLauncher(scoped, folder, () => sessionId),
+          launch: mcpLauncher(
+            scoped,
+            folder,
+            () => sessionId,
+            (id) => {
+              const launch = launches.get(id);
+              return (
+                launch !== undefined &&
+                ctx.acpMcp.takeApproval(workspace.identity, sessionId, launch)
+              );
+            },
+          ),
         });
       },
     });
