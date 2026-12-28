@@ -16,6 +16,8 @@ export function buildKeymap(config: SypiConfig, overrides?: ActionOverrides): Sy
   return compiled.value;
 }
 
-/** The key settings SyPi could not read, one line per chord, naming the action. */
-export const keyProblems = (config: SypiConfig): readonly string[] =>
-  shippedCatalog(config).diagnostics.filter((line) => line.startsWith("key setting of "));
+/** The key settings SyPi could not honour, one line per chord, naming the actions. */
+export function keyProblems(config: SypiConfig): readonly string[] {
+  const { diagnostics, clashes } = shippedCatalog(config);
+  return [...diagnostics.filter((line) => line.startsWith("key setting of ")), ...clashes];
+}
