@@ -5,7 +5,10 @@ import { chmod, lstat, open, readFile, realpath, unlink } from "node:fs/promises
 import { createServer, type Server, type Socket, createConnection } from "node:net";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
+import {
+  MAX_CONTROL_FRAME_BYTES,
+  type ControlObject,
+} from "../../../protocol/src/session-contract.ts";
 import {
   encodeRpcNotification,
   encodeRpcResponse,
@@ -13,6 +16,7 @@ import {
   type RpcCallEnvelope,
   type RpcId,
 } from "../../../protocol/src/rpc-envelope.ts";
+import { progressEncoder } from "../../../protocol/src/progress-delta.ts";
 import { accessProblem, requireAccessChecks } from "../../../protocol/src/private-access.ts";
 import {
   CHALLENGE_METHOD,
@@ -280,6 +284,20 @@ function write(socket: Socket, frame: Uint8Array): void {
 const fits = (socket: Socket, frame: Uint8Array): boolean =>
   socket.writableLength + frame.byteLength <= MAX_WRITABLE_BYTES;
 
+/** Writes a progress frame if it fits, as a delta where the peer takes them. */
+function writeProgress(socket: Socket, frame: Uint8Array): boolean {
+  const envelope = parseRpcEnvelope(frame);
+  const delta =
+    envelope.kind === "notification" && envelope.params !== undefined
+      ? deltaPeers.get(socket)?.encode(envelope.params as ControlObject)
+      : undefined;
+  const bytes = delta?.frame ?? frame;
+  if (!fits(socket, bytes)) return false;
+  write(socket, bytes);
+  delta?.commit();
+  return true;
+}
+
 /** The newest progress frame of each submission that a slow peer has not been sent yet. */
 const heldProgress = new WeakMap<Socket, Map<string, Uint8Array>>();
 
@@ -289,8 +307,11 @@ function flushProgress(socket: Socket): void {
   if (held === undefined) return;
   heldProgress.delete(socket);
   for (const frame of held.values())
-    if (!socket.destroyed && socket.writable && fits(socket, frame)) write(socket, frame);
+    if (!socket.destroyed && socket.writable) writeProgress(socket, frame);
 }
+
+/** Sockets whose peer asked for reply progress as deltas. */
+const deltaPeers = new WeakMap<Socket, ReturnType<typeof progressEncoder>>();
 
 function writeBounded(socket: Socket, frame: Uint8Array): boolean {
   let envelope: ReturnType<typeof parseRpcEnvelope>;
@@ -316,8 +337,11 @@ function writeBounded(socket: Socket, frame: Uint8Array): boolean {
         held.set(submission, frame);
         return true;
       }
+      flushProgress(socket);
+      if (writeProgress(socket, frame)) return true;
     } else if (envelope.method === "runtime.session.terminal") {
       heldProgress.get(socket)?.delete(submission);
+      deltaPeers.get(socket)?.forget(submission);
     }
   }
   flushProgress(socket);
@@ -559,6 +583,8 @@ export async function startPrivateLocalService(input: {
           if (!authenticated) throw new Error("private runtime authentication failed");
           principal = authenticated.principal;
           identified();
+          if (Reflect.get(call.params as object, "progressDeltas") === true)
+            deltaPeers.set(socket, progressEncoder());
           const hello = {
             authenticated: true,
             protocol: PRIVATE_PROTOCOL_VERSION,

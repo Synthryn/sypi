@@ -150,6 +150,8 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
   const assistantText = new Map<string, string>();
   const userText = new Map<string, string>();
   const toolResults = new Map<string, PrivateRuntimeSnapshot["transcript"]>();
+  const partialReplies = new Map<string, string>();
+  ctx.partialReplies = partialReplies;
   const userShell = new UserShellLog();
   ctx.userShell = userShell;
   /** Per shown session: a newer refresh of the same session makes an older one's reads stale. */
@@ -460,10 +462,35 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       .map((entry) => ({ ...entry, content: ctx.redactor.text("transcript", entry.content) }));
   }
   const startupRecovery = new Map<string, JournalDiscoveryBatch>();
+  /** A reply the runtime died in the middle of keeps the text that had arrived. */
+  async function closeDrafts(found: JournalDiscoveryBatch): Promise<void> {
+    for (const { scope } of found.submissions) {
+      const draft = ctx.views.readDraft(scope);
+      if (draft === undefined) continue;
+      if (
+        ctx.views.readSessionView(scope.identity, scope.clientId, scope.submissionId) !== undefined
+      )
+        continue;
+      const journal = await ctx.journal.readSubmission(scope);
+      if (journal === undefined) continue;
+      ctx.views.saveSessionView({
+        identity: scope.identity,
+        clientId: scope.clientId,
+        submissionId: scope.submissionId,
+        profileId: draft.profileId,
+        sequence: journal.admissionSequence,
+        status: "reconciliation-required",
+        failure: "interrupted",
+        text: draft.text,
+        journal,
+      });
+    }
+  }
   try {
     for (const profile of ctx.profileCatalog.listProfiles()) {
       const identity = sessionIdentity(ctx.stateDirectory, profile.id);
       const discovery = await ctx.journal.discoverSubmissions(identity, null);
+      await closeDrafts(discovery);
       startupRecovery.set(profile.id, {
         submissions: discovery.submissions,
         truncated: discovery.truncated,
@@ -476,6 +503,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
   ctx.loadSessionRecovery = async (identity) => {
     if (startupRecovery.has(identity.sessionId)) return;
     const discovery = await ctx.journal.discoverSubmissions(identity, null);
+    await closeDrafts(discovery);
     startupRecovery.set(identity.sessionId, {
       submissions: discovery.submissions,
       truncated: discovery.truncated,
@@ -557,6 +585,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     return runningScopes(current).flatMap((scope) => {
       const key = assistantDisplayKey(scope);
       const user = userText.get(key);
+      const partial = partialReplies.get(key);
       return [
         ...(user === undefined
           ? []
@@ -574,6 +603,18 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         ...(toolResults.get(key) ?? []).map((entry) =>
           entry.status === "unknown" ? { ...entry, status: "running" as const } : entry,
         ),
+        ...(partial === undefined
+          ? []
+          : [
+              {
+                id: `assistant-${scope.submissionId}`,
+                canonicalMessage: true as const,
+                kind: "assistant" as const,
+                status: "running" as const,
+                title: "assistant",
+                content: ctx.redactor.text("transcript", partial).slice(0, MAX_HISTORY_TEXT),
+              },
+            ]),
       ];
     });
   }

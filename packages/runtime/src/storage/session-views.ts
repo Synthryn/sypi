@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
@@ -58,8 +59,9 @@ export type SessionViewFailure =
   | "provider-unreachable"
   | "context-unavailable"
   | "request-refused"
-  /** SyPi's own error ended the turn: the only failure a reconciliation view carries. */
-  | "internal-error";
+  /** The two failures a reconciliation view carries: SyPi's own error, or a runtime that died. */
+  | "internal-error"
+  | "interrupted";
 const FAILURES = new Set<string>([
   "no-model-bound",
   "role-unavailable",
@@ -69,7 +71,9 @@ const FAILURES = new Set<string>([
   "context-unavailable",
   "request-refused",
   "internal-error",
+  "interrupted",
 ]);
+const RECONCILIATION_FAILURES = new Set<string>(["internal-error", "interrupted"]);
 
 interface SessionViewInput {
   readonly identity: EventHistoryIdentity;
@@ -233,6 +237,12 @@ interface LoadedView {
   readonly view: SavedSessionView;
 }
 
+interface DraftScope {
+  readonly identity: EventHistoryIdentity;
+  readonly clientId: string;
+  readonly submissionId: string;
+}
+
 interface SessionViewStoreOptions {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
@@ -255,6 +265,15 @@ function viewPath(
   const session = digest(sessionKey(identity));
   const event = digest(JSON.stringify([clientId, submissionId]));
   return join(directory, `${session}.${event}.json`);
+}
+
+function draftPath(
+  directory: string,
+  identity: EventHistoryIdentity,
+  clientId: string,
+  submissionId: string,
+): string {
+  return viewPath(directory, identity, clientId, submissionId).replace(/\.json$/u, ".draft.json");
 }
 
 function allowedKeys(
@@ -310,7 +329,9 @@ function makeSavedView(input: SessionViewInput): SavedSessionView {
   if (
     input.failure !== undefined &&
     (input.status !==
-      (input.failure === "internal-error" ? "reconciliation-required" : "provider-failed") ||
+      (RECONCILIATION_FAILURES.has(input.failure)
+        ? "reconciliation-required"
+        : "provider-failed") ||
       !FAILURES.has(input.failure))
   )
     throw new TypeError("saved session view failure is invalid");
@@ -582,12 +603,42 @@ export class SessionViewStore {
             return JSON.stringify(previous) === JSON.stringify(view) ? "saved" : "conflict";
         }
         writePrivateJsonAtomic(path, view, SESSION_VIEW_LIMIT);
+        // A saved reply has no use for the draft of it.
+        rmSync(draftPath(this.#directory, view.identity, view.clientId, view.submissionId), {
+          force: true,
+        });
         return "saved";
       });
     } catch (error) {
       if (error instanceof PrivateFileBusyError) return "conflict";
       throw error;
     }
+  }
+
+  /** The streamed text of a reply that has no saved view yet; see `replyDraft`. */
+  saveDraft(scope: DraftScope, profileId: string, text: string): void {
+    const { identity, clientId, submissionId } = scope;
+    writePrivateJsonAtomic(
+      draftPath(this.#directory, identity, clientId, submissionId),
+      { scope: { identity, clientId, submissionId }, profileId, text },
+      SESSION_VIEW_LIMIT,
+    );
+  }
+
+  readDraft(scope: DraftScope): { profileId: string; text: string } | undefined {
+    let raw: unknown;
+    try {
+      raw = readPrivateJson(
+        draftPath(this.#directory, scope.identity, scope.clientId, scope.submissionId),
+        SESSION_VIEW_LIMIT,
+      );
+    } catch (error) {
+      if (error instanceof SyntaxError || error instanceof RangeError) return undefined;
+      throw error;
+    }
+    return isRecord(raw) && validIdentifier(raw["profileId"]) && typeof raw["text"] === "string"
+      ? { profileId: raw["profileId"], text: raw["text"] }
+      : undefined;
   }
 
   readSessionView(
@@ -639,7 +690,7 @@ export class SessionViewStore {
     const loaded = new Map<string, LoadedView>();
     for (const { path, stat } of listPrivateJsonEntries(this.#directory)) {
       const name = path.split(/[\\/]/u).at(-1) ?? "";
-      if (!name.startsWith(prefix)) continue;
+      if (!name.startsWith(prefix) || name.endsWith(".draft.json")) continue;
       const stamp = `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
       const known = previous?.get(path);
       if (known?.stamp === stamp) {

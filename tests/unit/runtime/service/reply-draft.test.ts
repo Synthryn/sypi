@@ -1,0 +1,218 @@
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, vi } from "vitest";
+import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import {
+  DRAFT_INTERVAL_MS,
+  replyDraft,
+} from "../../../../packages/runtime/src/service/application/reply-draft.ts";
+import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
+import {
+  encodeRpcNotification,
+  encodeRpcRequest,
+  encodeRpcResponse,
+  parseRpcEnvelope,
+} from "../../../../packages/protocol/src/rpc-envelope.ts";
+import {
+  progressDecoder,
+  progressEncoder,
+} from "../../../../packages/protocol/src/progress-delta.ts";
+import { startPrivateLocalService } from "../../../../packages/runtime/src/service/local-service.ts";
+
+const module = (path: string) => new URL(`../../../../packages/${path}`, import.meta.url).href;
+const KEY = "AKIAIOSFODNN7EXAMPLE";
+const paramsOf = (frame: Uint8Array) =>
+  (parseRpcEnvelope(frame) as { params: Record<string, unknown> }).params;
+
+/** A runtime whose reply streams one part and then never ends, with a client that submitted it. */
+const RUNTIME = `
+import { startPrivateRuntimeApplication } from ${JSON.stringify(module("runtime/src/service/application.ts"))};
+import { connectPrivateLocalService } from ${JSON.stringify(module("client/src/local-connection.ts"))};
+import { encodeRpcRequest, parseRpcEnvelope } from ${JSON.stringify(module("protocol/src/rpc-envelope.ts"))};
+const [stateDirectory, workspaceDirectory] = process.argv.slice(2);
+const part = { candidates: [{ content: { role: "model", parts: [{ text: "Half of an answer, key ${KEY}. " }] } }] };
+const application = await startPrivateRuntimeApplication({
+  stateDirectory,
+  workspaceDirectory,
+  provider: {
+    kind: "generate-content", label: "Held", credentialReference: "held", modelReference: "held",
+    selection: { accountId: "held", apiKey: "dummy-key", model: "held" }, maxOutputTokens: 64,
+    fetcher: async () => new Response(new ReadableStream({
+      start(c) { c.enqueue(new TextEncoder().encode("data: " + JSON.stringify(part) + "\\n\\n")); },
+    }), { headers: { "content-type": "text/event-stream" } }),
+  },
+});
+const client = await connectPrivateLocalService({ socketPath: application.socketPath, credentialPath: application.credentialPaths.user });
+let joined = false;
+async function joinLate() {
+  if (joined) return;
+  joined = true;
+  const late = await connectPrivateLocalService({ socketPath: application.socketPath, credentialPath: application.credentialPaths.user });
+  const snapshot = parseRpcEnvelope(await late.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})));
+  const reply = snapshot.result.transcript.find((entry) => entry.id === "assistant-one");
+  process.stdout.write("streaming " + JSON.stringify(reply) + "\\n");
+}
+client.onFrame((frame) => {
+  const notice = parseRpcEnvelope(frame);
+  if (notice.method === "runtime.session.progress" && notice.params.text.includes("Half")) void joinLate();
+});
+const opened = parseRpcEnvelope(await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {}))).result;
+void client.sendFrame(encodeRpcRequest("client.session.submit", "submit", {
+  sequenceId: "one", payload: { text: "Answer at length." }, selectionRevision: opened.selectionRevision,
+}));
+setInterval(() => {}, 1000);
+`;
+
+it("keeps the text of a reply the runtime died in the middle of", { timeout: 30_000 }, async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-draft-")));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const script = join(root, "runtime.mjs");
+  writeFileSync(script, RUNTIME);
+  const child = spawn(
+    process.execPath,
+    ["--experimental-strip-types", script, stateDirectory, workspaceDirectory],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+  let joinedLate = "";
+  try {
+    await new Promise<void>((resolve, reject) => {
+      child.stdout.on("data", (data) => {
+        if (!String(data).includes("streaming")) return;
+        joinedLate = String(data);
+        resolve();
+      });
+      child.once("exit", (code) => reject(new Error(`runtime exited ${code}`)));
+    });
+    expect(joinedLate).toContain("Half of an answer");
+    expect(joinedLate).toContain('"status":"running"');
+    child.removeAllListeners("exit");
+    const gone = new Promise((resolve) => child.once("exit", resolve));
+    child.kill("SIGKILL");
+    await gone;
+
+    const application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider: {
+        kind: "generate-content",
+        label: "Held",
+        credentialReference: "held",
+        modelReference: "held",
+        selection: { accountId: "held", apiKey: "dummy-key", model: "held" },
+        maxOutputTokens: 64,
+        fetcher: async () => {
+          throw new Error("recovery must not call the provider");
+        },
+      },
+    });
+    const client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    try {
+      const opened = parseRpcEnvelope(
+        await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
+      );
+      const text = JSON.stringify(opened);
+      expect(text).toContain("Half of an answer");
+      expect(text).toContain("SyPi stopped while this reply was arriving");
+      expect(text).not.toContain(KEY);
+      expect(readdirSync(join(stateDirectory, "session-views")).join()).not.toContain(".draft.");
+    } finally {
+      await client.close();
+      await application.close();
+    }
+  } finally {
+    child.kill("SIGKILL");
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("saves a streaming reply every few seconds, not on every part", () => {
+  vi.useFakeTimers();
+  try {
+    const writes: number[] = [];
+    const draft = replyDraft((text) => writes.push(text.length));
+    // A 4,000 token reply (16 KB) arriving over a minute, in 4 byte parts.
+    for (let length = 4; length <= 16_000; length += 4) {
+      draft.push("x".repeat(length));
+      vi.advanceTimersByTime(15);
+    }
+    vi.advanceTimersByTime(DRAFT_INTERVAL_MS);
+    draft.stop();
+    expect(writes.at(-1)).toBe(16_000);
+    expect(writes.length).toBeLessThanOrEqual(22);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("sends a long reply as deltas that a client rebuilds, even across frames held back", () => {
+  const sent = progressEncoder();
+  const got = progressDecoder();
+  const header = {
+    identity: { runtimeId: "r".repeat(36), historyId: "h".repeat(36), sessionId: "s".repeat(36) },
+    submissionId: "submission-1",
+    profileId: "profile-1",
+    execution: { provider: "held", model: "held-model", accountId: "held" },
+  };
+  let text = "";
+  let shown = "";
+  let before = 0;
+  let after = 0;
+  // 4,000 tokens, one frame each; every seventh frame is never written.
+  for (let token = 0; token < 4000; token++) {
+    // A rewrite of earlier text (masking) is carried by a shorter offset.
+    text =
+      token === 100 ? `${text.slice(0, 40)}[masked] 😀` : `${text}abc${token % 2 ? "😀" : " "}`;
+    const full = encodeRpcNotification("runtime.session.progress", { ...header, text });
+    before += full.byteLength;
+    if (token % 7 === 3) continue;
+    const delta = sent.encode({ ...header, text });
+    if (delta === undefined) throw new Error("no frame");
+    delta.commit();
+    after += delta.frame.byteLength;
+    const whole = got.decode(delta.frame);
+    if (whole === undefined) throw new Error("frame dropped");
+    shown = String(paramsOf(whole)["text"]);
+    expect(shown).toBe(text);
+  }
+  expect(after).toBeLessThan(1_000_000);
+});
+
+it("delivers whole text to a client over the socket", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-delta-")));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const reply = ["Hello", "Hello wor", "Hello world"];
+  const service = await startPrivateLocalService({
+    stateDirectory,
+    workspaceDirectory,
+    dispatch: async (frame, _principal, sendFrame) => {
+      for (const text of reply)
+        sendFrame(encodeRpcNotification("runtime.session.progress", { submissionId: "one", text }));
+      return encodeRpcResponse((parseRpcEnvelope(frame) as { id: string }).id, { result: {} });
+    },
+  });
+  const client = await connectPrivateLocalService({
+    socketPath: service.socketPath,
+    credentialPath: service.credentialPaths.user,
+  });
+  const seen: unknown[] = [];
+  client.onFrame((frame) => seen.push(paramsOf(frame)["text"]));
+  try {
+    await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {}));
+    expect(seen).toEqual(reply);
+  } finally {
+    await client.close();
+    await service.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

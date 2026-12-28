@@ -38,6 +38,7 @@ import { addCall } from "./dispatch/command-invoke-callbacks.ts";
 import { toolDefinitionsWithDescriptions } from "../../agent/file-turn.ts";
 import type { ControlObject } from "../../../../protocol/src/session-contract.ts";
 import { keptText, type SessionViewFailure } from "../../storage/session-views.ts";
+import { liveReply } from "./reply-draft.ts";
 import {
   projectRuntimeCommandResult,
   type RuntimeCommandApprovalOptions,
@@ -58,7 +59,6 @@ import { registerPrivateConversationOrigin } from "../../context/request-context
 import {
   createRuntimeClientPeer,
   type ClientTurnDisplayResult,
-  type ClientTurnProgress,
   type ClientTurnUsage,
 } from "../../sessions/client-turn-peer.ts";
 import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
@@ -348,6 +348,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     let outcome: ClientTurnDisplayResult | undefined;
     let backgroundWoken = false; // woken by agents that ended while the turn only waited for them
     let capturedText: string | undefined;
+    const live = liveReply(ctx, admitted);
     const fallbackNote =
       standInProvider && resent
         ? resendNotice(resent.cause, resent.from, standInProvider.selection.model)
@@ -494,15 +495,9 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         outcome = result;
         return true;
       },
-      publishProgress: (progress: ClientTurnProgress) => {
+      publishProgress: (progress: Parameters<typeof live.publish>[1]) => {
         capturedText = warningPrefix + progress.text;
-        return notify(sendFrame, "runtime.session.progress", {
-          identity: progress.identity,
-          submissionId: progress.submissionId,
-          profileId: progress.profileId,
-          execution: progress.actualExecution,
-          text: warningPrefix + progress.text,
-        });
+        return live.publish(sendFrame, progress, capturedText);
       },
       publishUsage: (usage: ClientTurnUsage) =>
         notify(sendFrame, "runtime.session.usage", {
@@ -849,6 +844,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
               : "reconciliation-required",
       };
     } finally {
+      live.stop();
       releaseActivity?.();
       releaseUnattended?.();
       releaseWatch?.();
