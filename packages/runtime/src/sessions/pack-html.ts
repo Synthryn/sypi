@@ -4,9 +4,11 @@ import { isRecord } from "../../../protocol/src/value-guards.ts";
 const escape = (text: string): string =>
   text.replace(/[&<>"]/gu, (character) => `&#${character.charCodeAt(0)};`);
 
-function readable(json: string | null): string {
-  if (json === null) return "";
-  const value: unknown = JSON.parse(json);
+const readable = (json: string | null): string =>
+  json === null ? "" : readableValue(JSON.parse(json));
+
+function readableValue(value: unknown): string {
+  if (value === undefined || value === null) return "";
   if (typeof value === "string") return value;
   if (isRecord(value)) {
     const text = value["text"] ?? value["content"];
@@ -32,7 +34,7 @@ export function sessionHtml(title: string, submissions: readonly PackedSubmissio
           : record.kind === "assistant-message"
             ? ["SyPi", readable(record.contentJson)]
             : isRecord(card)
-              ? [`Tool ${String(card["tool"] ?? "")}`, String(card["content"] ?? "")]
+              ? [`Tool ${readableValue(card["tool"])}`, readableValue(card["content"])]
               : ["Tool", readable(record.contentJson)];
       return body === "" ? "" : `<h2>${escape(who)}</h2>\n<pre>${escape(body)}</pre>\n`;
     }),
