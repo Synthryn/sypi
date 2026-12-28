@@ -29,7 +29,10 @@ import {
   setPluginSandbox,
 } from "../../../../packages/runtime/src/plugins/sandbox-placement.ts";
 import { readBundledPackageCatalog } from "../../../../packages/runtime/src/plugins/catalog.ts";
-import { setSandbox } from "../../../../packages/runtime/src/commands/sandbox.ts";
+import {
+  setSandbox,
+  setSandboxStateDirectory,
+} from "../../../../packages/runtime/src/commands/sandbox.ts";
 import { runDeclaredStateMigration } from "../../../../packages/runtime/src/plugins/state-migration.ts";
 
 /** A plugin that tries to get out, and prints what each attempt came to. */
@@ -87,6 +90,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   setPluginSandbox(false);
+  setSandboxStateDirectory(undefined);
   vi.restoreAllMocks();
   for (const pid of strays.splice(0))
     try {
@@ -246,6 +250,8 @@ describe("the plugin sandbox", () => {
 
   it("opens to a confined plugin only the kind it declares", async () => {
     setPluginSandbox(true);
+    // Installed packages and their data live under it, so they must stay usable while the rest is hidden.
+    setSandboxStateDirectory(root);
     const identity = { origin: "https://example.com", id: "sample", digest: "a" };
     const declared = async (kind: "network" | "programs") => {
       const placement = pluginPlacement(
@@ -257,7 +263,12 @@ describe("the plugin sandbox", () => {
       return attempts(placement);
     };
     const network = await declared("network");
-    expect(network).toMatchObject({ network: "done", writeState: "done" });
+    expect(network).toMatchObject({
+      network: "done",
+      readOwn: "done",
+      writeState: "done",
+      readPrivate: "stopped",
+    });
     expect(network["child"]).toBe(process.platform === "darwin" ? "stopped" : "done");
     expect(await declared("programs")).toMatchObject({ network: "stopped", child: "done" });
   });

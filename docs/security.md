@@ -82,7 +82,10 @@ folders, and open only the declared kind: the network for `network` or `listen`,
 it declares. If the sandbox cannot start, the plugin does not start either.
 
 Official plugins run with your user's access. With `runtime.sandbox` on, one that declares
-`programs` runs in the command sandbox, so what it starts is held like the `command` tool.
+`programs` runs in the command sandbox, process and all, so what it starts is held like the `command`
+tool: the shell-hooks plugin's hooks, the loop's check command, migrations, dependency updates,
+coverage, formatters and the web preview included. A tool that writes outside the workspace and the
+cache folders, or reads a hidden folder such as `~/.aws`, then fails as such a command would.
 
 A sandboxed plugin can still see file names and sizes outside its folders on macOS, though not what
 is in the files.
