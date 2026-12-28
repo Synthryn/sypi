@@ -110,7 +110,7 @@ const RESIZERS: readonly (readonly [
   ],
 ];
 
-const systemShrinker: Shrinker = async (bytes, side, quality) => {
+export const systemShrinker: Shrinker = async (bytes, side, quality) => {
   const folder = await mkdtemp(join(tmpdir(), "sypi-image-"));
   try {
     const from = join(folder, "in");
