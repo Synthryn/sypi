@@ -3,6 +3,7 @@ import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snap
 import {
   DEFAULT_SESSION_CATALOG_QUERY,
   type SessionCatalogRow,
+  setAsideNotice,
 } from "../../../../packages/protocol/src/session-catalog.ts";
 import type { ContextReadback } from "../../../../packages/runtime/src/context/compaction.ts";
 import {
@@ -102,7 +103,7 @@ export function libraryControl(
                 return { ok: true };
               return {
                 ok: true,
-                note: `Deleted. A damaged journal set aside earlier still holds its text; delete it yourself if you no longer need it: ${result.setAside.join(", ")}`,
+                note: `Deleted. ${setAsideNotice(result.setAside)}`,
               };
             } catch (error) {
               return failure(error);
