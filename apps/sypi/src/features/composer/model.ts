@@ -4,6 +4,7 @@ import type { SypiConfig } from "../../config/schema.ts";
 import { cells } from "../../text/graphemes.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import { pressed } from "../settings/panels/chords.ts";
+import type { PanelKey } from "../settings/panels/types.ts";
 import { slashDescription, slashPosition } from "./slash-menu.ts";
 import { fitsField } from "./field-limit.ts";
 
@@ -157,10 +158,7 @@ export function expandPastes(draft: string, pastes: readonly Paste[]): string {
 }
 
 /** Whether a key event matches a chord such as `alt+enter`; `ArrowUp` is the chord's `up`. */
-export function matchesChord(
-  event: { readonly key: string; readonly modifiers: readonly string[] },
-  chord: string,
-): boolean {
+export function matchesChord(event: PanelKey, chord: string): boolean {
   return pressed(event, chord);
 }
 

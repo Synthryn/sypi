@@ -20,6 +20,8 @@ export interface PanelContext {
 
 export interface PanelKey {
   readonly key: string;
+  /** The US key when the typed character cannot name a shortcut; newer SyTUI only. */
+  readonly shortcutKey?: string;
   readonly modifiers: readonly string[];
 }
 
