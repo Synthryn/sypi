@@ -259,7 +259,7 @@ export async function runPrint(
       const decided = await control.decideCompaction?.("once");
       if (decided?.ok === true) {
         out.stderr(
-          `sypi: warning: compacted the conversation without asking (${view.trigger.replaceAll("-", " ")})\n`,
+          `sypi: warning: compacted the conversation without asking (${view.trigger?.replaceAll("-", " ") ?? "context limit"})\n`,
         );
         return;
       }

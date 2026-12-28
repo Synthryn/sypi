@@ -30,6 +30,13 @@ const RETAINED_PROMPT_BYTES = 16_000;
 /** Why a turn stopped when compaction could not get the conversation under its record limit. */
 export const RECORD_LIMIT_BLOCKED =
   "The conversation is at its record limit. Hand off or fork; compacting again will not help.";
+/** Why a turn stopped when the person declined the compaction the record limit asked for. */
+export const RECORD_LIMIT_DECLINED =
+  "The conversation is at its record limit and compaction was declined. Run /compact to go on.";
+export const RECORD_LIMIT_REASONS: ReadonlySet<string> = new Set([
+  RECORD_LIMIT_BLOCKED,
+  RECORD_LIMIT_DECLINED,
+]);
 const CHECKPOINT_TEXT_BYTES = 65_536;
 
 /** A checkpoint's text without its kept prompts, and those prompts. */
@@ -102,4 +109,11 @@ export function historyKey(provider: string): "input" | "contents" | "messages" 
     : provider === "generate-content"
       ? "contents"
       : "messages";
+}
+
+/** The turn's failure when the record limit, not the request, is what stopped it. */
+export function recordLimitFailure(status: string, reason: string | undefined) {
+  return status === "context-unavailable" && reason && RECORD_LIMIT_REASONS.has(reason)
+    ? { rejection: status, detail: reason }
+    : undefined;
 }

@@ -612,6 +612,7 @@ for (const decision of ["once", "decline", "auto"] as const) {
       expect(offer.disclosure).toContain("conversation record limit");
       expect(offer.disclosure).toContain("Keep newest user message verbatim");
       expect(state?.state).toBe(decision === "decline" ? "declined" : "committed");
+      expect(state?.reason?.includes("Run /compact")).toBe(decision === "decline");
       expect(f.requests).toHaveLength(decision === "decline" ? 1 : 2);
       expect(JSON.stringify(f.requests.at(-1))).not.toContain(older);
       expect(JSON.stringify(f.requests.at(-1)).includes("Keep this newest request.")).toBe(
