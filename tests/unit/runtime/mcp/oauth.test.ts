@@ -130,6 +130,15 @@ describe("MCP OAuth", () => {
     await h.service.complete("p", h.server, await approve(challenge.url));
   });
 
+  it("refuses a response that names another authorization server", async () => {
+    const h = await setup();
+    const challenge = await h.service.begin("p", h.server, new AbortController().signal);
+    const forged = new URL(await approve(challenge.url));
+    forged.searchParams.set("iss", "https://other.example");
+    await expect(h.service.complete("p", h.server, forged.href)).rejects.toThrow("another server");
+    expect(bearer(h)).toBeUndefined();
+  });
+
   it("finishes from a pasted redirect address or code, and refuses a foreign state", async () => {
     const h = await setup();
     const challenge = await h.service.begin("p", h.server, new AbortController().signal);
