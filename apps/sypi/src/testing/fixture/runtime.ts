@@ -221,21 +221,26 @@ export class FixtureTurn {
       execution: EXECUTION,
     });
     const auto = this.#options.autoApprove;
-    const decision = await Promise.race([
-      new Promise<ApprovalDecision>((resolve) => this.#waiting.set(approvalId, resolve)),
-      this.#cancelled,
-      ...(auto === undefined ? [] : [this.clock.sleep(auto.afterMs).then(() => auto.decision)]),
-    ]);
-    this.#waiting.delete(approvalId);
-    this.#emit({
-      kind: "approval.resolved",
-      approvalId,
-      submissionId: "submission-1",
-      clientId: CLIENT_ID,
-      execution: EXECUTION,
-      decision,
-    });
-    return decision;
+    // A turn stopped while it waits still resolves the question, or its card could never close.
+    let decision: ApprovalDecision = "cancelled";
+    try {
+      decision = await Promise.race([
+        new Promise<ApprovalDecision>((resolve) => this.#waiting.set(approvalId, resolve)),
+        this.#cancelled,
+        ...(auto === undefined ? [] : [this.clock.sleep(auto.afterMs).then(() => auto.decision)]),
+      ]);
+      return decision;
+    } finally {
+      this.#waiting.delete(approvalId);
+      this.#emit({
+        kind: "approval.resolved",
+        approvalId,
+        submissionId: "submission-1",
+        clientId: CLIENT_ID,
+        execution: EXECUTION,
+        decision,
+      });
+    }
   }
 
   /** Same as the person pressing stop. */

@@ -6,6 +6,9 @@ import { createStore } from "../state/create-store.ts";
 /** How many modal sheets are open: toasts keep clear of a sheet's title row and close icon while any is. */
 export const modalsOpen = createStore(0);
 
+/** True while a quiet search sheet (the command palette) is open: a card that was already waiting stays under it. */
+export const paletteOpen = createStore(false);
+
 /** True while a card floats above the open sheets (an approval): a press on it is not a press on a sheet's scrim, so no sheet closes. */
 export const aboveSheets = createStore(false);
 

@@ -6,6 +6,7 @@ import {
   type DirectLayoutEvent,
   type DirectScrollEvent,
 } from "@synthryn/sytui";
+import { isStreaming } from "../transcript/streaming.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { SubagentSource, SubagentView } from "../../runtime/subagents.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -98,6 +99,7 @@ function Message({ client, id }: { client: ClientStore; id: string }): ReactElem
       (selectMessage(state, id)?.blockIds ?? NONE).map((blockId) => selectBlock(state, blockId)),
     shallowEqualArray,
   );
+  const streaming = useStore(client, (state) => isStreaming(state, id));
   if (message === undefined) return null;
   return (
     <div className="flex flex-col">
@@ -107,7 +109,7 @@ function Message({ client, id }: { client: ClientStore; id: string }): ReactElem
             {block.text}
           </span>
         ) : (
-          <LongMarkdown key={block.id} source={block.text} />
+          <LongMarkdown key={block.id} source={block.text} streaming={streaming} />
         ),
       )}
       {message.toolCallIds.map((callId) => (

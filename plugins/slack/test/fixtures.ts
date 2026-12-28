@@ -40,7 +40,7 @@ export const MEMBER_CHANNELS = [GENERAL, SECRET, RANDOM];
 
 export const USERS: Record<string, { name: string; display: string; real: string }> = {
   U01ANA0000: { name: "ana", display: "ana", real: "Ana L" },
-  U01JAROD00: { name: "jarod", display: "", real: "Jarod K" },
+  U01JAROD00: { name: "sam", display: "", real: "Sam K" },
 };
 export const userInfo = (id: string) => {
   const found = USERS[id];

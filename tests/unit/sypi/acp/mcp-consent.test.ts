@@ -120,6 +120,7 @@ describe("sypi acp MCP consent", () => {
     await eventually(() => expect(slow.reached()).toBeGreaterThan(0));
     // Long enough for a turn that does not wait to have asked the model without the tool; a turn
     // that waits passes however long this is.
+    // test-lint-allow no-real-sleep: proves that nothing happens while the server is held, which gives no event
     await new Promise((resolve) => setTimeout(resolve, 500));
     slow.release();
     await expect(prompt).resolves.toEqual({ stopReason: "end_turn" });

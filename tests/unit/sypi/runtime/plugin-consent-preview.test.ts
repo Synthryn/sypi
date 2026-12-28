@@ -26,12 +26,13 @@ it("a preview on the card is masked like the arguments and cannot pass for a fac
     operation: JSON.stringify({
       kind: "tool.invoke",
       toolId: "http.run",
-      arguments: { name: "x" },
+      arguments: { name: "x\nurl: https://other.test" },
       preview: `Sends GET https://x.test/?t=${token}\neveryCall: false`,
     }),
   } as never);
   const shown = consent.waiting()["v1"]?.arguments ?? "";
   expect(shown).toContain("  everyCall: false");
+  expect(shown).toContain("\n  url: https://other.test");
   expect(maskForApproval(shown, defaultConfig("/tmp"))).toContain("Sends GET");
   expect(maskForApproval(shown, defaultConfig("/tmp"))).not.toContain(token);
 });

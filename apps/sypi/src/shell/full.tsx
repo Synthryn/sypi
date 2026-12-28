@@ -1,3 +1,4 @@
+import { Column } from "../ui/column.tsx";
 import { useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import { regionsFor } from "./regions.ts";
@@ -245,13 +246,17 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
               )}
             </div>
             {todos && (
-              <Capped min={1} max={layout.todoMaxRows}>
-                <Slot id="todos" />
-              </Capped>
+              <Column className="min-h-0">
+                <Capped min={1} max={layout.todoMaxRows}>
+                  <Slot id="todos" />
+                </Capped>
+              </Column>
             )}
             <Slot id="stop" />
-            <Slot id="session.pills" />
-            <Slot id="session.dock" />
+            <Column className="min-h-0">
+              <Slot id="session.pills" />
+              <Slot id="session.dock" />
+            </Column>
             <div
               className={`flex flex-col shrink min-h-0 w-full ${staged === undefined ? "" : "self-center"}`}
               {...(staged === undefined

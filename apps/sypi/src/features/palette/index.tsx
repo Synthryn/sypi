@@ -141,7 +141,6 @@ export function paletteSources(
     },
     register("commands", palette.commandsTitle, (text) => {
       const chords = new Map(shippedCatalog(config).actions.map((a) => [a.id, a.keys]));
-      const chordFirst = new Set(palette.chordFirst.split(/\s+/u));
       const listed = buildCatalog(actions.list(), config.actions).palette();
       const resolved = new Map(listed.map((a) => [a.id, a.title]));
       const ranked = rank(
@@ -155,7 +154,6 @@ export function paletteSources(
               ...(key === undefined ? [] : [formatChord(key)]),
               ...(slash === undefined ? [] : [`/${slash}`]),
             ];
-            if (!chordFirst.has(action.id)) names.reverse();
             const [shortcut, alternate] = names;
             const unavailable = actions.inapplicable(action);
             return {

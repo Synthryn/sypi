@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import { BarTrack, ProgressBar as SytuiProgressBar } from "@synthryn/sytui";
+import { useTicker } from "../features/ticker.ts";
 import { useGraphics } from "../shell/graphics.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { gap } from "./space.ts";
@@ -40,17 +41,7 @@ export function Spinner({
   const { config, theme } = useEnvironment();
   const frames = config.appearance.ascii ? ASCII_FRAMES : UNICODE_FRAMES;
   const active = !paused && !config.progress.reduceMotion;
-  const [index, setIndex] = useState(0);
-
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => {
-      setIndex((prev) => (prev + 1) % frames.length);
-    }, FRAME_MS);
-    return () => {
-      clearInterval(timer);
-    };
-  }, [active, frames.length]);
+  const index = useTicker(active, FRAME_MS);
 
   const glyph = frames[active ? index % frames.length : 0] ?? frames[0];
 

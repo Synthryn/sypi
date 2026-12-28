@@ -9,7 +9,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** One file the agent changed in a turn. Blob ids are SHA-256 of the bytes; `null` means "no such file". */
 export interface FileChange {
@@ -38,6 +38,8 @@ export interface Turn {
   /** The whole prompt that started the turn (capped), so a rewind can put it back in the message box. */
   readonly prompt?: string;
   files: FileChange[];
+  /** Files a command changed beyond the first 256, whose bytes were not kept. */
+  unkept?: number;
 }
 export interface Index {
   seq: number;
@@ -133,6 +135,24 @@ export class Store {
         // A blob that is gone holds nothing.
       }
     return total;
+  }
+
+  /** Erases a deleted session from every workspace folder beside this one. */
+  forget(sessionId: string) {
+    const name = `${sessionId.replace(SAFE, "_").slice(0, 120)}.json`;
+    const data = dirname(this.directory);
+    for (const folder of readdirSync(data, { withFileTypes: true })) {
+      if (!folder.isDirectory()) continue;
+      const directory = join(data, folder.name);
+      rmSync(join(directory, `objects-${sessionId.replace(/[^A-Za-z0-9-]/gu, "_")}`), {
+        recursive: true,
+        force: true,
+      });
+      if (!existsSync(join(directory, name))) continue;
+      rmSync(join(directory, name), { force: true });
+      new Store(directory).sweep(Infinity);
+    }
+    this.cache.delete(sessionId);
   }
 
   /** Drops idle sessions older than `maxAgeMs`, then every blob no remaining session names. */

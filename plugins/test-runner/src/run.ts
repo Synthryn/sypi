@@ -66,10 +66,13 @@ function lineTally(
 /** The fixed environment a test run gets: not the runtime's, so credentials are not inherited. */
 function testEnv(config: Settings): NodeJS.ProcessEnv {
   const tmp = process.env["TMPDIR"];
+  // The plugin process has a filtered environment: the host hands over the named variables apart.
+  const source: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...(JSON.parse(process.env["SYPI_PLUGIN_ENVIRONMENT"] ?? "{}") as Record<string, string>),
+  };
   const passed = Object.fromEntries(
-    config.passEnv.flatMap((name) =>
-      process.env[name] === undefined ? [] : [[name, process.env[name]]],
-    ),
+    config.passEnv.flatMap((name) => (source[name] === undefined ? [] : [[name, source[name]]])),
   );
   return {
     ...passed,

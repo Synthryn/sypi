@@ -638,20 +638,20 @@ export async function runPluginTurn(
         if (transformFailure)
           throw new EffectFailure({ effects: "none", reason: "request-transform-failed" });
         const offer = selectedOffers.find((item) => sameToolTarget(item.target, effect.tool));
+        // Nothing ran, so the model gets the reason and can correct the call.
+        const refused = (text: string) => ({
+          callId: effect.callId,
+          contextRevision: snapshot.contextRevision,
+          result: { status: "refused" as const, text, artifacts: [] },
+        });
+        const unusable =
+          "Not run: its arguments are not valid JSON or do not match the tool's schema. Correct the call and send it again.";
         const binding = input.tools.find((item) => item.alias === offer?.alias);
         if (binding && !isModelToolPublished(binding, advertisedBindings))
-          return {
-            callId: effect.callId,
-            contextRevision: snapshot.contextRevision,
-            result: {
-              status: "refused",
-              text: "Tool was not advertised in this request",
-              artifacts: [],
-            },
-          };
+          return refused("Tool was not advertised in this request");
         // Resolve legacy bindings even after revocation so dispatch records a denied result.
-        if (!offer || !matchesToolSchema(offer.inputSchema, effect.arguments))
-          throw new Error("stale or invalid tool target");
+        if (!offer) return refused("Not run: there is no tool with that name in this session.");
+        if (!matchesToolSchema(offer.inputSchema, effect.arguments)) return refused(unusable);
         const batch = prepareFileToolBatch(
           [
             {
@@ -669,7 +669,7 @@ export async function runPluginTurn(
           input.tools,
           advertisedBindings,
         );
-        if (batch.status !== "valid") throw new Error("invalid tool call");
+        if (batch.status !== "valid") return refused(unusable);
         const opaque = toolCallOpaque(input.provider, effect.callId, offer.alias, effect.arguments);
         await journal.conversation.appendRecord({
           ...conversationScope,

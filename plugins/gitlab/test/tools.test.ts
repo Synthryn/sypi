@@ -43,7 +43,7 @@ describe("gitlab_read lists", () => {
       "!9",
     );
     const issues = await read(h, { kind: "issue", ...mine, state: "closed" });
-    expect(issues.rows).toEqual([["#6", "Old typo", "closed", "jarod", "", "2025-11-20"]]);
+    expect(issues.rows).toEqual([["#6", "Old typo", "closed", "sam", "", "2025-11-20"]]);
     const pipelines = await read(h, { kind: "pipeline", ...mine, status: "failed" });
     expect(pipelines.columns).toEqual(["Id", "Status", "Ref", "Commit", "Created"]);
     expect(pipelines.rows).toEqual([["9001", "failed", "feature/login", "01234567", "2025-11-20"]]);
@@ -89,7 +89,7 @@ describe("gitlab_read of one merge request, issue or pipeline", () => {
     expect(found.text).toContain("Adds /login.");
     // System notes ("added 1 commit") are not comments; the comments read oldest first.
     expect(found.text).toContain(
-      "Comments (latest 2 of 3):\n— jarod 2025-11-20: Please add a test\n— jarod 2025-11-21: Looks good to me",
+      "Comments (latest 2 of 3):\n— sam 2025-11-20: Please add a test\n— sam 2025-11-21: Looks good to me",
     );
     expect(found.text).not.toContain("added 1 commit");
     expect(found.truncated).toBe(false);

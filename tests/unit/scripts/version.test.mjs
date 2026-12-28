@@ -3,7 +3,13 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { driftedFiles, nextVersion, setVersion } from "../../../scripts/version.mjs";
+import {
+  cutChangelog,
+  driftedFiles,
+  nextVersion,
+  releaseNotes,
+  setVersion,
+} from "../../../scripts/version.mjs";
 
 const next = (...tags) => nextVersion(tags, "20261221");
 
@@ -57,4 +63,15 @@ test("set rewrites every versioned manifest and check reports drift", () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("a release dates the written Unreleased notes and publishes exactly them", () => {
+  const written =
+    "# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n- A thing.\n\n## [0.1.0]\n\n- Old.\n";
+  const cut = cutChangelog(written, "0.2.0", "2026-12-27");
+  assert.equal(releaseNotes(cut, "0.2.0"), "### Fixed\n\n- A thing.");
+  assert.equal(releaseNotes(cut, "0.1.0"), "- Old.");
+  assert.match(cut, /## \[Unreleased\]\n\n## \[0\.2\.0\]/u);
+  assert.throws(() => cutChangelog(cut, "0.3.0", "2026-12-28"), /no notes for Unreleased/u);
+  assert.throws(() => cutChangelog(written, "0.1.0", "2026-12-28"), /already there/u);
 });

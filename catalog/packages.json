@@ -628,7 +628,7 @@
       "origin": "local:sypi-loop",
       "version": "0.1.0-alpha.1",
       "provenance": "official",
-      "description": "Run a prompt again and again until a check passes, the model reports done, or a run or time limit is hit",
+      "description": "Run a prompt again and again, read-only, until a check passes, the model reports done, or a run or time limit is hit",
       "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/loop",
       "manifestSha256": "sha256:3b346e85117793f596384dee00831504e0d11cee651ed649748bf038e98bc476",
       "artifactSha256": "sha256:51b60946729fefeda3b6c33cd02529f12529c66421f0dd7656ae786e7bec73a9"

@@ -95,7 +95,18 @@ export async function ignoredBy(
 
 /** Every tracked and untracked file that is not ignored, as workspace-relative paths. */
 export async function listedFiles(workspace: string): Promise<string[] | undefined> {
-  return split(
-    await git(workspace, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]),
+  // `-t` tags every entry "X path"; a deleted file is listed as cached and again as removed (R).
+  const listed = split(
+    await git(workspace, [
+      "ls-files",
+      "-z",
+      "-t",
+      "--cached",
+      "--others",
+      "--deleted",
+      "--exclude-standard",
+    ]),
   );
+  const gone = new Set(listed?.filter((entry) => entry.startsWith("R ")).map((e) => e.slice(2)));
+  return listed?.map((entry) => entry.slice(2)).filter((path) => !gone.has(path));
 }

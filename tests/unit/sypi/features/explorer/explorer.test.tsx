@@ -114,7 +114,7 @@ describe("the file tree", () => {
     await m.actions.run(EXPLORER_OPEN, "b.ts");
     await until(m, "src/b.ts");
     expect(m.view.frame()).not.toContain("README.md");
-    expect(m.view.frame()).toContain("1 files match");
+    expect(m.view.frame()).toContain("1 file matches");
   });
 
   it("attaches the selected file as an @mention (quoted when its name has spaces)", async () => {

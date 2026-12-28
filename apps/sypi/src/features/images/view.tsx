@@ -34,8 +34,8 @@ export function undrawable(image: ImageData, t: ImagesConfig): string | undefine
   if (!DRAWABLE_TYPES.includes(image.mimeType)) return t.whyFormat;
   if (image.bytes > DRAWABLE_BYTES) return fill(t.whySize, { limit: formatSize(DRAWABLE_BYTES) });
   const { width = 0, height = 0 } = image;
-  if (Math.max(width, height) > 4096 || width * height > 4 * 1024 * 1024)
-    return fill(t.whySize, { limit: "4 megapixels" });
+  if (width * height > 4 * 1024 * 1024) return fill(t.whySize, { limit: t.limitPixels });
+  if (Math.max(width, height) > 4096) return fill(t.whySize, { limit: t.limitSide });
   return undefined;
 }
 

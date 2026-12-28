@@ -12,7 +12,7 @@ const WHY = {
 /**
  * One result per call of a batch that could not be prepared, so the model can correct itself instead of the
  * turn ending with calls nobody answered. No call of the batch ran: preparation comes before the first
- * effect. Undefined when the turn must end: a repeated or unusable call id, or the third refused batch.
+ * effect. Undefined when the turn must end: a repeated or unusable call id, or the batch after the third refused one.
  */
 export function refuseBatch(
   admitted: AdmittedSubmission,

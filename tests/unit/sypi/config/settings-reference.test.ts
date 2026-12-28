@@ -33,6 +33,9 @@ const range = (s: SettingDefinition): string => {
   return "";
 };
 
+const reach = (s: SettingDefinition): string =>
+  s.scopes.includes("project") ? "" : "; not in project files";
+
 function reference(): string {
   const listed = SETTINGS.definitions.filter((s) => s.internal !== true);
   const out = [
@@ -62,12 +65,12 @@ function reference(): string {
     "Behaviour",
     listed.filter((s) => !wording(s)),
     (s) =>
-      `- \`${s.id}\` (${s.type}, default ${code(s.default)}${range(s)}): ${prose(s.description)}`,
+      `- \`${s.id}\` (${s.type}, default ${code(s.default)}${range(s)}${reach(s)}): ${prose(s.description)}`,
   );
   section(
     "Wording",
     listed.filter(wording),
-    (s) => `- \`${s.id}\` (default ${code(s.default)}): ${prose(s.ui.label)}`,
+    (s) => `- \`${s.id}\` (default ${code(s.default)}${reach(s)}): ${prose(s.ui.label)}`,
   );
   return `${out.join("\n")}\n`;
 }

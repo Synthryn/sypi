@@ -32,7 +32,7 @@ lies under one of them, and a listed folder inside the workspace stays hidden.
 `runtime.sandboxGitOverSsh` shows `~/.ssh` again.
 
 - Linux (bubblewrap): the command also gets its own process list, IPC and `/dev/shm`, so `ps` shows
-  only its own processes. Programs that `runtime.commandDeny` names outright (`curl`, not
+  only its own processes. Programs that `grants.commandDeny` names outright (`curl`, not
   `git push`) cannot be run by any route. The per-user socket folder and the Docker, containerd,
   Podman, CRI-O, D-Bus and systemd sockets are hidden, and so are those of running tmux, screen,
   Zellij, WezTerm and kitty servers, and the X server's socket folder `/tmp/.X11-unix` (an X server usually also listens on an
@@ -151,7 +151,11 @@ Redaction makes a masked copy for people to read. These hold the text as it was,
 - the request to the model, because a tool or the model often needs the real value;
 - `journal.sqlite` in the state folder, with its `-wal` file: messages, tool calls and results;
 - `originals/`: full tool inputs and outputs;
-- `session-views/`: saved views of conversations.
+- `session-views/`: saved views of conversations;
+- `journal.sqlite.before-turn-repair`: a copy made before SyPi first closes a turn that was cut
+  off. It is removed at the first start after it is 14 days old, or when a session is deleted;
+- `journal.sqlite.bad-*`: a damaged journal set aside at start. SyPi never removes it, since it
+  may be the only copy; deleting a session names the ones that still hold its text.
 
 `home-activity.json` keeps the start of a conversation's first message as its title; private
 sessions are left out. Only your user can open the state folder. A backup of it holds the same text.

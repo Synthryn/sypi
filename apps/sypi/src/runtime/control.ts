@@ -24,6 +24,8 @@ import type { DirectoryResult } from "./directory-result.ts";
 export type ControlResult =
   | {
       readonly ok: true;
+      /** Something done, but the person should know more (shown as a notice). */
+      readonly note?: string;
       /** The run a sent message starts, when it was sent as a submission. */
       readonly submissionId?: string;
       /** A command's request to keep working, as the person decided it (set only when one was made). */
