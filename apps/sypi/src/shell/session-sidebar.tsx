@@ -211,7 +211,7 @@ export function SessionSidebar({
           testId="sidebar-new-session"
           block
           onPress={handleNewSession}
-          {...(narrow ? {} : { keys: newKey.toLowerCase() })}
+          {...(narrow ? {} : { keys: newKey })}
         />
       </div>
 

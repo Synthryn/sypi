@@ -315,7 +315,7 @@ export function Header({
               ariaLabel={menuLabel}
               testId="header-commands"
               onPress={() => void actions.run("palette.open")}
-              {...(columns >= LABELLED_COLUMNS ? { keys: commandsKey.toLowerCase() } : {})}
+              {...(columns >= LABELLED_COLUMNS ? { keys: commandsKey } : {})}
             />
           </div>
         ))}

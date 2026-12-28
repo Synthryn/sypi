@@ -25,6 +25,9 @@ import { hintRows, PaletteHints } from "./hints.tsx";
 /** Columns of the search box a placeholder cannot use: the sheet padding, borders and the search icon. */
 const SEARCH_CHROME = 9;
 
+/** Air on pixels between the name and path of one entry and those of the next. */
+const TWO_LINE_PAD = "pixel:py-[0.25rem]";
+
 /** The id of the row that shows the next page; result keys always hold a colon. */
 const LOAD_MORE = "load-more";
 
@@ -96,7 +99,7 @@ export function PaletteSheet({
   readonly detailsWidth?: number;
   /** False: rows show no icon column, whatever their entries carry. */
   readonly icons?: boolean;
-  /** Full mock's model list: a spare row under each entry with details, and the highlight reaching one cell past the field. */
+  /** Full mock's model list: a spare row under each entry with details. */
   readonly spaced?: boolean;
   readonly closeOnAction?: boolean;
   /** Set: the quiet palette look: near the top (`top` percent of the window), plain rows, an outlined field and the scope words as one hint line. */
@@ -204,7 +207,7 @@ export function PaletteSheet({
       onHoverStart={() => typeAhead.release()}
       {...(item.isDisabled === true ? { isDisabled: true } : {})}
       className={() =>
-        `flex flex-row ${aside || item.description === undefined ? "items-center" : "items-start"} gap-2 ${spaced ? `pl-3 pr-2 ${item.description === undefined ? "" : "pb-row-1"}` : "px-2"} ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`
+        `flex flex-row ${aside || item.description === undefined ? "items-center" : "items-start"} gap-2 ${spaced ? `px-2 ${item.description === undefined ? "" : "mb-row-1"}` : `px-2 ${item.description === undefined || aside ? "" : TWO_LINE_PAD}`} ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`
       }
     >
       {spotlight === undefined && icons ? (
@@ -275,7 +278,7 @@ export function PaletteSheet({
           aria-label={title}
           data-testid="palette-list"
           shouldFocusOnHover
-          className={() => `flex flex-col overflow-y-auto ${spaced ? "-ml-1" : ""}`}
+          className={() => "flex flex-col overflow-y-auto"}
           style={
             fullscreen
               ? { maxHeight: `${listRows}rem` }
@@ -297,7 +300,7 @@ export function PaletteSheet({
               <ListBoxSection key={group.title} id={group.title}>
                 <Header
                   className={() =>
-                    `${spaced ? "pl-3 pr-2" : "px-2"} ${spotlight === undefined ? "pt-row-1" : ""} ${spaced || airy ? "pb-row-1" : ""} ${theme.typography.footnote}`
+                    `px-2 ${spotlight === undefined ? "pt-row-1" : ""} ${spaced || airy ? "pb-row-1" : ""} ${theme.typography.footnote}`
                   }
                 >
                   {group.title}
