@@ -15,19 +15,20 @@ export function messageMarkdown(state: ClientState, ids: readonly string[]): str
 
 /** Stands in for inline code while markers are dropped; Unicode reserves it, so no text holds it. */
 const HELD = "\uFDD0";
-const INLINE_CODE = /(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n)[\s\S])*?[^`])\1(?!`)/gu;
+/** A backslash escape (the character after it is text), or a span of inline code. */
+const ESCAPE_OR_CODE =
+  /\\([!-/:-@[-`{-~])|(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n)[\s\S])*?[^`])\2(?!`)/gu;
 
 function plainProse(prose: string): string {
   const kept: string[] = [];
   return prose
     .replaceAll(HELD, "")
-    .replace(INLINE_CODE, (_, _ticks, code: string) => {
+    .replace(ESCAPE_OR_CODE, (_, escaped: string | undefined, _ticks, code: string) => {
       // One space each side only keeps a backtick off the marker: it is not part of the code.
-      kept.push(/^ .*\S.* $/su.test(code) ? code.slice(1, -1) : code);
+      kept.push(escaped ?? (/^ .*\S.* $/su.test(code) ? code.slice(1, -1) : code));
       return `${HELD}${kept.length - 1}${HELD}`;
     })
     .replace(/^ {0,3}#{1,6}\s+/gmu, "")
-    .replace(/^ {0,3}>\s?/gmu, "")
     .replace(/!\[([^\]]*)\]\([^)]*\)/gu, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/gu, "$1")
     .replace(/(?<![\w*])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w*])/gu, "$1")
@@ -36,10 +37,13 @@ function plainProse(prose: string): string {
     .replace(/\uFDD0(\d+)\uFDD0/gu, (_, at: string) => kept[Number(at)] ?? "");
 }
 
-/** Markdown as plain text: markers dropped, link text kept, fenced and inline code kept as written. */
+/** Markdown as plain text: markers dropped, link text kept, code of every kind kept as written. */
 export function plainText(markdown: string): string {
   return proseAndCode(markdown)
-    .map(({ code, text }) => (code ? text : plainProse(text)))
+    .map(({ code, quoted, text }) => {
+      if (quoted) return plainText(text);
+      return code ? text : plainProse(text);
+    })
     .join("\n")
     .replace(/^(?:[ \t]*\n)+|\n+$/gu, "");
 }
