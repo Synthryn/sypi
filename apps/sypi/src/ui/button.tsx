@@ -15,6 +15,7 @@ import { Refocus, Reveal } from "./page-focus.ts";
 import { px } from "./space.ts";
 import { useMetrics } from "./metrics.ts";
 import { testIdKey } from "./test-id.ts";
+import { FOCUS_INK } from "./surfaces.tsx";
 import { REGULAR_CONTROL, SMALL_CONTROL, withoutFocusColors } from "./control-size.ts";
 
 /**
@@ -76,12 +77,12 @@ export function recolor(classes: string, variant: ButtonVariant): string {
 const FOCUS: Readonly<Record<ButtonVariant, string>> = {
   primary:
     "data-[focus-visible]:bg-[color-mix(in_srgb,var(--color-primary)_70%,var(--color-surface))]",
-  secondary: "data-[focus-visible]:bg-selected",
+  secondary: `data-[focus-visible]:bg-selected ${FOCUS_INK}`,
   destructive:
     "data-[focus-visible]:bg-[color-mix(in_srgb,var(--color-destructive)_70%,var(--color-surface))]",
-  quiet: "data-[focus-visible]:bg-selected",
+  quiet: `data-[focus-visible]:bg-selected ${FOCUS_INK}`,
   cancel: "data-[focus-visible]:bg-danger data-[focus-visible]:text-on-accent",
-  close: "data-[focus-visible]:bg-selected",
+  close: `data-[focus-visible]:bg-selected ${FOCUS_INK}`,
 };
 
 const DISABLED: Readonly<Partial<Record<ButtonVariant, string>>> = {

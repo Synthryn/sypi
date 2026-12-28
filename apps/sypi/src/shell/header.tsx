@@ -136,7 +136,8 @@ export function Header({
   const paneCovers = useStore(app, (state) => state.paneFullscreen === true);
   const sessionListed = !zen && show.left && !paneCovers && client !== undefined;
   const showSessionTitle =
-    pageTitle !== undefined || (!sessionListed && activeSessionTitle !== undefined);
+    pageTitle !== undefined ||
+    (config.header.showSession && !sessionListed && activeSessionTitle !== undefined);
   const displayTitle = pageTitle ?? activeSessionTitle ?? "";
 
   // Folded: Sessions, the model, Settings and Plugins share one menu; the panels toggle and Commands stay.
@@ -194,7 +195,7 @@ export function Header({
               }
             }}
             className={({ isHovered }) =>
-              `flex flex-row items-center min-w-[4ch] max-w-full rounded-control ${px(1)} ${titleClass} text-ink ${
+              `flex flex-row items-center min-w-[4ch] max-w-full rounded-control ${px(1)} ${titleClass} text-ink ${ROW_FOCUS} ${
                 isHovered ? "bg-mist" : ""
               }`
             }
