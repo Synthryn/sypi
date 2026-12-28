@@ -66,7 +66,7 @@ function FullCompletionList({
   const glyphOf = (key: string): string =>
     (theme.icons as Readonly<Record<string, string>>)[key] ?? config.icons[key] ?? "";
   return (
-    <div className="flex flex-col bg-raised rounded-card cell:border cell:border-border pixel:ring-1 pixel:ring-inset pixel:ring-border pixel:px-2 pixel:pt-row-1">
+    <div className="flex flex-col bg-raised rounded-card cell:border cell:border-border pixel:ring-1 pixel:ring-inset pixel:ring-border pixel:px-2 pixel:py-[0.5rem]">
       {matches.slice(first, first + rows).map((item, offset) => (
         <Pressable
           key={item.key}

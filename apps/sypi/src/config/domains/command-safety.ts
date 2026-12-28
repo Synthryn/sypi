@@ -13,7 +13,7 @@ const ENTRY = "[^,\\u0000-\\u001f]*[^,\\s\\u0000-\\u001f][^,\\u0000-\\u001f]*";
 const LIST = new RegExp(`^${ENTRY}(?:,${ENTRY})*$`, "u");
 const EXPECT = "a comma-separated list of commands, each one program name and its first arguments";
 
-const commandDeny = sensitive(
+export const commandDeny = sensitive(
   textSetting({
     id: "grants.commandDeny",
     default: "",
@@ -109,7 +109,7 @@ export const sandboxMode = sensitive(
   }),
 );
 
-const sandboxNetwork = sensitive(
+export const sandboxNetwork = sensitive(
   choiceSetting({
     id: "runtime.sandboxNetwork",
     default: "allow",
@@ -120,7 +120,7 @@ const sandboxNetwork = sensitive(
   }),
 );
 
-const sandboxHiddenFolders = sensitive(
+export const sandboxHiddenFolders = sensitive(
   textSetting({
     id: "runtime.sandboxHiddenFolders",
     default: "~/.ssh,~/.aws,~/.gnupg",
@@ -133,7 +133,7 @@ const sandboxHiddenFolders = sensitive(
   }),
 );
 
-const sandboxGitOverSsh = sensitive(
+export const sandboxGitOverSsh = sensitive(
   boolSetting({
     id: "runtime.sandboxGitOverSsh",
     default: false,

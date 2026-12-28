@@ -6,7 +6,7 @@
 export const PROJECT = "acme/web";
 
 const ana = { id: 1, username: "ana", name: "Ana L" };
-const jarod = { id: 2, username: "jarod", name: "Jarod" };
+const sam = { id: 2, username: "sam", name: "Sam" };
 
 export const PIPELINE = {
   id: 9001,
@@ -69,7 +69,7 @@ export const ISSUE = {
   iid: 7,
   title: "Login fails on Safari",
   state: "opened",
-  author: jarod,
+  author: sam,
   updated_at: "2025-11-20T12:00:00Z",
   web_url: "https://gitlab.test/acme/web/-/issues/7",
   labels: ["bug"],
@@ -102,7 +102,7 @@ export const NOTES = [
   {
     id: 3,
     body: "Looks good to me",
-    author: jarod,
+    author: sam,
     created_at: "2025-11-21T08:00:00Z",
     system: false,
   },
@@ -110,7 +110,7 @@ export const NOTES = [
   {
     id: 1,
     body: "Please add a test",
-    author: jarod,
+    author: sam,
     created_at: "2025-11-20T10:00:00Z",
     system: false,
   },
@@ -150,5 +150,5 @@ export const JOBS = [
     web_url: "https://gitlab.test/acme/web/-/jobs/77004",
   },
 ];
-export const NOTE_POSTED = { id: 4444, body: "x", author: jarod, system: false };
+export const NOTE_POSTED = { id: 4444, body: "x", author: sam, system: false };
 export const RETRIED = { ...JOBS[1], id: 77010, status: "pending" };

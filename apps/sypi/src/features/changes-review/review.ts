@@ -1,10 +1,13 @@
+import { join } from "node:path";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ChangesReviewConfig } from "../../config/domains/changes-review.ts";
 import type { SypiConfig } from "../../config/schema.ts";
+import type { RuntimeControl } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { addNote, annotate, canAnnotate, type Target } from "../annotate/index.tsx";
 import type { LedgerStorage } from "../ledger/book.ts";
+import { fileStorage } from "../ledger/file-storage.ts";
 import { replaceDraft } from "../context-menu/draft.ts";
 import type { Copy } from "../tool-cards/copy.ts";
 import { PANES_NVIM } from "../panes/model.ts";
@@ -79,6 +82,37 @@ export interface Review {
   openEditor(): Promise<void>;
   rework(): void;
   annotate(): Promise<void>;
+}
+
+/** The control, with a deleted session's kept and reverted marks (they name its files) dropped with it. */
+export function forgettingMarks(control: RuntimeControl, home: string): RuntimeControl {
+  const storage = fileStorage(join(home, "changes-review.json"));
+  return new Proxy(control, {
+    get(target, key) {
+      // Read now: before the runtime attaches, the stand-in has no library.
+      const { library } = target;
+      const remove = library?.remove;
+      if (key !== "library" || library === undefined || remove === undefined)
+        return Reflect.get(target, key);
+      return {
+        ...library,
+        async remove(session: Parameters<typeof remove>[0]) {
+          const result = await remove(session);
+          const text = result.ok ? storage.read() : undefined;
+          if (text !== undefined) {
+            try {
+              const marks = JSON.parse(text) as Record<string, unknown>;
+              const { [session.id]: dropped, ...rest } = marks;
+              if (dropped !== undefined) storage.write(JSON.stringify(rest));
+            } catch {
+              storage.setAside?.();
+            }
+          }
+          return result;
+        },
+      };
+    },
+  });
 }
 
 export function createReview(deps: {

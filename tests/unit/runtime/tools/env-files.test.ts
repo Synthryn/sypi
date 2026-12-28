@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PluginHostDialogAsk } from "../../../../packages/protocol/src/plugin-host-contract.ts";
 import { createOriginalStore } from "../../../../packages/runtime/src/artifacts/originals.ts";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
@@ -309,4 +309,12 @@ describe("the file tools", () => {
     expect(result).toMatchObject({ status: "rejected" });
     expect(cards).toHaveLength(1);
   });
+});
+
+it("opens no further secret-file card once one was withdrawn", async () => {
+  const ask = vi.fn<() => Promise<"cancelled">>(() => Promise.resolve("cancelled"));
+  const gate = createEnvFileGate({ mode: () => "ask", ask });
+  expect(await gate.check(".env")).toBeDefined();
+  expect(await gate.check(".env.local")).toBeDefined();
+  expect(ask).toHaveBeenCalledTimes(1);
 });

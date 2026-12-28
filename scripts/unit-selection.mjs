@@ -135,7 +135,7 @@ function resolver(root, tracked) {
     if (spec.startsWith("./") || spec.startsWith("../")) return resolve(join(dirname(file), spec));
     const built = spec.indexOf("dist/");
     if (built !== -1) return resolve(spec.slice(built + 5));
-    const exported = /^sypi(\/.*)$/u.exec(spec)?.[1];
+    const exported = /^(?:@synthryn\/)?sypi(\/.*)$/u.exec(spec)?.[1];
     if (exported !== undefined) {
       const target = exports[`.${exported}`]?.import;
       return typeof target === "string" ? resolve(target.replace(/^\.\/dist\//u, "")) : [];

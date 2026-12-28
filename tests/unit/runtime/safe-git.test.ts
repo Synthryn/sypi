@@ -509,8 +509,9 @@ it.each([
   writeFileSync(join(dir, ".gitignore"), ".env\n");
   writeFileSync(join(dir, ".env"), "k\n");
   lab.plain(dir, "config", key, value);
-  for (const args of READ_PATHS.filter(([command]) => command !== "check-ignore"))
-    expect((await lab.run(dir, args)).code, args.join(" ")).toBe(0);
+  const local = READ_PATHS.filter(([command]) => command !== "check-ignore");
+  expect(local.length).toBeGreaterThan(0);
+  for (const args of local) expect((await lab.run(dir, args)).code, args.join(" ")).toBe(0);
   const files = (await visibleFiles(dir))?.files;
   expect(files?.has("a.txt")).toBe(true);
   expect(files?.has(".env")).toBe(false);

@@ -1,5 +1,15 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { extract } from "tar";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -143,4 +153,26 @@ it("a send after a package changed behind the client's back reads the selection 
   const reviewed = await plugins.reviewPlugin(archive, sha256);
   await plugins.approvePlugin(reviewed.reviewId);
   expect(await send()).toEqual({ ok: true, submissionId: expect.any(String) });
+});
+
+it("a plugin folder is packed, reviewed and installed", async () => {
+  const { root, plugins, surface, archive } = await world();
+  const folder = join(root, "plugin-folder");
+  mkdirSync(folder);
+  await extract({ file: archive, cwd: folder });
+  renameSync(join(folder, "plugin-manifest.json"), join(folder, "sypi-plugin.json"));
+  writeFileSync(
+    join(folder, "package.json"),
+    JSON.stringify({ type: "module", files: readdirSync(folder) }),
+  );
+  const source = peerExtensions({
+    plugins,
+    contributions: surface.contributions,
+    checkout: undefined,
+    policy: () => ({ enableScope: "profile", settleMode: "drain", purgeOnRemove: false }),
+    refresh: async () => {},
+  });
+  const reviewed = await source.review({ kind: "path", path: folder });
+  if (!reviewed.ok) throw new Error(reviewed.reason);
+  expect(await source.install(reviewed.review.token)).toEqual({ ok: true });
 });

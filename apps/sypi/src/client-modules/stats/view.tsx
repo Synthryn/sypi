@@ -1,5 +1,5 @@
-import { useMemo, type ReactElement } from "react";
-import { Chart, useRenderContext } from "@synthryn/sytui";
+import { useMemo, useState, type ReactElement } from "react";
+import { Chart, useRenderContext, type DirectLayoutEvent } from "@synthryn/sytui";
 import type { StatsConfig, StatsMetric, StatsRange } from "../../config/domains/stats.ts";
 import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";
@@ -142,8 +142,10 @@ function Tables({ report, ui }: { readonly report: StatsReport; readonly ui: Sta
   const { columns } = useRenderContext().viewport;
   const { page } = useMetrics();
   const wide = columns >= ui.sideBySide;
+  // The pane is narrower than the window beside a docked sidebar: its own box is measured.
+  const [room, setRoom] = useState<number>();
   // Cells inside a card: its border and padding take 4, the gap between two cards 1, the page 2 a side.
-  const inner = columns - 2 * page;
+  const inner = room ?? columns - 2 * page;
   const width = Math.max(10, (wide ? Math.floor((inner - 1) / 2) : inner) - 4 - 2);
   const models = report.models.slice(0, ui.topModels).map((row) => ({
     model: row.model ?? ui.unknownModel,
@@ -162,7 +164,10 @@ function Tables({ report, ui }: { readonly report: StatsReport; readonly ui: Sta
     .slice(0, ui.topTools)
     .map((row) => [row.name, formatTokens(row.calls, ui), formatTokens(row.failures, ui)]);
   return (
-    <div className={`flex ${wide ? "flex-row" : "flex-col"} gap-1`}>
+    <div
+      onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.width)}
+      className={`flex w-full min-w-0 ${wide ? "flex-row" : "flex-col"} gap-1`}
+    >
       <div className={wide ? "flex-1 min-w-0" : ""}>
         <Card heading={ui.modelsHeading}>
           <Grid

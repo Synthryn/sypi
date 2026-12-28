@@ -213,6 +213,20 @@ describe("apply with a diff shown first", () => {
     ]);
   });
 
+  it("a diff older than 15 minutes no longer allows the apply", async () => {
+    const h = start();
+    const file = manifest(h.dir);
+    const digest =
+      (await h.call("k8s.diff", { path: file })).meta.find((item) => item.key === "digest")
+        ?.value ?? "";
+    const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 16 * 60_000);
+    expect(await refusal(h.call("k8s.apply", { path: file, digest }))).toContain(
+      "run k8s.diff again",
+    );
+    later.mockRestore();
+    expect(writes(h.dir)).toEqual([]);
+  });
+
   it("a manifest edited after the diff is refused, so is another context", async () => {
     const h = start();
     const file = manifest(h.dir);

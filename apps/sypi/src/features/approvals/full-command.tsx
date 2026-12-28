@@ -143,7 +143,8 @@ export function FullAnswers({
   const settings = config.approvals;
   return (
     <>
-      {choices.map((choice) => {
+      <MoreMenu items={more} approvals={approvals} />
+      {choices.toReversed().map((choice) => {
         const chord = hintKey(chords.get(APPROVAL_ACTIONS[choice]) ?? []);
         return (
           <Button
@@ -163,7 +164,6 @@ export function FullAnswers({
           />
         );
       })}
-      <MoreMenu items={more} approvals={approvals} />
     </>
   );
 }

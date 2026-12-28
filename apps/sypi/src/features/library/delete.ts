@@ -29,11 +29,14 @@ export function createDeletion(deps: {
     const mine = deps.epoch();
     const gone = new Set<string>();
     const failed: { id: string; reason: string }[] = [];
+    let note: string | undefined;
     for (const id of pending.ids) {
       if (mine !== deps.epoch()) return;
       const result = await remove({ id });
-      if (result.ok) gone.add(id);
-      else failed.push({ id, reason: result.reason });
+      if (result.ok) {
+        gone.add(id);
+        note = result.note ?? note;
+      } else failed.push({ id, reason: result.reason });
     }
     if (mine !== deps.epoch()) return;
     const first = failed[0];
@@ -44,7 +47,7 @@ export function createDeletion(deps: {
       marked: new Set([...s.marked].filter((id) => !gone.has(id))),
       notice:
         first === undefined
-          ? undefined
+          ? note
           : pending.ids.length === 1
             ? first.reason
             : `${fill(deps.config().deleteResult, { done: gone.size, failed: failed.length })}  ${

@@ -1,3 +1,4 @@
+import { createFinder } from "../../../../../apps/sypi/src/features/find-bar/finder.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import type { Feature } from "../../../../../apps/sypi/src/features/feature.ts";
@@ -264,6 +265,24 @@ describe("find bar", () => {
     await t.view.user.keyboard(alt("r"));
     await t.settle();
     expect(t.view.frame()).toContain("Pattern too slow");
+
+    // A change to the conversation must not run the slow expression again.
+    const finder = createFinder({
+      client: t.client,
+      actions: t.actions,
+      config: () => t.config.get().find,
+      collapsedByDefault: () => true,
+    });
+    finder.open();
+    finder.toggle("regex");
+    finder.setText("(a+)+$");
+    expect(finder.state.get().status).toBe("slow");
+    let searched = 0;
+    finder.state.subscribe(() => searched++);
+    t.emit(...turn(30, "reply 30", false));
+    await t.settle();
+    expect(searched).toBe(0);
+    finder.dispose();
   });
 
   it("turning the bar off refuses to open it", async () => {

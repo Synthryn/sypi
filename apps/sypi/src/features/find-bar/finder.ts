@@ -184,8 +184,10 @@ export function createFinder(deps: {
   const onClient = (): void => {
     const { entities, activeSessionId } = client.get();
     if (entities === seen.entities && activeSessionId === seen.session) return;
+    // An expression too slow once is too slow for every delta of the same conversation.
+    const stale = state.get().status === "slow" && activeSessionId === seen.session;
     seen = { entities, session: activeSessionId };
-    if (!busy && state.get().open) refresh();
+    if (!busy && state.get().open && !stale) refresh();
   };
 
   return {

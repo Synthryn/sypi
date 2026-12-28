@@ -83,8 +83,9 @@ beforeAll(() => setDeniedPaths(["Secret Folder"], "C:\\work", host));
 
 describe("the deny list on Windows paths", () => {
   it.each(["Api Key.txt", "new.txt"])("refuses every spelling of %s", (name) => {
-    for (const path of spellings("Secret Folder", name))
-      expect(isDeniedPath(path), path).toBe(true);
+    const spelled = spellings("Secret Folder", name);
+    expect(spelled.length).toBeGreaterThan(0);
+    for (const path of spelled) expect(isDeniedPath(path), path).toBe(true);
     for (const device of DEVICES)
       expect(isDeniedPath(`C:\\work\\open\\${device}`), device).toBe(true);
   });
@@ -141,7 +142,9 @@ describe("file tool paths on Windows", () => {
       `C:Secret Folder\\${name}`,
       ...DEVICES,
     ];
-    for (const written of [...absolute, ...relative])
+    const refused = [...absolute, ...relative];
+    expect(refused.length).toBeGreaterThan(0);
+    for (const written of refused)
       expect(() => filePath("C:\\work", written, host), written).toThrow(TypeError);
   });
 

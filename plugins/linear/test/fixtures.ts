@@ -3,7 +3,7 @@
  * `{nodes, pageInfo}`, an issue's relations are objects, priority is an integer (0 none, 1 urgent, 2 high,
  * 3 medium, 4 low) and the workflow state carries a `type`.
  */
-export const ME = { id: "u-me", name: "Jarod K", displayName: "jarod", email: "jarod@example.org" };
+export const ME = { id: "u-me", name: "Sam K", displayName: "sam", email: "sam@example.org" };
 export const ANA = { id: "u-ana", name: "Ana L", displayName: "ana", email: "ana@example.org" };
 
 const connection = <T>(nodes: T[], more = false) => ({

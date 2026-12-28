@@ -13,7 +13,7 @@ it("keeps no sign-in code, token or credential from a sign-in flow", () => {
     "s",
   );
   const emit = (method: string, params: unknown) => handlers.get(method)?.(params, "s");
-  const url = "https://user:pw-S1@id.example.test/cb?code=codeS2&state=ok&sig=sigS3";
+  const url = "https://user:pw-S1@id.example.test/cb?code=codeS2&page=ok&sig=sigS3";
   emit("Network.requestWillBeSent", {
     requestId: "1",
     timestamp: 1,
@@ -38,7 +38,7 @@ it("keeps no sign-in code, token or credential from a sign-in flow", () => {
   const archive = recorder.build({ url, title: url }, "0");
   const text = JSON.stringify(archive);
   expect(text).not.toMatch(/S[1-7]/u);
-  expect(text).toContain("state=ok");
+  expect(text).toContain("page=ok");
 });
 
 it.each([
@@ -84,6 +84,8 @@ it.each([
   ["after a semicolon", "/cb;code=codeS1"],
   ["with a slash in it", "?code=4/codeS1"],
   ["behind many parameters", `?${"k=".repeat(5000)}&code=codeS1`],
+  ["in sign-in protocol parameters", "?SAMLResponse=S1&code_verifier=S1&state=S1&nonce=S1&otp=S1"],
+  ["in a random path part", "/reset/aB3dEfGhS1JkLmNoPqRsTuVw"],
 ])("keeps no secret %s", (_name, rest) => {
   const recorder = new HarRecorder();
   const url = `https://id.example.test${rest}`;

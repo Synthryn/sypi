@@ -53,6 +53,7 @@ import { setStartChildParallel } from "./profiles/child-work.ts";
 import { setDeniedPaths } from "./tools/denied-paths.ts";
 import { ENV_FILES_MODES, setEnvFilesMode, type EnvFilesMode } from "./tools/env-files.ts";
 import { setPluginSandbox } from "./plugins/sandbox-placement.ts";
+import { setListedSkillFolders } from "./skills/skill-list.ts";
 import { setDefaultSearchExcludes, setSearchDefaults } from "./tools/workspace-search.ts";
 
 /** Limits and tool-surface choices the launcher passes as one JSON argument; every field is optional. */
@@ -94,6 +95,8 @@ export interface RuntimeTuning {
   readonly waitMaxSeconds?: number;
   readonly readMaxBytes?: number;
   readonly searchExcludes?: readonly string[];
+  /** Workspace skill folders the person ticked, besides `.agents/skills`. */
+  readonly skillFolders?: readonly string[];
   readonly deniedPaths?: readonly string[];
   readonly envFiles?: EnvFilesMode;
   readonly toolApproval?: readonly string[];
@@ -204,6 +207,7 @@ const LISTS = [
   "gitGuardAllow",
   "gitGuardDeny",
   "searchExcludes",
+  "skillFolders",
   "deniedPaths",
   "sandboxHiddenFolders",
   "withholdTools",
@@ -346,6 +350,7 @@ export function applyRuntimeTuning(tuning: RuntimeTuning, workspace = process.cw
   });
   if (tuning.readMaxBytes !== undefined) setMaxFileReadBytes(tuning.readMaxBytes);
   if (tuning.searchExcludes !== undefined) setDefaultSearchExcludes(tuning.searchExcludes);
+  setListedSkillFolders(tuning.skillFolders ?? []);
   if (tuning.commandTimeoutMax !== undefined) setCommandTimeoutMax(tuning.commandTimeoutMax);
   if (tuning.parallelReads !== undefined) setParallelReads(tuning.parallelReads);
   if (tuning.listMaxEntries !== undefined) setListMaxEntries(tuning.listMaxEntries);

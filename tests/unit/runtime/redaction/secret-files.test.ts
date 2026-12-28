@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { changePreview } from "../../../../packages/runtime/src/service/approval-preview.ts";
 import { Redactor } from "../../../../packages/runtime/src/redaction/redactor.ts";
-import { isSecretFile } from "../../../../packages/runtime/src/redaction/secret-files.ts";
+import {
+  DEFAULT_SECRET_FILES,
+  isSecretFile,
+} from "../../../../packages/runtime/src/redaction/secret-files.ts";
 
 const BEFORE = "# settings\nHOST=db.internal\nNEIGHBOUR=plainvalue42\nMODE=dev\nexport PORT=5432\n";
 const AFTER = BEFORE.replace("MODE=dev", "MODE=prod");
@@ -56,4 +59,26 @@ describe("masking a secret file", () => {
     redactor.configure({ surfaces: { display: false } });
     expect(redactor.file("display", "a.ini", "A=1\n")).toBe("A=1\n");
   });
+});
+
+describe("the default secret files", () => {
+  it.each([
+    "/home/u/.netrc",
+    "_netrc",
+    ".npmrc",
+    "pkg/.npmrc",
+    "/home/u/.pypirc",
+    "/home/u/.docker/config.json",
+    ".kube/config",
+    "app/.env",
+  ])("%s is one", (path) => {
+    expect(isSecretFile(path, DEFAULT_SECRET_FILES)).toBe(true);
+  });
+
+  it.each(["config", "docker/config.json", "src/.docker/daemon.json", ".git/config", "npmrc.md"])(
+    "%s is not",
+    (path) => {
+      expect(isSecretFile(path, DEFAULT_SECRET_FILES)).toBe(false);
+    },
+  );
 });

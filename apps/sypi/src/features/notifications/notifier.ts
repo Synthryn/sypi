@@ -13,7 +13,8 @@ export interface Notice {
   readonly failed?: boolean;
 }
 
-export type Channel = (notice: Notice) => void | Promise<void>;
+/** True when the notice reached the person's screen, so a fallback need not repeat it. */
+export type Channel = (notice: Notice) => unknown;
 export type Channels = Readonly<Record<NotificationChannel, Channel | undefined>>;
 
 const minutes = (clock: string): number => {
@@ -40,11 +41,14 @@ export interface NotifierDeps {
   readonly now?: () => Date;
 }
 
-const deliver = (channel: Channel, notice: Notice): void => {
-  void Promise.resolve()
+/** Resolves to true when the channel dealt with the notice; a failing channel must not break the others or the run. */
+const deliver = (channel: Channel, notice: Notice): Promise<boolean> =>
+  Promise.resolve()
     .then(() => channel(notice))
-    .catch(() => undefined); // a failing channel must not break the others or the run
-};
+    .then(
+      (handled) => handled === true,
+      () => false,
+    );
 
 /** Routes a notice to the channels the settings turn on; returns the channels it used. */
 export function createNotifier(deps: NotifierDeps): (notice: Notice) => NotificationChannel[] {
@@ -55,14 +59,24 @@ export function createNotifier(deps: NotifierDeps): (notice: Notice) => Notifica
     const { quiet } = notifications;
     if (quiet.enabled && inQuietHours(now(), quiet.from, quiet.to)) return [];
     const used: NotificationChannel[] = [];
-    for (const name of ["terminal", "native", "ntfy"] as const) {
+    const wanted = (name: NotificationChannel): Channel | undefined => {
+      if (!notifications.channels[name] || (name === "native" && deps.remote())) return undefined;
       const channel = deps.channels[name];
-      if (channel === undefined || !notifications.channels[name]) continue;
-      if (name === "native" && deps.remote()) continue;
-      used.push(name);
-      deliver(channel, notice);
-    }
-    if (deps.multiplexer !== undefined) deliver(deps.multiplexer, notice);
+      if (channel !== undefined) used.push(name);
+      return channel;
+    };
+    const terminal = wanted("terminal");
+    const native = wanted("native");
+    // One event, one popup: the system and multiplexer messages stand in for a terminal that raised none.
+    const raised = terminal === undefined ? Promise.resolve(false) : deliver(terminal, notice);
+    const fallback = (handled: boolean): void => {
+      if (handled && !notifications.nativeAlways) return;
+      if (native !== undefined) void deliver(native, notice);
+      if (deps.multiplexer !== undefined) void deliver(deps.multiplexer, notice);
+    };
+    void raised.then(fallback);
+    const ntfy = wanted("ntfy");
+    if (ntfy !== undefined) void deliver(ntfy, notice);
     return used;
   };
 }

@@ -90,5 +90,13 @@ export function useRevealedText(text: string, streaming: boolean): string {
       setShown(line < 0 ? ready.length : line + 1);
     });
   }, [ready, shown, active]);
-  return active ? ready.slice(0, Math.min(shown, ready.length)) : ready;
+  const next = active ? ready.slice(0, Math.min(shown, ready.length)) : ready;
+  // What a pause showed stays: the next delta only holds back text not yet drawn.
+  const drawn = useRef("");
+  const kept =
+    streaming && drawn.current.length > next.length && text.startsWith(drawn.current)
+      ? drawn.current
+      : next;
+  drawn.current = kept;
+  return kept;
 }

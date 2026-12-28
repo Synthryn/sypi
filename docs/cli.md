@@ -85,6 +85,8 @@ Using a screen reader: SyPi has no linear (line by line) mode yet. Until it does
 | ---------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `-p`, `--print`                    |          | Runs once without the screen. The prompt words, then piped input, are the prompt.                                      |
 | `--mode ndjson`                    | `ndjson` | The machine protocol on stdin and stdout.                                                                              |
+| `--stream`                         |          |                                                                                                                        | With `--print`: writes each event as a JSON line, then the result. |
+| `--fail-on-error`                  |          |                                                                                                                        | With `--mode ndjson`: exits 1 when the last run failed.            |
 | `--json`                           |          | Headless: prints one JSON object instead of the text.                                                                  |
 | `--output-schema <file>[:lenient]` | file     | Headless: checks the final `--print` answer against a JSON Schema; `format`, `$defs` and boolean branches are refused. |
 | `--color`                          |          | Headless: colours the error line.                                                                                      |

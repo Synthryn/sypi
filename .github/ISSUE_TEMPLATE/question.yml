@@ -1,0 +1,11 @@
+name: Question
+description: Ask how something in SyPi works
+labels: ["question"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What are you trying to do? Never include credentials, tokens or other secrets.
+    validations:
+      required: true

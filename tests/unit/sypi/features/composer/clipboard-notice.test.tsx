@@ -19,6 +19,7 @@ describe("a clipboard read that fails", () => {
       try {
         await m.actions.run(COMPOSER_PASTE_IMAGE);
         await eventually(() => expect(m.view.frame()).toContain(said));
+        // test-lint-allow no-real-sleep: the notice must outlast its 1 ms timer, and staying gives no event
         await new Promise((resolve) => setTimeout(resolve, 50));
         expect(m.view.frame()).toContain(said);
         expect(m.view.frame()).not.toContain("No image on the clipboard");

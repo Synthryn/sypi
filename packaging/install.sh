@@ -10,6 +10,21 @@ set -eu
 
 PACKAGE=@synthryn/sypi
 
+# Loads the native library the installed package in argv[1] would use.
+NATIVE_CHECK='
+const { createRequire } = require("node:module");
+const { readdirSync } = require("node:fs");
+const { dirname, join } = require("node:path");
+const app = createRequire(process.argv[1] + "/package.json");
+const sytui = createRequire(app.resolve("@synthryn/sytui/package.json"));
+const libc = process.platform === "linux" ? "-gnu" : "";
+const name = `@synthryn/sytui-${process.platform}-${process.arch}${libc}/package.json`;
+const root = dirname(sytui.resolve(name));
+const found = readdirSync(root, { recursive: true }).filter((file) => file.endsWith(".node"));
+if (found.length === 0) throw new Error(`no native library in ${root}`);
+for (const file of found) require(join(root, file));
+'
+
 usage() {
   cat <<'EOF'
 usage: install.sh [--channel latest|next] [--version X.Y.Z] [--uninstall]
@@ -95,6 +110,11 @@ main() {
   esac
 
   prefix=${SYPI_PREFIX:-${HOME:?HOME is not set}/.local}
+  # A relative prefix would print a PATH line that works from one folder only.
+  case $prefix in
+    /*) ;;
+    *) die "SYPI_PREFIX must be an absolute path, not '$prefix'" 2 ;;
+  esac
   # Before npm is looked for, so a Windows shell is not first told to install Node.js.
   [ -n "$uninstall" ] || check_platform
   require_npm
@@ -107,8 +127,21 @@ main() {
 
   spec=$PACKAGE@${version:-$channel}
   echo "Installing $spec into $prefix"
-  npm install --global --prefix "$prefix" --engine-strict --no-audit --no-fund "$spec" ||
-    die "npm could not install $spec (an EBADENGINE error above means this Node.js, $(node --version), is not supported)"
+  log=$(mktemp) || die "cannot create a temporary file; nothing was installed"
+  trap 'rm -f "$log"' EXIT
+  status=0
+  npm install --global --prefix "$prefix" --engine-strict --no-audit --no-fund "$spec" 2>"$log" ||
+    status=$?
+  cat "$log" >&2
+  if [ "$status" -ne 0 ]; then
+    if grep -q EBADENGINE "$log"; then
+      die "nothing was installed: this Node.js, $(node --version), is not supported by $spec"
+    fi
+    die "nothing was installed: npm could not install $spec (see its error above)"
+  fi
+  # npm leaves an optional package out without failing, and SyTUI's native library is one.
+  node -e "$NATIVE_CHECK" "$prefix/lib/node_modules/$PACKAGE" ||
+    die "SyPi is installed but cannot start: its native library does not load (see the error above). Run this installer again, without npm's omit=optional setting."
 
   echo "Installed SyPi $("$prefix/bin/sypi" --version)"
   case :$PATH: in

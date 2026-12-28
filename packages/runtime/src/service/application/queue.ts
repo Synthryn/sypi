@@ -378,41 +378,42 @@ export function installQueue(ctx: RuntimeContext): void {
           },
         )
         .then(async () => {
-          await serializeQueue(async () => {
-            const view = ctx.views
-              .loadSessionView(head.receipt.scope.identity)
-              .find(
-                (candidate) =>
-                  candidate.clientId === head.receipt.scope.clientId &&
-                  candidate.submissionId === head.receipt.scope.submissionId,
-              );
-            const state =
-              view?.status === "completed"
-                ? "completed"
-                : view?.status === "stopped"
-                  ? "cancelled"
-                  : "failed";
-            if (!view || view.status === "reconciliation-required")
-              ctx.pauseSession(head.receipt.scope.identity, "blocked");
-            head.receipt = await onceSpaceReturns(ctx.journal, () =>
-              ctx.journal.transitionQueue({
+          // A full disk is waited out between attempts, so other requests to the queue are answered.
+          await onceSpaceReturns(ctx.journal, () =>
+            serializeQueue(async () => {
+              const view = ctx.views
+                .loadSessionView(head.receipt.scope.identity)
+                .find(
+                  (candidate) =>
+                    candidate.clientId === head.receipt.scope.clientId &&
+                    candidate.submissionId === head.receipt.scope.submissionId,
+                );
+              const state =
+                view?.status === "completed"
+                  ? "completed"
+                  : view?.status === "stopped"
+                    ? "cancelled"
+                    : "failed";
+              if (!view || view.status === "reconciliation-required")
+                ctx.pauseSession(head.receipt.scope.identity, "blocked");
+              head.receipt = await ctx.journal.transitionQueue({
                 scope: head.receipt.scope,
                 expectedVersion: head.receipt.version,
                 state,
-              }),
-            );
-            ctx.indexQueue(head.receipt);
-            const stopKey =
-              JSON.stringify(head.receipt.scope.identity) + head.receipt.scope.submissionId;
-            if (
-              ctx.continueAfterStop.delete(stopKey) &&
-              view?.status === "stopped" &&
-              ctx.controllingUsers.size > 0
-            )
-              ctx.queuePauses.delete(pauseKey(head.receipt.scope.identity));
-            ctx.queueBusy = false;
-            publishQueue();
-          });
+              });
+              ctx.indexQueue(head.receipt);
+              const stopKey =
+                JSON.stringify(head.receipt.scope.identity) + head.receipt.scope.submissionId;
+              if (
+                ctx.continueAfterStop.delete(stopKey) &&
+                view?.status === "stopped" &&
+                ctx.controllingUsers.size > 0
+              )
+                ctx.queuePauses.delete(pauseKey(head.receipt.scope.identity));
+              ctx.queueBusy = false;
+              publishQueue();
+            }),
+          );
           return undefined;
         })
         .catch((error: unknown) => {

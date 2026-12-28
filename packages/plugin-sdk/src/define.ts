@@ -72,8 +72,8 @@ type Frame<M extends PluginHostRequest["method"]> = Extract<PluginHostRequest, {
 const FRAME_BYTES = 65_536;
 const LIMITS = { frameBytes: FRAME_BYTES, nesting: 16, collectionEntries: 128 };
 const PROTOCOL = { major: 1, minor: 1 };
-/** How long a plugin's own cleanup may take. */
-const STOP_MS = 2_000;
+/** How long a plugin's own cleanup may take: under the half second after which SyPi ends it. */
+const STOP_MS = 400;
 
 /**
  * EXPERIMENTAL. Runs this process as one SyPi plugin: the handshake, the declarations, the frame
