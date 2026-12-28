@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { SandboxRefused, sandboxed } from "../../commands/sandbox.ts";
+import { sandboxed } from "../../commands/sandbox.ts";
+import { SandboxRefused } from "../../commands/sandbox-git.ts";
 import { commandSafety } from "../../sessions/command-policy.ts";
 import { EffectFailure, EffectRefusal, type EffectBackend } from "../effects.ts";
 import { realPath } from "../../../../protocol/src/real-path.ts";

@@ -35,14 +35,17 @@ lies under one of them, and a listed folder inside the workspace stays hidden.
   only its own processes. Programs that `runtime.commandDeny` names outright (`curl`, not
   `git push`) cannot be run by any route. The per-user socket folder and the Docker, containerd,
   Podman, CRI-O, D-Bus and systemd sockets are hidden, and so are those of running tmux, screen,
-  Zellij, WezTerm and kitty servers; `runtime.sandboxNetwork` `block` hides the SSH agent too. Unix
+  Zellij, WezTerm and kitty servers, and the X server's socket folder `/tmp/.X11-unix` (an X server usually also listens on an
+  abstract socket, which only `runtime.sandboxNetwork` `block` closes);
+  `runtime.sandboxNetwork` `block` hides the SSH agent too. A command run as root keeps no
+  capabilities, so it cannot unmount what hides a folder. Unix
   sockets elsewhere, and ones created after the command started, stay reachable. A command can create
   a `commondir` file in an ordinary repository's `.git` folder; git then reads its configuration from
   the folder named there, and that configuration can start programs outside the sandbox.
 - macOS (Seatbelt): the command cannot read the Keychain, open apps, run Shortcuts, change app
   preferences, attach a debugger to a process outside the sandbox, or connect to the usual Docker,
   Podman, Colima, Lima, OrbStack and Rancher Desktop sockets or to tmux, screen, Zellij, WezTerm,
-  kitty and Rex servers. A tmux server on a socket path of its own choosing (`tmux -S`) is only
+  kitty and Rex servers, and to the X server's socket folder. A tmux server on a socket path of its own choosing (`tmux -S`) is only
   covered when SyPi was started inside it. Processes are not isolated (`ps` itself cannot run), deny-listed programs are
   stopped by the command check only, and with the network blocked Unix sockets may still work.
 
@@ -95,7 +98,8 @@ string, or an unbroken run of 12 or more characters mixing letters and digits) i
 word stays, while prose such as "send a bearer token in the header" is kept. `.env` files and
 `--token` style flags stay strict.
 
-`redaction.secretFiles` lists globs of files whose every value is secret (default `.env*`, `*.env`;
+`redaction.secretFiles` lists globs of files whose every value is secret (default `.env*`, `*.env`, `.netrc`,
+`_netrc`, `.npmrc`, `.pypirc`, `.docker/config.json`, `.kube/config`;
 a glob without a slash matches the file name in any folder). In an approval's diff, in the tool
 cards and in the originals of such a file, each value is masked, including the unchanged lines
 around a change, while keys and comments stay visible. Only the display is masked; the file is

@@ -424,7 +424,10 @@ macOS, program names match regardless of case.
   (danger) alike; no remembered or persistent grant skips the question, and the approval says why
   it was asked. Unattended runs refuse such a command. The shapes are: `rm` or `chmod`/`chown`/
   `chgrp` with a recursive flag on `/`, `~`, `$HOME`, the home directory, `/*` or a top-level
-  system folder (`/usr`, `/etc`, `/Users`, ...); `rm --no-preserve-root`; `git push` with
+  system folder (`/usr`, `/etc`, `/Users`, ...), including targets named relative to the working
+  folder or to a folder an earlier `cd` in the script names; `rm --no-preserve-root`; `find` with
+  `-delete` or `-exec rm` on one of those folders; `tee`, `shred`, `truncate`, `cp` or a `>`
+  redirection that writes a disk device; `git push` with
   `--force`, `-f`, `--force-with-lease`, `--force-if-includes`, an abbreviation such as
   `--force-w`, or a `+refspec`; `dd` with
   `of=/dev/...`; `mkfs*`, `newfs*`, `wipefs`; `diskutil erase*`, `zero*`, `secureErase*`,
@@ -441,20 +444,22 @@ macOS, program names match regardless of case.
   `fish` run with `-c`, including command substitutions. A wrapper option that is not on the
   wrapper's known list (`env -S`, say) cannot be read, so the command is treated as critical and
   asks a person. Not followed: `python -c`, script files, text piped to a shell, `xargs`,
-  `find -exec`, `sudo`, names built from variables or globs, existing git aliases, and `cd`
-  before git. Anything nested too deeply or unreadable asks a person.
+  `find -exec` (apart from the delete shape above), `sudo`, names built from variables or globs,
+  existing git aliases, and `cd` before git. Anything nested too deeply or unreadable asks a person.
 
 - **Git guard** (`runtime.gitGuard`, off by default): in a main checkout (not a linked worktree) it
   refuses `git stash` (except `list` and `show`), `reset --hard`, `clean` (except a dry run),
-  `restore` (except `--staged` alone) and `checkout` (except `-b`/`-B <name>`) while the checkout
-  has uncommitted changes (for `clean`, untracked files count). A linked worktree, a clean tree and
+  `restore` (except `--staged` alone), `checkout` (except `-b`/`-B <name>`), `reset --merge`,
+  `switch -f`/`--discard-changes`, `rm -f`, `read-tree --reset` and `checkout-index -f` while the
+  checkout (also one named by `-C`, `--git-dir` or `--work-tree`) has uncommitted changes (for `clean`, untracked files count). A linked worktree, a clean tree and
   a folder outside any repository are not guarded. `runtime.gitGuardAllow` lists git commands
   without the word `git` (such as `stash pop`) that skip the guard; `runtime.gitGuardDeny` lists
   commands (such as `rebase`) refused in a main checkout even when it is clean. The deny list
   wins over the allow list. Both lists are argv prefixes like the deny list above.
 - **Command sandbox** (`runtime.sandbox`, `off` by default): `workspace` wraps every command the
   `command` tool starts in an operating-system sandbox. `readonly` is the same but with no write
-  access to the workspace or any git directory (so `git commit` fails); commands write only in the
+  access to the workspace or any git directory, even one that lies in a temp folder (so `git commit`
+  fails); commands write only in the
   temp and cache folders below. `auto` behaves as `workspace` where the platform tool exists and
   runs commands unsandboxed where it is missing or the platform is unsupported; `workspace` and
   `readonly` refuse commands there instead. Commands can read the filesystem except the
@@ -470,7 +475,9 @@ macOS, program names match regardless of case.
   directory and common directory (found from the workspace, so an isolated worktree copy or a
   subfolder workspace works too) are writable. Git later runs some of what is in them outside the
   sandbox, so these stay read-only: `hooks`, `config`, `config.worktree`, and for a linked worktree
-  `commondir`, `gitdir` and the `.git` file, plus the same `hooks` and `config` of every submodule
+  `commondir`, `gitdir` and the `.git` file, every file that configuration or your own takes in by
+  `include` or `includeIf` from inside a writable folder (a command is refused when one is named by
+  a link there), plus the same `hooks` and `config` of every submodule
   git directory under `modules/` and a `core.hooksPath` folder that lies inside the workspace or a
   git directory (as `git config --get core.hooksPath` resolves it at start, includes and global
   config honored). Every other linked worktree's folder under `worktrees/` is covered too: its
@@ -498,7 +505,7 @@ macOS, program names match regardless of case.
   a worktree it adds with `git worktree add`) is not protected, since it did not exist at start;
   other files in your home folder stay readable, and a command can still ask a service that runs
   outside the sandbox and is not named here to act for it (on Linux, one reachable through another
-  mounted socket, such as the X server; on macOS, other services reachable by Mach lookup). The host's own inspection and diff of an isolated worktree refuse
+  mounted socket; on macOS, other services reachable by Mach lookup). The host's own inspection and diff of an isolated worktree refuse
   one whose common directory no longer leads back to its repository; it still trusts the
   repository's config and the worktree's `.gitattributes`. When the mode is `workspace` and the
   tool is missing (or the platform is another one), commands are refused with the reason and are

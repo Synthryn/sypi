@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { matchesArgvPrefix } from "./command-deny.ts";
 import { networkPath } from "./command-platform.ts";
 import { commandName, gitArguments } from "./compound-command.ts";
@@ -110,7 +110,8 @@ function destructive(
             untracked: flag("--include-untracked", "u", "m") || flag("--all", "a", "m"),
           };
     case "reset":
-      return flag("--hard") ? { name: "git reset --hard", untracked: false } : undefined;
+      if (flag("--hard")) return { name: "git reset --hard", untracked: false };
+      return flag("--merge") ? { name: "git reset --merge", untracked: false } : undefined;
     case "clean":
       return dryRun(args) ? undefined : { name: "git clean", untracked: true };
     case "restore":
@@ -118,6 +119,21 @@ function destructive(
       return flag("--staged", "S", "s") && !flag("--worktree", "W", "s")
         ? undefined
         : { name: "git restore", untracked: false };
+    case "switch":
+      return flag("--force", "f", "cC") || flag("--discard-changes")
+        ? { name: "git switch --discard-changes", untracked: false }
+        : undefined;
+    case "rm":
+      // Without `--force` git itself refuses to remove a changed file.
+      return flag("--force", "f") && !dryRun(args)
+        ? { name: "git rm --force", untracked: false }
+        : undefined;
+    case "read-tree":
+      return flag("--reset") ? { name: "git read-tree --reset", untracked: false } : undefined;
+    case "checkout-index":
+      return flag("--force", "f")
+        ? { name: "git checkout-index --force", untracked: false }
+        : undefined;
     case "checkout":
       // `-b`/`-B` carry the changes to the new branch; every other form can overwrite them.
       return (args[0] === "-b" || args[0] === "-B") && end < 0 && !flag("--force", "f", "bB")
@@ -126,6 +142,23 @@ function destructive(
     default:
       return undefined;
   }
+}
+
+/**
+ * The folders whose checkout a command acts on: where `-C` puts it, and whatever `--work-tree` and
+ * `--git-dir` name from there, since the first loses files and the second its index and branch.
+ */
+function targets(cwd: string, dir: string | undefined, globals: readonly string[]): string[] {
+  const where = dir === undefined ? cwd : resolve(cwd, dir);
+  const found = [where];
+  for (const [i, arg] of globals.entries()) {
+    const [option, ...attached] = arg.split("=");
+    if (option !== "--git-dir" && option !== "--work-tree") continue;
+    const value = attached.length > 0 ? attached.join("=") : (globals[i + 1] ?? "");
+    const path = resolve(where, value);
+    found.push(option === "--git-dir" && basename(path) === ".git" ? dirname(path) : path);
+  }
+  return found;
 }
 
 /**
@@ -155,14 +188,15 @@ export function gitGuardRefusal(
         ? undefined
         : destructive(sub, args);
     if (risky === undefined) continue;
-    // `git -C dir` acts elsewhere: look at the checkout the command will act on.
-    const where = dir === undefined ? cwd : resolve(cwd, dir);
-    const state = checkout(where);
-    if (state === undefined || state.linked) continue;
-    if (denied)
-      return `"${risky.name}" is on the git guard deny list for the main checkout. Work in a linked worktree instead.`;
-    if (dirty(where, risky.untracked))
-      return `${risky.name} would discard uncommitted changes in the main checkout. Commit or stash them yourself, or work in a linked worktree.`;
+    // Look at each checkout the command will act on, which need not be the one it runs in.
+    for (const where of targets(cwd, dir, tail.slice(0, tail.length - rest.length))) {
+      const state = checkout(where);
+      if (state === undefined || state.linked) continue;
+      if (denied)
+        return `"${risky.name}" is on the git guard deny list for the main checkout. Work in a linked worktree instead.`;
+      if (dirty(where, risky.untracked))
+        return `${risky.name} would discard uncommitted changes in the main checkout. Commit or stash them yourself, or work in a linked worktree.`;
+    }
   }
   return undefined;
 }
