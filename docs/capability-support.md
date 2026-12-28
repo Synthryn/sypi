@@ -37,7 +37,8 @@ account, server or terminal behaves the same way.
 | Themes                    | Works         | Built-in and your own; see [themes](themes.md).                                                                                                   |
 | macOS (arm64, x64)        | Partial       | The development platform. Automated CI does not run on macOS.                                                                                     |
 | Linux, glibc (x64, arm64) | Partial       | CI runs on x64. arm64 has less coverage.                                                                                                          |
-| Windows, musl Linux       | Not supported | The installer refuses them.                                                                                                                       |
+| Windows                   | Not yet       | Planned. No package is released and the installer refuses it; use WSL2.                                                                           |
+| musl Linux                | Not supported | The installer refuses it.                                                                                                                         |
 | Terminals, SSH, tmux      | Partial       | Not every terminal and multiplexer combination is tested; where graphics are unavailable, text cells are used. See [environment](environment.md). |
 
 ## Plugins

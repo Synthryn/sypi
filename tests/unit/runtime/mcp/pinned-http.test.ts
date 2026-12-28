@@ -1,18 +1,16 @@
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
-import type * as Fs from "node:fs";
 import { createServer, type RequestOptions } from "node:https";
 import type * as Https from "node:https";
 import type { IncomingMessage } from "node:http";
 import type { TLSSocket } from "node:tls";
 import { expect, it, vi } from "vitest";
 import { preparePinnedMcpFetch } from "../../../../packages/runtime/src/mcp/pinned-http.ts";
+import { cert, key } from "../../../fixtures/mcp-https.ts";
 
 vi.mock("node:https", async (original) => {
   const https = await original<typeof Https>();
   // The mock factory is hoisted before static value imports initialize.
-  const fs = await vi.importActual<typeof Fs>("node:fs");
-  const ca = fs.readFileSync(new URL("../../../fixtures/mcp-https-cert.pem", import.meta.url));
+  const { cert: ca } = await import("../../../fixtures/mcp-https.ts");
   return {
     ...https,
     request: (url: URL, options: RequestOptions, callback: (response: IncomingMessage) => void) =>
@@ -44,8 +42,6 @@ it("refuses private DNS answers for public HTTPS names unless explicitly allowed
 });
 
 it("pins DNS for successive HTTPS requests while retaining Host and verified TLS SNI", async () => {
-  const cert = readFileSync(new URL("../../../fixtures/mcp-https-cert.pem", import.meta.url));
-  const key = readFileSync(new URL("../../../fixtures/mcp-https-key.pem", import.meta.url));
   const hosts: string[] = [];
   const names: string[] = [];
   const peer = createServer({ cert, key }, (request, response) => {
@@ -90,8 +86,6 @@ it("pins DNS for successive HTTPS requests while retaining Host and verified TLS
 });
 
 it("contains an out-of-range HTTP status as a request failure", async () => {
-  const cert = readFileSync(new URL("../../../fixtures/mcp-https-cert.pem", import.meta.url));
-  const key = readFileSync(new URL("../../../fixtures/mcp-https-key.pem", import.meta.url));
   let status = 600;
   const peer = createServer({ cert, key }, (request, response) => {
     request.resume();

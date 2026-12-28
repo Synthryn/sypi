@@ -594,9 +594,10 @@ command success. Check exit code, cleanup and both truncation flags as well.
 
 `tests/unit/runtime/commands/process-runner.test.ts` covers pipe-synchronized
 exit immediately before/at the logical deadline, the real deadline timer,
-repeated cancellation and an unrelated responsive peer. Cleanup evidence is
-POSIX process-group-only; detached descendants and native Windows containment
-are not certified. Configured-shell support remains an owner decision, not a
+repeated cancellation and an unrelated responsive peer. Its cleanup evidence is
+POSIX process-group-only and does not certify detached descendants. The Windows
+job object that holds a command's processes is tested only by the Windows CI job
+(`tests/windows/commands.test.ts`); native Windows is not yet available. Configured-shell support remains an owner decision, not a
 capability established by these direct-executable tests.
 
 ## Cross-layer acceptance limits
