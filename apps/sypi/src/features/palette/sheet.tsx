@@ -6,7 +6,7 @@ import { clip } from "../../text/graphemes.ts";
 import { fill } from "../../text/template.ts";
 import { EmptyState } from "../../ui/card.tsx";
 import { Icon } from "../../ui/icon.tsx";
-import { useSearchRows } from "../../ui/list.tsx";
+import { useSearchRows } from "../../ui/search-rows.ts";
 import { fieldChromeRows, SearchSheet } from "../../ui/search-sheet.tsx";
 import { useMetrics, useRowHeights } from "../../ui/metrics.ts";
 import { typeAhead } from "../../ui/type-ahead.ts";
