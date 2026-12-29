@@ -58,7 +58,7 @@ function repo() {
   return { root, write, git, pinned, bundle };
 }
 
-test("verification packs every package after a refusal and reports each one", async () => {
+void test("verification packs every package after a refusal and reports each one", async () => {
   const packed = [];
   const refusals = await packEach([{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }], (entry) => {
     packed.push(entry.id);
@@ -76,7 +76,7 @@ test("verification packs every package after a refusal and reports each one", as
   ]);
 });
 
-test("parallel packs stay within the limit and report refusals in catalog order", async () => {
+void test("parallel packs stay within the limit and report refusals in catalog order", async () => {
   const ids = ["a", "b", "c", "d", "e", "f", "g"];
   let running = 0;
   let peak = 0;
@@ -100,7 +100,7 @@ test("parallel packs stay within the limit and report refusals in catalog order"
   );
 });
 
-test("archive drift names the inlined repository file that changed since the pin", (t) => {
+void test("archive drift names the inlined repository file that changed since the pin", (t) => {
   const { root, write, git, pinned, bundle } = repo();
   t.after(() => rmSync(root, { recursive: true, force: true }));
   write("packages/protocol/src/shared.ts", "export const a = 2;\n");
@@ -112,7 +112,7 @@ test("archive drift names the inlined repository file that changed since the pin
   );
 });
 
-test("archive drift without an inlined source change points at the toolchain", (t) => {
+void test("archive drift without an inlined source change points at the toolchain", (t) => {
   const { root, write, git, pinned, bundle } = repo();
   t.after(() => rmSync(root, { recursive: true, force: true }));
   write("packages/protocol/src/unused.ts", "export const b = 2;\n");
@@ -123,7 +123,7 @@ test("archive drift without an inlined source change points at the toolchain", (
   );
 });
 
-test("a cached archive is stale once a repository file it inlines changes after the pin", (t) => {
+void test("a cached archive is stale once a repository file it inlines changes after the pin", (t) => {
   const { root, write, pinned, bundle } = repo();
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const texts = [readFileSync(bundle, "utf8")];
@@ -137,7 +137,7 @@ test("a cached archive is stale once a repository file it inlines changes after 
   });
 });
 
-test("moving a repository file the archive inlines counts as a change to that file", (t) => {
+void test("moving a repository file the archive inlines counts as a change to that file", (t) => {
   const { root, git, pinned, bundle } = repo();
   t.after(() => rmSync(root, { recursive: true, force: true }));
   git("mv", "packages/protocol/src/shared.ts", "packages/protocol/src/moved.ts");
@@ -150,7 +150,7 @@ test("moving a repository file the archive inlines counts as a change to that fi
   );
 });
 
-test("a digest pinned again later is checked against its newest pin", (t) => {
+void test("a digest pinned again later is checked against its newest pin", (t) => {
   const { root, write, git } = repo();
   t.after(() => rmSync(root, { recursive: true, force: true }));
   write("catalog/packages.json", JSON.stringify({ artifactSha256: "sha256:bbbb" }));
@@ -174,7 +174,7 @@ const text = (maxLength) => ({
   properties: { text: { type: "string", maxLength } },
 });
 
-test("names each tool string declared longer than a host frame carries", () => {
+void test("names each tool string declared longer than a host frame carries", () => {
   const tool = (contributionId, input, output) => ({
     contributionId,
     inputSchema: text(input),
@@ -190,7 +190,7 @@ test("names each tool string declared longer than a host frame carries", () => {
   assert.deepEqual(unsendableStrings({}), []);
 });
 
-test("a pin the clone does not hold names the fetch command, not changed sources", () => {
+void test("a pin the clone does not hold names the fetch command, not changed sources", () => {
   const { root, pinned, git } = repo();
   const clone = mkdtempSync(join(realpathSync(tmpdir()), "sypi-catalog-shallow-"));
   try {

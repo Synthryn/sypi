@@ -77,7 +77,9 @@ it("a killed TypeScript server fails the request it was serving and the next req
     await eventually(() =>
       expect(statSync(log).size, "first server start logged").toBeGreaterThan(0),
     );
-    process.kill(pids()[0] as number, "SIGKILL");
+    const [server] = pids();
+    if (server === undefined) throw new Error("the language server logged no process id");
+    process.kill(server, "SIGKILL");
     expect(await failing).toMatchObject({ message: expect.stringContaining("exited") });
     expect(await backend.invoke("hover", { file: "main.ts", position: 14 }, signal)).toMatchObject({
       contents: { value: expect.stringContaining("answer") },

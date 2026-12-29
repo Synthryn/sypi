@@ -517,7 +517,7 @@ describe("git guard", () => {
     ["--git-dir", "../main/.git", "reset", "--hard"],
   ])("refuses %s %s %s from wherever it is aimed at a dirty main checkout", (...argv) => {
     dirty(main);
-    const from = argv[0]?.startsWith("--") === true ? linked : main;
+    const from = argv[0]?.startsWith("--") ? linked : main;
     expect(refusal(from, argv)).toContain("main checkout");
   });
 

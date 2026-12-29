@@ -268,7 +268,7 @@ async function bodyReached() {
   const server = createServer((connection) => {
     let received = "";
     connection.setEncoding("utf8");
-    connection.on("data", (chunk) => (received += chunk));
+    connection.on("data", (chunk) => (received += String(chunk)));
     connection.once("end", () => received === token && resolveReached());
   });
   await new Promise((resolve, reject) => {

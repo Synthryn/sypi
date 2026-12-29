@@ -69,17 +69,18 @@ async function mountLive(
   ]);
   const theme = catalog.get(config.theme.id);
   if (theme === undefined) throw new Error("theme missing");
-  const view = await render(
-    <App store={store} catalog={catalog} config={configStore} actions={actions} slots={slots} />,
-    { ...size, tailwind: { theme: tailwindThemeCss(theme) } },
+  const element = (
+    <App store={store} catalog={catalog} config={configStore} actions={actions} slots={slots} />
   );
+  const view = await render(element, { ...size, tailwind: { theme: tailwindThemeCss(theme) } });
   cleanups.push(async () => {
     undo();
     await session.close();
     client.dispose();
     await view.unmount();
   });
-  return { view, client, configStore };
+  const settle = () => view.rerender(element);
+  return { view, client, configStore, settle };
 }
 
 /** Plays the screen's own clock until it shows what is asked for. */
@@ -99,5 +100,8 @@ export async function waiting(
   await play(() => t.view.frame().includes("Permission needed"));
   // The dock glides into place.
   await vi.advanceTimersByTimeAsync(1000);
+  // Native frames land on the real event loop, which the fake clock does not wait for: the last
+  // one (the scroll back to the tail once the dock took its rows) may still be in flight.
+  await t.settle();
   return t;
 }

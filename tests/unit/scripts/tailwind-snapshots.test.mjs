@@ -15,7 +15,7 @@ function scan(source) {
   }
 }
 
-test("collects the classes a first frame draws from built code", () => {
+void test("collects the classes a first frame draws from built code", () => {
   const found = scan(
     [
       'const ink = (value) => (value === "" ? "text-placeholder" : "text-ink");',
@@ -38,7 +38,7 @@ test("collects the classes a first frame draws from built code", () => {
   }
 });
 
-test("leaves out code that is no class", () => {
+void test("leaves out code that is no class", () => {
   const found = scan('const join = (a) => `${a}`; const call = "x(1);"; const html = "<b>";');
   for (const word of ["${a}", "${", "x(1);", "<b>", ""])
     assert.ok(!found.has(word), `kept ${word}`);

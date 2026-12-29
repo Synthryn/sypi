@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { installScripts, publishOrder, sytuiDependency } from "../../../scripts/release-pack.mjs";
 
-test("pinning SyTUI needs a version", () => {
+void test("pinning SyTUI needs a version", () => {
   const dependencies = { sytui: "file:x.tgz" };
   for (const bad of [undefined, "", "--release", "latest"])
     assert.throws(() => sytuiDependency(dependencies, bad), /needs a version/u);
@@ -15,12 +15,12 @@ test("pinning SyTUI needs a version", () => {
   ]);
 });
 
-test("a nightly publishes the app and the SDK only", () => {
+void test("a nightly publishes the app and the SDK only", () => {
   assert.deepEqual(publishOrder("app", "sdk", ["a", "b"], true), ["app", "sdk"]);
   assert.deepEqual(publishOrder("app", "sdk", ["a", "b"], false), ["app", "sdk", "a", "b"]);
 });
 
-test("finds installed packages that would run a script at install", () => {
+void test("finds installed packages that would run a script at install", () => {
   const modules = mkdtempSync(join(tmpdir(), "sypi-install-scripts-"));
   const write = (path, text) => {
     mkdirSync(dirname(join(modules, path)), { recursive: true });
