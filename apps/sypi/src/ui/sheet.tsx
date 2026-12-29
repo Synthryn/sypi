@@ -27,7 +27,6 @@ export function SheetFrame({
   title,
   onClose,
   footer,
-  fill = "bg-raised",
   fullscreen = false,
   quiet = false,
   pinned,
@@ -39,7 +38,6 @@ export function SheetFrame({
   readonly title: string;
   readonly onClose: () => void;
   readonly footer?: ReactNode;
-  readonly fill?: string;
   readonly fullscreen?: boolean;
   /** A small muted caption in place of the title (the command palette). */
   readonly quiet?: boolean;
@@ -88,12 +86,12 @@ export function SheetFrame({
   // On pixels a pinned field's hairline sits mid-row and leaves a gap under itself; a cell border needs a blank row.
   const graphics = useGraphics();
   // A short window keeps its rows for the content, not for the air around the title and field.
-  const short = rows < 16;
+  const short = rows < config.responsive.compactBelowRows;
   const pinGap = graphics || short ? "" : "pb-row-1";
   return (
     <OnCardProvider value>
       <div
-        className={`flex flex-col min-h-0 ${fill} ${fullscreen ? "" : "rounded-dialog"} ${fullscreen ? "flex-1 w-full" : "max-h-full"}`}
+        className={`flex flex-col min-h-0 ${fullscreen ? "flex-1 w-full bg-canvas" : "max-h-full rounded-dialog bg-overlay"}`}
       >
         {pinned === undefined ? null : (
           <div
@@ -127,7 +125,7 @@ export function SheetFrame({
         )}
         {/* After the content in focus order, so a modal opens with its own controls focused. */}
         <div
-          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${quiet ? (short ? "" : "pb-row-1") : !fullscreen ? "" : "pt-1"}`}
+          className={`order-1 shrink-0 flex flex-row items-center ${gap(2)} ${side} ${quiet ? (short ? "" : "pb-row-1") : !fullscreen || short ? "" : "pt-1"}`}
         >
           <div className="flex flex-row flex-1 min-w-0 items-center self-stretch">
             <span
@@ -142,7 +140,7 @@ export function SheetFrame({
             label={config.responsive.closeLabel}
             testId={closeTestId}
             tabStop={false}
-            {...(fullscreen ? {} : { size: "compact" as const })}
+            {...(fullscreen && !short ? {} : { size: "compact" as const })}
             onPress={onClose}
           />
         </div>
