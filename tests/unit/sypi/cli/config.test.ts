@@ -68,6 +68,17 @@ describe("sypi --config", () => {
     expect(io.text()).toContain("toasts.slide = true  [default]");
   });
 
+  it("shows which sandbox mode and offline switch are in force", async () => {
+    const io = harness({ interactive: true, answers: ["y", "y"] });
+    await run(["set", "runtime.sandbox", "workspace"], io);
+    await run(["set", "privacy.offline", "true"], io);
+    io.stdout.length = 0;
+    await run(["get", "runtime.sandbox"], io);
+    await run(["get", "privacy.offline"], io);
+    expect(io.text()).toContain('runtime.sandbox = "workspace"');
+    expect(io.text()).toContain("privacy.offline = true");
+  });
+
   it("keeps the rest of a file with an unknown key and names the key on stderr", async () => {
     const io = harness();
     mkdirSync(join(io.home, "config"));
