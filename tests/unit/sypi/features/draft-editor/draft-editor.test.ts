@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   editorProgram,
@@ -17,7 +18,10 @@ describe("the editor the draft opens in", () => {
   });
 
   it("hands the draft over in a file and gives back what the editor left", () => {
-    const edit = startEdit("first draft\nline two", process.cwd(), { EDITOR: "sh", PATH: "/bin" });
+    const edit = startEdit("first draft\nline two", process.cwd(), {
+      EDITOR: "node",
+      PATH: dirname(process.execPath),
+    });
     if (typeof edit === "string") throw new Error(edit);
     try {
       expect(readFileSync(edit.file, "utf8")).toBe("first draft\nline two");

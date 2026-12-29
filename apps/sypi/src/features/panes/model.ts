@@ -61,22 +61,28 @@ export const PANES_RESTART = "panes.restart";
 export const PANE_ESCAPE = "pane.escape";
 const COMPOSER_FOCUS = "composer.focus";
 
+/** Windows starts a program named without its ending; a script (`.cmd`) needs a shell, so it does not count. */
+const ENDINGS = process.platform === "win32" ? ["", ".exe", ".com"] : [""];
+
 /** `PATH` lookup (or the path itself when it has a slash) of an executable file. */
 export function findExecutable(command: string, cwd: string, path = process.env["PATH"]): boolean {
-  const candidates = command.includes("/")
+  const isPath = basename(command) !== command;
+  const candidates = isPath
     ? [resolve(cwd, command)]
     : (path ?? "")
         .split(delimiter)
         .filter((dir) => dir !== "")
         .map((dir) => join(isAbsolute(dir) ? dir : resolve(cwd, dir), command));
-  return candidates.some((file) => {
-    try {
-      accessSync(file, constants.X_OK);
-      return statSync(file).isFile();
-    } catch {
-      return false;
-    }
-  });
+  return candidates
+    .flatMap((file) => ENDINGS.map((ending) => file + ending))
+    .some((file) => {
+      try {
+        accessSync(file, constants.X_OK);
+        return statSync(file).isFile();
+      } catch {
+        return false;
+      }
+    });
 }
 
 export interface PaneHost {
