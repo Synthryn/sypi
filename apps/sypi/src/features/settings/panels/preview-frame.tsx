@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import { useEnvironment } from "../../../theme/context.tsx";
-import { Disclosure } from "../../../ui/index.ts";
+import { Disclosure, FramedCard } from "../../../ui/index.ts";
 
 /** The box Full and Minimal draw a preview in: a bordered card under its title, or a closed disclosure when narrow. */
 export function CardFrame({
@@ -20,16 +20,13 @@ export function CardFrame({
       {children}
     </Disclosure>
   ) : (
-    <div
-      data-testid={`settings-preview-${part}`}
-      className="overflow-hidden bg-canvas rounded-card border border-hair"
-    >
+    <FramedCard data-testid={`settings-preview-${part}`} className="overflow-hidden">
       {part === "theme" ? null : (
-        <div className="bg-surface text-subtle px-1">
+        <div className="bg-surface text-subtle px-col-1">
           <span className={theme.typography.footnote}>{title}</span>
         </div>
       )}
       {children}
-    </div>
+    </FramedCard>
   );
 }
