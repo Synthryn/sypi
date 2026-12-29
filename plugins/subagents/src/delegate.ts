@@ -525,7 +525,8 @@ export async function delegate(
       ];
       const reply = await runAcp(
         config.acpCommand,
-        process.cwd(),
+        // The plugin's own folder is what process.cwd() answers; the agent works on the person's.
+        process.env["SYPI_PLUGIN_WORKSPACE"] ?? process.cwd(),
         context.length === 0 ? task.task : `${task.task}\n\nContext:\n${context.join("\n\n")}`,
         { timeoutMs: 15 * 60_000, cancelled },
       );
