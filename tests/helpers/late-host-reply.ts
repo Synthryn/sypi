@@ -1,11 +1,11 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import {
   negotiatePluginHost,
   type PluginHostFeature,
   type PluginHostRequest,
 } from "../../packages/plugin-sdk/src/host.ts";
 
-// SIGUSR2 makes `ELAPSED_MS` pass at once: the host deadlines that short fire, so no test waits them out.
+// A message on the IPC channel (Windows has no SIGUSR2) makes `ELAPSED_MS` pass at once: the host deadlines that short fire, so no test waits them out.
 const ELAPSE = `const live = new Map(), set = setTimeout, clear = clearTimeout;
 globalThis.setTimeout = (run, ms, ...args) => {
   const timer = set(() => (live.delete(timer), run(...args)), ms);
@@ -13,11 +13,12 @@ globalThis.setTimeout = (run, ms, ...args) => {
   return timer;
 };
 globalThis.clearTimeout = (timer) => (live.delete(timer), clear(timer));
-process.on("SIGUSR2", () => {
+process.on("message", () => {
   for (const [timer, { ms, run }] of live)
     if (ms <= Number(process.env.ELAPSED_MS)) (clear(timer), live.delete(timer), run());
   process.stderr.write("elapsed\\n");
-});`;
+});
+process.channel?.unref();`;
 
 interface Frame {
   id?: string;
@@ -81,9 +82,9 @@ export async function slowApproval(options: {
         ELAPSED_MS: String(options.afterMs),
         ...options.env,
       },
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe", "ipc"],
     },
-  );
+  ) as ChildProcessWithoutNullStreams;
   let stderr = "";
   const send = (frame: unknown) => child.stdin.write(`${JSON.stringify(frame)}\n`);
   const occurrence = { instanceId: "instance", occurrenceId: "occurrence" };
@@ -196,7 +197,7 @@ export async function slowApproval(options: {
           reply({ ...action, actionRevision: "revision", remainingMs: 30000 });
         else if (method === "host.effect.execute") {
           execute = id ?? "";
-          child.kill("SIGUSR2");
+          child.send("elapse");
         } else if (method === "host.effect.cancel") {
           cancels.push(params);
           reply({ instanceId: "instance", actionId: "action", status: "accepted" });
