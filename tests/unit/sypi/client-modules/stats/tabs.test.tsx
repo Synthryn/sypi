@@ -8,6 +8,7 @@ import {
 } from "../../../../../apps/sypi/src/features/ledger/rollups.ts";
 import { moduleFeature } from "../../client-extensions/testing.ts";
 import { mountFeature } from "../../features/testing.tsx";
+import { mountShell } from "../../shell/testing.tsx";
 import { memoryStorage } from "./harness.ts";
 
 const STATS_OPEN = pageActionId("fixture", "stats");
@@ -45,38 +46,37 @@ function seeded(): RollupStore {
   return store;
 }
 
-async function mountTabs(columns: number, store: RollupStore | null = seeded()) {
-  const m = await mountFeature(
-    moduleFeature(
-      statsModuleWith({
-        storage: () => memoryStorage(),
-        now: () => NOW,
-        rollups: () => {
-          if (store === null) throw new Error("disk is read-only");
-          return store;
-        },
-      }),
-      {
-        control: {},
-        surfaces: {
-          version: 1,
-          module: "usage-stats",
-          pages: [{ id: "stats", title: "Stats", slash: ["stats"] }],
-          terminals: [],
-        },
+const statsFeature = (store: RollupStore | null) =>
+  moduleFeature(
+    statsModuleWith({
+      storage: () => memoryStorage(),
+      now: () => NOW,
+      rollups: () => {
+        if (store === null) throw new Error("disk is read-only");
+        return store;
       },
-    ),
-    ["transcript", "composer"],
+    }),
     {
-      columns,
-      rows: 60,
-      settings: { stats: { dayBoundary: "utc", chartHeight: 2 } },
-      before: ({ slots }) => {
-        slots.declare("transcript", () => <span>TRANSCRIPT</span>);
-        slots.declare("composer", () => <span>COMPOSER</span>);
+      control: {},
+      surfaces: {
+        version: 1,
+        module: "usage-stats",
+        pages: [{ id: "stats", title: "Stats", slash: ["stats"] }],
+        terminals: [],
       },
     },
   );
+
+async function mountTabs(columns: number, store: RollupStore | null = seeded()) {
+  const m = await mountFeature(statsFeature(store), ["transcript", "composer"], {
+    columns,
+    rows: 60,
+    settings: { stats: { dayBoundary: "utc", chartHeight: 2 } },
+    before: ({ slots }) => {
+      slots.declare("transcript", () => <span>TRANSCRIPT</span>);
+      slots.declare("composer", () => <span>COMPOSER</span>);
+    },
+  });
   unmounts.push(() => m.view.unmount());
   await m.actions.run(STATS_OPEN);
   await m.settle();
@@ -164,6 +164,24 @@ describe("stats tabs", () => {
         for (const text of texts) expect(frame).toContain(text);
       }
     }
+  });
+
+  it("sizes a table to its pane, not the window, beside the sidebar", async () => {
+    const m = await mountShell(
+      [statsFeature(seeded())],
+      { stats: { dayBoundary: "utc", chartHeight: 2 } },
+      { columns: 160, rows: 48 },
+    );
+    unmounts.push(m.stop);
+    await m.actions.run(STATS_OPEN);
+    await m.settle();
+    await m.view.user.keyboard("t");
+    await m.settle();
+    await m.settle();
+    const frame = m.view.frame();
+    expect(frame).toContain("LEFTBAR");
+    const heading = frame.split("\n").find((text) => text.includes("Model")) ?? "";
+    expect(heading).toContain("p90");
   });
 
   it("opens a request's details on Enter and moves between rows with the arrows", async () => {
