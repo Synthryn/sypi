@@ -290,7 +290,7 @@ async function publish(directory: string, path: string, bytes: Buffer): Promise<
 export function createOriginalStore(input: {
   readonly directory: string;
   readonly scope: JournalScope;
-  readonly journal: Journal;
+  readonly journal: Pick<Journal, "readSubmission">;
   readonly now?: () => number;
 }): OriginalStore {
   if (
