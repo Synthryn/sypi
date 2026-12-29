@@ -1,6 +1,6 @@
 import type { ModelEntry, ModelsSource } from "../../runtime/models.ts";
 import type { SypiConfig } from "../../config/schema.ts";
-import { matchRank } from "./model.ts";
+import { matchRank } from "./match-rank.ts";
 import type { ComposerSources } from "./sources.ts";
 import type { Candidate } from "./providers.ts";
 

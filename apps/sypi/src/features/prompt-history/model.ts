@@ -1,6 +1,6 @@
 import type { ClientState } from "../../state/client-store.ts";
 import { selectMessage, selectMessageIds } from "../../state/selectors.ts";
-import { matchRank } from "../composer/model.ts";
+import { matchRank } from "../composer/match-rank.ts";
 import { joinBlocks } from "../transcript/failure.ts";
 
 /** One earlier prompt the search can offer. */

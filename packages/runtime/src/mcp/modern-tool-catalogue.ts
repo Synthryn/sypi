@@ -6,7 +6,11 @@ import {
   type ModernToolHeaders,
 } from "./modern-http-headers.ts";
 import { toolCallResult } from "./catalogue-validation.ts";
-import { type CurrentMcpCatalogueEntry, type CurrentMcpCatalogueScope } from "./tool-catalogue.ts";
+import {
+  MAX_CALL_TIMEOUT_MS,
+  type CurrentMcpCatalogueEntry,
+  type CurrentMcpCatalogueScope,
+} from "./tool-catalogue.ts";
 import type { CurrentMcpInvocationResult, CurrentMcpToolInvocation } from "./invocation.ts";
 import {
   type ModernMcpRequest,
@@ -27,9 +31,9 @@ export class ModernToolCatalogue {
   #invalidated = false;
 
   constructor(generation: ModernHttpGeneration, scope: ModernToolScope) {
-    const timeoutMs = scope.timeoutMs ?? 10_000;
-    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000)
-      throw new RangeError("Modern MCP invocation timeout must be between 1 and 30000ms");
+    const timeoutMs = scope.callTimeoutMs ?? scope.timeoutMs ?? 10_000;
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_CALL_TIMEOUT_MS)
+      throw new RangeError("Modern MCP invocation timeout must be between 1 and 600000ms");
     if (generation.protocolVersion !== "2026-07-28")
       throw new TypeError("Modern MCP catalogue requires the captured 2026 generation");
     this.#generation = generation;
