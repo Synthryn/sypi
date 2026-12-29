@@ -139,9 +139,34 @@ export function ttyWriter(platform: NodeJS.Platform = process.platform): (text: 
   };
 }
 
+/** The app's own writer for complete OSC strings; only the newer SyTUI has one. */
+type WriteSequence = (
+  sequence: string,
+) => Promise<{ readonly written: boolean; readonly reason?: string }>;
+
+let queued: WriteSequence | undefined;
+
+/** Hands {@link liveWriter} the running app; none once it has left the terminal. */
+export function queueThrough(app: object | undefined): void {
+  queued = (app as { readonly writeSequence?: WriteSequence } | undefined)?.writeSequence;
+}
+
 /**
- * The writer for everything sent while the app runs (OSC 9;4, 7501, 7577, the bell): the one place
- * to switch to SyTUI's queued `writeSequence` once it has it, so a sequence cannot land in a frame.
+ * The writer for the OSC strings sent while the app runs (9;4, 7501, 7577): through SyTUI's
+ * `writeSequence`, which keeps each one in order with frames. `direct` writes where the app has no
+ * such call (the published SyTUI), is not started, or has no terminal of its own to queue on.
  * Records sent while quitting stay on {@link ttyWriter}, which writes at once.
  */
-export const liveWriter = (): ((sequence: string) => void) => ttyWriter();
+export function liveWriter(
+  direct: (sequence: string) => void = ttyWriter(),
+): (sequence: string) => void {
+  return (sequence) => {
+    if (queued === undefined) return direct(sequence);
+    void queued(sequence)
+      .then((receipt) => {
+        if (!receipt.written && receipt.reason === "unavailable") direct(sequence);
+        return undefined;
+      })
+      .catch(() => direct(sequence));
+  };
+}

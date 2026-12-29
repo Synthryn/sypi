@@ -1,10 +1,11 @@
 import { createEffort } from "./features/effort/auto.ts";
 import { join } from "node:path";
 import { createElement } from "react";
-import { detectEnvironment, run, type SytuiHandle } from "@synthryn/sytui";
+import { detectEnvironment, type SytuiHandle } from "@synthryn/sytui";
 import { hostname } from "node:os";
 import { registerDefaultActions, shippedCatalog } from "./actions/defaults.ts";
 import { redraw } from "./redraw.ts";
+import { runAttached } from "./run-app.ts";
 import { CLOSE_GRACE_MS, closeOnSignals, endProcess, terminalReleased } from "./close-signals.ts";
 import { compiles, keysKey, mountKey, terminalOptions } from "./bindings-key.ts";
 import { NO_OVERRIDES } from "./actions/overrides.ts";
@@ -290,7 +291,7 @@ async function main(): Promise<void> {
     const mount = (): SytuiHandle => {
       const current = configStore.get();
       const theme = catalog.get(store.get().themeId) ?? active;
-      return run(
+      return runAttached(
         createElement(
           GraphicsProvider,
           null,
