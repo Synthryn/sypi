@@ -170,7 +170,7 @@ export function FullAnswers({
             label={settings[choice]}
             trailing={
               settings.showKeys && !narrow && chord !== undefined ? (
-                <Kbd keys={chord} on={choice === "once"} flat />
+                <Kbd keys={chord} on={choice === "once"} />
               ) : undefined
             }
             variant={choice === "once" ? "primary" : choice === "deny" ? "quiet" : "secondary"}

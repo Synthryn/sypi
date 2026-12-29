@@ -1,6 +1,5 @@
-import { INSET_RING, ROW_FOCUS } from "../ui/surfaces.tsx";
 import { useState, useSyncExternalStore, type ReactElement } from "react";
-import { Button as Pressable, Tab, TabList, Tabs as SytuiTabs } from "@synthryn/sytui";
+import { Button as Pressable } from "@synthryn/sytui";
 import { selectChanges } from "../features/changes/model.ts";
 import { selectJobs } from "../features/jobs/model.ts";
 import { selectPhases } from "../features/todos/view.tsx";
@@ -9,7 +8,8 @@ import { useSlots, useUiMode } from "../slots/slot.tsx";
 import type { AppStore } from "../state/app-state.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { useEnvironment } from "../theme/context.tsx";
-import { Icon, MoreBelow, Muted, gap, px, py, useMoreBelow, type TabItem } from "../ui/index.ts";
+import { Icon, MoreBelow, Muted, px, py, useMoreBelow } from "../ui/index.ts";
+import { TabStrip, type TabItem } from "../ui/tabs.tsx";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 import { SMALL_CONTROL } from "../ui/control-size.ts";
 import { HALF_PAD_Y } from "../ui/space.ts";
@@ -65,7 +65,7 @@ export function RightRail({
   onClose,
   initialTab,
 }: RightRailProps): ReactElement {
-  const { theme, config, actions, graphics } = useEnvironment();
+  const { config, actions } = useEnvironment();
   const slots = useSlots();
   const mode = useUiMode();
   const client = useShellClient(app, explicitClient);
@@ -139,44 +139,13 @@ export function RightRail({
     >
       <div className="flex flex-row items-start shrink-0 border-b border-hair">
         <div className="flex-1 min-w-0">
-          <SytuiTabs
-            selectedKey={activeTab}
-            onSelectionChange={(key) => setPicked(String(key))}
-            data-testid="right-rail-tabs"
-            className={({ defaultClassName }) => `${defaultClassName ?? ""} flex flex-col`}
-          >
-            <TabList
-              aria-label="Panels"
-              className={({ defaultClassName }) =>
-                // Wrapped, not scrolled: the selected tab is always whole.
-                `${defaultClassName ?? ""} flex flex-row flex-wrap items-center`
-              }
-            >
-              {tabItems.map((item) => (
-                <Tab
-                  key={item.id}
-                  id={item.id}
-                  textValue={item.label}
-                  className={({ isSelected, isHovered }) =>
-                    `flex flex-row items-center shrink-0 rounded-control ${px(1)} ${theme.typography.chrome} ${graphics ? INSET_RING : ROW_FOCUS} ${
-                      isSelected
-                        ? "bg-selected text-ink font-semibold"
-                        : isHovered
-                          ? "bg-mist text-ink"
-                          : "text-subtle"
-                    }`
-                  }
-                >
-                  <div className={`flex flex-row items-center ${gap(1)}`}>
-                    <span>{item.label}</span>
-                    {item.count === undefined ? null : (
-                      <span className={theme.typography.caption}>{String(item.count)}</span>
-                    )}
-                  </div>
-                </Tab>
-              ))}
-            </TabList>
-          </SytuiTabs>
+          <TabStrip
+            label="Panels"
+            testId="right-rail-tabs"
+            selected={activeTab}
+            onSelect={setPicked}
+            items={tabItems}
+          />
         </div>
         <Pressable
           variant="quiet"

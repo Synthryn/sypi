@@ -222,13 +222,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
                     iconOnly={false}
                     label="Queue"
                     testId="composer-send"
-                    trailing={
-                      showKeyCap ? (
-                        <Kbd flat on>
-                          {enterGlyph}
-                        </Kbd>
-                      ) : undefined
-                    }
+                    trailing={showKeyCap ? <Kbd on>{enterGlyph}</Kbd> : undefined}
                     onPress={props.onSend}
                   />
                 </div>
@@ -243,11 +237,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
                     label={composer.sendLabel}
                     testId="composer-send"
                     trailing={
-                      showKeyCap ? (
-                        <Kbd flat on={props.ready === true}>
-                          {enterGlyph}
-                        </Kbd>
-                      ) : undefined
+                      showKeyCap ? <Kbd on={props.ready === true}>{enterGlyph}</Kbd> : undefined
                     }
                     onPress={props.onSend}
                   />

@@ -8,7 +8,8 @@ import { EffortRow } from "./effort-row.tsx";
 import { ErrorState, Loading, Skeleton } from "../../ui/feedback.tsx";
 import { formatChord } from "../../ui/shortcut.ts";
 import { gapY } from "../../ui/space.ts";
-import { ModalSheet } from "../modal-sheet.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
+import { ModalSheet, useFullscreen } from "../modal-sheet.tsx";
 import { paletteBodyRows } from "../palette/results.ts";
 import { PaletteSheet } from "../palette/sheet.tsx";
 import { destinationName, levelSources, pickerSources } from "./model.ts";
@@ -124,11 +125,15 @@ export function PickerView({
   const shownKeys = parseHints(text.catalogHintKeys)
     .map(([key, meaning]) => `${formatChord(key)} ${meaning}`)
     .join("  ");
+  // The rules cross only the sheet's padding, never its side borders (a full-screen sheet has none).
+  const inset = useMetrics().page - (useFullscreen() ? 0 : 1);
+  const [out, side] =
+    inset === 2 ? ["-mx-col-2", "px-col-2"] : inset === 1 ? ["-mx-col-1", "px-col-1"] : ["", ""];
   const footer =
     effort || catalogs || onlyDefault.length > 0 ? (
-      <div className="flex flex-col -mx-col-2" data-testid="models-footer">
+      <div className={`flex flex-col ${out}`} data-testid="models-footer">
         {effort && (
-          <div className="border-t border-hair px-col-2">
+          <div className={`border-t border-hair ${side}`}>
             <EffortRow
               title={text.effortLabel}
               hint={text.effortHint}
@@ -143,7 +148,7 @@ export function PickerView({
         )}
         {/* The explanation of a provider with one unlisted model outlives the dismissal of the catalog hint. */}
         <div
-          className={`flex flex-col px-col-2 ${catalogs || onlyDefault.length > 0 ? "border-t border-hair" : ""}`}
+          className={`flex flex-col ${side} ${catalogs || onlyDefault.length > 0 ? "border-t border-hair" : ""}`}
           data-testid="models-catalog-hint"
         >
           {onlyDefault.length > 0 && (

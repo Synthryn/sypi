@@ -1095,7 +1095,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `stats.chartMode` (enum, default `"blocks"`; one of `"blocks"`, `"braille"`, `"text"`, `"table"`, `"rows"`): How the chart is drawn.
 - `stats.topModels` (integer, default `5`; 1 to 50): Rows of the models table.
 - `stats.topTools` (integer, default `5`; 1 to 50): Rows of the tools table.
-- `stats.sideBySide` (integer, default `160`; 20 to 400): Terminal width from which the two tables sit side by side.
+- `stats.sideBySide` (integer, default `160`; 20 to 400): Width of the page from which the two tables sit side by side.
 - `stats.autoRead` (boolean, default `true`): Read saved history when the page opens.
 - `stats.readBudget` (integer, default `200`; 10 to 5000): Saved requests read per pass; older history is read on the next pass.
 - `stats.trackLive` (boolean, default `true`): Count tool calls, messages and the dates of new requests as they happen.

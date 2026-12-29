@@ -7,13 +7,6 @@ import { SMALL_CONTROL } from "./control-size.ts";
 
 export { List, ListHeading } from "./list-item.tsx";
 
-export interface TabItem {
-  readonly id: string;
-  readonly label: string;
-  readonly count?: number;
-  readonly disabled?: boolean;
-}
-
 interface DisclosureProps {
   readonly title: string;
   readonly badge?: ReactNode;

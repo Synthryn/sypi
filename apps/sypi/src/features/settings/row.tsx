@@ -239,6 +239,10 @@ const SettingRow = memo(function SettingRow({
       {ui.descriptions ? definition.description : definition.id}
     </span>
   );
+  const pick = (): void => {
+    page.select(definition.id);
+    refocus();
+  };
   // A phone keeps the description at full width, under the value; editing puts its field above it.
   const apart = narrow || editing;
   // On cells the fill stays square: round caps would reach only the first line of the row.
@@ -258,10 +262,7 @@ const SettingRow = memo(function SettingRow({
               plain="inset"
               tabStop={false}
               reveal={false}
-              onPress={() => {
-                page.select(definition.id);
-                refocus();
-              }}
+              onPress={pick}
             >
               <div className="flex flex-col flex-1 min-w-0">
                 <div className={`flex flex-row items-center ${gap(1)}`}>
@@ -280,7 +281,23 @@ const SettingRow = memo(function SettingRow({
       {narrow && (pending !== undefined || !definition.hot) && (
         <div className={`flex flex-row flex-wrap items-center ${gap(1)}`}>{badges}</div>
       )}
-      {apart && about}
+      {/* On a phone the description picks the row too: it is most of what there is to tap. */}
+      {narrow ? (
+        <div className="flex flex-col -mx-col-1">
+          <ListRow
+            title={ui.descriptions ? definition.description : definition.id}
+            testId={`settings-about-${definition.id}`}
+            plain="inset"
+            tabStop={false}
+            reveal={false}
+            onPress={pick}
+          >
+            <div className="flex flex-col flex-1 min-w-0">{about}</div>
+          </ListRow>
+        </div>
+      ) : (
+        editing && about
+      )}
       {ignored.map((problem) => (
         <div key={`${problem.file}:${problem.line ?? 0}`} className="flex flex-row">
           <Chip

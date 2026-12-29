@@ -55,7 +55,7 @@ export function ChromeButton(props: ChromeButtonProps): ReactElement {
         <Icon name={props.icon} />
       </IconSlot>
       <span className="shrink-0 whitespace-nowrap">{props.label}</span>
-      {props.keys !== undefined && <Kbd keys={props.keys} literal flat />}
+      {props.keys !== undefined && <Kbd keys={props.keys} literal />}
     </Pressable>
   );
 }
