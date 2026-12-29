@@ -1,4 +1,5 @@
 import { version } from "../../../../../packages/runtime/src/package-version.ts";
+import { cells, graphemes } from "../../text/graphemes.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { workspaceParts } from "../../shell/workspace-parts.ts";
 import type { AppState } from "../../state/app-state.ts";
@@ -70,7 +71,7 @@ export function latestRun(state: ClientState): SegmentData["run"] {
  * name do not fit it is dropped too, and finally the name loses its head.
  */
 export function shortenPath(path: string, max: number, ellipsis: string): string {
-  if (path.length <= max) return path;
+  if (cells(path) <= max) return path;
   const parts = path.split("/");
   const rooted = parts[0] === "";
   const head = rooted ? `/${parts[1] ?? ""}` : (parts[0] ?? "");
@@ -79,17 +80,24 @@ export function shortenPath(path: string, max: number, ellipsis: string): string
     let kept = "";
     for (const part of rest.toReversed()) {
       const next = kept === "" ? part : `${part}/${kept}`;
-      if (next.length > room) break;
+      if (cells(next) > room) break;
       kept = next;
     }
     return kept === "" ? undefined : kept;
   };
-  const withHead = tail(max - head.length - ellipsis.length - 2);
+  const withHead = tail(max - cells(head) - cells(ellipsis) - 2);
   if (rest.length > 1 && withHead !== undefined) return `${head}/${ellipsis}/${withHead}`;
-  const bare = tail(max - ellipsis.length - 1);
+  const bare = tail(max - cells(ellipsis) - 1);
   if (bare !== undefined) return `${ellipsis}/${bare}`;
   const name = parts.at(-1) ?? "";
-  return `${ellipsis}${name.slice(-Math.max(0, max - ellipsis.length))}`;
+  let room = max - cells(ellipsis);
+  let end = "";
+  for (const part of graphemes(name).toReversed()) {
+    room -= cells(part);
+    if (room < 0) break;
+    end = `${part}${end}`;
+  }
+  return `${ellipsis}${end}`;
 }
 
 /** The workspace as `statusline.workspaceStyle` words it: the home-relative path cut to fit, the folder's name, or the path with leading folders cut to their first letter. */

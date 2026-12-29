@@ -2,6 +2,8 @@ import type { ReactElement } from "react";
 import { ToggleButton } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { gap } from "../../ui/space.ts";
+import { INSET_RING, ROW_FOCUS } from "../../ui/surfaces.tsx";
+import { cells } from "../../text/graphemes.ts";
 
 export interface FilterChipItem {
   readonly id: string;
@@ -10,10 +12,10 @@ export interface FilterChipItem {
 }
 
 const CHIP_CLASS =
-  "flex flex-row items-center shrink-0 px-chip-x rounded-pill bg-surface text-subtle data-[hovered]:bg-selected data-[hovered]:text-ink data-[focus-visible]:bg-selected data-[focus-visible]:text-ink data-[selected]:bg-selected data-[selected]:text-ink";
+  "flex flex-row items-center shrink-0 px-chip-x rounded-pill bg-surface text-subtle data-[hovered]:bg-selected data-[hovered]:text-ink data-[selected]:bg-selected data-[selected]:text-ink";
 
 /** Cells a chip takes in a row: its label, a column of padding each side and the gap after it. */
-const chipCells = (item: FilterChipItem): number => item.label.length + 3;
+const chipCells = (item: FilterChipItem): number => cells(item.label) + 3;
 
 /** `items` split into lines that each fit `width` cells (at least one chip to a line). */
 export function chipRows(
@@ -22,7 +24,7 @@ export function chipRows(
   lead = "",
 ): readonly (readonly FilterChipItem[])[] {
   const rows: FilterChipItem[][] = [];
-  let used = lead === "" ? 0 : lead.length + 1;
+  let used = lead === "" ? 0 : cells(lead) + 1;
   for (const item of items) {
     const last = rows.at(-1);
     if (last === undefined) {
@@ -62,7 +64,7 @@ export function FilterChips({
   /** Caption before the first chip, e.g. "Narrow with". */
   readonly lead?: string;
 }): ReactElement | null {
-  const { theme } = useEnvironment();
+  const { theme, graphics } = useEnvironment();
   if (items.length === 0) return null;
   const lines = width === undefined ? [items] : chipRows(items, width, lead);
   return (
@@ -90,7 +92,7 @@ export function FilterChips({
                 aria-label={item.label}
                 data-testid={item.testId ?? `filter-chip-${item.id}`}
                 onPress={() => onSelect(item.id)}
-                className={() => CHIP_CLASS}
+                className={() => `${CHIP_CLASS} ${graphics ? INSET_RING : ROW_FOCUS}`}
               >
                 <span className={theme.typography.chrome}>{item.label}</span>
               </ToggleButton>
