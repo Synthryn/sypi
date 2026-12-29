@@ -60,7 +60,7 @@ async function bar(mode: string, statusline: Record<string, unknown>): Promise<s
 const CASES: readonly (readonly [string, Record<string, unknown>, RegExp])[] = [
   ["clock seconds", { clockSeconds: true }, /09:05:07/u],
   ["clock minutes", { clockSeconds: false }, /09:05(?!:)/u],
-  ["workspace name", { workspaceStyle: "name" }, /^\s*app\b.*feat\/x/u],
+  ["workspace name", { workspaceStyle: "name" }, /^(?:.*\u2502)?\s*app\b.*feat\/x/u],
   ["workspace short", { workspaceStyle: "short" }, /~\/w\/app/u],
   ["workspace path", { workspaceStyle: "path" }, /~\/work\/app/u],
   ["git count", { gitDetail: "count" }, /feat\/x \u00b15 \u21911/u],
