@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 /** What the user sets in the package settings for `git`; every field is optional. */
 export interface Settings {
   /** How long a read-only git command may run before it is killed. */
@@ -50,7 +51,7 @@ export function parseReferences(text: string): Map<string, string> {
     const at = entry.indexOf("=");
     const name = entry.slice(0, at);
     const path = entry.slice(at + 1).trim();
-    if (at < 1 || !REFERENCE_NAME.test(name) || !path.startsWith("/") || path.includes("\0"))
+    if (at < 1 || !REFERENCE_NAME.test(name) || !isAbsolute(path) || path.includes("\0"))
       throw new Error(
         `Invalid git settings: references entry "${entry.slice(0, 80)}" must be name=/absolute/path`,
       );

@@ -50,9 +50,10 @@ function parse(porcelain: string): Tree[] {
       const lines = block.trim().split("\n");
       const path = lines.find((line) => line.startsWith("worktree "))?.slice(9);
       const ref = lines.find((line) => line.startsWith("branch "))?.slice(7);
+      // Git writes `/` on Windows too; `resolve` gives the system's spelling.
       return path === undefined
         ? undefined
-        : { path, branch: ref?.replace(/^refs\/heads\//u, "") ?? "(detached)" };
+        : { path: resolve(path), branch: ref?.replace(/^refs\/heads\//u, "") ?? "(detached)" };
     })
     .filter((tree): tree is Tree => tree !== undefined);
 }
