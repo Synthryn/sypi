@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { changePreview } from "../../../../../packages/runtime/src/service/approval-preview.ts";
+import { noteKey } from "../../../../../apps/sypi/src/actions/chord-hint.tsx";
 import type { ApprovalDetail } from "../../../../../apps/sypi/src/state/entities.ts";
 import { COMMAND, EDIT, mount } from "./harness.tsx";
 
@@ -34,6 +35,30 @@ describe("a card that has just appeared", () => {
       expect(t.view.frame()).toContain("Apply 2 of 2");
       await wait(t);
       await t.view.user.keyboard("{Enter}");
+      expect(t.control.answers).toEqual([["a1", "once"]]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("is not applied by an Enter held past the guard, only by one after a pause", async () => {
+    const t = await mount({ ...GUARD, layout: { dockMaxRows: 60 } }, 50);
+    try {
+      await t.ask("a1", TWO);
+      await t.view.findByText(/Change 1 of 2/u);
+      // A terminal without key repeat reports sends presses; the app's key listener hears each.
+      const enter = async () => {
+        noteKey({ key: "Enter", modifiers: [], eventType: "press" });
+        await t.view.user.keyboard("{Enter}");
+      };
+      for (let held = 0; held < 50; held++) {
+        await enter();
+        await vi.advanceTimersByTimeAsync(30);
+        await t.refresh();
+      }
+      expect(t.control.answers).toEqual([]);
+      await wait(t);
+      await enter();
       expect(t.control.answers).toEqual([["a1", "once"]]);
     } finally {
       await t.view.unmount();

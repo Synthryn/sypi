@@ -1,6 +1,7 @@
 import { TextArea } from "@synthryn/sytui";
 import { useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { noteKey } from "../../../../../apps/sypi/src/actions/chord-hint.tsx";
 import { askFeature } from "../../../../../apps/sypi/src/features/ask/index.tsx";
 import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
 import { mountFeature } from "../testing.tsx";
@@ -24,6 +25,28 @@ describe("a question card that has just appeared", () => {
       await t.settle();
       await t.keys("{Enter}");
       // What was recommended still stands: nothing typed during the guard chose another.
+      expect(t.control.answers).toEqual([["q1", { selected: ["pnpm"], text: "" }]]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("is not answered by an Enter held past the guard, only by one after a pause", async () => {
+    const t = await mount({ ask: { permissionGuardMillis: 1000 } });
+    try {
+      await t.ask("q1", PACKAGE_MANAGER);
+      const enter = async () => {
+        noteKey({ key: "Enter", modifiers: [], eventType: "press" });
+        await t.keys("{Enter}");
+      };
+      for (let held = 0; held < 50; held++) {
+        await enter();
+        await vi.advanceTimersByTimeAsync(30);
+      }
+      expect(t.control.answers).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1000);
+      await t.settle();
+      await enter();
       expect(t.control.answers).toEqual([["q1", { selected: ["pnpm"], text: "" }]]);
     } finally {
       await t.view.unmount();

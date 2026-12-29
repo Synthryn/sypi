@@ -5,6 +5,7 @@ import type { Feature } from "../feature.ts";
 import { localSources, type ComposerSources } from "../composer/sources.ts";
 import { createAsks, selectAskQueue } from "./model.ts";
 import type { SettingChanges } from "./setting-change.ts";
+import { afterQuiet } from "./permission.tsx";
 import { AskDock } from "./view.tsx";
 
 /**
@@ -25,7 +26,7 @@ export function askFeature(deps: {
       slots.declare("ask", () => createElement(AskDock, { client, asks, actions, app, sources }));
       // While a question waits the composer steps aside (setting), like a page does.
       let hidden: Registration | undefined;
-      let waiting: NodeJS.Timeout | undefined;
+      let waiting: (() => void) | undefined;
       const hide = (): void => {
         waiting = undefined;
         const result = slots.register({
@@ -37,7 +38,7 @@ export function askFeature(deps: {
         hidden = result.ok ? result.registration : undefined;
       };
       const show = (): void => {
-        clearTimeout(waiting);
+        waiting?.();
         waiting = undefined;
         hidden?.dispose();
         hidden = undefined;
@@ -46,8 +47,8 @@ export function askFeature(deps: {
         const { hideComposer, permissionGuardMillis } = config.get().ask;
         if (!hideComposer || selectAskQueue(client.get()).current === undefined) return show();
         if (hidden !== undefined || waiting !== undefined) return;
-        // The box stays for the card's guard, so words being typed go on into the draft.
-        if (permissionGuardMillis > 0) waiting = setTimeout(hide, permissionGuardMillis);
+        // The box stays as long as the card's guard runs, so words being typed go on into the draft.
+        if (permissionGuardMillis > 0) waiting = afterQuiet(permissionGuardMillis, hide);
         else hide();
       };
       const stops = [client.subscribe(sync), config.subscribe(sync)];
