@@ -17,12 +17,15 @@ export const keysKey = (c: SypiConfig): string =>
   JSON.stringify([keyBindings(c), c.keys.chordTimeoutMs]);
 /**
  * The inline presentation's terminal options. "preserve": "rebuild" can erase the shell's earlier
- * history. "passthrough": the wheel and plain drag stay the terminal's; the footer is keyed.
+ * history. "clear": the message box and menus do not stay behind after quitting (the published SyTUI
+ * ignores it). No `footerAnchor: "cursor"`: a footer that grows there erases written rows.
+ * "passthrough": the wheel and plain drag stay the terminal's; the footer is keyed.
  */
 const INLINE_TERMINAL = {
   screenMode: "split-footer",
   footerHeight: "auto",
   resizeScrollback: "preserve",
+  exitFooter: "clear",
   mouseCapture: "passthrough",
 } as const;
 export const terminalOptions = ({ environment: e, progress, ui, appearance }: SypiConfig) => ({
