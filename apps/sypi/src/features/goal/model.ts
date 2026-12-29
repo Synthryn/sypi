@@ -44,11 +44,12 @@ export const segmentText = (
 ): string =>
   fill(words.segmentFormat, { label: words.labels[goal.status], spend: spendText(goal, words) });
 
-/** The small print: turns run and time active. */
+/** The small print: turns run, time active and the cost. */
 export const metaText = (goal: GoalView, words: Words): string =>
   [
     fill(words.stepsLabel, { step: goal.step }),
     fill(words.elapsedLabel, { time: duration(goal.elapsedSeconds) }),
+    goal.cost ?? "",
   ]
     .filter((part) => part !== "")
     .join(" \u00b7 ");

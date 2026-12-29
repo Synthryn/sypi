@@ -120,6 +120,11 @@ arrives earlier waits. A failure in any step ends the process with the error on 
 | `observe` | For each event of a declared `observer`                             |
 | `stop`    | Before the process exits; SyPi waits up to half a second for it     |
 
+SyPi starts the process with `SYPI_PLUGIN_PACKAGE` (its identity) and
+`SYPI_PLUGIN_REGISTRY_REVISION`, which `definePlugin` reads. In a declaration,
+`inputSchemaRevision` and `outputSchemaRevision` must equal the names in `handler.inputContract`
+and `handler.outputContract`, or it is refused.
+
 ## Where the panel goes
 
 A view with `placement.surface: "session-panel"` is drawn beside the session; the manifest lists

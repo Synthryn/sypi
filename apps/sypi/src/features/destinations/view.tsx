@@ -2,14 +2,15 @@ import { useEffect, type ReactElement } from "react";
 import { DESTINATION_METHODS } from "../../runtime/destinations.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, Field, Row } from "../extensions/kit.tsx";
 import { SheetPage } from "../sheet-page.tsx";
 import { Button } from "../../ui/button.tsx";
-import { Chip } from "../../ui/surfaces.tsx";
+import { Chip, Card } from "../../ui/surfaces.tsx";
 import { EmptyState } from "../ui.tsx";
 import type { Destinations } from "./model.ts";
 import type { DestinationsConfig } from "../../config/domains/destinations.ts";
 import { fill } from "../../text/template.ts";
+import { Row } from "../../ui/layout.tsx";
+import { Field } from "../../ui/fields.tsx";
 
 function Form({ destinations }: { readonly destinations: Destinations }): ReactElement | null {
   const { config } = useEnvironment();
@@ -19,7 +20,7 @@ function Form({ destinations }: { readonly destinations: Destinations }): ReactE
   const word = (on: boolean): string => (on ? labels.on : labels.off);
   const onSubmit = (): void => void destinations.save();
   return (
-    <Card>
+    <Card compact>
       {form.mode === "new" && (
         <Field
           autoFocus
@@ -54,10 +55,11 @@ function Form({ destinations }: { readonly destinations: Destinations }): ReactE
         onChange={(maxFileBytes) => destinations.patchForm({ maxFileBytes })}
         onSubmit={onSubmit}
       />
-      <Row>
-        <Btn
+      <Row wrap>
+        <Button
+          size="compact"
           label={fill(labels.methodLabel, { method: form.method })}
-          onClick={() =>
+          onPress={() =>
             destinations.patchForm({
               method:
                 DESTINATION_METHODS[
@@ -66,33 +68,37 @@ function Form({ destinations }: { readonly destinations: Destinations }): ReactE
             })
           }
         />
-        <Btn
+        <Button
+          size="compact"
           label={fill(labels.privateLabel, { state: word(form.allowPrivateAddresses) })}
-          onClick={() =>
+          onPress={() =>
             destinations.patchForm({
               allowPrivateAddresses: !form.allowPrivateAddresses,
               ...(form.allowPrivateAddresses ? { loopbackDevelopment: false } : {}),
             })
           }
         />
-        <Btn
+        <Button
+          size="compact"
           label={fill(labels.loopbackLabel, { state: word(form.loopbackDevelopment) })}
-          onClick={() =>
+          onPress={() =>
             destinations.patchForm({
               loopbackDevelopment: !form.loopbackDevelopment,
               ...(form.loopbackDevelopment ? {} : { allowPrivateAddresses: true }),
             })
           }
         />
-        <Btn
+        <Button
+          size="compact"
           label={fill(labels.prefixLabel, { state: word(form.urlPrefix) })}
-          onClick={() => destinations.patchForm({ urlPrefix: !form.urlPrefix })}
+          onPress={() => destinations.patchForm({ urlPrefix: !form.urlPrefix })}
         />
       </Row>
-      <Row>
-        <Btn
+      <Row wrap>
+        <Button
+          size="compact"
           label={fill(labels.bodyLabel, { state: word(form.returnCredentialedResponseBody) })}
-          onClick={() =>
+          onPress={() =>
             destinations.patchForm({
               returnCredentialedResponseBody: !form.returnCredentialedResponseBody,
             })
@@ -102,8 +108,13 @@ function Form({ destinations }: { readonly destinations: Destinations }): ReactE
       {form.returnCredentialedResponseBody && (
         <span className="text-warning break-words">{labels.bodyRisk}</span>
       )}
-      <Row>
-        <Btn accent label={labels.saveLabel} onClick={() => void destinations.save()} />
+      <Row wrap>
+        <Button
+          size="compact"
+          variant="primary"
+          label={labels.saveLabel}
+          onPress={() => void destinations.save()}
+        />
         {form.mode === "edit" && (
           <Button
             size="compact"
@@ -113,7 +124,7 @@ function Form({ destinations }: { readonly destinations: Destinations }): ReactE
             onPress={() => void destinations.remove()}
           />
         )}
-        <Btn label={labels.cancelLabel} onClick={destinations.cancelForm} />
+        <Button size="compact" label={labels.cancelLabel} onPress={destinations.cancelForm} />
       </Row>
     </Card>
   );
@@ -157,7 +168,7 @@ export function DestinationsManager({
     <div
       className={`flex flex-col ${theme.spacing[config.density].gap} ${onClose === undefined ? "" : "px-2"} py-1 ${theme.typography.body}`}
     >
-      <Row>
+      <Row wrap>
         {onClose === undefined && (
           <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
             {labels.title}
@@ -165,7 +176,12 @@ export function DestinationsManager({
         )}
         <div className="flex-1" />
         {state.form === undefined && !none && (
-          <Btn autoFocus label={labels.addLabel} onClick={destinations.startAdd} />
+          <Button
+            size="compact"
+            autoFocus
+            label={labels.addLabel}
+            onPress={destinations.startAdd}
+          />
         )}
       </Row>
       {labels.intro !== "" && <span className="text-subtle break-words">{labels.intro}</span>}
@@ -183,14 +199,15 @@ export function DestinationsManager({
         />
       )}
       {state.destinations.map((row) => (
-        <Card key={row.id}>
-          <Row>
+        <Card compact key={row.id}>
+          <Row wrap>
             <span className={`${theme.typography.strong} text-ink`}>{row.id}</span>
             <Chip text={row.method} />
             <div className="flex-1" />
-            <Btn
+            <Button
+              size="compact"
               label={fill(labels.editLabel, { id: row.id })}
-              onClick={() => destinations.startEdit(row.id)}
+              onPress={() => destinations.startEdit(row.id)}
             />
           </Row>
           <span className="text-ink break-words">{row.url}</span>

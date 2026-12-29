@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
 import type { DirectHandle, DirectLayoutEvent } from "@synthryn/sytui";
 import { revealIn } from "../../extensions/reveal.ts";
 import type { SypiConfig } from "../../../config/schema.ts";
@@ -16,7 +16,12 @@ import { PRESETS } from "../../statusline/presets.ts";
 import { BUILTIN_SEGMENTS } from "../../statusline/segments.ts";
 import { StatusLine } from "../../statusline/view.tsx";
 import { pressed } from "./chords.ts";
-import { PanelButton, PanelFrame, PanelRow } from "./frame.tsx";
+import { Button } from "../../../ui/button.tsx";
+import { ListRow } from "../../../ui/list.tsx";
+import { Refocus } from "../../../ui/page-focus.ts";
+import { gap, px } from "../../../ui/space.ts";
+import { testIdKey } from "../../../ui/test-id.ts";
+import { PanelFrame } from "./frame.tsx";
 import { idsOf } from "./list-model.ts";
 import {
   GROUPS,
@@ -120,6 +125,7 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
 
   function View(): ReactElement {
     const { config, theme } = useEnvironment();
+    const refocus = useContext(Refocus);
     const editors = config.editors;
     useStore(page.state, (state) => state);
     useStore(cursor, (id) => id);
@@ -144,20 +150,21 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
     };
     return (
       <PanelFrame title={editors.titleStatusline} hint={editors.hintStatusline}>
-        <span className="px-2 text-subtle">{editors.presets}</span>
-        <div className="flex flex-row flex-wrap gap-2 px-2">
+        <span className={`${px(1)} text-subtle`}>{editors.presets}</span>
+        <div className={`flex flex-row flex-wrap ${gap(1)} ${px(1)}`}>
           {PRESETS.map((preset) => (
-            <PanelButton
+            <Button
               key={preset.id}
+              testId={`panel-button-${testIdKey(preset.name)}`}
               label={preset.name}
-              onClick={() => {
+              onPress={() => {
                 for (const [key, value] of Object.entries(preset.values))
                   if (page.get(`statusline.${key}`) !== value) page.set(`statusline.${key}`, value);
               }}
             />
           ))}
         </div>
-        <span className="px-2 text-subtle">{editors.preview}</span>
+        <span className={`${px(1)} text-subtle`}>{editors.preview}</span>
         <div
           className="flex flex-col"
           onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.width)}
@@ -169,7 +176,7 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
             {...(room === undefined ? {} : { width: room })}
           />
         </div>
-        <span className="px-2 text-subtle">
+        <span className={`${px(1)} text-subtle`}>
           {editors.previewNarrow.replace("{columns}", String(PHONE))}
         </span>
         <div className="flex flex-col" style={{ width: `${PHONE}rem`, maxWidth: "100%" }}>
@@ -178,40 +185,74 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
         <div ref={box} className="flex flex-col flex-1 min-h-0 overflow-y-auto">
           {GROUPS.map((group) => (
             <div key={group} className="flex flex-col">
-              <span className={`px-2 ${theme.typography.strong} text-primary`}>
+              <span className={`${px(1)} ${theme.typography.strong} text-primary`}>
                 {`${heading[group]} (${shown[group].length})`}
               </span>
               {shown[group].map((id) => (
                 <div key={id} ref={id === at ? row : null}>
-                  <PanelRow
+                  <ListRow
+                    plain="inset"
+                    tabStop={false}
+                    reveal={false}
                     selected={id === at}
-                    text={id}
-                    note={`${editors.priority} ${shown.rank.indexOf(id) + 1}`}
-                    onClick={() => cursor.set(id)}
+                    testId={`panel-row-${testIdKey(id)}`}
+                    title={id}
+                    accessory={
+                      <span
+                        className={`shrink-0 ${theme.typography.footnote}`}
+                      >{`${editors.priority} ${shown.rank.indexOf(id) + 1}`}</span>
+                    }
+                    onPress={() => {
+                      cursor.set(id);
+                      refocus();
+                    }}
                   />
                 </div>
               ))}
             </div>
           ))}
         </div>
-        <div className="flex flex-row gap-2 px-2">
-          <PanelButton label={editors.buttonLeft} onClick={() => apply("left")} />
-          <PanelButton label={editors.buttonRight} onClick={() => apply("right")} />
-          <PanelButton label={editors.buttonUp} onClick={() => apply("up")} />
-          <PanelButton label={editors.buttonDown} onClick={() => apply("down")} />
+        <div className={`flex flex-row ${gap(1)} ${px(1)}`}>
+          <Button
+            testId={`panel-button-${testIdKey(editors.buttonLeft)}`}
+            label={editors.buttonLeft}
+            onPress={() => apply("left")}
+          />
+          <Button
+            testId={`panel-button-${testIdKey(editors.buttonRight)}`}
+            label={editors.buttonRight}
+            onPress={() => apply("right")}
+          />
+          <Button
+            testId={`panel-button-${testIdKey(editors.buttonUp)}`}
+            label={editors.buttonUp}
+            onPress={() => apply("up")}
+          />
+          <Button
+            testId={`panel-button-${testIdKey(editors.buttonDown)}`}
+            label={editors.buttonDown}
+            onPress={() => apply("down")}
+          />
         </div>
-        <div className="flex flex-row flex-wrap gap-2 px-2">
-          {LOOKS.map(({ id, options }) => (
-            <PanelButton
-              key={id}
-              label={`${page.definitions.find((d) => d.id === id)?.ui?.label ?? id}: ${String(page.get(id))}`}
-              onClick={() =>
-                page.set(id, options[(options.indexOf(String(page.get(id))) + 1) % options.length])
-              }
-            />
-          ))}
+        <div className={`flex flex-row flex-wrap ${gap(1)} ${px(1)}`}>
+          {LOOKS.map(({ id, options }) => {
+            const label = `${page.definitions.find((d) => d.id === id)?.ui?.label ?? id}: ${String(page.get(id))}`;
+            return (
+              <Button
+                key={id}
+                testId={`panel-button-${testIdKey(label)}`}
+                label={label}
+                onPress={() =>
+                  page.set(
+                    id,
+                    options[(options.indexOf(String(page.get(id))) + 1) % options.length],
+                  )
+                }
+              />
+            );
+          })}
         </div>
-        <span className="px-2 text-subtle">{editors.moreSettings}</span>
+        <span className={`${px(1)} text-subtle`}>{editors.moreSettings}</span>
       </PanelFrame>
     );
   }

@@ -4,8 +4,8 @@ import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Badge, Button, Card, Loading, Notice, Row, gapY } from "../../ui/index.ts";
-import { Heading } from "../extensions/kit.tsx";
 import type { ProjectFile } from "./project-file.ts";
+import { SectionHeader } from "../../ui/surfaces.tsx";
 
 const DIGEST_SHOWN = 12;
 
@@ -88,7 +88,7 @@ export function ProjectFileList({
   const { status, view, error, approving } = useStore(projectFile.state, (s) => s);
   return (
     <div className={`flex flex-col ${gapY(1)}`}>
-      <Heading>{labels.projectFileHeading}</Heading>
+      <SectionHeader title={labels.projectFileHeading} />
       {error !== undefined && <Notice tone="danger">{error}</Notice>}
       {view === undefined ? (
         status === "loading" && <Loading label={labels.projectFileLoading} />

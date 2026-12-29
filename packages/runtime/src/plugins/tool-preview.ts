@@ -7,7 +7,7 @@ import type {
 import type { BoundHost } from "./dispatch.ts";
 import type { DispatchState } from "./dispatch-state.ts";
 
-const PREVIEW_MS = 5000;
+const PREVIEW_MS = 3000;
 const PREVIEW_MAX = 4000;
 
 /**

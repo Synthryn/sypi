@@ -57,7 +57,7 @@ export interface Deps {
   /** Shows the status line segment (empty hides it). */
   segment(occurrenceId: string, scope: PluginHostScope, text: string): Promise<void>;
   readonly workspace: string | undefined;
-  readonly grants: Pick<Grants, "has" | "set">;
+  readonly grants: Pick<Grants, "has" | "load" | "set">;
   readonly now?: () => number;
   readonly run?: (call: Invocation) => Promise<Outcome>;
 }
@@ -138,8 +138,9 @@ export class Engine {
     return live;
   }
 
-  /** The session's settings, read once per configuration revision. */
+  /** The session's settings, read once per configuration revision, and the grants as they are now. */
   async config(occurrenceId: string, scope: PluginHostScope): Promise<Settings> {
+    await this.deps.grants.load(occurrenceId);
     const known = this.cache.get(scope.sessionId);
     if (known?.revision === scope.configRevision) return known.config;
     const config = await this.deps.settings(occurrenceId, scope);
@@ -506,13 +507,19 @@ export class Engine {
   }
 
   /** The person's yes or no. A yes names the full digest they read, so a command changed since is refused. */
-  private decide(config: Settings, verb: "grant" | "revoke", id: string, digest: string): string {
+  private async decide(
+    occurrenceId: string,
+    config: Settings,
+    verb: "grant" | "revoke",
+    id: string,
+    digest: string,
+  ): Promise<string> {
     const hook = config.hooks.find((item) => item.id === id);
     if (!hook) return `✗ No hook named "${id.slice(0, 48)}"`;
     const wanted = grantOf(hook);
     if (verb === "grant" && digest !== wanted)
       return `✗ Not granted: read the command below, then type /hooks grant ${id} ${wanted}`;
-    this.deps.grants.set(wanted, verb === "grant");
+    await this.deps.grants.set(occurrenceId, wanted, verb === "grant");
     return verb === "grant" ? `● Granted "${id}"` : `○ Revoked "${id}"`;
   }
 
@@ -526,7 +533,7 @@ export class Engine {
     try {
       config = await this.config(occurrenceId, scope);
       if (word === "grant" || word === "revoke") {
-        status = this.decide(config, word, id, digest);
+        status = await this.decide(occurrenceId, config, word, id, digest);
       } else if (word === "reset") {
         state.last = {};
         status = "○ Cleared the last-run records";

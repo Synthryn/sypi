@@ -1,4 +1,11 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -63,20 +70,41 @@ test("a damaged journal is reported, and --fix sets it aside and builds a sound 
   rebuilt.close();
 });
 
-test("a home with a live runtime is neither checked nor changed", async () => {
-  const directory = await newHome();
+const lock = (directory: string, pid: number) =>
   writeFileSync(
     join(directory, "runtime.sock.lock"),
-    JSON.stringify({ pid: process.pid, token: "a".repeat(32) }),
+    JSON.stringify({ pid, token: "a".repeat(32) }),
     { mode: 0o600 },
   );
-  writeFileSync(join(directory, "journal.sqlite"), "not a database", { mode: 0o600 });
 
-  const report = await doctor(directory, "--fix");
+test("a home with a live runtime is checked and not changed", async () => {
+  const directory = await newHome();
+  lock(directory, process.pid);
 
+  const report = await doctor(directory);
   expect(report.text).toContain(`running (process ${process.pid})`);
-  expect(report.code).toBe(1);
+  expect(report.text).toContain("sessions this folder cannot open: 0");
+  expect(report.code).toBe(0);
+
+  writeFileSync(join(directory, "journal.sqlite"), "not a database", { mode: 0o600 });
+  const broken = await doctor(directory, "--fix");
+  expect(broken.text).toContain("the journal is damaged");
+  expect(broken.code).toBe(1);
   expect(readFileSync(join(directory, "journal.sqlite"), "utf8")).toBe("not a database");
+});
+
+test("a stale lock fails the check until --fix removes it", async () => {
+  const directory = await newHome();
+  // No process has this id: it is past every system's limit.
+  lock(directory, 2 ** 30);
+
+  const report = await doctor(directory);
+  expect(report.text).toContain("stale lock: runtime.sock.lock");
+  expect(report.code).toBe(1);
+
+  const fixed = await doctor(directory, "--fix");
+  expect(fixed.code).toBe(0);
+  expect(existsSync(join(directory, "runtime.sock.lock"))).toBe(false);
 });
 
 test("names the graphics route and the colour depth with what they were read from", async () => {

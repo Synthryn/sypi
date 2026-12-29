@@ -9,8 +9,10 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { CapabilityList } from "./capability-list.tsx";
 import type { Extensions } from "./model.ts";
-import { Btn, Heading, Row } from "./kit.tsx";
 import { fill } from "../../text/template.ts";
+import { SectionHeader } from "../../ui/surfaces.tsx";
+import { Row } from "../../ui/layout.tsx";
+import { gapY } from "../../ui/space.ts";
 
 /**
  * A line of a review section: plain text, a name (in code type) with its description under it, a
@@ -62,8 +64,8 @@ function Permissions({
 }): ReactElement {
   const { permissions } = details;
   return (
-    <div className="flex flex-col gap-1">
-      <Heading>{labels.permissionsLabel}</Heading>
+    <div className={`flex flex-col ${gapY(1)}`}>
+      <SectionHeader title={labels.permissionsLabel} />
       {everyFolder && permissions.mode === "required" && permissions.capabilities.length > 0 && (
         <span className="text-subtle break-words">{labels.everyFolderLabel}</span>
       )}
@@ -103,7 +105,7 @@ function Listed({
   if (items.length === 0) return null;
   return (
     <div className="flex flex-col">
-      <Heading>{heading}</Heading>
+      <SectionHeader title={heading} />
       {items.map((item, at) =>
         typeof item === "string" ? (
           <span key={`${at}:${item}`} className="text-ink break-words">
@@ -118,11 +120,18 @@ function Listed({
             ))}
           </div>
         ) : "digest" in item ? (
-          <div key={`${at}:${item.digest}`} className="flex flex-row flex-wrap items-center gap-2">
+          <div
+            key={`${at}:${item.digest}`}
+            className={`flex flex-row flex-wrap items-center gap-col-1`}
+          >
             <span className={`text-ink ${theme.typography.mono}`}>
               {fill(config.extensions.digestLabel, { digest: shortDigest(item.digest) })}
             </span>
-            <Btn label={config.extensions.copyDigestLabel} onClick={() => copy(item.digest)} />
+            <Button
+              size="compact"
+              label={config.extensions.copyDigestLabel}
+              onPress={() => copy(item.digest)}
+            />
           </div>
         ) : (
           <div key={`${at}:${item.name}`} className="flex flex-col">
@@ -183,7 +192,7 @@ export function InstalledDetails({
 }): ReactElement {
   const labels = useEnvironment().config.extensions;
   return (
-    <div className="flex flex-col gap-1">
+    <div className={`flex flex-col ${gapY(1)}`}>
       <ProgramAndTrust details={details} />
       <Permissions details={details} labels={labels} />
       <CommandsAndTools details={details} />
@@ -338,7 +347,7 @@ export function ReviewSheet({
         }
       >
         <div className={`flex flex-col ${gap}`}>
-          <Row>
+          <Row wrap>
             <Chip
               tone="accent"
               text={

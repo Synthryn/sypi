@@ -12,6 +12,7 @@ import type {
 import { fill } from "../../text/template.ts";
 import { clockText } from "../../text/clock.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { gapY } from "../../ui/space.ts";
 import { Grid, type GridColumn } from "./grid.tsx";
 
 /** A card's border and padding take 6 of the pane's cells. */
@@ -81,7 +82,7 @@ export function SpeedTab({
     narrow ? rows.map((row) => [row[0] ?? "", row[2] ?? "", row[3] ?? ""]) : rows;
   const empty = data.speed.overall.ttft === null;
   return (
-    <div className="flex flex-col gap-1">
+    <div className={`flex flex-col ${gapY(1)}`}>
       <Card heading={ui.speedHeading}>
         <Grid
           width={width}
@@ -206,7 +207,7 @@ export function ErrorsTab({
     row.outcome,
   ]);
   return (
-    <div className="flex flex-col gap-1">
+    <div className={`flex flex-col ${gapY(1)}`}>
       <Card heading={ui.errorsHeading}>
         <Grid width={width} empty={ui.noErrors} columns={groupColumns} rows={groups} />
       </Card>
@@ -276,7 +277,7 @@ export function TracesTab({
       ];
   const open = detail ? data.traces[selected] : undefined;
   return (
-    <div className="flex flex-col gap-1">
+    <div className={`flex flex-col ${gapY(1)}`}>
       {open !== undefined && (
         <Card heading={ui.detailHeading}>
           <span className="text-ink">

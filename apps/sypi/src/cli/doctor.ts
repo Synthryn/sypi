@@ -53,33 +53,46 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
   const state = realPath(given);
   io.out(`state folder: ${state}\n${sizes(state)}`);
   const running = runtimeOwner(state);
-  if (running !== undefined) {
-    io.out(
-      `runtime: running (process ${running.pid})\nsessions: not checked while it runs; quit SyPi and run again\n`,
-    );
-    if (!parsed.on.has("--fix")) return 0;
-    io.err("sypi --doctor: --fix changes nothing while the runtime is running.\n");
-    return 1;
-  }
-  io.out(`runtime: not running\n${staleLocks(state)}`);
+  io.out(
+    running === undefined
+      ? "runtime: not running\n"
+      : `runtime: running (process ${running.pid})\n`,
+  );
+  const locks = staleLocks(state);
+  io.out(locks.report);
   const journal = join(state, "journal.sqlite");
-  if (!existsSync(journal)) {
-    io.out("journal: none yet\n");
-    return 0;
-  }
-  let found = await inspect(state);
-  if (parsed.on.has("--fix") && found.fixable) {
-    const fixed = await repair(state, found.damaged);
-    if (fixed !== undefined) {
-      io.err(`sypi --doctor: ${fixed}\n`);
+  const none: Finding = {
+    lines: ["journal: none yet"],
+    healthy: true,
+    damaged: false,
+    fixable: false,
+  };
+  const check = () =>
+    existsSync(journal) ? inspect(state, running !== undefined) : Promise.resolve(none);
+  let found = await check();
+  let lockProblems = locks.stale.length + locks.unreadable;
+  if (parsed.on.has("--fix")) {
+    if (running !== undefined) {
+      io.out(found.lines.map((line) => `${line}\n`).join(""));
+      io.err("sypi --doctor: --fix changes nothing while the runtime is running.\n");
       return 1;
     }
-    io.out("repaired; checking again\n");
-    found = await inspect(state);
+    if (found.fixable || locks.stale.length > 0) {
+      const fixed = await repair(state, found, locks.stale);
+      if (fixed !== undefined) {
+        io.err(`sypi --doctor: ${fixed}\n`);
+        return 1;
+      }
+      io.out("repaired; checking again\n");
+      found = await check();
+      const left = staleLocks(state);
+      lockProblems = left.stale.length + left.unreadable;
+    }
   }
   io.out(found.lines.map((line) => `${line}\n`).join(""));
-  if (found.fixable) io.out("Run `sypi --doctor --fix` to repair.\n");
-  return found.healthy ? 0 : 1;
+  if (running === undefined && (found.fixable || (lockProblems > 0 && !parsed.on.has("--fix"))))
+    io.out("Run `sypi --doctor --fix` to repair.\n");
+  return found.healthy && lockProblems === 0 ? 0 : 1;
 }
 
 /** What SyPi would draw with here, and what that was read from. The running interface also probes. */
@@ -102,7 +115,11 @@ function colorDepth(env: Readonly<Record<string, string | undefined>>): [string,
 }
 
 /** Repairs under the launch lease, so no runtime starts on the journal meanwhile. */
-async function repair(state: string, damaged: boolean): Promise<string | undefined> {
+async function repair(
+  state: string,
+  found: Finding,
+  stale: readonly string[],
+): Promise<string | undefined> {
   let lease: PrivateFileLease;
   try {
     lease = acquirePrivateFileLock(join(state, "runtime-launch"));
@@ -112,8 +129,13 @@ async function repair(state: string, damaged: boolean): Promise<string | undefin
   }
   try {
     if (runtimeOwner(state) !== undefined) return "the runtime started; nothing was changed.";
+    // Taking a dead owner's lock and releasing it removes it, as the next start would.
+    for (const name of stale)
+      if (name !== "runtime-launch.lock")
+        acquirePrivateFileLock(join(state, name.slice(0, -".lock".length))).release();
+    if (!found.fixable) return undefined;
     const file = join(state, "journal.sqlite");
-    if (damaged) await repairDamagedJournal(file);
+    if (found.damaged) await repairDamagedJournal(file);
     // Opening does the rest of the repairs a start does, after its own backup.
     await (await openJournal(file)).close();
     return undefined;
@@ -129,19 +151,25 @@ interface Finding {
   readonly fixable: boolean;
 }
 
-/** Reads a private copy: opening the journal itself would change it. */
-async function inspect(state: string): Promise<Finding> {
+/**
+ * Reads a private copy: opening the journal itself would change it. A running runtime writes it
+ * meanwhile, so a copy could be torn: then the journal is read in place, read-only, and turns that
+ * are running are no fault.
+ */
+async function inspect(state: string, live: boolean): Promise<Finding> {
   const source = join(state, "journal.sqlite");
-  const scratch = mkdtempSync(join(realPath(tmpdir()), "sypi-doctor-"));
-  const copy = join(scratch, "journal.sqlite");
+  const scratch = live ? undefined : mkdtempSync(join(realPath(tmpdir()), "sypi-doctor-"));
+  const copy = scratch === undefined ? source : join(scratch, "journal.sqlite");
   const lines: string[] = [];
   let database: DatabaseSync | undefined;
   try {
-    copyFileSync(source, copy);
-    if (existsSync(`${source}-wal`)) copyFileSync(`${source}-wal`, `${copy}-wal`);
+    if (!live) {
+      copyFileSync(source, copy);
+      if (existsSync(`${source}-wal`)) copyFileSync(`${source}-wal`, `${copy}-wal`);
+    }
     silenceSqliteExperimentalWarning();
     const { DatabaseSync } = await import("node:sqlite");
-    database = new DatabaseSync(copy);
+    database = new DatabaseSync(copy, { readOnly: live });
     const rows = database.prepare("PRAGMA integrity_check(20)").all();
     if (rows.length !== 1 || rows[0]?.["integrity_check"] !== "ok") return broken(lines);
     lines.push("integrity: ok");
@@ -158,7 +186,7 @@ async function inspect(state: string): Promise<Finding> {
       database,
       "SELECT COUNT(*) AS n FROM journal_queue_v3 WHERE state = 'running'",
     );
-    lines.push(`turns left running: ${running}`);
+    lines.push(live ? `turns running: ${running}` : `turns left running: ${running}`);
     const lost = count(
       database,
       "SELECT COUNT(DISTINCT session_id) AS n FROM journal_submissions WHERE runtime_id <> ?",
@@ -167,16 +195,16 @@ async function inspect(state: string): Promise<Finding> {
     lines.push(`sessions this folder cannot open: ${lost}`);
     return {
       lines,
-      healthy: running === 0 && lost === 0,
+      healthy: (live || running === 0) && lost === 0,
       damaged: false,
-      fixable: running > 0,
+      fixable: !live && running > 0,
     };
   } catch (error) {
     if ((error as { errcode?: number }).errcode === undefined) throw error;
     return broken(lines);
   } finally {
     database?.close();
-    rmSync(scratch, { recursive: true, force: true });
+    if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true });
   }
 }
 
@@ -215,23 +243,30 @@ function sizes(state: string): string {
   return `stored: ${megabytes(bytesUnder(state))}\n${areas.join("")}free space: ${megabytes(disk.bavail * disk.bsize)}\n`;
 }
 
-/** Locks whose owner is gone. The next start clears them; they are only reported. */
-function staleLocks(state: string): string {
-  return readdirSync(state)
-    .filter((name) => name.endsWith(".lock"))
-    .map((name) => {
-      try {
-        const owner = JSON.parse(readFileSync(join(state, name), "utf8")) as {
-          pid: number;
-          startedAt?: unknown;
-          start?: unknown;
-        };
-        return lockOwnerState(owner.pid, owner.startedAt, owner.start) === "dead"
-          ? `stale lock: ${name} (the next start removes it)\n`
-          : "";
-      } catch {
-        return `unreadable lock: ${name}\n`;
-      }
-    })
-    .join("");
+/** Locks whose owner is gone, and lock files that cannot be read. */
+function staleLocks(state: string): {
+  readonly report: string;
+  readonly stale: readonly string[];
+  readonly unreadable: number;
+} {
+  const stale: string[] = [];
+  let report = "";
+  let unreadable = 0;
+  for (const name of readdirSync(state)) {
+    if (!name.endsWith(".lock")) continue;
+    try {
+      const owner = JSON.parse(readFileSync(join(state, name), "utf8")) as {
+        pid: number;
+        startedAt?: unknown;
+        start?: unknown;
+      };
+      if (lockOwnerState(owner.pid, owner.startedAt, owner.start) !== "dead") continue;
+      stale.push(name);
+      report += `stale lock: ${name}\n`;
+    } catch {
+      unreadable += 1;
+      report += `unreadable lock: ${name}\n`;
+    }
+  }
+  return { report, stale, unreadable };
 }

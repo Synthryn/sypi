@@ -41,6 +41,7 @@ const RUNTIME = `
 import { startPrivateRuntimeApplication } from ${JSON.stringify(module("runtime/src/service/application.ts"))};
 import { connectPrivateLocalService } from ${JSON.stringify(module("client/src/local-connection.ts"))};
 import { encodeRpcRequest, parseRpcEnvelope } from ${JSON.stringify(module("protocol/src/rpc-envelope.ts"))};
+import { createRemoteProfilePeer } from ${JSON.stringify(module("client/src/remote-profile-peer.ts"))};
 const [stateDirectory, workspaceDirectory] = process.argv.slice(2);
 const part = { candidates: [{ content: { role: "model", parts: [{ text: "Half of an answer, key ${KEY}. " }] } }] };
 const application = await startPrivateRuntimeApplication({
@@ -60,8 +61,8 @@ async function joinLate() {
   if (joined) return;
   joined = true;
   const late = await connectPrivateLocalService({ socketPath: application.socketPath, credentialPath: application.credentialPaths.user });
-  const snapshot = parseRpcEnvelope(await late.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})));
-  const reply = snapshot.result.transcript.find((entry) => entry.id === "assistant-one");
+  const snapshot = await createRemoteProfilePeer(late).openWorkspace();
+  const reply = snapshot.runtime.transcript.find((entry) => entry.id === "assistant-one");
   process.stdout.write("streaming " + JSON.stringify(reply) + "\\n");
 }
 client.onFrame((frame) => {
@@ -75,7 +76,7 @@ void client.sendFrame(encodeRpcRequest("client.session.submit", "submit", {
 setInterval(() => {}, 1000);
 `;
 
-it("keeps the text of a reply the runtime died in the middle of", { timeout: 30_000 }, async () => {
+it("keeps the text of a reply the runtime died in the middle of", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-draft-")));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");

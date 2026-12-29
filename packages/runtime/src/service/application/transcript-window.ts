@@ -598,7 +598,11 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     return runningScopes(current).flatMap((scope) => {
       const key = assistantDisplayKey(scope);
       const user = userText.get(key);
-      const partial = partialReplies.get(key);
+      const rows = toolResults.get(key) ?? [];
+      // A round that has ended is a saved row already; its streamed text must not show twice.
+      const said = rows.findLast((entry) => entry.kind === "assistant")?.content;
+      let partial = partialReplies.get(key);
+      if (said && partial?.endsWith(said)) partial = undefined;
       return [
         ...(user === undefined
           ? []
@@ -613,7 +617,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
               },
             ]),
         // A call with no outcome yet is the one in flight, not an unknown result.
-        ...(toolResults.get(key) ?? []).map((entry) =>
+        ...rows.map((entry) =>
           entry.status === "unknown" ? { ...entry, status: "running" as const } : entry,
         ),
         ...(partial === undefined

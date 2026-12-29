@@ -21,7 +21,9 @@ type Hooks = Record<string, unknown>[];
 const approved = new Set<string>();
 const grants = {
   has: (digest: string) => approved.has(digest),
-  set: (digest: string, on: boolean) => void (on ? approved.add(digest) : approved.delete(digest)),
+  load: async () => {},
+  set: async (_o: string, digest: string, on: boolean) =>
+    void (on ? approved.add(digest) : approved.delete(digest)),
 };
 /** A hook as the user writes it, and the person has granted. */
 const granted = (hook: Record<string, unknown>) => {

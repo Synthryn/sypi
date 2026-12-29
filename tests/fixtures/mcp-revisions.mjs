@@ -98,6 +98,10 @@ export function revisionPeer(version, emit, options = {}) {
       });
     } else if (message.method === "tools/call" && initialized) {
       options.onToolCall?.(message);
+      if (message.params.arguments.rpcError) {
+        const error = { code: -32000, message: "Fixture failure" };
+        return emit({ jsonrpc: "2.0", id: message.id, error });
+      }
       if (message.params.arguments.elicit)
         emit({
           jsonrpc: "2.0",
@@ -245,6 +249,7 @@ export async function httpRevisionFixture(version, options = {}) {
       peer(message);
       response.writeHead(202).end();
     } else {
+      if (message.params?.arguments?.crash) return void request.socket.destroy();
       if (message.method === "resources/subscribe") {
         response
           .writeHead(200, { "content-type": "application/json" })

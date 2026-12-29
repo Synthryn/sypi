@@ -1,5 +1,7 @@
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { configuration } from "../src/config.ts";
 import { delegate, type DelegateHost, type Task } from "../src/delegate.ts";
 
@@ -204,6 +206,9 @@ it("fork starts the child with the parent's conversation as untrusted context", 
 it("the ACP backend runs the configured agent, cancels its permission request and starts no role child", async () => {
   const { hosted, starts } = fakeHost();
   const agent = fileURLToPath(new URL("./fixtures/fake-acp.mjs", import.meta.url));
+  const workspace = realpathSync(tmpdir());
+  vi.stubEnv("SYPI_PLUGIN_WORKSPACE", workspace);
+  onTestFinished(() => void vi.unstubAllEnvs());
   const text = await delegate(
     hosted,
     "occ",
@@ -216,6 +221,7 @@ it("the ACP backend runs the configured agent, cancels its permission request an
   expect(starts).toHaveLength(0);
   expect(text).toContain("permission cancelled; got: say hi");
   expect(text).toContain("end_turn");
+  expect(text).toContain(`in ${workspace} as ${workspace}`);
 });
 
 it("the ACP backend is refused until an acpCommand is set", async () => {

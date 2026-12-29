@@ -1,7 +1,7 @@
 import { useContext, type ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button } from "../../ui/button.tsx";
 import { Refocus } from "../../ui/page-focus.ts";
+import { TabStrip } from "../../ui/tabs.tsx";
 
 /** The two panes of the Profiles page: the runtime's profiles (primary) and how client settings inherit. */
 export function Tabs({
@@ -14,21 +14,18 @@ export function Tabs({
   const { config } = useEnvironment();
   const text = config.profileEditor;
   const refocus = useContext(Refocus);
-  const one = (tab: "runtime" | "client", label: string): ReactElement => (
-    <Button
-      variant={current === tab ? "secondary" : "quiet"}
-      tabStop={false}
-      label={label}
-      onPress={() => {
-        onSelect(tab);
-        refocus();
-      }}
-    />
-  );
   return (
-    <>
-      {one("runtime", text.tabRuntime)}
-      {one("client", text.tabClient)}
-    </>
+    <TabStrip
+      label={config.profiles.title}
+      testId="profiles-tab"
+      selected={current}
+      onSelect={(tab) => onSelect(tab as "runtime" | "client")}
+      // A press gives the keys back to the page's field.
+      onOpen={refocus}
+      items={[
+        { id: "runtime", label: text.tabRuntime },
+        { id: "client", label: text.tabClient },
+      ]}
+    />
   );
 }

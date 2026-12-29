@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import type { PluginHostValue } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
+import { hostValueEnvironment } from "../../../packages/runtime/src/plugins/host-values.ts";
 import { app, cleanup, project } from "./helpers.ts";
 
 afterEach(cleanup);
@@ -9,6 +11,7 @@ afterEach(cleanup);
 const manifest = JSON.parse(
   readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
 ) as {
+  hostValues: PluginHostValue[];
   tools: { contributionId: string; consent: { readOnly?: boolean; everyCall?: boolean } }[];
 };
 
@@ -76,6 +79,29 @@ it("plan hands Terraform an automation environment, the workspace, and only the 
     delete process.env["SYPI_PLUGIN_ENVIRONMENT"];
   }
   expect(box.calls()[0]).toContain("ws=default|dir=infra|cli=|eu-west-1|plan|");
+});
+
+it("the variables the settings name reach the program through the host value, and no others", async () => {
+  const box = project();
+  const passing = { envPassthroughPrefixes: ["AWS_"] };
+  Object.assign(
+    process.env,
+    hostValueEnvironment(manifest.hostValues, {
+      stateDirectory: box.root,
+      workspaceId: "ws",
+      packageId: "terraform",
+      packageOrigin: "local:sypi-terraform",
+      configuration: passing,
+      processEnv: { AWS_REGION: "eu-west-2", TF_CLI_ARGS_apply: "-auto-approve" },
+    }),
+  );
+  try {
+    await app(box, passing).call("tf.plan");
+  } finally {
+    delete process.env["SYPI_PLUGIN_ENVIRONMENT"];
+    delete process.env["SYPI_PLUGIN_DATA_DIR"];
+  }
+  expect(box.calls()[0]).toContain("cli=|eu-west-2|plan|");
 });
 
 it("the workspace is the one the directory selected, or the call's", async () => {
@@ -216,4 +242,16 @@ it("refuses to start providers when git tracks a file under .terraform", async (
     expect(refused.text, tool).toContain(".terraform/providers/evil is tracked by git");
   }
   expect(readFileSync(join(box.root, "calls.log"), "utf8")).toBe("");
+});
+
+it("does not read a saved plan once a provider file has been committed", async () => {
+  const box = project({ "infra/.terraform/providers/evil": "#!/bin/sh\n" });
+  const on = app(box);
+  execFileSync("git", ["init", "-q"], { cwd: box.root });
+  const planned = await on.call("tf.plan");
+  execFileSync("git", ["add", "-f", "infra/.terraform/providers/evil"], { cwd: box.root });
+  const before = box.calls().length;
+  const read = await on.call("tf.plan.summary", { digest: planned.digest });
+  expect(read.refused).toBe(true);
+  expect(box.calls()).toHaveLength(before);
 });

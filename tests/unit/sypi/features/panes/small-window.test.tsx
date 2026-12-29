@@ -28,13 +28,13 @@ describe("panes in a small window", () => {
     }
   });
 
-  it("counts the other tabs and keeps the full-screen button at 60x16", async () => {
+  it("keeps the selected tab whole and the full-screen button at 60x16", async () => {
     const t = await open(60, 16);
     try {
       await t.actions.run("panes.nvim.open");
       await t.settle();
-      // The count is on the one tab; the full-screen mark and the close button are still on the strip.
-      await eventually(() => expect(t.view.frame()).toMatch(/nvim \+1.*✕.*▣/u));
+      // The strip stays one row: the open tab, its close mark and the full-screen mark.
+      await eventually(() => expect(t.view.frame()).toMatch(/nvim.*✕.*▣/u));
     } finally {
       await t.view.unmount();
     }

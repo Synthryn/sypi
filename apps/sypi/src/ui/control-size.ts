@@ -1,10 +1,19 @@
-import type { ComponentProps } from "react";
+import { createContext, type ComponentProps } from "react";
 import * as sytui from "@synthryn/sytui";
 
 export type ControlSize = NonNullable<ComponentProps<typeof sytui.Button>["size"]>;
 
 // SyTUI renamed `sm` and `md` to `small` and `default`; only the renamed build has this export.
 const renamed = "ControlSizeContext" in sytui;
+
+/**
+ * The height a container (header, composer, card) gives the controls in it that name no size of
+ * their own. `double` is two rows on pixels; undefined follows `ui.buttonSize` and the window.
+ */
+export const ControlHeight = createContext<"regular" | "compact" | "double" | undefined>(undefined);
+
+/** A `double` control's height as a class: both SyTUI versions honour a minimum, not one size name. */
+export const DOUBLE_HEIGHT = "min-h-[2rem]";
 
 /** SyTUI's one-row control. */
 export const SMALL_CONTROL = (renamed ? "small" : "sm") as ControlSize;

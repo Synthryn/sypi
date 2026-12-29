@@ -150,11 +150,6 @@ export function paletteSources(
           .map((action) => {
             const key = hintKey(chords.get(action.id) ?? []) ?? action.keys?.[0];
             const slash = action.slash?.[0];
-            const names = [
-              ...(key === undefined ? [] : [formatChord(key)]),
-              ...(slash === undefined ? [] : [`/${slash}`]),
-            ];
-            const [shortcut, alternate] = names;
             const unavailable = actions.inapplicable(action);
             return {
               id: action.id,
@@ -165,8 +160,8 @@ export function paletteSources(
                   ? {}
                   : { description: action.subtitle }),
               icon: actionIconId(actionIconOf(action.id, action.icon)),
-              ...(shortcut === undefined ? {} : { shortcut }),
-              ...(alternate === undefined ? {} : { alternate }),
+              ...(key === undefined ? {} : { shortcut: formatChord(key) }),
+              ...(slash === undefined ? {} : { alternate: `/${slash}` }),
               ...(action.slash === undefined && action.subtitle === undefined
                 ? {}
                 : { keywords: [...(action.slash ?? []), action.subtitle ?? ""].join(" ") }),

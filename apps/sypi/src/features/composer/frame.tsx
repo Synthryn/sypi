@@ -6,12 +6,13 @@ import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useProportionalText } from "../../shell/pixel-text.ts";
-import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { Badge } from "../../ui/badge.tsx";
 import { Button, ICON_INSET, IconButton } from "../../ui/button.tsx";
 import { ContextGauge } from "../../ui/chat.tsx";
+import { Column } from "../../ui/column.tsx";
+import { ControlHeight } from "../../ui/control-size.ts";
 import { Kbd } from "../../ui/kbd.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
+import { useBarHeight, useMetrics } from "../../ui/metrics.ts";
 import { gap, px, py } from "../../ui/space.ts";
 import { useHintText } from "./hint.ts";
 
@@ -58,8 +59,8 @@ const OUTLINE = {
 
 export function ComposerFrame(props: FrameProps): ReactElement {
   const { config, actions } = useEnvironment();
-  const layout = useTranscriptLayout();
   const metrics = useMetrics();
+  const height = useBarHeight();
   const { columns } = useRenderContext().viewport;
   const [boxWidth, setBoxWidth] = useState(columns);
   const { ui, composer, responsive } = config;
@@ -90,192 +91,188 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   const enterGlyph = ascii || proportional ? "Enter" : "\u23ce";
 
   return (
-    <div
-      className={`flex flex-col w-full self-center ${px(metrics.page)} ${narrow ? "" : py(0)}`}
-      style={{ maxWidth: `${layout.columnWidth}ch` }}
-      onLayoutChange={(event: DirectLayoutEvent) => {
-        const w = event.contentRect.width;
-        if (w > 0 && w !== boxWidth) setBoxWidth(w);
-      }}
-    >
-      {/* The popover floats: opening it neither moves nor redraws what is above the composer. */}
-      <div className="relative h-0 z-20">
-        {props.list === null ? null : (
-          <div className="absolute bottom-0 left-0 right-0 flex flex-col">{props.list}</div>
-        )}
-      </div>
-      <div
-        {...props.boxProps}
-        className={`flex flex-col bg-surface rounded-card ${outline === undefined ? "" : `border ${outline}`} ${px(2)} ${py(metrics.tight ? 0 : 1)}`}
-      >
-        <Slot id="composer.banner" />
-        {props.pastes.length === 0 ? null : (
-          <div className={`flex flex-row flex-wrap ${gap(1)}`}>
-            {props.pastes.map((paste) => (
-              <Button
-                key={paste.token}
-                testId={`composer-paste-${paste.token}`}
-                size="compact"
-                icon="box"
-                iconOnly={false}
-                variant="primary"
-                label={paste.label}
-                onPress={paste.expand}
-              />
-            ))}
-          </div>
-        )}
-        <Slot id="composer.attachments" />
-        <Slot id="composer.attachments.har" />
-        <Slot id="composer.attachments.annotate" />
-        <div className="flex flex-col min-w-0 justify-center">{props.field}</div>
+    <ControlHeight value={height}>
+      <Column className="">
         <div
-          // Air between the text and the toolbar.
-          className={`flex flex-row items-center min-w-0 ${metrics.tight ? "" : "pt-[0.5rem]"} ${gap(1)}`}
-          // A touch-width window gives its controls two rows, a finger's reach.
-          {...(columns <= responsive.touchColumns && !metrics.tight
-            ? { style: { minHeight: "2rem" } }
-            : {})}
+          className="flex flex-col w-full"
+          onLayoutChange={(event: DirectLayoutEvent) => {
+            const w = event.contentRect.width;
+            if (w > 0 && w !== boxWidth) setBoxWidth(w);
+          }}
         >
-          {attach !== undefined && (
-            <div className={`${ICON_INSET[ui.iconSize]} flex flex-row items-center`}>
-              <IconButton
-                icon="attach"
-                variant="quiet"
-                size="compact"
-                label={ui.attachLabel}
-                testId="composer-plus"
-                onPress={attach}
-              />
-            </div>
-          )}
-          <Slot id="composer.items" />
-          {vimActive && (
-            <Badge tone={vimNormal === true ? "info" : "success"} testId="composer-badge-vim">
-              {vimNormal === true ? "vim: normal" : "vim: insert"}
-            </Badge>
-          )}
-          {props.vimPending !== undefined && props.vimPending !== "" && (
-            <Badge tone="warning" testId="composer-vim-pending">
-              {props.vimPending}
-            </Badge>
-          )}
-          {planMode !== undefined && (
-            <Badge tone="accent" testId="composer-badge-plan">
-              {`plan: ${planMode}`}
-            </Badge>
-          )}
-          {props.shell !== undefined && (
-            <Badge tone="warning" icon="terminal" testId="composer-badge-shell">
-              {props.shell === "share"
-                ? ascii
-                  ? "Shell - shared"
-                  : "Shell \u00b7 shared"
-                : ascii
-                  ? "Shell - local"
-                  : "Shell \u00b7 local"}
-            </Badge>
-          )}
-          <div className="flex-1" />
-          {focused && (
-            <Button
-              icon="close"
-              variant="quiet"
-              size="compact"
-              iconOnly={false}
-              label={config.focus.leaveLabel}
-              testId="composer-leave-focus"
-              onPress={() => void actions.run("focus.toggle")}
-            />
-          )}
-          {meter === undefined || meter === null ? null : (
-            <ContextGauge
-              pct={meter}
-              width={5}
-              className="shrink-0"
-              onPress={() => void actions.run("context.open")}
-            />
-          )}
-          {showInlineHint && (
-            <span className="min-w-0 truncate text-subtle text-sm">
-              {props.pastes.length === 0
-                ? hint
-                : props.pastes.some((paste) => paste.cut)
-                  ? "a cut paste is not sent in full"
-                  : "chips are sent in full"}
-            </span>
-          )}
-          {props.running ? (
-            <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
-              <div className="flex flex-row items-center">
-                <Button
-                  icon="stop"
-                  variant="secondary"
-                  size="compact"
-                  iconOnly={false}
-                  label={composer.stopLabel}
-                  testId="composer-stop"
-                  onPress={props.onStop}
-                />
+          {/* The popover floats: opening it neither moves nor redraws what is above the composer. */}
+          <div className="relative h-0 z-20">
+            {props.list === null ? null : (
+              <div className="absolute bottom-0 left-0 right-0 flex flex-col">{props.list}</div>
+            )}
+          </div>
+          <div
+            {...props.boxProps}
+            className={`flex flex-col bg-surface rounded-card ${outline === undefined ? "" : `border ${outline}`} ${px(2)} ${py(metrics.tight ? 0 : 1)}`}
+          >
+            <Slot id="composer.banner" />
+            {props.pastes.length === 0 ? null : (
+              <div className={`flex flex-row flex-wrap ${gap(1)}`}>
+                {props.pastes.map((paste) => (
+                  <Button
+                    key={paste.token}
+                    testId={`composer-paste-${paste.token}`}
+                    icon="box"
+                    iconOnly={false}
+                    variant="primary"
+                    label={paste.label}
+                    onPress={paste.expand}
+                  />
+                ))}
               </div>
-              <Button
-                icon="clock"
-                variant="primary"
-                size="compact"
-                iconOnly={false}
-                label="Queue"
-                testId="composer-send"
-                trailing={
-                  showKeyCap ? (
-                    <Kbd flat on>
-                      {enterGlyph}
-                    </Kbd>
-                  ) : undefined
-                }
-                onPress={props.onSend}
-              />
+            )}
+            <Slot id="composer.attachments" />
+            <Slot id="composer.attachments.har" />
+            <Slot id="composer.attachments.annotate" />
+            <div className="flex flex-col min-w-0 justify-center">{props.field}</div>
+            <div
+              // Air between the text and the toolbar.
+              className={`flex flex-row items-center min-w-0 ${metrics.tight ? "" : "pt-[0.5rem]"} ${gap(1)}`}
+              // A touch-width window gives its controls two rows, a finger's reach.
+              {...(columns <= responsive.touchColumns && !metrics.tight
+                ? { style: { minHeight: "2rem" } }
+                : {})}
+            >
+              {attach !== undefined && (
+                <div className={`${ICON_INSET[ui.iconSize]} flex flex-row items-center`}>
+                  <IconButton
+                    icon="attach"
+                    variant="quiet"
+                    label={ui.attachLabel}
+                    testId="composer-plus"
+                    onPress={attach}
+                  />
+                </div>
+              )}
+              <Slot id="composer.items" />
+              {vimActive && (
+                <Badge tone={vimNormal === true ? "info" : "success"} testId="composer-badge-vim">
+                  {vimNormal === true ? "vim: normal" : "vim: insert"}
+                </Badge>
+              )}
+              {props.vimPending !== undefined && props.vimPending !== "" && (
+                <Badge tone="warning" testId="composer-vim-pending">
+                  {props.vimPending}
+                </Badge>
+              )}
+              {planMode !== undefined && (
+                <Badge tone="accent" testId="composer-badge-plan">
+                  {`plan: ${planMode}`}
+                </Badge>
+              )}
+              {props.shell !== undefined && (
+                <Badge tone="warning" icon="terminal" testId="composer-badge-shell">
+                  {props.shell === "share"
+                    ? ascii
+                      ? "Shell - shared"
+                      : "Shell \u00b7 shared"
+                    : ascii
+                      ? "Shell - local"
+                      : "Shell \u00b7 local"}
+                </Badge>
+              )}
+              <div className="flex-1" />
+              {focused && (
+                <Button
+                  icon="close"
+                  variant="quiet"
+                  iconOnly={false}
+                  label={config.focus.leaveLabel}
+                  testId="composer-leave-focus"
+                  onPress={() => void actions.run("focus.toggle")}
+                />
+              )}
+              {meter === undefined || meter === null ? null : (
+                <ContextGauge
+                  pct={meter}
+                  width={5}
+                  className="shrink-0"
+                  onPress={() => void actions.run("context.open")}
+                />
+              )}
+              {showInlineHint && (
+                <span className="min-w-0 truncate text-subtle text-sm">
+                  {props.pastes.length === 0
+                    ? hint
+                    : props.pastes.some((paste) => paste.cut)
+                      ? "a cut paste is not sent in full"
+                      : "chips are sent in full"}
+                </span>
+              )}
+              {props.running ? (
+                <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
+                  <div className="flex flex-row items-center">
+                    <Button
+                      icon="stop"
+                      variant="secondary"
+                      iconOnly={false}
+                      label={composer.stopLabel}
+                      testId="composer-stop"
+                      onPress={props.onStop}
+                    />
+                  </div>
+                  <Button
+                    icon="clock"
+                    variant="primary"
+                    iconOnly={false}
+                    label="Queue"
+                    testId="composer-send"
+                    trailing={
+                      showKeyCap ? (
+                        <Kbd flat on>
+                          {enterGlyph}
+                        </Kbd>
+                      ) : undefined
+                    }
+                    onPress={props.onSend}
+                  />
+                </div>
+              ) : (
+                // Send is the one thing on the row that never gives way: the hint and the meter shrink first.
+                <div className="flex flex-row items-center shrink-0">
+                  <Button
+                    icon="send"
+                    variant="primary"
+                    disabled={props.ready !== true}
+                    iconOnly={false}
+                    label={composer.sendLabel}
+                    testId="composer-send"
+                    trailing={
+                      showKeyCap ? (
+                        <Kbd flat on={props.ready === true}>
+                          {enterGlyph}
+                        </Kbd>
+                      ) : undefined
+                    }
+                    onPress={props.onSend}
+                  />
+                </div>
+              )}
             </div>
-          ) : (
-            // Send is the one thing on the row that never gives way: the hint and the meter shrink first.
-            <div className="flex flex-row items-center shrink-0">
-              <Button
-                icon="send"
-                variant="primary"
-                disabled={props.ready !== true}
-                size="compact"
-                iconOnly={false}
-                label={composer.sendLabel}
-                testId="composer-send"
-                trailing={
-                  showKeyCap ? (
-                    <Kbd flat on={props.ready === true}>
-                      {enterGlyph}
-                    </Kbd>
-                  ) : undefined
-                }
-                onPress={props.onSend}
-              />
+          </div>
+          {note === undefined && completion === undefined ? null : (
+            <div className={`flex flex-row items-center ${gap(1)} ${px(2)}`}>
+              <span className={note === undefined ? "text-subtle text-sm" : "text-danger text-sm"}>
+                {note ?? `Tab: ${completion}`}
+              </span>
+              {note === undefined || props.noticeFix === undefined ? null : (
+                <Button
+                  variant="secondary"
+                  iconOnly={false}
+                  label={props.noticeFix.label}
+                  testId="composer-notice-fix"
+                  onPress={props.noticeFix.run}
+                />
+              )}
             </div>
           )}
         </div>
-      </div>
-      {note === undefined && completion === undefined ? null : (
-        <div className={`flex flex-row items-center ${gap(1)} ${px(2)}`}>
-          <span className={note === undefined ? "text-subtle text-sm" : "text-danger text-sm"}>
-            {note ?? `Tab: ${completion}`}
-          </span>
-          {note === undefined || props.noticeFix === undefined ? null : (
-            <Button
-              size="compact"
-              variant="secondary"
-              iconOnly={false}
-              label={props.noticeFix.label}
-              testId="composer-notice-fix"
-              onPress={props.noticeFix.run}
-            />
-          )}
-        </div>
-      )}
-    </div>
+      </Column>
+    </ControlHeight>
   );
 }

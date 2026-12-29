@@ -90,7 +90,7 @@ describe("extension manager", () => {
     for (const text of [
       "Use the network",
       "Read workspace files",
-      "Runs node dist/main.js with full access to your account",
+      "Runs node dist/main.js; Trust says what holds it",
       "/time",
       "clock-now",
       "12:34 tick",

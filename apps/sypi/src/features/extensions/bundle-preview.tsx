@@ -158,7 +158,7 @@ export function BundleWorkspace({
     ? Math.max(labels.bundleGridMinWidth, available - labels.bundlePreviewWidth - 2)
     : available;
   const left = (
-    <div className="flex flex-col flex-1 min-w-0 gap-1">
+    <div className={`flex flex-col flex-1 min-w-0 ${gapY(1)}`}>
       <BundleGrid
         bundles={bundles}
         available={gridWidth}
@@ -172,19 +172,19 @@ export function BundleWorkspace({
   );
   if (!twoPane) {
     return (
-      <div className="flex flex-col gap-1">
+      <div className={`flex flex-col ${gapY(1)}`}>
         {left}
-        <div className="border-t border-hair pt-1">
+        <div className="border-t border-hair pt-row-1">
           <BundleCapabilityPane bundles={bundles} compact />
         </div>
       </div>
     );
   }
   return (
-    <div className="flex flex-row items-start gap-2">
+    <div className={`flex flex-row items-start ${gap(1)}`}>
       {left}
       <div
-        className="shrink-0 border-l border-hair pl-2"
+        className="shrink-0 border-l border-hair pl-col-1"
         style={{ width: `${labels.bundlePreviewWidth}ch` }}
       >
         <BundleCapabilityPane bundles={bundles} compact={compact} />

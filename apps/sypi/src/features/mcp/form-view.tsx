@@ -2,9 +2,11 @@ import type { ReactElement } from "react";
 import { offeredTools, type McpServerView } from "../../runtime/mcp.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Card, Row, gapY } from "../../ui/index.ts";
-import { Btn, Field, Heading } from "../extensions/kit.tsx";
 import { Headers, Limits } from "./fields-view.tsx";
 import { maskText, type Mcp, type McpForm } from "./model.ts";
+import { Button } from "../../ui/button.tsx";
+import { SectionHeader } from "../../ui/surfaces.tsx";
+import { Field } from "../../ui/fields.tsx";
 
 /** The variables a command server starts with: names shown, values only ever as masks. */
 function Env({
@@ -20,7 +22,7 @@ function Env({
   const labels = config.mcp;
   return (
     <div className="flex flex-col">
-      <Heading>{labels.envHeading}</Heading>
+      <SectionHeader title={labels.envHeading} />
       {form.env.map((entry) => (
         <Row key={entry.name} wrap gap={1}>
           <span className="text-ink">{entry.name}</span>
@@ -31,7 +33,11 @@ function Env({
                 ? labels.envKeep
                 : labels.envEmpty}
           </span>
-          <Btn label={labels.envRemoveLabel} onClick={() => mcp.removeEnv(entry.name)} />
+          <Button
+            size="compact"
+            label={labels.envRemoveLabel}
+            onPress={() => mcp.removeEnv(entry.name)}
+          />
         </Row>
       ))}
       <Row wrap gap={1}>
@@ -45,7 +51,7 @@ function Env({
           value={maskText(form.envValue, labels.maskGlyph)}
           onChange={mcp.editEnvValue}
         />
-        <Btn label={labels.envAddLabel} onClick={mcp.addEnv} />
+        <Button size="compact" label={labels.envAddLabel} onPress={mcp.addEnv} />
       </Row>
     </div>
   );
@@ -81,15 +87,17 @@ export function McpServerForm({
         />
       )}
       <Row wrap gap={1}>
-        <Btn
-          accent={form.kind === "stdio"}
+        <Button
+          size="compact"
+          variant={form.kind === "stdio" ? "primary" : "secondary"}
           label={labels.stdioLabel}
-          onClick={() => mcp.patchForm({ kind: "stdio" })}
+          onPress={() => mcp.patchForm({ kind: "stdio" })}
         />
-        <Btn
-          accent={form.kind === "remote"}
+        <Button
+          size="compact"
+          variant={form.kind === "remote" ? "primary" : "secondary"}
           label={labels.remoteLabel}
-          onClick={() => mcp.patchForm({ kind: "remote" })}
+          onPress={() => mcp.patchForm({ kind: "remote" })}
         />
       </Row>
       {form.kind === "stdio" ? (
@@ -119,7 +127,9 @@ export function McpServerForm({
               value={maskText(form.secret ?? "", labels.maskGlyph)}
               onChange={mcp.editSecret}
             />
-            {form.hasSecret && <Btn label={labels.removeTokenLabel} onClick={mcp.removeSecret} />}
+            {form.hasSecret && (
+              <Button size="compact" label={labels.removeTokenLabel} onPress={mcp.removeSecret} />
+            )}
           </Row>
           <Headers mcp={mcp} form={form} stored={server?.headersSet ?? []} />
         </>
@@ -127,8 +137,13 @@ export function McpServerForm({
       <Limits mcp={mcp} form={form} tools={server === undefined ? [] : offeredTools(server)} />
       <div className="mt-row-1">
         <Row wrap gap={1}>
-          <Btn accent label={labels.saveLabel} onClick={() => void mcp.save()} />
-          <Btn label={labels.cancelLabel} onClick={mcp.cancelForm} />
+          <Button
+            size="compact"
+            variant="primary"
+            label={labels.saveLabel}
+            onPress={() => void mcp.save()}
+          />
+          <Button size="compact" label={labels.cancelLabel} onPress={mcp.cancelForm} />
         </Row>
       </div>
     </Card>

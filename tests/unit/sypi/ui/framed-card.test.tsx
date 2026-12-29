@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { FramedCard } from "../../../../apps/sypi/src/ui/index.ts";
+import { Card, DockCard, FramedCard } from "../../../../apps/sypi/src/ui/index.ts";
+import { List } from "../../../../apps/sypi/src/ui/list-item.tsx";
 import { mountKit } from "./testing.tsx";
 
 it("frames two stacked cards with one row of border above and below each on cells", async () => {
@@ -21,6 +22,38 @@ it("frames two stacked cards with one row of border above and below each on cell
       expect.stringMatching(/^│second\s*│$/u),
       "edge",
     ]);
+  } finally {
+    await t.view.unmount();
+  }
+});
+
+it.each([
+  [60, 20],
+  [120, 36],
+])("closes the one frame round every framed part at %ix%i on cells", async (columns, rows) => {
+  const t = await mountKit(
+    <div data-route="cell" className="flex flex-col">
+      <Card bordered compact>
+        card-body
+      </Card>
+      <Card compact outline="border-warning">
+        warning-body
+      </Card>
+      <FramedCard>framed-body</FramedCard>
+      <List box>list-body</List>
+      <DockCard maxRows={8}>dock-body</DockCard>
+    </div>,
+    {},
+    { columns, rows },
+  );
+  try {
+    const lines = t.view.frame().split("\n");
+    for (const body of ["card", "warning", "framed", "list", "dock"]) {
+      const at = lines.findIndex((line) => line.includes(`${body}-body`));
+      expect(lines[at - 1]?.trim(), body).toMatch(/^[╭┌]─+[╮┐]$/u);
+      expect(lines[at]?.trim(), body).toMatch(/^│.*│$/u);
+      expect(lines[at + 1]?.trim(), body).toMatch(/^[╰└]─+[╯┘]$/u);
+    }
   } finally {
     await t.view.unmount();
   }
