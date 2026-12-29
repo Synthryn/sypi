@@ -6,20 +6,28 @@ import type { ClientState } from "../../state/client-store.ts";
  * after `> `, replies as written (thinking left out), each tool call as one `* name` line, and a
  * blank line between turns. Only ASCII markers, so it reads in any terminal. Only the last `limit`
  * of your messages and what followed them are kept, under a line that says how to get the rest.
- * Empty when the session has no messages.
+ * Messages in `written` are left out: the terminal holds them already. Empty when none are left.
  */
-export function transcriptText(state: ClientState, limit: number): string {
+export function transcriptText(
+  state: ClientState,
+  limit: number,
+  written?: ReadonlySet<string>,
+): string {
   const session = state.entities.sessions[state.activeSessionId ?? ""];
   if (session === undefined) return "";
-  const asked = session.messageIds.filter((id) => state.entities.messages[id]?.role === "user");
+  const ids =
+    written === undefined
+      ? session.messageIds
+      : session.messageIds.filter((id) => !written.has(id));
+  const asked = ids.filter((id) => state.entities.messages[id]?.role === "user");
   const cut = asked.length - limit;
-  const first = cut > 0 ? session.messageIds.indexOf(asked[cut] ?? "") : 0;
+  const first = cut > 0 ? ids.indexOf(asked[cut] ?? "") : 0;
   const turns: string[] = [];
   if (cut > 0)
     turns.push(
       `(${plural(cut, "earlier turn")} not shown; sypi --continue=${session.id} opens the whole conversation)`,
     );
-  for (const id of session.messageIds.slice(first)) {
+  for (const id of ids.slice(first)) {
     const message = state.entities.messages[id];
     if (message === undefined || message.role === "system") continue;
     const lines: string[] = [];

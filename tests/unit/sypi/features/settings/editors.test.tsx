@@ -5,7 +5,7 @@ import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { contrast } from "../../../../../apps/sypi/src/theme/color.ts";
 import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";
-import { ALT, ALT_SHIFT, CTRL_S, SEED, mountEditors } from "./editors-harness.tsx";
+import { ALT, ALT_SHIFT, CTRL_S, SEED, PROBE_ONLY, mountEditors } from "./editors-harness.tsx";
 import { catalogFor } from "../../../../../apps/sypi/src/features/settings/panels/keymap-model.ts";
 import { eventually } from "../../../../helpers/eventually.ts";
 
@@ -40,7 +40,9 @@ describe("status line editor", () => {
       m
         .frame()
         .split("\n")
-        .findLast((line) => line.includes("Default")) ?? "";
+        .findLast((line) => line.includes("Default"))
+        ?.split("│")
+        .at(-1) ?? "";
     expect(bar().indexOf("Default")).toBeLessThan(bar().indexOf("project"));
     await m.open();
     await m.keys(ALT("s"));
@@ -212,7 +214,7 @@ const LIGHT = `Light (${count("light")})`;
 
 describe("themes and appearance editor", () => {
   it("restyles the shell while the cursor is on a theme and keeps the composer draft", async () => {
-    const m = await mountEditors({}, 36, 260);
+    const m = await mountEditors({ global: PROBE_ONLY }, 36, 260);
     await m.keys("hello draft");
     expect(m.frame()).toContain("hello draft");
     const original = colours(m.frame());
@@ -354,7 +356,7 @@ describe("themes and appearance editor", () => {
   });
 
   it("raises the contrast of text in high contrast mode", async () => {
-    const m = await mountEditors({}, 36, 260);
+    const m = await mountEditors({ global: PROBE_ONLY }, 36, 260);
     const canvas = themes[0]?.colors.canvas ?? "";
     const before = colours(m.frame());
     await m.open();

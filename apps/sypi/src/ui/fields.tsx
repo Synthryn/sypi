@@ -13,7 +13,7 @@ import { useMetrics } from "./metrics.ts";
 import { Leave } from "./page-focus.ts";
 import { FieldFrame, fieldInk } from "./text-box.tsx";
 
-export { SearchField, Segmented } from "./list.tsx";
+export { SearchField } from "./list.tsx";
 
 const PALETTE_OPEN = "palette.open";
 

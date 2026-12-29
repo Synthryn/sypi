@@ -4,7 +4,7 @@ import { FieldFrame } from "../../ui/text-box.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { Segmented } from "../../ui/list.tsx";
+import { Segmented } from "../../ui/segmented.tsx";
 import { ROW_SURFACE, Toolbar } from "../../ui/surfaces.tsx";
 import { gap, gapY } from "../../ui/space.ts";
 import { FLAT, GROUPS } from "./model.ts";

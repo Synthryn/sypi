@@ -19,7 +19,8 @@ import { Prose } from "../../text/prose.tsx";
 import { useNow } from "../subscription/clock.ts";
 import { cleared, clearing, doneClock } from "./done-clock.ts";
 import { Button } from "../../ui/button.tsx";
-import { Card } from "../../ui/surfaces.tsx";
+import { Card, FramedCard } from "../../ui/surfaces.tsx";
+import { HALF_PAD_Y, px } from "../../ui/space.ts";
 import { BOARD_OPEN } from "./board/model.ts";
 import { fill } from "../../text/template.ts";
 
@@ -117,72 +118,75 @@ export function TodoList({
       </div>
     );
   }
-  return (
-    <div
-      className={`flex flex-col ${placement === "sidebar" ? "px-1" : "px-2"} ${theme.typography.chrome}`}
-    >
-      <Card compact>
-        <div className="flex flex-row items-center gap-2">
-          <button
-            data-testid={"todos-drawer"}
-            className="text-left flex-1 min-w-0"
-            onClick={() => flipDrawer(client, COLLAPSED)}
-          >
-            <Prose text={heading} className={`${theme.typography.strong} text-ink`} />
-          </button>
-          {todoBoard.enabled && (
-            <Button
-              label={todoBoard.openLabel}
-              variant="quiet"
-              size="compact"
-              iconOnly={false}
-              onPress={() => void actions.run(BOARD_OPEN)}
-            />
-          )}
-        </div>
-        {collapsed
-          ? null
-          : shown.map((phase) => {
-              const shut = phaseCollapsed(phase, phaseKey(phase.name) in drawers, todos, current);
-              const count = fill(todos.phase.count, {
-                done: phaseDone(phase),
-                total: phase.items.length,
-              });
-              const name = `${shut ? todos.glyphs.closed : todos.glyphs.open} ${phase.name}`;
-              return (
-                <div key={phase.name} className="flex flex-col">
-                  <button
-                    data-testid={`todos-phase-${testIdKey(phase.name)}`}
-                    className="text-left"
-                    onClick={() => flipDrawer(client, phaseKey(phase.name))}
-                  >
-                    <Prose
-                      text={count === "" ? name : `${name} ${count}`}
-                      className="text-subtle"
-                    />
-                  </button>
-                  {shut
-                    ? null
-                    : phase.items
-                        .filter((item) => !gone(phase, item))
-                        .map((item, index) => (
-                          <div key={`${index}:${item.content}`} className="flex flex-row pl-4">
-                            <span className={color[item.status]}>{`${glyph[item.status]} `}</span>
-                            <span
-                              className={
-                                item.status === "done" || item.status === "dropped"
-                                  ? "text-subtle line-through"
-                                  : "text-ink"
-                              }
-                            >
-                              {item.content}
-                            </span>
-                          </div>
-                        ))}
-                </div>
-              );
-            })}
-      </Card>
+  const stack = (
+    <>
+      <div className="flex flex-row items-center gap-2">
+        <button
+          data-testid={"todos-drawer"}
+          className="text-left flex-1 min-w-0"
+          onClick={() => flipDrawer(client, COLLAPSED)}
+        >
+          <Prose text={heading} className={`${theme.typography.strong} text-ink`} />
+        </button>
+        {todoBoard.enabled && (
+          <Button
+            label={todoBoard.openLabel}
+            variant="quiet"
+            size="compact"
+            iconOnly={false}
+            onPress={() => void actions.run(BOARD_OPEN)}
+          />
+        )}
+      </div>
+      {collapsed
+        ? null
+        : shown.map((phase) => {
+            const shut = phaseCollapsed(phase, phaseKey(phase.name) in drawers, todos, current);
+            const count = fill(todos.phase.count, {
+              done: phaseDone(phase),
+              total: phase.items.length,
+            });
+            const name = `${shut ? todos.glyphs.closed : todos.glyphs.open} ${phase.name}`;
+            return (
+              <div key={phase.name} className="flex flex-col">
+                <button
+                  data-testid={`todos-phase-${testIdKey(phase.name)}`}
+                  className="text-left"
+                  onClick={() => flipDrawer(client, phaseKey(phase.name))}
+                >
+                  <Prose text={count === "" ? name : `${name} ${count}`} className="text-subtle" />
+                </button>
+                {shut
+                  ? null
+                  : phase.items
+                      .filter((item) => !gone(phase, item))
+                      .map((item, index) => (
+                        <div key={`${index}:${item.content}`} className="flex flex-row pl-4">
+                          <span className={color[item.status]}>{`${glyph[item.status]} `}</span>
+                          <span
+                            className={
+                              item.status === "done" || item.status === "dropped"
+                                ? "text-subtle line-through"
+                                : "text-ink"
+                            }
+                          >
+                            {item.content}
+                          </span>
+                        </div>
+                      ))}
+              </div>
+            );
+          })}
+    </>
+  );
+  // Above the composer it is framed as the tool and approval cards are, on their edges.
+  return placement === "sidebar" ? (
+    <div className={`flex flex-col px-1 ${theme.typography.chrome}`}>
+      <Card compact>{stack}</Card>
     </div>
+  ) : (
+    <FramedCard className={`w-full ${px(1)} ${HALF_PAD_Y} ${theme.typography.chrome}`}>
+      {stack}
+    </FramedCard>
   );
 }

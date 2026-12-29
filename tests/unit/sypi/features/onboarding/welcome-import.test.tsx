@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { inMemoryTransfer } from "../../../../../apps/sypi/src/runtime/profile-transfer.ts";
 import { freshRoot, gate, mountOnboarding, onboardingAdmin, type Mounted } from "./harness.tsx";
 import { eventually } from "../../../../helpers/eventually.ts";
+import { SPINNER } from "../testing.tsx";
 
 const scratch: string[] = [];
 afterEach(() => {
@@ -24,7 +25,6 @@ const previewFooter = (m: Mounted): string =>
     .split("\n")
     .find((row) => row.includes("Preview import")) ?? "";
 /** SyTUI draws this mark on a button whose action is still running. */
-const SPINNER = "\u25DC";
 const rowOf = (frame: string, text: string): number =>
   frame.split("\n").findIndex((line) => line.includes(text));
 
@@ -300,14 +300,14 @@ describe("onboarding import: a tree of what other tools left", () => {
       return read(items);
     };
     await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
-    expect(previewFooter(m)).not.toContain(SPINNER);
+    expect(previewFooter(m)).not.toMatch(SPINNER);
     await m.keys("{Enter}");
-    expect(previewFooter(m)).toContain(SPINNER);
+    expect(previewFooter(m)).toMatch(SPINNER);
     await m.keys("{Enter}");
     expect(calls).toBe(1);
     preview.resolve();
     await until(m, "Nothing committed");
-    expect(m.frame()).not.toContain(SPINNER);
+    expect(m.frame()).not.toMatch(SPINNER);
   });
 
   it("confirming an import shows it is working at once, and a second Enter imports nothing more", async () => {
@@ -323,9 +323,9 @@ describe("onboarding import: a tree of what other tools left", () => {
     await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
     await m.keys("{Enter}");
     await until(m, "Nothing committed");
-    expect(m.frame()).not.toContain(SPINNER);
+    expect(m.frame()).not.toMatch(SPINNER);
     await m.keys("{Enter}");
-    expect(m.frame()).toContain(SPINNER);
+    expect(m.frame()).toMatch(SPINNER);
     await m.keys("{Enter}");
     expect(calls).toBe(1);
     imported.resolve();

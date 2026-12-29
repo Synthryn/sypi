@@ -263,7 +263,8 @@ export function StatusLine({
     ...(sc.foreground === "" ? {} : { color: sc.foreground }),
     ...(sc.background === "" || sc.transparent ? {} : { backgroundColor: sc.background }),
   };
-  const ground = sc.transparent || sc.background !== "" ? "" : "bg-surface ";
+  // On the column the bar is part of the page; a strip of its own would miss the composer's edges.
+  const ground = column || sc.transparent || sc.background !== "" ? "" : "bg-surface ";
   const barClass = `${ground}${padClass} ${theme.typography.chrome} text-subtle`;
   if (side) {
     const cut = sc.sideWidth - 2 * pad - (chips ? 4 : 0);

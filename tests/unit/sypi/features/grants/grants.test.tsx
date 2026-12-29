@@ -11,7 +11,7 @@ import {
 import { grantsConfig } from "../../../../../apps/sypi/src/config/domains/grants.ts";
 import { createGrants } from "../../../../../apps/sypi/src/features/grants/model.ts";
 import { toolSwitches } from "./switches.ts";
-import { attachPoint, liveSource, mountFeature } from "../testing.tsx";
+import { attachPoint, liveSource, mountFeature, cellAt } from "../testing.tsx";
 import {
   GRANTS_FORGET,
   GRANTS_OPEN,
@@ -96,7 +96,7 @@ async function mount(
 }
 type Mounted = Awaited<ReturnType<typeof mount>>;
 /** A cell in the middle of the page body, where the wheel scrolls it. */
-const BODY = { nodeId: null, role: null, name: null, text: "", column: 50, row: 35 } as const;
+const BODY = cellAt(50, 35);
 /** Presses a button as a person would: wheel the page down until it is on screen, then click it. */
 const press = async (m: Mounted, name: RegExp, role: typeof CHOICE_ROLE | "switch" = "button") => {
   for (let notch = 0; notch < 40 && m.view.getByRole(role, { name }).row === null; notch++) {

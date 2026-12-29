@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Button, IconButton } from "../../../../apps/sypi/src/ui/button.tsx";
-import { SearchField, ListRow, Segmented } from "../../../../apps/sypi/src/ui/list.tsx";
+import { SearchField, ListRow } from "../../../../apps/sypi/src/ui/list.tsx";
+import { Segmented } from "../../../../apps/sypi/src/ui/segmented.tsx";
 import { SheetFrame } from "../../../../apps/sypi/src/ui/sheet.tsx";
 import { Card, Chip, SectionHeader } from "../../../../apps/sypi/src/ui/surfaces.tsx";
 import { mountKit } from "./testing.tsx";

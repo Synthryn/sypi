@@ -7,7 +7,7 @@ import {
   type ExtensionDetails,
   type ExtensionsSource,
 } from "../../../../../apps/sypi/src/runtime/extensions.ts";
-import { mountFeature } from "../testing.tsx";
+import { mountFeature, cellAt, wheel } from "../testing.tsx";
 import { createBundles } from "../../../../../apps/sypi/src/features/extensions/bundles.ts";
 import {
   EXTENSIONS_OPEN,
@@ -94,7 +94,7 @@ const drawnAt = (frame: string, word: string, nth: number) => {
     );
   const spot = spots[nth];
   if (spot === undefined) throw new Error(`no ${word} #${nth} in\n${frame}`);
-  return { nodeId: null, role: null, name: null, text: word, ...spot };
+  return cellAt(spot.column, spot.row, word);
 };
 
 describe("extension manager bundles tab", () => {
@@ -346,7 +346,7 @@ describe("extension manager bundle review Back", () => {
     await m.view.user.press(m.view.getByRole("tab", { name: /^Bundles/u }));
     await m.settle();
     // Scrolled so the seventh card shows and the tab strip has gone off the top.
-    await m.view.user.scroll(m.view.getByText(/Kit 1/u), 30);
+    await wheel(m.view.user, m.view.getByText(/Kit 1/u), 30);
     await m.settle();
     expect(m.view.frame()).not.toMatch(/Plugins {2,}Bundles/u);
     await m.view.user.press(m.view.getByText(/Kit 6/u));

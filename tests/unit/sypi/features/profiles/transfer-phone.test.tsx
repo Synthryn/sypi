@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { type Mounted, openPage, portable, press } from "./editor-kit.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
 import { eventually } from "../../../../helpers/eventually.ts";
+import { SPINNER } from "../testing.tsx";
 
-const SPINNER = "\u25DC";
 const PHONE = { columns: 45, rows: 60 } as const;
 
 type ExportReply = Awaited<ReturnType<ReturnType<typeof testAdmin>["transfer"]["exportPreview"]>>;
@@ -64,13 +64,13 @@ describe("export preview on a phone", () => {
       await m.settle();
       expect(held.opens).toHaveLength(1);
     });
-    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
+    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toMatch(SPINNER));
     held.reads[0]?.();
     await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("profile main not found");
     });
-    expect(exportLine(m)).not.toContain(SPINNER);
+    expect(exportLine(m)).not.toMatch(SPINNER);
     held.opens[0]?.answer();
     await eventually(async () => {
       await m.settle();
@@ -83,8 +83,8 @@ describe("export preview on a phone", () => {
     const held = heldAdmin(MAIN);
     const m = await mountProfiles(held.admin, PHONE);
     await openPage(m);
-    expect(exportLine(m)).not.toContain(SPINNER);
-    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
+    expect(exportLine(m)).not.toMatch(SPINNER);
+    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toMatch(SPINNER));
     held.reads[0]?.();
     await eventually(async () => {
       await m.settle();
@@ -92,19 +92,19 @@ describe("export preview on a phone", () => {
     });
     await m.keys("{Escape}");
     expect(m.frame()).not.toContain("Review export document");
-    expect(exportLine(m)).not.toContain(SPINNER);
-    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
+    expect(exportLine(m)).not.toMatch(SPINNER);
+    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toMatch(SPINNER));
     await m.keys("{Escape}");
-    expect(exportLine(m)).not.toContain(SPINNER);
+    expect(exportLine(m)).not.toMatch(SPINNER);
     held.reads[1]?.();
     await m.settle();
     expect(m.frame()).not.toContain("Review export document");
-    expect(exportLine(m)).not.toContain(SPINNER);
+    expect(exportLine(m)).not.toMatch(SPINNER);
     // Another sheet's read is not the export's: its button stays still while that one loads.
     await m.view.user.press(m.view.getByRole("button", { name: /Find other tools/u }));
     await m.keys("{Enter}");
     await eventually(() => expect(held.scans).toHaveLength(1));
-    expect(exportLine(m)).not.toContain(SPINNER);
+    expect(exportLine(m)).not.toMatch(SPINNER);
     held.scans[0]?.();
   });
 
@@ -117,17 +117,17 @@ describe("export preview on a phone", () => {
       const held = heldAdmin(MAIN);
       const m = await mountProfiles(held.admin, PHONE);
       await openPage(m);
-      await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
+      await press(m, /Portable export preview/u, () => expect(exportLine(m)).toMatch(SPINNER));
       await m.view.user.press(m.view.getByRole("button", { name: new RegExp(label, "u") }));
       await m.keys(`${typed}{Enter}`);
       await eventually(() => expect(held[gate]).toHaveLength(1));
       await m.settle();
-      expect(exportLine(m)).not.toContain(SPINNER);
+      expect(exportLine(m)).not.toMatch(SPINNER);
       held.reads[0]?.();
       held[gate][0]?.();
       await m.settle();
       expect(m.frame()).not.toContain("Review export document");
-      expect(exportLine(m)).not.toContain(SPINNER);
+      expect(exportLine(m)).not.toMatch(SPINNER);
     },
   );
 
@@ -142,43 +142,43 @@ describe("export preview on a phone", () => {
     held.reads[0]?.();
     await m.settle();
     expect(m.frame()).not.toContain("Review export document");
-    expect(exportLine(m)).toContain(SPINNER);
+    expect(exportLine(m)).toMatch(SPINNER);
     held.reads[1]?.();
     await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("Review export document");
     });
-    expect(exportLine(m)).not.toContain(SPINNER);
+    expect(exportLine(m)).not.toMatch(SPINNER);
   });
 
   it("a transport failure stops the spinner and says what went wrong", async () => {
     const held = heldAdmin(MAIN);
     const m = await mountProfiles(held.admin, PHONE);
     await openPage(m);
-    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
+    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toMatch(SPINNER));
     held.reads[0]?.({ ok: false, reason: "the connection to the runtime was lost" });
     await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("the connection to the runtime was lost");
     });
-    expect(exportLine(m)).not.toContain(SPINNER);
+    expect(exportLine(m)).not.toMatch(SPINNER);
   });
 
   it("after Escape, a scan started while the export is still unanswered does not spin Export", async () => {
     const held = heldAdmin(MAIN);
     const m = await mountProfiles(held.admin, PHONE);
     await openPage(m);
-    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
+    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toMatch(SPINNER));
     await m.keys("{Escape}");
     await m.view.user.press(m.view.getByRole("button", { name: /Find other tools/u }));
     await m.keys("{Enter}");
     await eventually(() => expect(held.scans).toHaveLength(1));
     await m.settle();
-    expect(exportLine(m)).not.toContain(SPINNER);
+    expect(exportLine(m)).not.toMatch(SPINNER);
     held.reads[0]?.();
     await m.settle();
     expect(m.frame()).not.toContain("Review export document");
-    expect(exportLine(m)).not.toContain(SPINNER);
+    expect(exportLine(m)).not.toMatch(SPINNER);
     held.scans[0]?.();
   });
 
@@ -187,7 +187,7 @@ describe("export preview on a phone", () => {
     const m = await mountProfiles(held.admin, PHONE);
     await openPage(m);
     held.hold();
-    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
+    await press(m, /Portable export preview/u, () => expect(exportLine(m)).toMatch(SPINNER));
     held.reads[0]?.();
     await eventually(async () => {
       await m.settle();

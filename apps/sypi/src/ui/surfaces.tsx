@@ -6,7 +6,7 @@ import type { IconId } from "../theme/tokens.ts";
 import { OnCardProvider, useOnCard } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
-import { gap, HALF_PAD_Y, px, py } from "./space.ts";
+import { EDGE_PAD, gap, HALF_PAD_Y, px, py } from "./space.ts";
 import { TONE_CHIP, type Tone } from "./tone.ts";
 
 /**
@@ -42,6 +42,8 @@ const FRAME_LINE = {
   "border-primary": "border-primary pixel:ring-primary",
   "border-warning": "border-warning pixel:ring-warning",
   "border-ring": "border-ring pixel:ring-ring",
+  // The floating ground is as light as the cells' solid hairline: only the field edge shows on it.
+  "border-input": "border-input pixel:ring-hair",
 } as const;
 
 export type FrameColor = keyof typeof FRAME_LINE;
@@ -89,7 +91,9 @@ export function Card({
   const hasHeader = title !== undefined || right !== undefined;
   // A framed card without a row of padding would have its text on the line on pixels.
   const edge = line === undefined ? "" : HALF_PAD_Y;
-  const bodyPad = flush ? "" : compact ? `${px(1)} ${py(0)} ${edge}` : `${px(2)} ${py(1)}`;
+  // A framed card's line is already its row of air on cells.
+  const air = line === undefined ? py(1) : EDGE_PAD;
+  const bodyPad = flush ? "" : compact ? `${px(1)} ${py(0)} ${edge}` : `${px(2)} ${air}`;
   const pad = hasHeader ? "" : bodyPad;
   return (
     <div
@@ -134,7 +138,10 @@ export function FramedCard({
   readonly className?: string;
 }): ReactElement {
   return (
-    <div {...box} className={`flex flex-col ${fill} ${frame("border-hair", square)} ${className}`}>
+    <div
+      {...box}
+      className={`flex flex-col ${fill} ${frame(fill === "bg-overlay" ? "border-input" : "border-hair", square)} ${className}`}
+    >
       <OnCardProvider value>{children}</OnCardProvider>
     </div>
   );

@@ -39,7 +39,7 @@ export function SheetFrame({
   readonly onClose: () => void;
   readonly footer?: ReactNode;
   readonly fullscreen?: boolean;
-  /** A small muted caption in place of the title (the command palette). */
+  /** The command palette: its title keeps less air around it. */
   readonly quiet?: boolean;
   /** Held under the title while the content scrolls (a search field): the sheet owns its spacing. */
   readonly pinned?: ReactNode;
@@ -91,7 +91,8 @@ export function SheetFrame({
   return (
     <OnCardProvider value>
       <div
-        className={`flex flex-col min-h-0 ${fullscreen ? "flex-1 w-full bg-canvas" : "max-h-full rounded-dialog bg-overlay"}`}
+        // A card's fill and frame are its holder's: a fill here would paint over the frame's inset ring.
+        className={`flex flex-col min-h-0 ${fullscreen ? "flex-1 w-full bg-canvas" : "max-h-full"}`}
       >
         {pinned === undefined ? null : (
           <div
@@ -129,7 +130,7 @@ export function SheetFrame({
         >
           <div className="flex flex-row flex-1 min-w-0 items-center self-stretch">
             <span
-              className={`truncate ${quiet ? theme.typography.footnote : `${theme.typography.body} ${theme.typography.strong} text-ink`}`}
+              className={`truncate ${theme.typography.body} ${theme.typography.strong} text-ink`}
             >
               {title}
             </span>

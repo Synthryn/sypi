@@ -2,7 +2,7 @@ import { useEffect, type ReactElement } from "react";
 import type { PluginSettingField } from "../../../../../packages/protocol/src/schemas/plugin-settings.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Segmented } from "../../ui/list.tsx";
+import { Segmented } from "../../ui/segmented.tsx";
 import { cardKey, inputKey, type PluginSettings, type SettingsCard } from "./model.ts";
 import { fill } from "../../text/template.ts";
 import { Button } from "../../ui/button.tsx";

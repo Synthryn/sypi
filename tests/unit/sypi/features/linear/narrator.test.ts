@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { createNarrator } from "../../../../../apps/sypi/src/features/linear/narrator.ts";
+import type { ClientState } from "../../../../../apps/sypi/src/state/client-store.ts";
+import { configWith } from "../testing.tsx";
+
+interface Turn {
+  readonly reply?: string;
+  readonly call?: "running" | "done";
+  readonly approval?: "pending" | "approved";
+  readonly run: "running" | "done";
+}
+
+const state = ({ reply, call, approval, run }: Turn): ClientState =>
+  ({
+    activeSessionId: "s",
+    entities: {
+      sessions: { s: { messageIds: reply === undefined ? [] : ["m"], runIds: ["r"] } },
+      messages: {
+        m: {
+          id: "m",
+          role: "assistant",
+          blockIds: ["b"],
+          toolCallIds: call === undefined ? [] : ["c"],
+        },
+      },
+      blocks: { b: { id: "b", kind: "text", text: reply ?? "" } },
+      toolCalls: { c: { id: "c", name: "command", status: call } },
+      runs: { r: { id: "r", status: run } },
+      asks: {},
+      approvals:
+        approval === undefined
+          ? {}
+          : {
+              a: {
+                id: "a",
+                sessionId: "s",
+                prompt: "Run a command",
+                status: approval,
+                detail: { tool: "command", arguments: "git status", scope: "" },
+              },
+            },
+    },
+  }) as unknown as ClientState;
+
+const lines = (narrate: ReturnType<typeof createNarrator>, turn: Turn) =>
+  narrate(state(turn)).map((line) => line.text);
+
+describe("linear mode narration", () => {
+  it("reads a streaming reply a whole sentence at a time, each once", () => {
+    const narrate = createNarrator(() => configWith({}));
+    narrate(state({ run: "running" }));
+    expect(lines(narrate, { run: "running", reply: "One. Tw" })).toEqual(["One."]);
+    expect(lines(narrate, { run: "running", reply: "One. Two. Thr" })).toEqual(["Two."]);
+    expect(lines(narrate, { run: "done", reply: "One. Two. Three" })).toEqual([
+      "Three",
+      "Reply finished.",
+    ]);
+    expect(lines(narrate, { run: "done", reply: "One. Two. Three" })).toEqual([]);
+  });
+
+  it("asks for an approval after the reply and the call it belongs to, then says the answer", () => {
+    const narrate = createNarrator(() => configWith({}));
+    narrate(state({ run: "running" }));
+    const asked = narrate(
+      state({ run: "running", reply: "Checking", call: "running", approval: "pending" }),
+    );
+    expect(asked.map((line) => line.urgent === true)).toEqual([false, false, true]);
+    expect(asked.map((line) => line.text).slice(0, 2)).toEqual(["Checking", "Running command."]);
+    expect(asked[2]?.text).toMatch(/^Approval needed: command\. git status\. .*alt\+w.*ctrl\+x/u);
+    expect(
+      lines(narrate, { run: "running", reply: "Checking", call: "done", approval: "approved" }),
+    ).toEqual(["command finished.", "Allowed."]);
+  });
+
+  it("does not read a session's history out, but does say what still waits for an answer", () => {
+    const narrate = createNarrator(() => configWith({}));
+    const first = lines(narrate, {
+      run: "running",
+      reply: "Old words.",
+      call: "done",
+      approval: "pending",
+    });
+    expect(first).toEqual([expect.stringMatching(/^Approval needed/u)]);
+  });
+});

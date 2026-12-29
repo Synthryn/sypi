@@ -18,6 +18,7 @@ export default defineConfig({
     env: { SYPI_CREDENTIAL_STORE: "file", LC_ALL: "en_US.UTF-8", NO_COLOR: "" },
     // A test must not drive the tmux or rex it happens to run in.
     setupFiles: [
+      "tests/unit/sypi/testing/own-home.ts",
       "tests/unit/sypi/testing/no-multiplexer.ts",
       "tests/unit/sypi/testing/no-clipboard.ts",
       // A React development warning fails the test that caused it.

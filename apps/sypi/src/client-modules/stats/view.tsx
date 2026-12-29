@@ -7,7 +7,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../../features/composer/model.ts";
 import { PageShell, type PageKey } from "../../features/page-shell.tsx";
 import { Card } from "../../features/ui.tsx";
-import { Segmented } from "../../ui/list.tsx";
+import { Segmented } from "../../ui/segmented.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap, gapY, px, py } from "../../ui/space.ts";
 import { TabStrip } from "../../ui/tabs.tsx";

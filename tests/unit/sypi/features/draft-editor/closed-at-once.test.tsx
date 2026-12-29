@@ -17,10 +17,11 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-/** Edits the draft "old" with an editor that stays just long enough to be drawn, runs `script` on the file and ends. */
+/** Edits the draft "old" with an editor that waits until it is drawn, runs `script` on the file and ends. */
 async function edit(script: string) {
   const editor = join(folder, "my-editor");
-  writeFileSync(editor, `#!/bin/sh\nsleep 0.3\n${script}\n`);
+  const drawn = join(folder, "drawn");
+  writeFileSync(editor, `#!/bin/sh\nwhile [ ! -e '${drawn}' ]; do sleep 0.02; done\n${script}\n`);
   chmodSync(editor, 0o755);
   vi.stubEnv("VISUAL", editor);
   const m = await mountFeature(draftEditorFeature(), ["palette"], { workspace: folder });
@@ -31,6 +32,7 @@ async function edit(script: string) {
     expect(await m.actions.run("composer.editDraft")).toMatchObject({ ok: true });
     await m.settle();
     expect(m.view.frame()).toContain("Editing the draft");
+    writeFileSync(drawn, "");
     await eventually(async () => {
       await m.settle();
       expect(m.view.frame()).not.toContain("Editing the draft");

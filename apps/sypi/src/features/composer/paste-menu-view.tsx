@@ -26,6 +26,7 @@ export function PasteMenu({
         <ListRow
           key={option.id}
           dense
+          tight
           icon={option.icon}
           tabStop={false}
           testId={`composer-paste-option-${option.id}`}

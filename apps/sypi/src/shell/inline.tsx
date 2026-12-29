@@ -11,7 +11,13 @@ import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { Column } from "../ui/column.tsx";
 import { modalsOpen } from "../ui/modals-open.ts";
-import { finishedCount, withFinished, writtenStore } from "./inline-written.ts";
+import {
+  finishedCount,
+  withFinished,
+  writtenStore,
+  type Entry,
+  type Mark,
+} from "./inline-written.ts";
 import { regionProps, useRegionFocus } from "./region-focus.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 import { cappedClass, cardClass } from "./shell-classes.ts";
@@ -37,6 +43,11 @@ function Item({
   return <MessageItem client={client} messageId={id} group={Object.assign([id], { continued })} />;
 }
 
+/** The published SyTUI's `<Scrollback>` has no `mark`, and ignores one spread into it. */
+const MARKS: { readonly mark?: (entry: Entry) => Mark | undefined } = {
+  mark: (entry) => (entry.kind === "session" ? undefined : entry.mark),
+};
+
 /** The finished messages, written once into scrollback, and below them the ones that may still change. */
 function Conversation({
   client,
@@ -49,12 +60,16 @@ function Conversation({
   const shown = sessionId ?? "";
   const ids = useStore(client, (s) => selectMessageIds(s, shown), shallowEqualArray);
   const finished = useStore(client, (s) => finishedCount(s, shown));
+  const run = useStore(client, (s) => {
+    const last = s.entities.sessions[shown]?.runIds.at(-1);
+    return s.entities.runs[last ?? ""]?.status;
+  });
   const ledger = writtenStore(client);
   const written = useStore(ledger, (state) => state);
   // After the commit: a render that is thrown away must not count as written.
   useLayoutEffect(() => {
     ledger.set((now) => withFinished(now, client.get(), shown));
-  }, [ledger, client, shown, ids, finished]);
+  }, [ledger, client, shown, ids, finished, run]);
   // Mounted again, it starts after what is already in scrollback.
   const [skip] = useState(() => ledger.get().entries.length);
   const items = useMemo(() => written.entries.slice(skip), [written.entries, skip]);
@@ -63,14 +78,16 @@ function Conversation({
   const above = last?.kind === "message" ? last.id : undefined;
   return (
     <>
-      <Scrollback items={items}>
+      <Scrollback items={items} {...MARKS}>
         {(entry, at) =>
           entry.kind === "message" ? (
             <Item key={at} client={client} id={entry.id} previous={entry.previous} />
-          ) : (
+          ) : entry.kind === "session" ? (
             <div key={at} className="pt-1 text-subtle truncate">
               {`-- ${entry.title} --`}
             </div>
+          ) : (
+            <div key={at} className="h-1" />
           )
         }
       </Scrollback>
