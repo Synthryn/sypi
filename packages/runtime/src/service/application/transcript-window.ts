@@ -475,15 +475,26 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       }
       const journal = await ctx.journal.readSubmission(scope);
       if (journal === undefined) continue;
+      // A runtime that died after the reply was recorded, before its view was saved: every effect
+      // ended and the reply is the last thing written. (Opening the journal closes dead turns too,
+      // so its completed mark alone does not say the reply finished.)
+      const conversation = { ...scope, profileId: draft.profileId };
+      const finished =
+        journal.recovery === "completed" &&
+        (await ctx.journal.conversation.readSegments(conversation)).at(-1)?.kind ===
+          "assistant-message";
+      const recorded = finished
+        ? await ctx.journal.conversation.readLatestAssistantText(conversation)
+        : undefined;
       ctx.views.saveSessionView({
         identity: scope.identity,
         clientId: scope.clientId,
         submissionId: scope.submissionId,
         profileId: draft.profileId,
         sequence: journal.admissionSequence,
-        status: "reconciliation-required",
-        failure: "interrupted",
-        text: draft.text,
+        ...(recorded === undefined
+          ? { status: "reconciliation-required", failure: "interrupted", text: draft.text }
+          : { status: "completed", text: ctx.redactor.text("transcript", recorded) }),
         journal,
       });
     }

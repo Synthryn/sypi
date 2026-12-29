@@ -355,13 +355,13 @@ it("refuses duplicate names, cursor loops, malformed descriptors and finite list
     [{ ...listed([]), _meta: [] }],
     [
       listed(
-        Array.from({ length: 65 }, (_, index) => ({
+        Array.from({ length: 501 }, (_, index) => ({
           name: "tool" + String(index),
           inputSchema: { type: "object" },
         })),
       ),
     ],
-    Array.from({ length: 16 }, (_, index) => listed([], "page" + String(index))),
+    Array.from({ length: 32 }, (_, index) => listed([], "page" + String(index))),
   ];
   for (const pages of scenarios) {
     let page = 0;
@@ -375,7 +375,7 @@ it("refuses duplicate names, cursor loops, malformed descriptors and finite list
         }),
       ),
     ).rejects.toThrow(/duplicate|cursor|descriptor|tools|limit|metadata/u);
-    expect(page).toBeLessThanOrEqual(16);
+    expect(page).toBeLessThanOrEqual(32);
   }
 });
 

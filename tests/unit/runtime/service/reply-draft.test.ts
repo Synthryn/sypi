@@ -1,8 +1,17 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import {
   DRAFT_INTERVAL_MS,
@@ -258,5 +267,90 @@ it("reports a draft that cannot be saved once, and keeps the turn going", () => 
     expect(reported).toEqual([new Error("disk full")]);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("closes the draft of a reply the journal recorded as finished as completed", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-done-draft-")));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const part = {
+    candidates: [
+      { content: { role: "model", parts: [{ text: "The whole answer." }] }, finishReason: "STOP" },
+    ],
+  };
+  const start = async () => {
+    const application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider: {
+        kind: "generate-content",
+        label: "Held",
+        credentialReference: "held",
+        modelReference: "held",
+        selection: { accountId: "held", apiKey: "dummy-key", model: "held" },
+        maxOutputTokens: 64,
+        fetcher: async () =>
+          new Response(`data: ${JSON.stringify(part)}\n\n`, {
+            headers: { "content-type": "text/event-stream" },
+          }),
+      },
+    });
+    const client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    const rpc = async (method: string, id: string, params: Record<string, unknown>) =>
+      parseRpcEnvelope(await client.sendFrame(encodeRpcRequest(method, id, params as never)));
+    return {
+      client,
+      rpc,
+      async close() {
+        await client.close();
+        await application.close();
+      },
+    };
+  };
+  const views = join(stateDirectory, "session-views");
+  const saved = () =>
+    readdirSync(views).filter((name) => /^[a-f0-9]{64}\.[a-f0-9]{64}\.json$/u.test(name));
+  try {
+    const first = await start();
+    const opened = (await first.rpc("client.runtime.open", "open", {})) as unknown as {
+      result: { selectionRevision: string };
+    };
+    await first.rpc("client.session.submit", "submit", {
+      sequenceId: "one",
+      payload: { text: "Answer." },
+      selectionRevision: opened.result.selectionRevision,
+    });
+    await eventually(() => expect(saved()).toHaveLength(1));
+    await first.close();
+    // What a death just before the view was saved leaves: the draft, short of the reply's end.
+    const path = join(views, saved()[0] ?? "");
+    const view = JSON.parse(readFileSync(path, "utf8")) as {
+      identity: { runtimeId: string; historyId: string; sessionId: string };
+      clientId: string;
+      submissionId: string;
+      profileId: string;
+    };
+    rmSync(path);
+    openSessionViewStore({ stateDirectory, workspaceDirectory }).saveDraft(
+      view,
+      view.profileId,
+      "The whole",
+    );
+    const next = await start();
+    try {
+      const text = JSON.stringify(await next.rpc("client.runtime.open", "open", {}));
+      expect(text).toContain("The whole answer.");
+      expect(text).not.toContain("SyPi stopped while this reply was arriving");
+    } finally {
+      await next.close();
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

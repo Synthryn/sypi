@@ -690,28 +690,41 @@ it("a connected stdio MCP server outlives the command time limit and still stops
   }
 });
 
-// An older server that exits on a method it does not know; one line in `starts` per launch.
-const EXITS_ON_PROBE = `
+// "fragile" dies on any request before `initialize`, "both" speaks either protocol and "modern"
+// only answers `server/discover`; one line in `starts` per launch.
+const PEER = `
 const fs = require("node:fs");
-fs.appendFileSync(process.argv[2], "started\\n");
+const [mode, starts] = process.argv.slice(2);
+fs.appendFileSync(starts, "started\\n");
+let initialized = false;
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method } = JSON.parse(line);
-  const send = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\\n");
-  if (method === "initialize")
-    send({ protocolVersion: "2025-11-25", serverInfo: { name: "o", version: "1" }, capabilities: { tools: {} } });
-  else if (method === "tools/list") send({ tools: [] });
-  else if (id !== undefined) process.exit(1);
+  const send = (body) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, ...body }) + "\\n");
+  if (mode === "fragile" && !initialized && method !== "initialize") process.exit(1);
+  if (id === undefined) return;
+  if (method === "initialize" && mode !== "modern") {
+    initialized = true;
+    send({ result: { protocolVersion: "2025-11-25", serverInfo: { name: "o", version: "1" }, capabilities: { tools: {} } } });
+  } else if (method === "server/discover" && mode !== "fragile")
+    send({ result: { resultType: "complete", supportedVersions: ["2026-07-28"], capabilities: { tools: {} } } });
+  else if (method === "tools/list")
+    send({ result: initialized ? { tools: [] } : { resultType: "complete", tools: [] } });
+  else send({ error: { code: -32601, message: "Method not found" } });
 });
 `;
 
-it("asks once for a stdio server it has to start twice to reach", async () => {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-relaunch-"));
+it.each([
+  ["fragile", "2025-11-25"],
+  ["both", "2025-11-25"],
+  ["modern", "2026-07-28"],
+])("launches and asks once for a %s stdio server", async (mode, protocolVersion) => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-one-launch-"));
   const workspaceDirectory = join(root, "workspace");
   const stateDirectory = join(root, "state");
   mkdirSync(workspaceDirectory);
   mkdirSync(stateDirectory, { mode: 0o700 });
   const script = join(root, "server.cjs");
-  writeFileSync(script, EXITS_ON_PROBE);
+  writeFileSync(script, PEER);
   const starts = join(workspaceDirectory, "starts.txt");
   let application: PrivateRuntimeApplication | undefined;
   const clients: PrivateLocalConnection[] = [];
@@ -728,7 +741,7 @@ it("asks once for a stdio server it has to start twice to reach", async () => {
     const [user, control] = clients;
     if (!user || !control) throw new Error("private fixture clients are unavailable");
     const peer = createRemoteProfilePeer(user);
-    const created = await peer.createProfile("Relaunched MCP");
+    const created = await peer.createProfile("One launch");
     if (created.status !== "created") throw new Error("profile creation failed");
     const id = created.profile.id;
     user.onFrame((frame) => {
@@ -748,25 +761,21 @@ it("asks once for a stdio server it has to start twice to reach", async () => {
         decision: "allow-once",
       }).catch(() => {});
     });
-    const server = {
-      id: "older",
-      name: "Older peer",
+    await peer.setMcpSettings(id, "profile", 0, {
+      id: "peer",
+      name: "Peer",
       enabled: true,
       transport: {
-        kind: "stdio" as const,
+        kind: "stdio",
         command: realpathSync(process.execPath),
-        argv: [script, starts],
+        argv: [script, mode, starts],
       },
-    };
-    await peer.setMcpSettings(id, "profile", 0, server);
-    await peer.connectMcpServer(id, "older");
-    expect(readFileSync(starts, "utf8")).toBe("started\nstarted\n");
+    });
+    expect(await peer.connectMcpServer(id, "peer")).toMatchObject([
+      { status: "connected", protocolVersion },
+    ]);
+    expect(readFileSync(starts, "utf8")).toBe("started\n");
     expect(prompts).toBe(1);
-    // Another server's start is not covered, though its command is the same.
-    await peer.setMcpSettings(id, "profile", 1, { ...server, id: "twin" });
-    await peer.connectMcpServer(id, "twin");
-    expect(readFileSync(starts, "utf8").trim().split("\n")).toHaveLength(4);
-    expect(prompts).toBe(2);
   } finally {
     await application?.close();
     for (const client of clients) await client.close();

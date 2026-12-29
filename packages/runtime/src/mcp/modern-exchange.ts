@@ -11,7 +11,12 @@ import type { CurrentMcpTransport } from "./current-lifecycle.ts";
 import type { ModernHttpGeneration } from "./modern-http-generation.ts";
 import { STDIO_REQUEST_PREFIX } from "./modern-stdio.ts";
 import { isControlObject } from "../../../protocol/src/value-guards.ts";
-import { McpHttpConnectionError, McpSubmissionDeniedError } from "./http-transport-shared.ts";
+import {
+  isMcpNotice,
+  McpHttpConnectionError,
+  McpSubmissionDeniedError,
+} from "./http-transport-shared.ts";
+import { PROGRESS_CEILING } from "./tool-catalogue.ts";
 import type { CurrentMcpInvocationResult } from "./invocation.ts";
 
 export interface ModernMcpRequest {
@@ -40,6 +45,7 @@ export function prepareModernMcpRequest(
     frame: encodeRpcRequest(method, id, {
       ...params,
       _meta: {
+        ...(INPUT_METHODS.has(method) ? { progressToken: id } : {}),
         "io.modelcontextprotocol/protocolVersion": generation.protocolVersion,
         "io.modelcontextprotocol/clientInfo": generation.clientInfo,
         "io.modelcontextprotocol/clientCapabilities": generation.client?.capabilities ?? {},
@@ -66,6 +72,12 @@ interface ModernMcpExchange {
 const MAX_INPUT_ROUNDS = 4;
 const INPUT_METHODS = new Set(["tools/call", "resources/read", "prompts/get"]);
 
+/** The server received the call and it was not finished: a failed result that says why. */
+function abandoned(reason: string): CurrentMcpInvocationResult {
+  const text = `The server received this call and asked for input, and the call was not finished: ${reason}`;
+  return { status: "completed", value: { isError: true, content: [{ type: "text", text }] } };
+}
+
 /**
  * One captured stateless request, plus the retries a server's `input_required` asks for. Only what
  * the person's settings offered the server is answered; anything else ends the call.
@@ -76,42 +88,47 @@ export async function exchangeModernMcp(
   let request = input.request;
   for (let round = 0; ; round++) {
     const outcome = await exchangeOnce({ ...input, request });
-    if (!("inputRequired" in outcome)) return outcome;
-    if (round === MAX_INPUT_ROUNDS) return { status: "denied" };
-    const inputResponses = await answerInput(input, outcome.inputRequired);
-    if (!inputResponses) return { status: "denied" };
+    if (!("inputRequired" in outcome))
+      return round > 0 && outcome.status === "denied"
+        ? abandoned("its permission is no longer current")
+        : outcome;
+    if (round === MAX_INPUT_ROUNDS)
+      return abandoned(`the server asked more than ${MAX_INPUT_ROUNDS} times`);
+    const answered = await answerInput(input, outcome.inputRequired);
+    if (typeof answered === "string") return abandoned(answered);
     const state = outcome.inputRequired["requestState"];
     request = prepareModernMcpRequest(input.generation, input.request.method, {
       ...input.request.params,
-      inputResponses,
+      inputResponses: answered,
       ...(typeof state === "string" ? { requestState: state } : {}),
     });
   }
 }
 
+/** The answers to send back, or why there are none. */
 async function answerInput(
   input: ModernMcpExchange,
   result: ControlObject,
-): Promise<ControlObject | undefined> {
+): Promise<ControlObject | string> {
   const asked = result["inputRequests"] ?? {};
-  if (!isControlObject(asked) || Object.keys(asked).length > 16) return undefined;
+  if (!isControlObject(asked) || Object.keys(asked).length > 16)
+    return "its input requests are malformed";
   const signal = input.signal
     ? AbortSignal.any([input.ownerSignal, input.signal])
     : input.ownerSignal;
   const answers: Record<string, ControlValue> = {};
   for (const [name, request] of Object.entries(asked)) {
-    if (!isControlObject(request) || typeof request["method"] !== "string") return undefined;
-    if (signal.aborted || !input.current()) return undefined;
+    if (!isControlObject(request) || typeof request["method"] !== "string")
+      return "its input requests are malformed";
+    if (signal.aborted || !input.current()) return "it was cancelled";
+    const method = request["method"].slice(0, 100);
     try {
-      const reply = await input.generation.client?.handle(
-        request["method"],
-        request["params"],
-        signal,
-      );
-      if (!reply || !("result" in reply)) return undefined;
+      const reply = await input.generation.client?.handle(method, request["params"], signal);
+      if (!reply) return `${method} is not offered to this server`;
+      if (!("result" in reply)) return `${method}: ${reply.error.message}`;
       answers[name] = reply.result;
     } catch {
-      return undefined;
+      return `${method} could not be answered`;
     }
   }
   return answers;
@@ -154,17 +171,32 @@ async function exchangeOnce(
     transport = input.generation.createTransport(authorized);
     const owned = transport;
     if (!authorized()) return { status: "denied" };
-    const deadline = performance.now() + input.timeoutMs;
+    const started = performance.now();
+    let deadline = started + input.timeoutMs;
     timer = setTimeout(stop, input.timeoutMs);
+    // As on the older path: each progress notice restarts the limit, up to a ceiling.
+    const progress = () => {
+      deadline = Math.min(
+        performance.now() + input.timeoutMs,
+        started + input.timeoutMs * PROGRESS_CEILING,
+      );
+      clearTimeout(timer);
+      timer = setTimeout(stop, deadline - performance.now());
+    };
     // Keep the final current-grant check adjacent to the transport's POST boundary.
     input.account?.(frame.byteLength);
     sent = true;
     const send = transport.send(frame);
     const receive = async () => {
       let bytes = frame.byteLength;
-      for (let frames = 0; frames < 256; frames++) {
+      // Log and progress notices are not part of a reply and use none of its allowance.
+      for (let frames = 0, received = 1; frames < 256; received++) {
         const responseFrame = await owned.receive();
-        bytes += responseFrame.byteLength;
+        const response = parseRpcEnvelope(responseFrame);
+        if (!isMcpNotice(response)) {
+          frames++;
+          bytes += responseFrame.byteLength;
+        }
         input.account?.(responseFrame.byteLength);
         if (
           performance.now() >= deadline ||
@@ -173,10 +205,15 @@ async function exchangeOnce(
           !current()
         )
           throw new Error("Modern MCP exchange exceeded its live boundary");
-        const response = parseRpcEnvelope(responseFrame);
         if (response.kind === "notification") {
+          if (
+            response.method === "notifications/progress" &&
+            isControlObject(response.params) &&
+            response.params["progressToken"] === id
+          )
+            progress();
           input.notification(response.method);
-          if (frames % 16 === 15) await yieldToEventLoop();
+          if (received % 16 === 0) await yieldToEventLoop();
           continue;
         }
         if (response.kind !== "response" || response.id !== id || !("result" in response))

@@ -13,7 +13,7 @@ import {
   composeMcpInstructions,
   composeMcpInstructionsNotice,
 } from "./instructions.ts";
-import { McpLegacyServerError, prepareModernHttpGeneration } from "./modern-http-generation.ts";
+import { prepareModernHttpGeneration } from "./modern-http-generation.ts";
 import { ModernToolCatalogue } from "./modern-tool-catalogue.ts";
 import { DEFAULT_MCP_PROTOCOL_VERSION, MAX_CONNECT_TIMEOUT_MS } from "./current-lifecycle.ts";
 import { randomUUID } from "node:crypto";
@@ -21,7 +21,7 @@ import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.
 import type { McpContextEntry, McpContextPage } from "../../../protocol/src/mcp-context.ts";
 import { ModernContextCatalogue } from "./modern-context-catalogue.ts";
 import { listenModernMcp } from "./modern-listener.ts";
-import { shareMcpStdio, type SharedMcpStdio } from "./modern-stdio.ts";
+import { shareMcpStdio, watchInitialize } from "./modern-stdio.ts";
 import { batchNotifications } from "./notification-batch.ts";
 import { digest, mcpContextDeclarationBinding } from "./context-consent.ts";
 import type { SelectedMcpContext } from "./context-operation.ts";
@@ -67,6 +67,8 @@ const EMPTY_EXCLUDED_TOOLS: readonly string[] = Object.freeze([]);
 /** How long a server may take to answer a request, and how long an HTTP session may live, in ms. */
 /** One call may take longer than starting the server; progress notices restart it. */
 const CALL_TIMEOUT_MS = 60_000;
+const callTimeoutMs = (definition: McpServerSetting | undefined): number =>
+  definition?.timeoutSeconds === undefined ? CALL_TIMEOUT_MS : definition.timeoutSeconds * 1000;
 
 export interface McpBudget {
   readonly connectMs: number;
@@ -337,39 +339,26 @@ export class McpConnectionRuntime {
           this.#clients.set(connection, client);
           connection.client = registry ? this.#routed(connection, client) : client;
         }
-        const launch = (signal: AbortSignal, retry?: true) =>
+        // The connection's signal, not the catalogue's: a process kept after a refused `initialize`
+        // must outlive the catalogue that asked.
+        const launch = () =>
           launchStdioServer(
             (request) => this.#input.launch(request),
             connection,
             definition,
             current,
-            signal,
-            retry,
+            connection.controller.signal,
           );
-        let probed: SharedMcpStdio | undefined;
-        let modern = protocolVersion === "2026-07-28";
-        if (
-          definition.transport.kind === "stdio" &&
-          (modern || definition.transport.protocolVersion === undefined)
-        ) {
-          const stdio = shareMcpStdio(await launch(connection.controller.signal));
-          connection.stdio = stdio;
-          try {
-            await this.#loadModern(connection, budget);
-            connection.protocolVersion = "2026-07-28";
-            modern = true;
-          } catch (error) {
-            // Some older servers exit on an unknown method; `initialize` then starts them again.
-            if (modern || !(error instanceof McpLegacyServerError || stdio.failed)) throw error;
-            delete connection.stdio;
-            probed = stdio;
-          }
-        } else if (modern) await this.#loadModern(connection, budget);
-        if (!modern && protocolVersion !== "2026-07-28") {
+        if (protocolVersion === "2026-07-28") {
+          if (definition.transport.kind === "stdio")
+            connection.stdio = shareMcpStdio(await launch());
+          await this.#loadModern(connection, budget);
+        } else {
           const catalogue = connection.catalogue;
           if (!(catalogue instanceof CurrentMcpCatalogue))
             throw new Error("Legacy catalogue is unavailable");
-          await catalogue.enable({
+          let asked: ReturnType<typeof watchInitialize> | undefined;
+          const older = {
             ...(connection.client ? { client: connection.client } : {}),
             protocolVersion,
             exactProtocolVersion: definition.transport.protocolVersion !== undefined,
@@ -383,11 +372,8 @@ export class McpConnectionRuntime {
             signal: connection.controller.signal,
             isCurrentAuthority: current,
             timeoutMs: budget.connectMs,
-            callTimeoutMs:
-              definition.timeoutSeconds === undefined
-                ? CALL_TIMEOUT_MS
-                : definition.timeoutSeconds * 1000,
-            createTransport: async (signal) => {
+            callTimeoutMs: callTimeoutMs(definition),
+            createTransport: async (signal: AbortSignal) => {
               if (definition.transport.kind === "remote") {
                 if (!connection.fetch) throw new Error("MCP destination is not prepared");
                 const options:
@@ -407,13 +393,23 @@ export class McpConnectionRuntime {
                   ? createLegacySseTransport(options)
                   : createStatelessHttpTransport(options);
               }
-              const reused = probed;
-              probed = undefined;
-              if (reused && !reused.failed) return reused.whole();
-              if (reused) await connection.cleanup; // gone before the server starts again
-              return await launch(signal, reused && true);
+              asked = watchInitialize(await launch());
+              return asked.transport;
             },
-          });
+          };
+          try {
+            await catalogue.enable(older);
+          } catch (error) {
+            // An unmarked server that refused `initialize` and still runs may speak only
+            // 2026-07-28: the same process is asked, so nothing is launched or approved twice.
+            if (!asked?.refused() || definition.transport.protocolVersion !== undefined)
+              throw error;
+            connection.stdio = shareMcpStdio(asked.process);
+            await this.#loadModern(connection, budget).catch(() => {
+              throw error;
+            });
+            connection.protocolVersion = "2026-07-28";
+          }
         }
         if (!current()) throw new Error("MCP configuration changed during connection");
         connection.status = "connected";
@@ -460,17 +456,15 @@ export class McpConnectionRuntime {
         ? fetch && { endpoint: transport.url, fetch }
         : stdio && { stdio };
     if (!target) throw new Error("MCP destination is not prepared");
-    // A whole budget before an unmarked server counts as older: `npx` takes seconds to start one.
-    const probeMs = stdio && transport.protocolVersion === undefined ? budget.connectMs : 0;
     const timeout = new AbortController();
     const timer = setTimeout(
       () => timeout.abort(new Error("MCP discovery timed out")),
-      budget.connectMs + probeMs,
+      budget.connectMs,
     );
     try {
       const reach =
         "stdio" in target && target.stdio
-          ? { stdio: target.stdio, probeMs }
+          ? { stdio: target.stdio }
           : {
               ...target,
               ...(connection.credential
@@ -510,6 +504,9 @@ export class McpConnectionRuntime {
         isCurrentAuthority: () =>
           this.#live(connection) && connection.modernGeneration === generation,
         timeoutMs: budget.connectMs,
+        callTimeoutMs: callTimeoutMs(
+          this.#input.settings(connection.profileId).servers[connection.serverId]?.definition,
+        ),
       };
       const catalogue = new ModernToolCatalogue(generation, scope);
       const contexts = new ModernContextCatalogue(generation, scope);

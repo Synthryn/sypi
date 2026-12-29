@@ -10,7 +10,6 @@ export async function launchStdioServer(
   definition: McpServerSetting,
   isCurrent: () => boolean,
   signal: AbortSignal,
-  retry?: true,
 ): Promise<CurrentMcpTransport> {
   const transport = openMcpStdioTransport({
     launch: async (onStdout, launchSignal) => {
@@ -20,8 +19,6 @@ export async function launchStdioServer(
         if (signal.aborted) throw new Error("MCP connection cancelled");
         const owned = await launch({
           profileId: connection.profileId,
-          start: connection,
-          ...(retry ? { retry } : {}),
           server: definition as Parameters<McpConnectionRuntimeOptions["launch"]>[0]["server"],
           signal: launchSignal,
           isCurrent,

@@ -9,7 +9,6 @@ import { sharedMcpConnections } from "../../mcp/shared-connections.ts";
 import { RuntimeSubmissionAdmission } from "../../sessions/admission.ts";
 import type { OwnedSession } from "../../commands/process-runner.ts";
 import { randomUUID } from "node:crypto";
-import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import { initialSession, appendEvent } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
 import { approveCommandsIn, type FolderOwners } from "./folder-owners.ts";
@@ -129,9 +128,7 @@ export function mcpLauncher(
   approvedByPerson?: (serverId: string) => boolean,
 ): McpLaunch {
   const { mcpAdmission, mcpCredentials } = ctx;
-  // The launch each connection attempt had approved, so its one relaunch is not asked again.
-  const approvedStarts = new WeakMap<object, string>();
-  return async ({ profileId, server, signal, isCurrent, onStdout, start, retry }) => {
+  return async ({ profileId, server, signal, isCurrent, onStdout }) => {
     const loaded = ctx.profileCatalog.loadProfile(profileId);
     if (loaded?.status !== "available") throw new Error("profile is unavailable");
     const identity = {
@@ -195,7 +192,6 @@ export function mcpLauncher(
       rejectSession = rejectReady;
     });
     const approve = approveCommandsIn(ctx, folder);
-    const env = mcpCredentials.readEnv(profileId, server);
     const executor = folder.commands.createTurnExecutor({
       admitted,
       journal: ctx.journal,
@@ -203,23 +199,12 @@ export function mcpLauncher(
       grants: folder.grants.enforcement,
       ...(ctx.usageReceipts === undefined ? {} : { usageReceipts: ctx.usageReceipts }),
       // A yes already given stands for this question, never for a command policy holds for a person.
-      requestUserApproval: async (prompt, action) => {
-        // What was shown and what it would run with: a retry that differs is asked about again.
-        const launch = JSON.stringify([prompt.action, env]);
-        const yes =
-          prompt.personMustDecide === undefined &&
-          !folder.commands.holdsForPerson(action) &&
-          ((retry === true && approvedStarts.get(start) === launch) ||
-            approvedByPerson?.(server.id) === true);
-        const answer = yes
+      requestUserApproval: (prompt, action) =>
+        prompt.personMustDecide === undefined &&
+        !folder.commands.holdsForPerson(action) &&
+        approvedByPerson?.(server.id) === true
           ? { status: "approved", binding: prompt.bindings.decision, approvalId: randomUUID() }
-          : await approve(prompt, action);
-        // One yes covers one start: the relaunch spends it.
-        if (retry) approvedStarts.delete(start);
-        else if (isRecord(answer) && answer["status"] === "approved")
-          approvedStarts.set(start, launch);
-        return answer;
-      },
+          : approve(prompt, action),
       isCurrentOperation: () => !signal.aborted && isCurrent(),
       session: {
         maxPendingStdinBytes: 1024 * 1024,
@@ -231,6 +216,7 @@ export function mcpLauncher(
         },
       },
     });
+    const env = mcpCredentials.readEnv(profileId, server);
     let commandOutcome: "completed" | "unknown" = "unknown";
     const settled = (async () => {
       try {

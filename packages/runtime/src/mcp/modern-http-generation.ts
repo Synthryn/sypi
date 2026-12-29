@@ -9,9 +9,6 @@ import { STDIO_REQUEST_PREFIX, type SharedMcpStdio } from "./modern-stdio.ts";
 import { type StatelessHttpTransportOptions } from "./http-transport-shared.ts";
 import { isControlObject } from "../../../protocol/src/value-guards.ts";
 
-/** Thrown when a stdio probe shows an older server, which is then started with `initialize`. */
-export class McpLegacyServerError extends Error {}
-
 type ModernTransportTools = NonNullable<StatelessHttpTransportOptions["tools"]>;
 
 export type ModernHttpGenerationOptions = {
@@ -25,8 +22,6 @@ export type ModernHttpGenerationOptions = {
       readonly signal: AbortSignal;
       readonly isCurrentAuthority: () => boolean;
       readonly stdio: SharedMcpStdio;
-      /** How long `server/discover` may go unanswered before the server counts as older; 0 never does. */
-      readonly probeMs: number;
     }
 );
 
@@ -58,15 +53,6 @@ function implementationInfo(value: ControlValue | undefined): value is ControlOb
   );
 }
 
-/** A modern server that refuses our version says so; anything else it refuses with is an older one. */
-function legacyOrModern(data: ControlValue | undefined): Error {
-  const supported = isControlObject(data) ? data["supported"] : undefined;
-  return Array.isArray(supported) &&
-    !supported.some((version) => typeof version === "string" && version < "2026")
-    ? new Error("MCP server does not support protocol 2026-07-28")
-    : new McpLegacyServerError("MCP server does not answer server/discover");
-}
-
 export async function prepareModernHttpGeneration(
   input: ModernHttpGenerationOptions,
 ): Promise<ModernHttpGeneration> {
@@ -86,7 +72,6 @@ export async function prepareModernHttpGeneration(
   const clientInfo = captured.params["clientInfo"];
   freezeMetadata(clientInfo);
   const stdio = "stdio" in input ? input.stdio : undefined;
-  const probeMs = "stdio" in input ? input.probeMs : 0;
   const http =
     "stdio" in input
       ? undefined
@@ -142,13 +127,6 @@ export async function prepareModernHttpGeneration(
       },
       ...(cursor === undefined ? {} : { cursor }),
     };
-    let probing: NodeJS.Timeout | undefined;
-    let unanswered = false;
-    if (probeMs > 0 && method === "server/discover")
-      probing = setTimeout(() => {
-        unanswered = true;
-        bootstrap.close();
-      }, probeMs);
     const stop = () => bootstrap.close();
     signal.addEventListener("abort", stop, { once: true });
     try {
@@ -159,13 +137,6 @@ export async function prepareModernHttpGeneration(
         assertCurrent();
         const response = parseRpcEnvelope(frame);
         if (response.kind === "notification") continue;
-        if (
-          stdio &&
-          method === "server/discover" &&
-          response.kind === "response" &&
-          "error" in response
-        )
-          throw legacyOrModern(response.error.data);
         if (
           response.kind !== "response" ||
           response.id !== id ||
@@ -181,11 +152,7 @@ export async function prepareModernHttpGeneration(
         }
         return response.result;
       }
-    } catch (error) {
-      if (unanswered) throw new McpLegacyServerError("MCP server did not answer server/discover");
-      throw error;
     } finally {
-      clearTimeout(probing);
       signal.removeEventListener("abort", stop);
     }
   };
@@ -235,7 +202,7 @@ export async function prepareModernHttpGeneration(
     if (toolsCapability !== undefined) {
       let cursor: string | undefined;
       for (let page = 0; ; page++) {
-        if (page >= 16) throw new RangeError("Modern MCP tool listing exceeded its page limit");
+        if (page >= 32) throw new RangeError("Modern MCP tool listing exceeded its page limit");
         const listed = await request("tools/list", cursor);
         assertCurrent();
         const definitions = listed["tools"];
@@ -257,7 +224,7 @@ export async function prepareModernHttpGeneration(
           const name = definition["name"];
           if (names.has(name)) throw new TypeError("Modern MCP tool listing has duplicate names");
           names.add(name);
-          if (names.size > 64)
+          if (names.size > 500)
             throw new RangeError("Modern MCP tool listing exceeded its tool limit");
           try {
             captureModernToolHeaders({ [name]: definition["inputSchema"] });
