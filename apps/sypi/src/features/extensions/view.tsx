@@ -17,7 +17,6 @@ import {
 } from "../../ui/index.ts";
 import type { Bundles } from "./bundles.ts";
 import { PluginDetailDialog, UninstallConfirmDialog, type PluginDetailTarget } from "./dialogs.tsx";
-import { Field, Row } from "./kit.tsx";
 import { BundlesPanel, ManagerTabs, type ManagerTab } from "./manager-tabs.tsx";
 import type { Extensions } from "./model.ts";
 import { PluginProfilePanel } from "./ops.tsx";
@@ -32,6 +31,9 @@ import type { PluginProfile } from "./profile.ts";
 import { ReviewSheet } from "./review.tsx";
 import type { Sources } from "./sources.ts";
 import { SourcesPanel } from "./sources-view.tsx";
+import { Row } from "../../ui/layout.tsx";
+import { Field } from "../../ui/fields.tsx";
+import { gapY } from "../../ui/space.ts";
 
 export function ExtensionsManager({
   extensions,
@@ -222,7 +224,7 @@ export function ExtensionsManager({
             open={showPathBox}
             onToggle={setPathOpen}
           >
-            <Row>
+            <Row wrap>
               <Field
                 testId="extensions-path"
                 autoFocus={pathOpen}
@@ -234,12 +236,7 @@ export function ExtensionsManager({
                 onChange={extensions.setPath}
                 onSubmit={reviewPath}
               />
-              <Button
-                testId="extensions-review"
-                size="compact"
-                label={labels.reviewLabel}
-                onPress={reviewPath}
-              />
+              <Button testId="extensions-review" label={labels.reviewLabel} onPress={reviewPath} />
             </Row>
           </Disclosure>
 
@@ -250,7 +247,7 @@ export function ExtensionsManager({
               onRetry={() => void extensions.refresh()}
             />
           ) : state.status === "loading" && totalCount === 0 ? (
-            <div className="flex flex-col gap-1">
+            <div className={`flex flex-col ${gapY(1)}`}>
               <Loading label="Loading plugins…" />
               <Skeleton rows={3} />
             </div>

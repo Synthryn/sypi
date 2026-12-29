@@ -1456,6 +1456,8 @@ void test(
         `import { connect } from "node:net";`,
       );
 
+    // Outside the body below: a missing closure must report itself, not a failed cleanup.
+    const externalArgs = preparedExternalArgs();
     let refusedPeer;
     const refusedReached = await bodyReached();
     t.after(refusedReached.close);
@@ -1521,7 +1523,7 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
         .filter(Boolean)
         .join(" ");
       const refused = await runHelper(
-        ["--files", file, "--deadline-ms", "60000", ...preparedExternalArgs()],
+        ["--files", file, "--deadline-ms", "60000", ...externalArgs],
         {
           env: { NODE_OPTIONS: nodeOptions },
           timeoutMs: 60_000,

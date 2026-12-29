@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
-import { TextArea, useFocusManagerRef, useRenderContext, type DirectHandle } from "@synthryn/sytui";
+import { TextArea, useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -16,6 +16,7 @@ import {
   useMoreBelow,
   Button,
 } from "../../ui/index.ts";
+import { PickFocus } from "../extensions/bundle-views.tsx";
 import { revealIn } from "../extensions/reveal.ts";
 import { wrapRows } from "../page-shell.tsx";
 import { GrantsBody, ImportPreview } from "./bodies.tsx";
@@ -27,7 +28,7 @@ import { useIntro } from "./intro.tsx";
 import { StepHead, WelcomeSlot } from "./step-head.tsx";
 import { KeyBasics } from "./keys-step.tsx";
 import type { OnboardingPage } from "./page.ts";
-import { Btn, StarterCards } from "./parts.tsx";
+import { StarterCards } from "./parts.tsx";
 import { ProviderList } from "./provider-list.tsx";
 import { FullHeader, NarrowProgress, StepRail, stepRailLabel } from "./rail.tsx";
 import { ThemeColumns } from "./theme-step.tsx";
@@ -63,12 +64,11 @@ export function OnboardingView({
   const last = step === steps.length - 1;
   const first = step === 0;
   const field = useRef<DirectHandle>(null);
-  const keyBox = useRef<DirectHandle>(null);
   const search = useRef<DirectHandle>(null);
   const { below, scroller: body, track } = useMoreBelow();
-  const root = useRef<DirectHandle>(null);
   const [keysHere, setKeysHere] = useState(false);
-  const rootFocus = useFocusManagerRef(root);
+  // A press on a bundle card holds the focus until its release: the card cursor must not leave meanwhile.
+  const [onCard, setOnCard] = useState(false);
 
   useLayoutEffect(() => {
     // The provider step is typed into: its search field takes the focus, the others' keys do.
@@ -168,14 +168,15 @@ export function OnboardingView({
   const space = gapY(tight ? 0 : 1);
   const keyField = (
     <div
-      ref={keyBox}
       data-testid="onboarding-keys"
       className="absolute"
       style={{ width: "1rem", height: "1rem" }}
+      tabIndex={-1}
       onClick={() => field.current?.focus()}
     >
       <TextArea
         ref={field}
+        excludeFromTabOrder
         aria-label=""
         isReadOnly
         className={() => "h-[1rem] w-full"}
@@ -185,7 +186,7 @@ export function OnboardingView({
       />
     </div>
   );
-  const keys = cardKeys(rootFocus, keyBox, field, onKeyDown);
+  const keys = cardKeys(field, onKeyDown);
   const previewing = importing && flow.preview === undefined && flow.picked.length > 0;
   const deciding = importing && flow.preview !== undefined;
   const skipLabel = deciding || first || last ? undefined : (text["skip"] ?? "Skip");
@@ -202,7 +203,6 @@ export function OnboardingView({
   return (
     <Refocus.Provider value={() => field.current?.focus()}>
       <div
-        ref={root}
         data-testid="onboarding-wizard"
         className={`flex flex-col flex-1 min-h-0 h-full w-full bg-canvas text-ink ${theme.typography.body}`}
         {...keys}
@@ -303,12 +303,14 @@ export function OnboardingView({
                         />
                       )}
                       {id === "bundles" && (
-                        <BundlesStep
-                          page={page}
-                          available={contentColumns}
-                          compact={tight}
-                          focus={keysHere}
-                        />
+                        <PickFocus.Provider value={setOnCard}>
+                          <BundlesStep
+                            page={page}
+                            available={contentColumns}
+                            compact={tight}
+                            focus={keysHere || onCard}
+                          />
+                        </PickFocus.Provider>
                       )}
                       {id === "grants" && <GrantsBody page={page} flow={flow} />}
                       {importing && <ImportTree page={page} flow={flow} />}
@@ -330,10 +332,10 @@ export function OnboardingView({
             data-testid="onboarding-footer"
             className={`flex flex-row shrink-0 items-center ${footerRule.frame} bg-surface ${tight ? "" : "min-h-[3rem]"} ${px(phone ? 1 : 2)} ${py(0)} ${gap(1)}`}
           >
-            <Btn
+            <Button
+              refocus
               testId="onboarding-back"
               variant="quiet"
-              size="regular"
               lead={ascii ? "<" : "\u2039"}
               label={text["back"] ?? "Back"}
               disabled={first || deciding}
@@ -341,19 +343,19 @@ export function OnboardingView({
             />
             <div className="flex-1" />
             {skipLabel !== undefined && (
-              <Btn
+              <Button
+                refocus
                 testId="onboarding-skip"
                 variant="quiet"
-                size="regular"
                 label={skipLabel}
                 onPress={() => page.skipStep()}
               />
             )}
             {nextLabel !== undefined && (
-              <Btn
+              <Button
+                refocus
                 testId="onboarding-next"
                 variant="primary"
-                size="compact"
                 label={nextLabel}
                 pending={busy}
                 trailing={wide ? <Kbd keys="Enter" literal on flat /> : undefined}

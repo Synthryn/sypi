@@ -91,7 +91,9 @@ export function SessionSidebar({
 }: SessionSidebarProps): ReactElement {
   // The brackets SyTUI draws then take the room the key hint had.
   const noColor = useNoColor();
-  const { config, actions } = useEnvironment();
+  // The rows' brackets move their words two cells; what reads without a button moves along.
+  const bare = noColor ? "pl-col-2" : "";
+  const { theme, config, actions } = useEnvironment();
   const proportional = useProportionalText();
   const { rowNav } = useRowHeights();
   const { columns, rows } = useRenderContext().viewport;
@@ -218,11 +220,16 @@ export function SessionSidebar({
         />
       </div>
 
-      <ListHeading>Sessions</ListHeading>
+      {/* Marks stand in column 1 and words in column 4, here and in the panels below. */}
+      <div className={`shrink-0 ${bare}`}>
+        <div className="pl-col-2">
+          <ListHeading>Sessions</ListHeading>
+        </div>
+      </div>
       {/* Drawn as pixels, the lifted selected row covers half of a heading right above it. */}
       <div className={`shrink-0 pixel:h-row-1 ${proportional ? "h-row-1" : ""}`} />
 
-      <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto pl-col-1">
+      <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto pixel:pl-col-1">
         {entries.map((entry) => {
           const isSelected = entry.id === resolvedActiveId;
           const age = formatRelativeAge(entry.updatedAt, referenceNow);
@@ -244,7 +251,18 @@ export function SessionSidebar({
                       ),
                     })}
                 onPress={() => handleSelectSession(entry.id)}
-              />
+              >
+                {/* Without colour the row draws its mark first, in the mark column: the title stays put. */}
+                <div
+                  className={`flex flex-col flex-1 min-w-0 ${
+                    noColor && isSelected ? "pl-col-1" : "pl-col-3 pixel:pl-col-2"
+                  }`}
+                >
+                  <span className={`truncate text-ink ${theme.typography.body}`}>
+                    {entry.title}
+                  </span>
+                </div>
+              </ListRow>
             </div>
           );
         })}
@@ -256,7 +274,11 @@ export function SessionSidebar({
           data-testid="sidebar-left-panels"
           className="flex flex-col shrink-0 max-h-[45%] pixel:-mr-col-1 pixel:pr-col-1 border-t border-hair overflow-y-auto"
         >
-          <ListHeading>Panels</ListHeading>
+          <div className={bare}>
+            <div className="pl-col-2">
+              <ListHeading>Panels</ListHeading>
+            </div>
+          </div>
           {hasPanels && (
             <Disclosure
               title="Sidebar panels"
@@ -276,14 +298,11 @@ export function SessionSidebar({
             testId="sidebar-notifications"
             badge={notifications.enabled ? undefined : "off"}
           >
-            <div className="flex flex-col pt-row-1 pb-row-1">
+            <div className={`flex flex-col pt-row-1 pb-row-1 ${bare}`}>
               {Object.entries(notifications.channels)
                 .filter(([channel]) => channel in CHANNEL_NAMES)
                 .map(([channel, on]) => (
-                  <div
-                    key={channel}
-                    className={`flex flex-row items-center min-w-0 pl-col-1 ${gap(1)}`}
-                  >
+                  <div key={channel} className={`flex flex-row items-center min-w-0 ${gap(2)}`}>
                     <span className={on ? "text-success" : "text-subtle"}>
                       {config.appearance.ascii ? "*" : "\u25cf"}
                     </span>

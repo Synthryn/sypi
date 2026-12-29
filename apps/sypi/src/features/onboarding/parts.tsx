@@ -1,16 +1,10 @@
-import { useContext, type ReactElement, type ReactNode } from "react";
+import { useContext, type ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button, type ButtonProps } from "../../ui/button.tsx";
-import { Chip, type Tone } from "../../ui/surfaces.tsx";
-import { testIdKey } from "../../ui/test-id.ts";
+import { ListRow } from "../../ui/list.tsx";
 import { Refocus } from "../../ui/page-focus.ts";
-import { gapY } from "../../ui/space.ts";
+import { gap, gapY, py } from "../../ui/space.ts";
+import { Chip, type Tone } from "../../ui/surfaces.tsx";
 import { wrapRows } from "../page-shell.tsx";
-
-/** A regular button of the flow; pressing it runs `onPress`, then gives the focus back to the key field. */
-export function Btn(props: ButtonProps): ReactElement {
-  return <Button size="regular" refocus {...props} />;
-}
 
 /** How much each starter lets run without asking, as a chip tone. */
 export const RISK_TONE: Readonly<Record<string, Tone>> = {
@@ -19,83 +13,6 @@ export const RISK_TONE: Readonly<Record<string, Tone>> = {
   Review: "success",
   Planning: "info",
 };
-
-/** A choice drawn as a card: marker, title and description, ringed in the accent when chosen. */
-function OptionCard({
-  chosen,
-  title,
-  description,
-  detail,
-  aside,
-  chip,
-  dense = false,
-  testId,
-  onPress,
-}: {
-  readonly chosen: boolean;
-  /** No padding above and below, for a list that must fit a short window. */
-  readonly dense?: boolean;
-  /** `onboarding-<thing>-<key>`; defaults to the title. */
-  readonly testId?: string;
-  readonly title: string;
-  readonly description?: string | undefined;
-  /** A second, quieter line: who it is for. */
-  readonly detail?: string | undefined;
-  /** Quiet text at the end of the title's line. */
-  readonly aside?: string | undefined;
-  /** A badge beside the title, toned by how much it asks for. */
-  readonly chip?: { readonly text: string; readonly tone: Tone } | undefined;
-  readonly onPress: () => void;
-}): ReactElement {
-  const { config, theme } = useEnvironment();
-  const refocus = useContext(Refocus);
-  const text = config.onboarding.text;
-  const look = chosen ? "bg-selected" : "bg-surface hover:bg-raised";
-  return (
-    <div
-      data-testid={testId ?? `onboarding-option-${testIdKey(title)}`}
-      className={`flex flex-row items-start gap-2 px-2 ${dense ? "" : "py-row-1"} text-left ${look} rounded-card`}
-      // A pointer handler, not `onClick`: a clickable row takes focus, and the arrows already choose rows.
-      onPointerDown={() => {
-        onPress();
-        refocus();
-      }}
-    >
-      <span className={chosen ? "text-primary" : "text-subtle"}>
-        {chosen ? text["optionOn"] : text["optionOff"]}
-      </span>
-      <div className="flex flex-col flex-1 min-w-0">
-        <div className="flex flex-row items-center gap-2">
-          <span className={`${theme.typography.strong} ${chosen ? "text-primary" : "text-ink"}`}>
-            {title}
-          </span>
-          {chip !== undefined && <Chip text={chip.text} tone={chip.tone} />}
-        </div>
-        {description !== undefined && <span className="text-ink break-words">{description}</span>}
-        {detail !== undefined && <span className="text-subtle break-words">{detail}</span>}
-      </div>
-      {aside !== undefined && <span className="text-subtle shrink-0">{aside}</span>}
-    </div>
-  );
-}
-
-export function Panel({
-  heading,
-  children,
-}: {
-  readonly heading?: string | undefined;
-  readonly children: ReactNode;
-}): ReactElement {
-  const { theme } = useEnvironment();
-  return (
-    <div className="flex flex-col shrink-0 bg-surface rounded-card px-2 py-row-1">
-      {heading !== undefined && (
-        <span className={`${theme.typography.strong} text-ink`}>{heading}</span>
-      )}
-      {children}
-    </div>
-  );
-}
 
 const startKey = (starter: string, firstRun: boolean): string =>
   starter === "none" ? (firstRun ? "Import" : "None") : starter;
@@ -118,7 +35,9 @@ export function StarterCards({
   readonly contentColumns: number;
   readonly onChoose: (at: number) => void;
 }): ReactElement {
-  const text = useEnvironment().config.onboarding.text;
+  const { config, theme } = useEnvironment();
+  const text = config.onboarding.text;
+  const refocus = useContext(Refocus);
   const lines = (copy: string | undefined): number =>
     wrapRows(copy ?? "", contentColumns - 10).length;
   const starterGap = tight ? 0 : 1;
@@ -141,21 +60,47 @@ export function StarterCards({
       {starters.map((starter, at) => {
         const key = startKey(starter, firstRun);
         const open = starterFit !== "titles" || at === choice;
+        const chosen = at === choice;
+        const description = open ? text[`starter${key}Summary`] : undefined;
+        const detail = starterFit === "summary" || !open ? undefined : text[`starter${key}Detail`];
+        const title = text[`starter${key}Label`] ?? "";
         return (
-          <OptionCard
+          <ListRow
             key={starter}
             testId={`onboarding-starter-${starter}`}
-            chosen={at === choice}
-            dense={starterFit === "titles"}
-            title={text[`starter${key}Label`] ?? ""}
-            chip={{
-              text: text[`starter${key}Risk`] ?? "",
-              tone: RISK_TONE[starter] ?? "neutral",
+            title={title}
+            plain="inset"
+            selected={chosen}
+            tabStop={false}
+            className={`${starterFit === "titles" ? "" : py(1)} ${chosen ? "" : "bg-surface"}`}
+            onPress={() => {
+              onChoose(at);
+              refocus();
             }}
-            description={open ? text[`starter${key}Summary`] : undefined}
-            detail={starterFit === "summary" || !open ? undefined : text[`starter${key}Detail`]}
-            onPress={() => onChoose(at)}
-          />
+          >
+            <div className={`flex flex-row flex-1 min-w-0 items-start ${gap(1)}`}>
+              <span className={chosen ? "text-primary" : "text-subtle"}>
+                {chosen ? text["optionOn"] : text["optionOff"]}
+              </span>
+              <div className="flex flex-col flex-1 min-w-0">
+                <div className={`flex flex-row items-center ${gap(1)}`}>
+                  <span
+                    className={`${theme.typography.strong} ${chosen ? "text-primary" : "text-ink"}`}
+                  >
+                    {title}
+                  </span>
+                  <Chip
+                    text={text[`starter${key}Risk`] ?? ""}
+                    tone={RISK_TONE[starter] ?? "neutral"}
+                  />
+                </div>
+                {description !== undefined && (
+                  <span className="text-ink break-words">{description}</span>
+                )}
+                {detail !== undefined && <span className="text-subtle break-words">{detail}</span>}
+              </div>
+            </div>
+          </ListRow>
         );
       })}
     </div>

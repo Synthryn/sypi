@@ -116,6 +116,7 @@ describe("theme token derivation", () => {
     "%s: every SyTUI component token has a SyPi value that reads on its surface",
     (_id, theme) => {
       const variables = themeVariables(theme);
+      expect(COMPONENT_TOKENS.length).toBeGreaterThan(0);
       for (const token of COMPONENT_TOKENS) {
         expect(variables[`--color-${token}`], token).toBeDefined();
       }
@@ -146,6 +147,7 @@ describe("theme token derivation", () => {
         ["input", ["background", "card", "popover"]],
         ["sidebar-ring", ["sidebar"]],
       ] as const) {
+        expect(surfaces.length).toBeGreaterThan(0);
         for (const surface of surfaces) {
           const ground = flat(surface);
           expect(

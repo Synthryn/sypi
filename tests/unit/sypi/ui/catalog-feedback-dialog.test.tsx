@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  EmptyState,
-  ErrorState,
-  Notice,
-  ToolCardFrame,
-} from "../../../../apps/sypi/src/ui/index.ts";
+import { EmptyState, ErrorState, Notice } from "../../../../apps/sypi/src/ui/index.ts";
 import { ConfirmDialog } from "../../../../apps/sypi/src/features/confirm-dialog.tsx";
 import { mountKit } from "./testing.tsx";
 
@@ -145,40 +140,6 @@ describe("Banner, ErrorState, EmptyState, and Notice", () => {
       const frame = t.view.frame();
       expect(frame).toContain("Indexed 42 files.");
       expect(frame).toContain("Local workspace only.");
-    } finally {
-      await t.view.unmount();
-    }
-  });
-});
-
-describe("ToolCardFrame and ApproveCard", () => {
-  it("renders ToolCardFrame diff summary, duration, and toggles collapsed body", async () => {
-    const t = await mountKit(
-      <ToolCardFrame
-        title="Edit"
-        arg="src/app.ts"
-        added={4}
-        removed={2}
-        duration="0.4 s"
-        status="success"
-        collapsible
-        defaultOpen={false}
-      >
-        <span>Diff body payload</span>
-      </ToolCardFrame>,
-      { progress: { reduceMotion: true } },
-    );
-    try {
-      const closedFrame = t.view.frame();
-      expect(closedFrame).toContain("Edit");
-      expect(closedFrame).toContain("src/app.ts");
-      expect(closedFrame).toContain("+4");
-      expect(closedFrame).toContain("-2");
-      expect(closedFrame).toContain("0.4 s");
-      expect(closedFrame).not.toContain("Diff body payload");
-
-      await t.view.user.press(t.view.getByRole("button", { name: "Edit" }));
-      expect(t.view.frame()).toContain("Diff body payload");
     } finally {
       await t.view.unmount();
     }

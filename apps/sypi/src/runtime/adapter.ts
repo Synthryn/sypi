@@ -4,7 +4,7 @@ import type { ApprovalDetail, ToolCallEntity } from "../state/entities.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { UiEvent } from "../state/events.ts";
 import { activityEvents } from "./adapter-activity.ts";
-import { spentReply } from "./rounds.ts";
+import { spentReply, trackReply } from "./rounds.ts";
 import { failureOf } from "./adapter-failure.ts";
 
 /** A transcript row as the real client and the fixture produce it; `refused` and `original` are its tool call's. */
@@ -272,7 +272,7 @@ export function createRuntimeAdapter(
         ) {
           emit({ type: "block.delta", messageId, blockId, kind, text: content, replace: true });
         }
-        liveBlocks.delete(blockId);
+        trackReply(entry.status === "running", messageId, blockId, liveBlocks, liveReplies);
         const spent = spentReply(messageId, content, rounds, liveBlocks, entities.blocks);
         if (spent !== undefined) emit(spent);
       }

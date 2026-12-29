@@ -126,8 +126,6 @@ function AskCard({
   const metrics = useMetrics();
   const narrow = useNarrow();
   const more = useMoreBelow();
-  // A short window keeps the answers one row tall so the question keeps its room.
-  const size = screenRows < settings.compactBelowRows ? "compact" : undefined;
   const options = useRef<(DirectHandle | null)[]>([]);
   // The option under the cursor stays on screen while the list scrolls.
   const reveal = (): void => {
@@ -246,7 +244,7 @@ function AskCard({
       </DockHeader>
       {/* A long question scrolls on a short window, so the options and answers stay on the card. */}
       <div
-        className={`flex flex-col ${short ? "shrink min-h-[1rem] overflow-y-auto" : "shrink-0"} ${apart}`}
+        className={`flex flex-col ${short ? "shrink min-h-[1rem] overflow-y-auto" : "shrink-0"} ${roomy ? "my-row-1" : ""}`}
       >
         {/* A phone has no room beside the title: the note keeps its whole sentence on lines of its own. */}
         {asksAgain && narrow && (
@@ -263,9 +261,7 @@ function AskCard({
         </span>
       </div>
       {!text && (
-        <div
-          className={`flex flex-col ${short ? "min-h-[2rem]" : "min-h-[3rem]"} shrink ${typing ? apart : ""}`}
-        >
+        <div className={`flex flex-col ${short ? "min-h-[2rem]" : "min-h-[3rem]"} shrink ${apart}`}>
           <div
             ref={list}
             className={`flex flex-col ${short ? "min-h-[2rem]" : "min-h-[3rem]"} shrink overflow-y-auto`}
@@ -287,13 +283,16 @@ function AskCard({
                   : settings.radioOff;
               const ring = index === ui.cursor ? "bg-selected" : "bg-surface";
               return (
-                <div
+                <button
                   key={option.label}
                   data-testid={`ask-option-${testIdKey(option.label)}`}
                   ref={(node) => {
                     options.current[index] = node;
                   }}
-                  className={`flex flex-row items-start shrink-0 ${gap} px-2 ${ring} rounded-control ${
+                  // The arrows and digits drive the list from the card's key field, so Tab passes it by.
+                  tabIndex={-1}
+                  aria-pressed={chosen}
+                  className={`flex flex-row items-start text-left shrink-0 ${gap} px-2 ${ring} rounded-control ${
                     metrics.touch ? "py-row-1" : ""
                   } ${tall ? "min-h-[2rem]" : ""}`}
                   onClick={press(() => asks.pick(index))}
@@ -315,7 +314,7 @@ function AskCard({
                     )}
                   </div>
                   {index < 9 && <span className="text-subtle">{String(index + 1)}</span>}
-                </div>
+                </button>
               );
             })}
           </div>
@@ -327,7 +326,7 @@ function AskCard({
         <FieldFrame
           bordered={!short}
           fill="bg-raised"
-          className="flex flex-col shrink-0"
+          className={`flex flex-col shrink-0 ${apart}`}
           style={{ height: short ? (text ? "2rem" : "1rem") : text ? "5rem" : "3rem" }}
         >
           <TextArea
@@ -355,14 +354,12 @@ function AskCard({
         <Button
           testId="ask-skip"
           label={settings.skip}
-          size={size}
           iconOnly={false}
           onPress={press(() => void asks.skip())}
         />
         <Button
           testId="ask-submit"
           label={settings.submit}
-          size={size}
           variant="primary"
           iconOnly={false}
           onPress={press(() => void asks.submit())}

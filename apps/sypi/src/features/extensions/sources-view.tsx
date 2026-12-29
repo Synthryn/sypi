@@ -2,9 +2,11 @@ import type { ReactElement } from "react";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
-import { Chip } from "../../ui/surfaces.tsx";
-import { Btn, Card, Field, Heading, Row } from "./kit.tsx";
+import { Chip, Card, SectionHeader } from "../../ui/surfaces.tsx";
 import type { Sources } from "./sources.ts";
+import { Button } from "../../ui/button.tsx";
+import { Row } from "../../ui/layout.tsx";
+import { Field } from "../../ui/fields.tsx";
 
 /**
  * Catalog sources: a field for `owner/repo` or the address of a JSON index, the review of what a
@@ -18,10 +20,10 @@ export function SourcesPanel({ sources }: { readonly sources: Sources }): ReactE
   const listing = pending?.listing;
   return (
     <>
-      <Heading>{text.heading}</Heading>
+      <SectionHeader title={text.heading} />
       {error !== undefined && <span className="text-danger break-words">{error}</span>}
       {notice !== undefined && <span className="text-success break-words">{notice}</span>}
-      <Row>
+      <Row wrap>
         <Field
           testId="sources-field"
           placeholder={text.placeholder}
@@ -30,17 +32,17 @@ export function SourcesPanel({ sources }: { readonly sources: Sources }): ReactE
           onChange={sources.setDraft}
           onSubmit={() => void sources.review()}
         />
-        <Btn
+        <Button
           testId="sources-review"
           label={text.reviewLabel}
-          onClick={() => void sources.review()}
+          onPress={() => void sources.review()}
         />
       </Row>
       {pending?.status === "fetching" && (
         <span className="text-subtle">{fill(text.fetching, { url: pending.url })}</span>
       )}
       {pending !== undefined && pending.status !== "fetching" && (
-        <Card>
+        <Card compact>
           {listing !== undefined && (
             <>
               <span className="break-words">
@@ -71,11 +73,22 @@ export function SourcesPanel({ sources }: { readonly sources: Sources }): ReactE
               )}
             </>
           )}
-          <Row>
+          <Row wrap>
             {pending.keep && pending.status === "ready" && (
-              <Btn testId="sources-add" accent label={text.addLabel} onClick={sources.add} />
+              <Button
+                size="compact"
+                testId="sources-add"
+                variant="primary"
+                label={text.addLabel}
+                onPress={sources.add}
+              />
             )}
-            <Btn testId="sources-cancel" label={text.cancelLabel} onClick={sources.cancel} />
+            <Button
+              size="compact"
+              testId="sources-cancel"
+              label={text.cancelLabel}
+              onPress={sources.cancel}
+            />
           </Row>
         </Card>
       )}
@@ -84,15 +97,17 @@ export function SourcesPanel({ sources }: { readonly sources: Sources }): ReactE
         <Row key={url}>
           <Chip text={url} />
           <div className="flex-1" />
-          <Btn
+          <Button
+            size="compact"
             testId="sources-browse"
             label={text.browseLabel}
-            onClick={() => void sources.browse(url)}
+            onPress={() => void sources.browse(url)}
           />
-          <Btn
+          <Button
+            size="compact"
             testId="sources-remove"
             label={text.removeLabel}
-            onClick={() => sources.remove(url)}
+            onPress={() => sources.remove(url)}
           />
         </Row>
       ))}

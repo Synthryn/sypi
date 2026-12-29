@@ -1,4 +1,4 @@
-import { CHOICE_ROLE, RENAMED_SYTUI, showFocus } from "../../../../helpers/sytui-version.ts";
+import { showFocus } from "../../../../helpers/sytui-version.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { eventually } from "../../../../helpers/eventually.ts";
 import {
@@ -73,7 +73,7 @@ async function mount(
   unmount = () => m.view.unmount();
   await m.actions.run(EXTENSIONS_OPEN);
   await m.settle();
-  const press = async (name: RegExp, role: typeof CHOICE_ROLE = "button") => {
+  const press = async (name: RegExp, role: "button" | "tab" = "button") => {
     await m.view.user.press(m.view.getByRole(role, { name }));
     await m.settle();
   };
@@ -81,7 +81,7 @@ async function mount(
     await m.view.user.press(m.view.getByText(text));
     await m.settle();
   };
-  await press(/^Bundles/u, CHOICE_ROLE);
+  await press(/^Bundles/u, "tab");
   return { ...m, press, tap };
 }
 
@@ -254,9 +254,9 @@ describe("extension manager bundles tab by keyboard", () => {
     await m.settle();
     expect(m.view.frame()).not.toContain("First kit");
     // Focus starts in the search field and the tab strip follows it in focus order.
-    // The renamed build makes the strip one Tab stop, entered at the selected tab.
+    // The strip is one Tab stop, entered at the selected tab.
     await showFocus(m.view.user);
-    await m.view.user.keyboard(RENAMED_SYTUI ? "{Tab}{ArrowRight}" : "{Tab}{Tab}");
+    await m.view.user.keyboard("{Tab}{ArrowRight}");
     await m.view.user.keyboard("{Enter}");
     await m.settle();
     expect(m.view.frame()).toContain("First kit");
@@ -343,7 +343,7 @@ describe("extension manager bundle review Back", () => {
     unmount = () => m.view.unmount();
     await m.actions.run(EXTENSIONS_OPEN);
     await m.settle();
-    await m.view.user.press(m.view.getByRole(CHOICE_ROLE, { name: /^Bundles/u }));
+    await m.view.user.press(m.view.getByRole("tab", { name: /^Bundles/u }));
     await m.settle();
     // Scrolled so the seventh card shows and the tab strip has gone off the top.
     await m.view.user.scroll(m.view.getByText(/Kit 1/u), 30);

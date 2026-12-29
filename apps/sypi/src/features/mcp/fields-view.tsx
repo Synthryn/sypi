@@ -2,8 +2,11 @@ import type { ReactElement } from "react";
 import { isHidden, type McpServerView } from "../../runtime/mcp.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Field, Heading, Row } from "../extensions/kit.tsx";
 import { maskText, type Mcp, type McpForm } from "./model.ts";
+import { Button } from "../../ui/button.tsx";
+import { SectionHeader } from "../../ui/surfaces.tsx";
+import { Row } from "../../ui/layout.tsx";
+import { Field } from "../../ui/fields.tsx";
 
 /** The extra headers a remote server receives: names shown, values only ever as masks. */
 export function Headers({
@@ -19,7 +22,7 @@ export function Headers({
   const labels = config.mcp;
   return (
     <div className="flex flex-col">
-      <Heading>{labels.headersHeading}</Heading>
+      <SectionHeader title={labels.headersHeading} />
       {form.headers.map((entry) => (
         <Row key={entry.name}>
           <span className="text-ink">{entry.name}</span>
@@ -30,10 +33,14 @@ export function Headers({
                 ? labels.headerSet
                 : labels.headerUnset}
           </span>
-          <Btn label={labels.headerRemoveLabel} onClick={() => mcp.removeHeader(entry.name)} />
+          <Button
+            size="compact"
+            label={labels.headerRemoveLabel}
+            onPress={() => mcp.removeHeader(entry.name)}
+          />
         </Row>
       ))}
-      <Row>
+      <Row wrap>
         <Field
           placeholder={labels.headerNamePlaceholder}
           value={form.headerName}
@@ -44,7 +51,7 @@ export function Headers({
           value={maskText(form.headerValue, labels.maskGlyph)}
           onChange={mcp.editHeaderValue}
         />
-        <Btn label={labels.headerAddLabel} onClick={mcp.addHeader} />
+        <Button size="compact" label={labels.headerAddLabel} onPress={mcp.addHeader} />
       </Row>
     </div>
   );
@@ -63,22 +70,23 @@ export function Limits({
   const labels = config.mcp;
   return (
     <>
-      <Heading>{labels.timeoutHeading}</Heading>
+      <SectionHeader title={labels.timeoutHeading} />
       <Field
         placeholder={fill(labels.timeoutPlaceholder, { seconds: config.mcp.connectTimeoutSeconds })}
         value={form.timeout}
         onChange={(timeout) => mcp.patchForm({ timeout })}
       />
       <div className="flex flex-col">
-        <Heading>{labels.toolChoiceHeading}</Heading>
+        <SectionHeader title={labels.toolChoiceHeading} />
         {tools.length === 0 ? (
           <span className="text-subtle">{labels.toolChoiceHint}</span>
         ) : (
-          <Row>
+          <Row wrap>
             {tools.map((name) => (
-              <Btn
+              <Button
+                size="compact"
                 key={name}
-                accent={!isHidden(form.toolFilter, name)}
+                variant={!isHidden(form.toolFilter, name) ? "primary" : "secondary"}
                 testId={`mcp-tool-${name}`}
                 label={fill(
                   isHidden(form.toolFilter, name) ? labels.toolHidden : labels.toolShown,
@@ -86,7 +94,7 @@ export function Limits({
                     name,
                   },
                 )}
-                onClick={() => mcp.toggleTool(name)}
+                onPress={() => mcp.toggleTool(name)}
               />
             ))}
           </Row>

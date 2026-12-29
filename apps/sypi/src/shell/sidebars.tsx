@@ -93,13 +93,7 @@ export const sidebarsFeature: Feature = {
  * drawer) and toggles `sidebar.right.toggle` (`Ctrl+Alt+B`). Falls back to `sidebar.left.toggle`
  * only when the left slot is contributed without a right rail or session sidebar.
  */
-export function PanelsButton({
-  app,
-  size,
-}: {
-  readonly app: AppStore;
-  readonly size?: "regular" | "compact";
-}): ReactElement | null {
+export function PanelsButton({ app }: { readonly app: AppStore }): ReactElement | null {
   const { config, actions } = useEnvironment();
   const { columns, rows } = useRenderContext().viewport;
   const prefs = useStore(app, (state) => state.sidebars);
@@ -120,7 +114,6 @@ export function PanelsButton({
   return (
     <IconButton
       icon="panels"
-      {...(size === undefined ? {} : { size })}
       variant={isOpen ? "secondary" : "quiet"}
       className={isOpen ? "bg-selected text-ink" : ""}
       testId="header-panels-toggle"

@@ -97,6 +97,9 @@ export interface PaneHost {
   closeAll(): void;
   /** Closes every pane this package opened, ending their programs. */
   closeOwner(owner: string): void;
+  /** Puts the pane in front without giving it the focus. */
+  show(id: string): void;
+  /** Puts the pane in front and gives it the focus. */
   activate(id: string): void;
   next(): void;
   exited(id: string, run: number, exit: PaneExit): void;
@@ -267,12 +270,17 @@ export function createPaneHost(deps: {
     closeOwner(owner) {
       for (const pane of store.get().panes) if (pane.owner === owner) host.close(pane.id);
     },
-    activate(id) {
+    show(id) {
       store.set((state) =>
-        state.panes.some((pane) => pane.id === id)
-          ? { ...state, active: id, focusSeq: state.focusSeq + 1 }
-          : state,
+        state.active === id || !state.panes.some((pane) => pane.id === id)
+          ? state
+          : { ...state, active: id },
       );
+    },
+    activate(id) {
+      if (!store.get().panes.some((pane) => pane.id === id)) return;
+      host.show(id);
+      focus();
     },
     next() {
       const { panes, active } = store.get();

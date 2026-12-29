@@ -102,7 +102,7 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
       const durationMs = entry["durationMs"];
       const refused = entry["refused"];
       if (
-        (status === "running" && kind !== "tool") ||
+        (status === "running" && kind !== "tool" && kind !== "assistant") ||
         (tool !== undefined && (!text(tool) || kind !== "tool")) ||
         (input !== undefined && (typeof input !== "string" || kind !== "tool")) ||
         (refused !== undefined && (refused !== true || kind !== "tool")) ||

@@ -17,7 +17,6 @@ import {
   StatusDot,
   type Tone,
 } from "../../ui/index.ts";
-import { Heading } from "../extensions/kit.tsx";
 import { SheetPage } from "../sheet-page.tsx";
 import type { McpContext } from "./context.ts";
 import { Extras } from "./fields-view.tsx";
@@ -25,6 +24,7 @@ import { McpServerForm } from "./form-view.tsx";
 import { joinArgs, type Mcp } from "./model.ts";
 import { SignInButtons, SignInPanel, SignInStatus } from "./oauth-view.tsx";
 import { ProjectFileList } from "./project-file-view.tsx";
+import { SectionHeader } from "../../ui/surfaces.tsx";
 
 const statusText = (server: McpServerView, labels: McpConfig): string =>
   !server.enabled
@@ -134,7 +134,7 @@ function Details({
         <span className="text-subtle">{labels.noToolsLabel}</span>
       ) : (
         <div className="flex flex-col">
-          <Heading>{fill(labels.toolsLabel, { count: server.tools.length })}</Heading>
+          <SectionHeader title={fill(labels.toolsLabel, { count: server.tools.length })} />
           <span className="text-ink break-words">
             {shown.join(", ") + (more > 0 ? `, ${fill(labels.moreTools, { count: more })}` : "")}
           </span>

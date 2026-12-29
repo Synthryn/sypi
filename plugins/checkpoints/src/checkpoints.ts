@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Configuration } from "./config.ts";
 import { inside, snapshot } from "./files.ts";
-import { treeBlob, treeDiff, workTree } from "./tree.ts";
+import { treeBlobs, treeDiff, workTree } from "./tree.ts";
 import { Store, type FileChange, type Turn } from "./store.ts";
 
 const DAY = 86_400_000;
@@ -129,7 +129,15 @@ export class Checkpoints {
       return false;
     }
     let turn = index.turns.find((candidate) => candidate.id === capture.turnId);
-    for (const path of paths.slice(0, 256)) {
+    const kept = paths.slice(0, 256);
+    const before = treeBlobs(
+      this.workspace,
+      capture.tree,
+      kept.filter((path) => !turn?.files.some((file) => file.path === path)),
+      config.maxFileBytes,
+      objects,
+    );
+    for (const path of kept) {
       const absolute = inside(this.workspace, path);
       if (absolute === undefined) continue;
       const seen = snapshot(absolute, config.maxFileBytes);
@@ -144,7 +152,7 @@ export class Checkpoints {
         continue;
       }
       const file: FileChange = { path, before: undefined, after: undefined };
-      const was = treeBlob(this.workspace, capture.tree, path, config.maxFileBytes, objects);
+      const was = before.get(path);
       if (was === null) file.before = null;
       else if (was === undefined) file.skipped = "unreadable";
       else if (was === "too-large") file.skipped = "too-large";

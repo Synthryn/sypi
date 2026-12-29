@@ -12,7 +12,6 @@ export { SearchField, Segmented } from "./fields.tsx";
 export { Disclosure, List, ListHeading, type TabItem } from "./nav.tsx";
 export { KeyValue, Stats } from "./key-value.tsx";
 export { ContextGauge, Output, contextGaugeTone } from "./chat.tsx";
-export { ToolCardFrame } from "./tool.tsx";
 
 export { CardHeader } from "./card-header.tsx";
 export { ChromeButton } from "./chrome-button.tsx";
