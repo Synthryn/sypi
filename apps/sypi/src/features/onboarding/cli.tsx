@@ -49,7 +49,7 @@ const moved = (key: string, at: number, size: number): number | undefined =>
         : undefined;
 
 const Ask = ({ line }: { readonly line: string | undefined }): ReactElement => (
-  <span className="px-col-2 font-bold text-accent break-words">{line}</span>
+  <span className="px-col-2 font-bold text-primary break-words">{line}</span>
 );
 
 const Answer = ({ line }: { readonly line: string }): ReactElement => (
@@ -168,7 +168,7 @@ export function CliOnboarding({
         <Slot id="statusline" />
       </div>
       <div className="flex flex-row w-full">
-        <span className="shrink-0 whitespace-pre font-bold text-accent">{"  \u276f "}</span>
+        <span className="shrink-0 whitespace-pre font-bold text-primary">{"  \u276f "}</span>
         <span className="flex-1 min-w-0 truncate italic text-subtle">
           {step === "done" ? text["cliStartHint"] : text["cliHints"]}
         </span>

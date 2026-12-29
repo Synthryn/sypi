@@ -167,7 +167,7 @@ function ValueControl({
   }
   return (
     <div
-      className={`rounded-chip px-chip-x max-w-1/2 min-w-0 truncate ${selected ? "bg-accent text-on-accent" : "bg-overlay text-ink"}`}
+      className={`rounded-chip px-chip-x max-w-1/2 min-w-0 truncate ${selected ? "bg-primary text-on-accent" : "bg-overlay text-ink"}`}
       data-testid={`settings-value-${definition.id}`}
       onClick={press}
     >
@@ -259,7 +259,7 @@ const SettingRow = memo(function SettingRow({
       <div className="flex flex-row items-center gap-x-2">
         <div className="flex flex-col flex-1 min-w-0 self-start">
           <div className="flex flex-row items-center gap-x-2">
-            {marked && <span className="text-accent">{theme.icons.prompt}</span>}
+            {marked && <span className="text-primary">{theme.icons.prompt}</span>}
             <span className="min-w-0 break-words text-ink">{definition.ui.label}</span>
             {!narrow && pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
             {!narrow && !definition.hot && <Chip tone="warning" text={ui.restart} />}

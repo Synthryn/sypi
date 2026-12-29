@@ -48,14 +48,14 @@ function header(ui: InstructionsConfig, state: InstructionsState): HeaderLine[] 
             : [
                 {
                   text: fill(ui.unreadLine, { sources: unreadSources(preview).join(", ") }),
-                  tone: "text-accent",
+                  tone: "text-primary",
                 },
               ]),
-          ...(state.problem === undefined ? [] : [{ text: state.problem, tone: "text-accent" }]),
+          ...(state.problem === undefined ? [] : [{ text: state.problem, tone: "text-primary" }]),
           ...(!ui.showSources
             ? []
             : [
-                { text: ui.sourcesHeading, tone: "text-accent" },
+                { text: ui.sourcesHeading, tone: "text-primary" },
                 ...preview.sources.map((source) => ({
                   text: fill(ui.sourceLine, { kind: source.kind, id: source.id }),
                   tone: "text-ink",
@@ -63,7 +63,7 @@ function header(ui: InstructionsConfig, state: InstructionsState): HeaderLine[] 
                 {
                   text:
                     preview.revisions.length === 0 ? ui.revisionsUnavailable : ui.revisionsHeading,
-                  tone: "text-accent",
+                  tone: "text-primary",
                 },
                 ...preview.revisions.map((revision) => ({
                   text: fill(ui.revisionLine, {

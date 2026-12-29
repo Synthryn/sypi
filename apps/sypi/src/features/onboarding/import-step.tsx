@@ -48,7 +48,7 @@ const line = (
   note: string,
   warn = false,
 ): readonly ReactElement[] => [
-  <span key="mark" className="shrink-0 text-accent">
+  <span key="mark" className="shrink-0 text-primary">
     {marks.join(" ")}
   </span>,
   <span key="label" className="shrink-0 max-w-full truncate text-ink">

@@ -16,7 +16,7 @@ export const QUIET_SEGMENTS: ReadonlySet<string> = new Set([
 /** The theme colours of a tone: text on the bar, and a soft fill for a chip. */
 export const TEXT: Readonly<Record<SegmentTone, string>> = {
   neutral: "",
-  accent: "text-accent",
+  accent: "text-primary",
   info: "text-info",
   success: "text-success",
   warning: "text-warning",
@@ -24,7 +24,7 @@ export const TEXT: Readonly<Record<SegmentTone, string>> = {
 };
 export const FILL: Readonly<Record<SegmentTone, string>> = {
   neutral: "bg-raised text-ink",
-  accent: "bg-raised text-accent",
+  accent: "bg-raised text-primary",
   info: "bg-info-soft text-info",
   success: "bg-success-soft text-success",
   warning: "bg-warning-soft text-warning",

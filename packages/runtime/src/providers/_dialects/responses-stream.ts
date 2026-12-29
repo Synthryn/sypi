@@ -3,7 +3,7 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
-import { reflectsSelectedCredential } from "../_shared/safe-progress.ts";
+import { reflectsSelectedCredential, type SafeProgress } from "../_shared/safe-progress.ts";
 import {
   freezeTree,
   isObject,
@@ -110,7 +110,7 @@ function sameIdentity(left: ItemIdentity, right: ItemIdentity): boolean {
 
 export interface StreamState {
   readonly selection: PinnedSelection;
-  readonly projectProgress: (text: string, complete?: boolean) => boolean;
+  readonly projectProgress: SafeProgress;
   readonly onReasoning: ((text: string) => void) | undefined;
   readonly onToolInput: ((text: string) => void) | undefined;
   /** Reasoning text so far per output item and summary or content part. */

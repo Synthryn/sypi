@@ -22,7 +22,7 @@ function CopyUrl({ url, shown }: { readonly url: string; readonly shown: boolean
         copy(url, ({ kind }) => setDone(kind === "copied"));
       }}
     >
-      {shown && <span className="flex-1 min-w-0 text-accent break-words">{url}</span>}
+      {shown && <span className="flex-1 min-w-0 text-primary break-words">{url}</span>}
       <span className={`${theme.typography.chrome} ${done ? "text-success" : "text-subtle"}`}>
         {done ? config.search.copiedLabel : config.search.copyLabel}
       </span>
@@ -132,7 +132,7 @@ function FetchBody({ client, sessionId, cardId, call, output }: WebBodyProps): R
       {hidden > 0 && (
         <button
           data-testid={"web-more"}
-          className={`${theme.typography.chrome} text-accent`}
+          className={`${theme.typography.chrome} text-primary`}
           onClick={() => client.toggleExpanded(sessionId, `${cardId}:all`)}
         >
           {all ? s.fetchLessLabel : s.fetchMoreLabel.replace("{n}", String(hidden))}

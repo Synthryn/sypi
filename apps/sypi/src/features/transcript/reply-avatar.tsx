@@ -21,7 +21,7 @@ export function ReplyAvatar({ glyph, dim }: { glyph: string; dim: boolean }): Re
     );
   }
   return (
-    <span className={`shrink-0 ${theme.typography.chrome} ${dim ? "text-subtle" : "text-accent"}`}>
+    <span className={`shrink-0 ${theme.typography.chrome} ${dim ? "text-subtle" : "text-primary"}`}>
       {glyph}
     </span>
   );

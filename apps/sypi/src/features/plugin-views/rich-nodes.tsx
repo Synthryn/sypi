@@ -42,7 +42,7 @@ function DiffNode({ node }: { readonly node: Of<"diff"> }): ReactElement {
   return (
     <div className="flex flex-col">
       {node.label !== "" && (
-        <span className={`${theme.typography.strong} text-accent`}>{node.label}</span>
+        <span className={`${theme.typography.strong} text-primary`}>{node.label}</span>
       )}
       <DiffBody diff={node.text} bare {...(node.layout ? { mode: node.layout } : {})} />
     </div>
@@ -122,7 +122,7 @@ function ProgressNode({ node }: { readonly node: Of<"progress"> }): ReactElement
         />
       ) : (
         <div className="flex flex-row">
-          <span className="text-accent">{views.progressFill.repeat(filled)}</span>
+          <span className="text-primary">{views.progressFill.repeat(filled)}</span>
           <span className="text-subtle">
             {views.progressEmpty.repeat(views.progressWidth - filled)}
           </span>

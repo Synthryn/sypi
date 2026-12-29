@@ -37,7 +37,7 @@ export function selectApprovalQueue(state: ClientState): ApprovalQueue {
 
 /** The dock's answers in button order, each with the theme colours of its button. */
 export const CHOICES = [
-  ["once", "bg-accent text-on-accent"],
+  ["once", "bg-primary text-on-accent"],
   ["session", "bg-raised text-ink"],
   ["always", "bg-raised text-ink"],
   ["deny", "bg-danger-soft text-ink"],

@@ -90,7 +90,7 @@ function TreeRow({
       leading={<span>{row.dir ? (row.open ? openGlyph : closedGlyph) : " "}</span>}
       accessory={
         <>
-          {byAgent && <span className="text-accent">{agentGlyph}</span>}
+          {byAgent && <span className="text-primary">{agentGlyph}</span>}
           {look !== undefined && (
             <span className={look.tone}>
               {ui.markerStyle === "letters" ? look.letter : ascii ? look.ascii : look.symbol}

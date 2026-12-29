@@ -3,7 +3,15 @@ import { makePluginFixtureWritable } from "../../../helpers/plugin-activation.ts
 import { createHash } from "node:crypto";
 import { executionFrom, object } from "../../../helpers/service-provider-rpc.ts";
 import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -678,6 +686,99 @@ it("a connected stdio MCP server outlives the command time limit and still stops
     await application?.close();
     for (const client of clients) await client.close();
     vi.useRealTimers();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// "fragile" dies on any request before `initialize`, "both" speaks either protocol and "modern"
+// only answers `server/discover`; one line in `starts` per launch.
+const PEER = `
+const fs = require("node:fs");
+const [mode, starts] = process.argv.slice(2);
+fs.appendFileSync(starts, "started\\n");
+let initialized = false;
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method } = JSON.parse(line);
+  const send = (body) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, ...body }) + "\\n");
+  if (mode === "fragile" && !initialized && method !== "initialize") process.exit(1);
+  if (id === undefined) return;
+  if (method === "initialize" && mode !== "modern") {
+    initialized = true;
+    send({ result: { protocolVersion: "2025-11-25", serverInfo: { name: "o", version: "1" }, capabilities: { tools: {} } } });
+  } else if (method === "server/discover" && mode !== "fragile")
+    send({ result: { resultType: "complete", supportedVersions: ["2026-07-28"], capabilities: { tools: {} } } });
+  else if (method === "tools/list")
+    send({ result: initialized ? { tools: [] } : { resultType: "complete", tools: [] } });
+  else send({ error: { code: -32601, message: "Method not found" } });
+});
+`;
+
+it.each([
+  ["fragile", "2025-11-25"],
+  ["both", "2025-11-25"],
+  ["modern", "2026-07-28"],
+])("launches and asks once for a %s stdio server", async (mode, protocolVersion) => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-one-launch-"));
+  const workspaceDirectory = join(root, "workspace");
+  const stateDirectory = join(root, "state");
+  mkdirSync(workspaceDirectory);
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  const script = join(root, "server.cjs");
+  writeFileSync(script, PEER);
+  const starts = join(workspaceDirectory, "starts.txt");
+  let application: PrivateRuntimeApplication | undefined;
+  const clients: PrivateLocalConnection[] = [];
+  let prompts = 0;
+  try {
+    application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+    for (let index = 0; index < 2; index++)
+      clients.push(
+        await connectPrivateLocalService({
+          socketPath: application.socketPath,
+          credentialPath: application.credentialPaths.user,
+        }),
+      );
+    const [user, control] = clients;
+    if (!user || !control) throw new Error("private fixture clients are unavailable");
+    const peer = createRemoteProfilePeer(user);
+    const created = await peer.createProfile("One launch");
+    if (created.status !== "created") throw new Error("profile creation failed");
+    const id = created.profile.id;
+    user.onFrame((frame) => {
+      const notice = parseRpcEnvelope(frame);
+      if (notice.kind !== "notification" || notice.method !== "runtime.command.approval.pending")
+        return;
+      prompts++;
+      const value = object(notice.params);
+      const target = {
+        approvalId: value["approvalId"],
+        callId: value["callId"],
+        execution: value["execution"],
+        binding: object(value["bindings"])["decision"],
+      };
+      void rpc(control, "client.command.approval.decide", {
+        target,
+        decision: "allow-once",
+      }).catch(() => {});
+    });
+    await peer.setMcpSettings(id, "profile", 0, {
+      id: "peer",
+      name: "Peer",
+      enabled: true,
+      transport: {
+        kind: "stdio",
+        command: realpathSync(process.execPath),
+        argv: [script, mode, starts],
+      },
+    });
+    expect(await peer.connectMcpServer(id, "peer")).toMatchObject([
+      { status: "connected", protocolVersion },
+    ]);
+    expect(readFileSync(starts, "utf8")).toBe("started\n");
+    expect(prompts).toBe(1);
+  } finally {
+    await application?.close();
+    for (const client of clients) await client.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

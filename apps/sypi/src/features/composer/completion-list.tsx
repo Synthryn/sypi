@@ -83,7 +83,7 @@ function FullCompletionList({
           }
         >
           {item.replacement.startsWith(config.composer.slashPrefix) ? null : (
-            <span className="w-[2ch] shrink-0 text-center text-accent">{glyphOf(item.icon)}</span>
+            <span className="w-[2ch] shrink-0 text-center text-primary">{glyphOf(item.icon)}</span>
           )}
           <span className="font-bold">{item.label}</span>
           {item.aliases.length > 0 ? (

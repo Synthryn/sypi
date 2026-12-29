@@ -50,7 +50,7 @@ function NestedRow({
   const parsed = parseCall(call.name, call.input);
   const status =
     call.status === "running"
-      ? { glyph: spinner, color: "bg-selected text-accent" }
+      ? { glyph: spinner, color: "bg-selected text-primary" }
       : call.status === "done"
         ? { glyph: theme.icons.success, color: "bg-success-soft text-success" }
         : call.status === "unknown"

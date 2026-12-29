@@ -21,7 +21,7 @@ function Cell({ cell }: { readonly cell: NotebookCell }): ReactElement {
   return (
     <div className={`flex flex-col bg-surface p-2 rounded-block`}>
       <div className={`flex flex-row items-center ${gap}`}>
-        <span className={`${theme.typography.mono} text-accent`}>
+        <span className={`${theme.typography.mono} text-primary`}>
           {code ? labels.cellIn.replace("{n}", mark) : cell.kind}
         </span>
         <span className="text-subtle">{labels.cellNumber.replace("{n}", String(cell.index))}</span>

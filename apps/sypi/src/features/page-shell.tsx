@@ -110,7 +110,7 @@ export function PageShell(props: PageShellProps): ReactElement {
           <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
             {props.title}
           </span>
-          {props.prompt !== undefined && <span className="text-accent">{props.prompt}</span>}
+          {props.prompt !== undefined && <span className="text-primary">{props.prompt}</span>}
           <div className="flex-1" style={{ height: "1rem" }}>
             {props.field === undefined ? (
               <KeyCatcher testId="page-keys" catcherRef={field} onKeyDown={onKey} />

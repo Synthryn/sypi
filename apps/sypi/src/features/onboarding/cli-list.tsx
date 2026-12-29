@@ -40,7 +40,7 @@ export function CliList({
             data-testid={`onboarding-option-${option.id}`}
             className={`flex flex-row w-full ${here ? "bg-selected" : ""}`}
           >
-            <span className="shrink-0 whitespace-pre font-bold text-accent">
+            <span className="shrink-0 whitespace-pre font-bold text-primary">
               {here ? ` ${bar}` : "  "}
             </span>
             <span className={`shrink-0 whitespace-pre ${here ? "font-bold" : ""}`}>

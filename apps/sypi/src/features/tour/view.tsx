@@ -159,7 +159,7 @@ export function TourView({
   const body = fillActions(text[`${id}Body`] ?? "", label);
   const key = spot.action === undefined ? "" : label(spot.action);
   const sideways = anchor === "left" || anchor === "right";
-  const mark = <span className="text-accent shrink-0">{pointer}</span>;
+  const mark = <span className="text-primary shrink-0">{pointer}</span>;
 
   const card = (
     <div
@@ -214,7 +214,7 @@ export function TourView({
             >
               {rect !== null && (
                 <div
-                  className="absolute border border-accent rounded-control"
+                  className="absolute border border-primary rounded-control"
                   // A column is a `ch`; a `rem` is two columns wide and one row tall.
                   style={{
                     left: `${rect.column}ch`,

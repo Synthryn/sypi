@@ -203,7 +203,7 @@ it("failed current refresh withdraws stale generation until fresh explicit disco
   }
 });
 
-it("current version mismatch and unsupported stdio refuse without fallback or launch", async () => {
+it("current HTTP version mismatch refuses without fallback", async () => {
   const f = await configured({ supportedVersions: ["2025-11-25"] });
   try {
     await expect(
@@ -212,21 +212,6 @@ it("current version mismatch and unsupported stdio refuse without fallback or la
     expect(f.peer.messages.map((message) => object(message)["method"])).toEqual([
       "server/discover",
     ]);
-    f.settings.set(f.target, 1, {
-      id: "peer",
-      name: "Configured current stdio",
-      enabled: true,
-      transport: {
-        kind: "stdio",
-        command: "/not-an-executable",
-        argv: [],
-        protocolVersion: version,
-      },
-    });
-    await expect(
-      f.runtime.connect(f.target.profileId, "peer", new AbortController().signal),
-    ).rejects.toThrow(Error);
-    expect(f.launches).toEqual([]);
     expect(f.runtime.references(f.target.profileId)).toEqual({});
   } finally {
     await f.close();

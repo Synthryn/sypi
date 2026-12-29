@@ -160,7 +160,7 @@ describe("chat.markdownSpacing and chat.headingStyle", () => {
       "text-base font-bold text-foreground",
     );
     expect(markdownClasses(chat({ headingStyle: "accent" }))?.["heading6"]).toContain(
-      "text-accent",
+      "text-primary",
     );
     expect(markdownClasses(chat({ markdownSpacing: "loose" }))?.["root"]).toContain("gap-y-");
   });

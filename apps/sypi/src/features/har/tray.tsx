@@ -36,7 +36,7 @@ export function HarTray({
             variant="quiet"
             size="compact"
             iconOnly={false}
-            className="text-accent"
+            className="text-primary"
             onPress={() => intake.remove(sessionId, har.id)}
           />
         </div>

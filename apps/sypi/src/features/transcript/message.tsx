@@ -116,7 +116,7 @@ function Frame({
   const label = `${theme.typography.chrome} ${theme.typography.strong} text-subtle`;
   // The reply's mark breathes while it streams, on the beat the live pulse already keeps.
   const dim = live && config.progress.typingMark && beat % 2 === 1;
-  const tone = role === "user" ? "text-ink" : dim ? "text-subtle" : "text-accent";
+  const tone = role === "user" ? "text-ink" : dim ? "text-subtle" : "text-primary";
   const name = role === "user" ? t.userLabel : t.assistantLabel;
   const glyph = avatarGlyph(config.chat, theme.icons, role, name === "" ? role : name);
   const marker = glyph !== "" && (

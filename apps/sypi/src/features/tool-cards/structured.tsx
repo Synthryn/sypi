@@ -27,10 +27,10 @@ function EntryRow({ entry }: { readonly entry: Entry }): ReactElement {
   const { depth, name } = treeRow(entry);
   return (
     <div className="flex flex-row gap-2" style={{ paddingLeft: `${depth * 2}rem` }}>
-      <span className={entry.dir ? "text-accent" : "text-subtle"}>
+      <span className={entry.dir ? "text-primary" : "text-subtle"}>
         {entry.dir ? config.tools.openGlyph : " "}
       </span>
-      <span className={`flex-1 min-w-0 break-words ${entry.dir ? "text-accent" : "text-ink"}`}>
+      <span className={`flex-1 min-w-0 break-words ${entry.dir ? "text-primary" : "text-ink"}`}>
         {name}
       </span>
       {entry.size !== undefined && !entry.dir && (
@@ -139,7 +139,9 @@ function SearchCard({ search }: { readonly search: Search }): ReactElement {
           <div className={`flex flex-col ${gap}`}>
             {byFile(shown).map(([path, hits]) => (
               <div key={path} className="flex flex-col">
-                <span className={`${theme.typography.strong} text-accent break-words`}>{path}</span>
+                <span className={`${theme.typography.strong} text-primary break-words`}>
+                  {path}
+                </span>
                 {hits.map((hit, at) => (
                   <div key={`${hit.startLine}:${at}`} className="flex flex-col">
                     <LongCode
