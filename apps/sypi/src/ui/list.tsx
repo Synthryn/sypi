@@ -13,6 +13,7 @@ import {
 import { useEnvironment } from "../theme/context.tsx";
 import { useSearchHeight, useSearchRows } from "./search-rows.ts";
 import { useNoColor } from "./no-color.ts";
+import { useOnCard } from "./ground.ts";
 import type { IconId } from "../theme/tokens.ts";
 import { Icon, IconSlot } from "./icon.tsx";
 import { fieldInk } from "./text-box.tsx";
@@ -261,10 +262,12 @@ export function SearchField({
 }): ReactElement {
   const rows = useSearchRows();
   const height = useSearchHeight();
+  const line = useOnCard() ? "border-input pixel:border-hair" : "border-hair";
+  // Only a bare one-row field fills: in a box, a fill would be a second box inside its card.
   const box =
     rows === 1
-      ? "h-[1rem]"
-      : `${height} rounded-field border border-hair focus-within:border-focus`;
+      ? "h-[1rem] bg-canvas"
+      : `${height} rounded-field border ${line} focus-within:border-focus`;
   return (
     <Field
       key={fieldKey}
@@ -285,7 +288,7 @@ export function SearchField({
       }}
       className={() => "flex flex-col w-full"}
     >
-      <Group className={() => `flex flex-row items-center gap-1 px-2 ${box} bg-canvas`}>
+      <Group className={() => `flex flex-row items-center gap-1 px-2 ${box}`}>
         <Icon name={icon} className="text-subtle" />
         <Input
           {...(fieldRef === undefined ? {} : { ref: fieldRef })}

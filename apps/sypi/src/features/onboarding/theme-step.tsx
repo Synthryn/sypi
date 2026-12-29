@@ -15,7 +15,7 @@ import {
   gap,
   gapY,
   px,
-  py,
+  EDGE_PAD,
   testIdKey,
 } from "../../ui/index.ts";
 import { FitScroll } from "./fit-scroll.tsx";
@@ -56,7 +56,7 @@ function ThemePreview(): ReactElement {
       data-testid="onboarding-theme-preview"
       data-theme-id={theme.id}
       data-gem-color={theme.colors.ink}
-      className={`shrink-0 ${px(2)} ${py(1)} ${gapY(0)}`}
+      className={`shrink-0 ${px(2)} ${EDGE_PAD} ${gapY(0)}`}
     >
       <div className={`flex flex-row items-center ${gap(1)}`}>
         <GemMark rows={1} />
