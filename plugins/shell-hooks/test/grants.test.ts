@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginHostEffectSpec, PluginHostJson } from "@synthryn/sypi/sdk/host";
@@ -40,14 +40,11 @@ function host() {
 const forged = "f".repeat(64);
 
 it.skipIf(process.platform === "win32")(
-  "a hook in the command sandbox can write the old grants file, and grants nothing with it",
+  "a hook in the command sandbox can write a grants file, and grants nothing with it",
   async () => {
     const root = folders();
     const file = join(root, "data", "grants.json");
     const state = host();
-    const grants = new Grants(state, file);
-    await grants.load("first");
-
     // The plugin's process, and so every hook it starts, held as `runtime.sandbox` holds it.
     setSandbox("workspace");
     const entry = readBundledPackageCatalog().packages.find(({ id }) => id === "shell-hooks");
@@ -67,26 +64,8 @@ it.skipIf(process.platform === "win32")(
     await run?.completed;
     expect(existsSync(file)).toBe(true);
 
-    const later = new Grants(state, file);
+    const later = new Grants(state);
     await later.load("next");
     expect(later.has(forged)).toBe(false);
   },
 );
-
-it("moves the grants an earlier version kept in a file, once", async () => {
-  const root = folders();
-  const file = join(root, "data", "grants.json");
-  const old = "a".repeat(64);
-  writeFileSync(file, JSON.stringify([old]));
-  const state = host();
-  const grants = new Grants(state, file);
-  await grants.load("first");
-  expect(grants.has(old)).toBe(true);
-  expect(existsSync(file)).toBe(false);
-
-  await grants.set("second", old, false);
-  writeFileSync(file, JSON.stringify([old]));
-  const later = new Grants(state, file);
-  await later.load("third");
-  expect(later.has(old)).toBe(false);
-});

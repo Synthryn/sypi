@@ -1,5 +1,3 @@
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 import { createInterface } from "node:readline";
 import {
   Pending,
@@ -202,10 +200,7 @@ const initialized = (async () => {
     return found;
   };
   const host = new Host(instance, tracker.request);
-  const data = process.env["SYPI_PLUGIN_DATA_DIR"];
-  if (!data) throw new Error("Missing plugin data folder");
-  mkdirSync(data, { recursive: true });
-  const grants = new Grants(host, join(data, "grants.json"));
+  const grants = new Grants(host);
   const panel = new Panel(
     host,
     registration("hooks-view"),

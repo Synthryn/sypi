@@ -77,9 +77,9 @@ is paused). One run that finishes resets the pause.
 A hook runs only after you grant it for exactly its event, matcher and command. `/hooks` shows the command
 and the line to type, `/hooks grant <id> <sha256>`; `/hooks revoke <id>` takes it back. Grants are kept in SyPi's
 state for the package, so nothing written in settings (yours, pasted or imported) can allow a command,
-and a hook in the command sandbox cannot write them. Grants an earlier version kept in
-`grants.json` are moved there once. A
-`grant` setting from an earlier version is ignored: grant those hooks again. Changing the event, the matcher
+and a hook in the command sandbox cannot write them.
+A `grants.json` or a
+`grant` setting from an earlier version is ignored: approve your hooks once more. Changing the event, the matcher
 or any word of the command invalidates the grant, so a hook can never quietly become something you did not
 see. Timeout, `enabled`, `failure` and `feedback` are not part of the grant.
 
