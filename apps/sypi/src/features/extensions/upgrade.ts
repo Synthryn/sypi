@@ -12,7 +12,9 @@ export const UPGRADE_REVIEW = "extensions.upgrade.review";
 export const UPGRADE_DISMISS = "extensions.upgrade.dismiss";
 
 /** Packages that used to be part of the client (`/stats`, lazygit, Neovim, split view). */
-const MOVED = ["stats", "panes"] as const;
+const MOVED = ["usage-insights", "panes"] as const;
+/** An installed `stats` package, merged into `usage-insights` since, still provides `/stats`. */
+const EARLIER: Partial<Record<string, string>> = { "usage-insights": "stats" };
 
 /**
  * Offers the packages that moved out of the client once, to someone who set SyPi up before they
@@ -65,12 +67,11 @@ export function offerMovedPackages(deps: {
     const { status, installed, offers } = extensions.state.get();
     if (status !== "ready") return false;
     const { onboarding, extensionOps } = config.get();
-    const missing = MOVED.filter(
-      (id) => !installed.some((item) => item.id === id) && offers.some((offer) => offer.id === id),
-    );
+    const has = (id: string): boolean =>
+      installed.some((item) => item.id === id || item.id === EARLIER[id]);
+    const missing = MOVED.filter((id) => !has(id) && offers.some((offer) => offer.id === id));
     // Never finished the first-run flow: this setup began after the move, or has nothing to keep.
-    if (!onboarding.done || MOVED.every((id) => installed.some((item) => item.id === id)))
-      remember();
+    if (!onboarding.done || MOVED.every(has)) remember();
     else if (missing.length > 0)
       void earlier.then((used) => {
         if (used === undefined || config.get().extensions.upgradeNoticeDone) return undefined;

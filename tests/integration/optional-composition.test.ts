@@ -157,12 +157,10 @@ const ORDINARY: readonly string[] = [
   "acp/session-state.ts:plan", // the ACP mode id and the plan command's name, found among whichever package registers it
   "actions/action-icons.ts:database", // an icon name
   "cli/help.ts:review", // a word in a sample prompt
-  "client-modules/stats/index.tsx:stats", // the bundled client half of the usage-stats module: its page id and the runtime's `stats` readback
   "config/domains/command-safety.ts:git", // prose about the git binary
   "config/domains/goal.ts:goal", // the client feature's own status segment
   "config/domains/model-roles.ts:subagents", // prose in a model-role description
   "config/domains/multiplexers.ts:panes", // a multiplexer setting key for programs in panes
-  "config/domains/stats.ts:stats", // the text table of the client's stats page
   "features/cheatsheet/model.ts:panes", // a shortcut area named by the action id prefix
   "features/diagrams/engine/sequence-parse.ts:loop", // a Mermaid sequence block keyword
   "features/notifications/watch.ts:review", // a plan phase
@@ -175,11 +173,9 @@ const ORDINARY: readonly string[] = [
   "features/statusline/minimal.tsx:git", // the built-in git status segment
   "runtime/login-core.ts:cloud", // a provider sign-in flow kind
   "runtime/models-catalogue.ts:cloud", // a provider auth kind
-  "runtime/readbacks.ts:stats", // a RuntimeControl readback name
   "shell/full.tsx:panes", // the host's `panes` slot name
   "shell/minimal.tsx:panes", // the host's `panes` slot name
   "slots/ids.ts:panes", // the host's `panes` slot name
-  "testing/fixture/surfaces.ts:stats", // made-up package details in a capture fixture
   "testing/fixture/surfaces.ts:panes", // made-up package details in a capture fixture
   "cli/version.ts:git", // the git executable
   "features/memory/view.tsx:memory", // an icon name
@@ -188,11 +184,13 @@ const ORDINARY: readonly string[] = [
   "shell/cli.tsx:panes", // the host's `panes` slot name
   "shell/right-rail.tsx:goal", // the client feature's own id, the owner of its right-rail tab
   "shell/right-rail.tsx:subagents", // the client feature's own id, the owner of its right-rail tab
+  "features/lazy-features.ts:memory", // the client feature's own id and command
+  "features/session-commands/slash.ts:export", // the client's own export command
 ];
 // The one-time upgrade offer names the packages that moved out of the client; it is a migration
 // record of those two moves, not a dependency, and goes when the notice is retired.
 const KNOWN_COUPLINGS: readonly string[] = [
-  "features/extensions/upgrade.ts:stats",
+  "features/extensions/upgrade.ts:usage-insights",
   "features/extensions/upgrade.ts:panes",
 ];
 const LITERAL_ALLOWLIST: ReadonlySet<string> = new Set([...ORDINARY, ...KNOWN_COUPLINGS]);

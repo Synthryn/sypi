@@ -64,7 +64,7 @@ export function ApprovalDock({
   const { touch } = useMetrics();
   const roomy = useRoomy();
   // The card sits beside any docked sidebar, so the answers fit the width left to it, not the window's.
-  const room = useCardRoom(app, columns, rows);
+  const { room, fit } = useCardRoom(app, columns, rows);
   const narrow = columns < config.responsive.narrowColumns;
   const short = cardIsShort(rows);
   // Card actions take the regular button size; a short window keeps them one row.
@@ -167,9 +167,7 @@ export function ApprovalDock({
       ? `${settings[choice]} (${chord})`
       : settings[choice];
   };
-  // Each answer takes its label and its key cap (4 cells of padding); the card keeps 7 of border, padding and page margin.
-  const rowNeed = choices.reduce((sum, [choice]) => sum + chordLabel(choice).length + 4, 7);
-  const fits = wide && (!fullCommand || room >= rowNeed);
+  const fits = wide && fit(choices, chordLabel, fullCommand);
   // Until the details arrive the card cannot say what it asks for: allowing it takes the menu.
   const loading = detail === undefined;
   const inline = (choice: ApprovalChoice): boolean =>

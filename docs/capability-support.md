@@ -31,19 +31,19 @@ account, server or terminal behaves the same way.
 
 ## Interface and platforms
 
-| Feature                   | Status        | Limits                                                                                                                                            |
-| ------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Full, minimal, zen views  | Works         | Switch with `/ui`.                                                                                                                                |
-| Themes                    | Works         | Built-in and your own; see [themes](themes.md).                                                                                                   |
-| macOS (arm64, x64)        | Partial       | The development platform. Automated CI does not run on macOS.                                                                                     |
-| Linux, glibc (x64, arm64) | Partial       | CI runs on x64. arm64 has less coverage.                                                                                                          |
-| Windows                   | Not yet       | Planned. No package is released and the installer refuses it; use WSL2.                                                                           |
-| musl Linux                | Not supported | The installer refuses it.                                                                                                                         |
-| Terminals, SSH, tmux      | Partial       | Not every terminal and multiplexer combination is tested; where graphics are unavailable, text cells are used. See [environment](environment.md). |
+| Feature                   | Status        | Limits                                                                                                                                                                                                   |
+| ------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Full, minimal, zen views  | Works         | Switch with `/ui`.                                                                                                                                                                                       |
+| Themes                    | Works         | Built-in and your own; see [themes](themes.md).                                                                                                                                                          |
+| macOS (arm64, x64)        | Partial       | The development platform. Automated CI does not run on macOS.                                                                                                                                            |
+| Linux, glibc (x64, arm64) | Partial       | CI runs on x64. arm64 has less coverage.                                                                                                                                                                 |
+| Windows                   | Not yet       | Planned. No package is released and both installers stop; use WSL2. CI tests parts of SyPi natively, but the terminal app cannot run until SyTUI ships a Windows binary, and no plugin declares Windows. |
+| musl Linux                | Not supported | The installer refuses it.                                                                                                                                                                                |
+| Terminals, SSH, tmux      | Partial       | Not every terminal and multiplexer combination is tested; where graphics are unavailable, text cells are used. See [environment](environment.md).                                                        |
 
 ## Plugins
 
-The [catalog](../catalog/packages.json) lists 75 official plugins. Each is installed separately, asks
+The [catalog](../catalog/packages.json) lists 74 official plugins. Each is installed separately, asks
 for its own permissions, and is described in its `plugins/<name>/README.md`. Installed plugins run
 with your user's access; they are not sandboxed. See [installation](plugin-installation.md).
 
@@ -56,5 +56,5 @@ with your user's access; they are not sandboxed. See [installation](plugin-insta
 | Web and APIs: `browser`, `search-fetch`, `docs-lookup`, `web-preview`, `http-client`, `openapi`, `api-mock`                                                         | Partial | `browser` needs a local Chromium-family browser. Free public search engines are not guaranteed.                                                 |
 | Infrastructure and data: `containers`, `kubernetes`, `terraform`, `cloud`, `ssh-hosts`, `database`, `db-migrations`, `port-manager`, `logs-search`                  | Partial | Use the command-line clients on your machine and their sign-ins.                                                                                |
 | Context and files: `memory`, `reducer`, `skills-registry`, `reader-formats`, `vault`, `init`, `docs-gen`, `docs-preview`                                            | Works   | `reducer` shortens tool output and keeps the original; a summary can omit detail.                                                               |
-| Guardrails and usage: `stream-rules`, `shell-hooks`, `custom-tools`, `secrets`, `cost-guard`, `usage-insights`, `stats`                                             | Partial | Rules and hooks are not a security boundary. `secrets` is off until enabled.                                                                    |
+| Guardrails and usage: `stream-rules`, `shell-hooks`, `custom-tools`, `secrets`, `cost-guard`, `usage-insights`                                                      | Partial | Rules and hooks are not a security boundary. `secrets` is off until enabled.                                                                    |
 | Desktop and input: `notifications`, `keep-awake`, `panes`, `screenshot`, `computer`, `voice`, `spelling`, `prompt-suggest`                                          | Partial | Depend on programs on your machine. `computer` is macOS only. Linux speech engines are less tested than macOS.                                  |

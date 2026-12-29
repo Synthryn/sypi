@@ -342,7 +342,7 @@ export const extensionsUpgradeDone = boolSetting({
   default: false,
   scopes: ["global", "live"],
   description:
-    "The one-time offer to install the stats and panes packages (they were part of the client before) was answered or dismissed. It is not shown again once true.",
+    "The one-time offer to install the usage-insights and panes packages (they were part of the client before) was answered or dismissed. It is not shown again once true.",
   ui: { tab: "Plugins", group: "Plugin manager", label: "Package offer answered" },
 });
 

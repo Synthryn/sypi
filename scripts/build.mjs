@@ -17,15 +17,22 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { rolldown } from "rolldown";
 import { writeTailwindSnapshots } from "./tailwind-snapshots.mjs";
 import { settingTexts } from "./setting-texts.mjs";
+import { needsShell } from "./plugin-deps.mjs";
 import { workerUrl } from "./worker-url.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "dist");
 const PACKAGE_DESTINATION = join(ROOT, ".cache", "package");
 const PERF_MODULES = join(ROOT, ".cache", "perf-modules", "apps", "sypi");
+// Windows cannot start the `.bin` shim without a shell.
+const TSC = join(ROOT, "node_modules", "typescript", "bin", "tsc");
 
 function run(command, args) {
-  const result = spawnSync(command, args, { cwd: ROOT, stdio: "inherit" });
+  const result = spawnSync(command, args, {
+    cwd: ROOT,
+    stdio: "inherit",
+    shell: needsShell(command),
+  });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
@@ -139,8 +146,8 @@ try {
     rmSync(DIST, { recursive: true });
   }
   mkdirSync(PACKAGE_DESTINATION, { recursive: true });
-  run("tsc", ["-p", "tsconfig.build.json"]);
-  run("tsc", ["-p", "tsconfig.sdk.json"]);
+  run(process.execPath, [TSC, "-p", "tsconfig.build.json"]);
+  run(process.execPath, [TSC, "-p", "tsconfig.sdk.json"]);
   rewriteWorkerUrl();
   await bundleClient();
   mkdirSync(join(DIST, "catalog"), { recursive: true });

@@ -307,5 +307,10 @@ export function parseOverrides(input: { keymap?: unknown; commands?: unknown }):
     if (p !== undefined) out.priority = p;
     commands[id] = out;
   });
+  // `/stats` moved from the `stats` package into `usage-insights`: what was bound for the old page follows it.
+  for (const bound of [keymap, commands] as Record<string, unknown>[]) {
+    const old = bound["page.stats.stats"];
+    if (old !== undefined) bound["page.usage-insights.stats"] ??= old;
+  }
   return { overrides: { keymap, commands }, problems };
 }

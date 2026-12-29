@@ -1,6 +1,6 @@
 # Usage insights
 
-Records how you use SyPi, on this machine only, and shows it in `/insights`: tokens, cost, speed, tools and approvals by day, model and project. Nothing leaves the machine and nothing is timed at idle: the plugin only wakes when the runtime reports something, and it counts it.
+Records how you use SyPi, on this machine only, and shows it in `/insights`: tokens, cost, speed, tools and approvals by day, model and project. It also adds the `/stats` page (tokens, cost, models, cache use, sessions, messages and tools by day, from your saved sessions; `stats.*` settings), which was the separate `stats` package before. An installed `stats` package keeps working, and provides the page instead of this one until you remove it. Nothing leaves the machine and nothing is timed at idle: the plugin only wakes when the runtime reports something, and it counts it.
 
 ## Install
 
@@ -68,4 +68,4 @@ Host settings travel as JSON without fractions, so a fractional price is decimal
 
 - A session's length is first to last event the plugin saw, so a session left open and idle counts up to its last activity.
 - Several runtimes (or profiles) writing the same data folder are not merged: the project name is the workspace folder's name.
-- Data recorded before the plugin was installed does not exist; the core `/stats` has the receipts-based history.
+- Data recorded before the plugin was installed does not exist; `/stats` has the receipts-based history.
