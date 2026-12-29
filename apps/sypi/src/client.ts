@@ -235,11 +235,9 @@ async function main(): Promise<void> {
     let handle!: SytuiHandle;
     // SyTUI reports a commit before the frame is written, and `whenIdle` cannot be awaited from
     // inside that callback, so the wait starts from this promise's continuation.
-    void committed
-      .then(() => handle.whenIdle())
-      .catch(() => undefined) // a closed app has nothing left to wait for
-      .then(() => setImmediate(startConnecting));
-    void committed.then(() => setTimeout(loadStately, 50).unref()); // after the first frame; before any approval
+    const painted = committed.then(() => handle.whenIdle()).catch(() => undefined); // a closed app has nothing left to wait for
+    void painted.then(() => setImmediate(startConnecting));
+    void painted.then(() => setTimeout(loadStately, 50).unref()); // before any approval
     // Defaults first: features then give declared actions their handlers with `provide`.
     registerDefaultActions(actions, {
       store,
