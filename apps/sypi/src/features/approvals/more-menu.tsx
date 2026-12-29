@@ -35,7 +35,6 @@ export function MoreMenu({
       <IconButton
         icon="more"
         variant="secondary"
-        size="compact"
         testId="approval-more"
         label={settings.moreLabel}
         onPress={() => undefined}

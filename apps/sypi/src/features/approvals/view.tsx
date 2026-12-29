@@ -67,8 +67,6 @@ export function ApprovalDock({
   const { room, fit } = useCardRoom(app, columns, rows);
   const narrow = columns < config.responsive.narrowColumns;
   const short = cardIsShort(rows);
-  // Card actions take the regular button size; a short window keeps them one row.
-  const tight = rows < config.responsive.compactBelowRows ? "compact" : undefined;
   const maxRows = Math.min(config.layout.dockMaxRows, cardRows(rows));
   const wide = !narrow && room >= config.approvals.inlineColumns;
   const [argsOpen, setArgsOpen] = useState<Opened>(undefined);
@@ -219,7 +217,6 @@ export function ApprovalDock({
             testId="approval-diff-toggle"
             label={diffClipped ? settings.expand : settings.collapse}
             variant="quiet"
-            size="compact"
             iconOnly={false}
             onPress={() => open(setDiffOpen, diffClipped)}
           />
@@ -374,7 +371,6 @@ export function ApprovalDock({
                   ? { icon: "danger" as const }
                   : {})}
               variant={choice === "once" ? "primary" : choice === "deny" ? "cancel" : "secondary"}
-              size={tight}
               iconOnly={false}
               onPress={() => void approvals.decide(current.id, choice)}
             />

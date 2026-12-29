@@ -272,9 +272,7 @@ export function ReviewButtons({
 }): ReactElement {
   const { config } = useEnvironment();
   const settings = config.approvals;
-  const { columns, rows } = useRenderContext().viewport;
-  // Card actions take the regular button size; a short window keeps them one row.
-  const tight = rows < config.responsive.compactBelowRows ? "compact" : undefined;
+  const { columns } = useRenderContext().viewport;
   // The words of the third answer do not fit beside the other two on a phone: its icon stands for it.
   const narrow = columns < config.responsive.narrowColumns;
   const state = useStore(approvals.review.state, (value) => value);
@@ -286,7 +284,6 @@ export function ReviewButtons({
         label={settings.reviewWhole}
         icon="panels"
         variant="quiet"
-        size={tight}
         iconOnly={narrow}
         onPress={onLeave}
       />
@@ -296,7 +293,6 @@ export function ReviewButtons({
           label={settings.deny}
           icon="danger"
           variant="secondary"
-          size={tight}
           iconOnly={false}
           onPress={() => void approvals.decide(approvalId, "deny")}
         />
@@ -305,7 +301,6 @@ export function ReviewButtons({
           label={fill(settings.reviewApply, { kept: String(kept), total: String(total) })}
           icon="success"
           variant="primary"
-          size={tight}
           iconOnly={false}
           disabled={kept === 0}
           onPress={() => void approvals.decide(approvalId, "once")}
