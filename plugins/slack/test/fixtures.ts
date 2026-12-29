@@ -40,7 +40,7 @@ export const MEMBER_CHANNELS = [GENERAL, SECRET, RANDOM];
 
 export const USERS: Record<string, { name: string; display: string; real: string }> = {
   U01ANA0000: { name: "ana", display: "ana", real: "Ana L" },
-  U01JAROD00: { name: "sam", display: "", real: "Sam K" },
+  U01SAM0000: { name: "sam", display: "", real: "Sam K" },
 };
 export const userInfo = (id: string) => {
   const found = USERS[id];
@@ -59,14 +59,14 @@ export const userInfo = (id: string) => {
 export const PARENT = {
   type: "message",
   user: "U01ANA0000",
-  text: "Deploy is out <@U01JAROD00> :tada: <https://example.org/notes|release notes> &amp; <https://example.org/x> in <#C02RANDOM0|random> <!here>",
+  text: "Deploy is out <@U01SAM0000> :tada: <https://example.org/notes|release notes> &amp; <https://example.org/x> in <#C02RANDOM0|random> <!here>",
   ts: "1763632200.000100",
   thread_ts: "1763632200.000100",
   reply_count: 2,
 };
 export const SECOND = {
   type: "message",
-  user: "U01JAROD00",
+  user: "U01SAM0000",
   text: "Thanks &lt;3",
   ts: "1763632500.000200",
 };
@@ -81,7 +81,7 @@ export const THIRD = {
 export const HISTORY = [THIRD, SECOND, PARENT];
 export const REPLY_ONE = {
   type: "message",
-  user: "U01JAROD00",
+  user: "U01SAM0000",
   text: "On it",
   ts: "1763632300.000110",
   thread_ts: "1763632200.000100",
