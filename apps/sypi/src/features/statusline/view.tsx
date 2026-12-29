@@ -8,6 +8,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/index.ts";
+import { BRACKET_CELLS, useNoColor } from "../../ui/no-color.ts";
 import type { StatuslineConfig } from "../../config/domains/statusline.ts";
 import {
   centres,
@@ -33,7 +34,7 @@ import { probes, useProbes } from "./probes.ts";
 import { placement, separatorOf } from "./placement.ts";
 import { Ruler, useDrawnWidths } from "./ruler.tsx";
 import { useProportionalText } from "../../shell/pixel-text.ts";
-import { graphemes } from "../../text/graphemes.ts";
+import { cells as textCells } from "../../text/graphemes.ts";
 import { fill as fillTemplate } from "../../text/template.ts";
 import {
   clip,
@@ -73,11 +74,13 @@ export function StatusLine({
     client,
     (s) => s.activeSessionId !== undefined && selectWaiting(s, { sessionId: s.activeSessionId }),
   );
+  const lost = useStore(client, (s) => s.lost === true);
   useStore(focusEnd, (end) => end);
   const readings = useStore(probes.readings, (all) => all);
   const owner = useRef(Symbol("statusline")).current;
   const { viewport } = useRenderContext();
   const { touch } = useMetrics();
+  const noColor = useNoColor();
   const now = useNow((appState.subscription?.length ?? 0) > 0, config.subscription.tickMs);
   const proportional = useProportionalText();
   const { widths, report } = useDrawnWidths();
@@ -114,7 +117,7 @@ export function StatusLine({
     const action = (named === undefined ? (ACTION_OF[id] ?? []) : [named]).find(
       (candidate) => actions.get(candidate) !== undefined,
     );
-    const dot = dotFor(id, appState.runtime !== undefined, run, answering);
+    const dot = dotFor(id, appState.runtime !== undefined && !lost, run, answering);
     return {
       id,
       text: `${icon === undefined ? "" : `${icon} `}${parts.map((part) => part.text).join(" ")}`,
@@ -134,7 +137,7 @@ export function StatusLine({
   const separator = chips
     ? "   "
     : separatorOf(sc.separatorStyle, sc.separator, config.appearance.ascii);
-  const joint = drawnCells(SEPARATOR_ID).cells ?? graphemes(separator).length;
+  const joint = drawnCells(SEPARATOR_ID).cells ?? textCells(separator);
   const side = (settings === undefined ? placement(sc, columns) : sc.position) === "side";
   const [pad, padClass] = barPadding(sc.density, config.density);
   const narrow =
@@ -150,7 +153,7 @@ export function StatusLine({
         .map((slot) => slot.slice("statusline.segment.".length))
         .filter((id) => !lists.some((ids) => ids.includes(id)))
     : [];
-  const pressPad = touch ? TOUCH_PRESS_PAD : PRESS_PAD;
+  const pressPad = (touch ? TOUCH_PRESS_PAD : PRESS_PAD) + (noColor ? BRACKET_CELLS : 0);
   const room = columns - 2 * pad - (chips ? 4 : 0);
 
   const leftItems = group(sc.unlisted === "left" ? [...left, ...extra] : left);
@@ -179,7 +182,7 @@ export function StatusLine({
   if (hiddenPlugins > 0) {
     const overflowAction = OVERFLOW_ACTIONS.find((id) => actions.get(id) !== undefined);
     const overflowReserve =
-      graphemes(overflowText(hiddenPlugins)).length +
+      textCells(overflowText(hiddenPlugins)) +
       joint +
       (overflowAction === undefined ? 0 : pressPad);
     if (room > overflowReserve + 4) {
@@ -217,7 +220,7 @@ export function StatusLine({
       [leftItems, centerItems, rightItems],
       sc.priority,
       joint,
-      room - joint - (ellipsis.cells ?? graphemes(sc.ellipsis).length),
+      room - joint - (ellipsis.cells ?? textCells(sc.ellipsis)),
       columns >= sc.narrowBelow,
       pressPad,
     );

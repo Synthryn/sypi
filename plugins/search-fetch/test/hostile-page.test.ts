@@ -18,6 +18,7 @@ test.each([
   const started = performance.now();
   const { markdown } = htmlToMarkdown(`<p>Readable start.</p>${hostile}`);
   expect(markdown).toContain("Readable start.");
+  // test-lint-allow no-wall-clock-assertion: the time bound is the contract: a hostile page must not stall the turn
   expect(performance.now() - started).toBeLessThan(3000);
 });
 

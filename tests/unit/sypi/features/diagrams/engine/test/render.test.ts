@@ -89,22 +89,22 @@ describe("built-in renderer", () => {
     expect(sequence.width).toBeGreaterThan(100);
   });
 
-  it("refuses a flow that would be shrunk too far to read", async () => {
-    const steps = Array.from({ length: 21 }, (_, i) => ` S${i}[Step ${i}] --> S${i + 1}`);
-    await expect(draw(["flowchart LR", ...steps].join("\n"))).rejects.toThrow(
-      /too large to read here/u,
-    );
-  });
-
-  it("refuses labels its font would draw as question marks, but not real ones", async () => {
-    await expect(draw("flowchart TD\n A[Привет] --> B[漢字]")).rejects.toThrow(
-      /Latin letters only.*П/u,
-    );
+  it("wraps a long left-to-right flow into rows, and refuses one that still cannot be read", async () => {
+    const chain = Array.from({ length: 21 }, (_, i) => ` S${i}[Step ${i}] --> S${i + 1}`);
+    const done = await draw(["flowchart LR", ...chain].join("\n"));
+    expect([done.width <= 1600, done.height > 400]).toEqual([true, true]);
     await expect(
-      draw("flowchart TD\n %% Привет\n A{Ready?} --> B[“quoted” …]"),
-    ).resolves.toBeTruthy();
+      draw(["flowchart LR", "subgraph all", ...chain, "end"].join("\n")),
+    ).rejects.toThrow(/too large to read here/u);
   });
 
+  it("draws accented, Greek and Cyrillic labels, and refuses a script its font lacks", async () => {
+    const flow = "flowchart TD\n %% 漢字\n A[Привет] --> B{Größe Ωμέγα ✓…}";
+    await expect(draw(flow)).resolves.toBeTruthy();
+    await expect(draw(`${flow}\n B --> C[漢字]`)).rejects.toThrow(
+      /Greek and Cyrillic letters.*漢/u,
+    );
+  });
   it("reads the line of a syntax problem back to the model", async () => {
     await expect(draw("flowchart TD\n A --> B\n C[broken")).rejects.toThrow(
       /Mermaid flowchart diagram: line 3/u,
@@ -381,5 +381,20 @@ describe("external renderers", () => {
     expect(existsSync(join(dir, "mmdc.calls"))).toBe(true);
     const auto = await draw(FLOW, { mmdcPath: program });
     expect(auto.engine).toBe("builtin");
+  });
+
+  it("hands a label the built-in font cannot draw to mermaid-cli under auto", async () => {
+    const dir = scratch("accents");
+    const program = fake(
+      dir,
+      "mmdc",
+      `fs.copyFileSync(dir + "/mmdc.png", process.argv[process.argv.indexOf("-o") + 1]);`,
+      blank(100, 80),
+    );
+    const done = await draw("flowchart TD\n A[\u6f22\u5b57] --> B", {
+      mmdcPath: program,
+      mmdcSandbox: false,
+    });
+    expect(done.engine).toBe("mmdc");
   });
 });

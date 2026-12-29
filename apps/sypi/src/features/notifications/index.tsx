@@ -6,7 +6,8 @@ import type { SegmentRender } from "../statusline/segments.ts";
 import type { QueueOutside } from "../../runtime/queue.ts";
 import type { Store } from "../../state/create-store.ts";
 import { TerminalBridge, type TerminalLink } from "./bridge.tsx";
-import { nativeChannel, ntfyChannel, terminalChannel } from "./channels.ts";
+import { bellChannel, nativeChannel, ntfyChannel, terminalChannel } from "./channels.ts";
+import { liveWriter } from "../terminal-status/osc.ts";
 import { createMux } from "../multiplexers/service.ts";
 import { announceNotice } from "./observers.ts";
 import { createNotifier, type Channels } from "./notifier.ts";
@@ -33,6 +34,7 @@ export function createNotificationsFeature(
       const channels: Channels = {
         terminal: terminalChannel(() => link.notify),
         native: nativeChannel(),
+        bell: bellChannel(liveWriter()),
         ntfy: ntfyChannel({
           settings: () => config.get().notifications.ntfy,
           env: () => process.env,

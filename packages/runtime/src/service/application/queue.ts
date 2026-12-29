@@ -28,7 +28,7 @@ import { childInWindow } from "./child-scope.ts";
 import { folderPart, sessionFolder, type WholeQueue } from "./queue-folders.ts";
 import { admittedFolder } from "./folder-owners.ts";
 import type { RuntimeContext } from "./context.ts";
-import { onceSpaceReturns } from "../../storage/full-disk.ts";
+import { isDiskFull, onWaitingForSpace, onceSpaceReturns } from "../../storage/full-disk.ts";
 
 type QueueSnapshot = NonNullable<PrivateRuntimeSnapshot["queue"]>;
 
@@ -335,15 +335,33 @@ export function installQueue(ctx: RuntimeContext): void {
       ![...ctx.clientInstances.values()].some((id) => id.startsWith(INTERFACE_CLIENT_PREFIX))
     );
   }
+  // Sessions whose finished turn waits for disk space: they hold neither the queue nor capacity.
+  const waitingForSpace = new Set<string>();
+  let retryPromotion: NodeJS.Timeout | undefined;
+  function releaseWhileWaiting(sessionId: string): void {
+    if (waitingForSpace.has(sessionId)) return;
+    const running = [...ctx.queue.values()].some(
+      ({ receipt }) =>
+        receipt.state === "running" && receipt.scope.identity.sessionId === sessionId,
+    );
+    if (!running) return;
+    waitingForSpace.add(sessionId);
+    ctx.queueBusy = false;
+    promoteQueue();
+  }
   function promoteQueue(): void {
     let attempted: { readonly receipt: JournalQueueReceipt } | undefined;
     void serializeQueue(async () => {
-      if (ctx.closing || ctx.queueBusy || ctx.activeTurns.size >= MAX_ACTIVE_SESSIONS) return;
+      const active = [...ctx.activeTurns.values()].filter(
+        (turn) => !waitingForSpace.has(turn.identity.sessionId),
+      ).length;
+      if (ctx.closing || ctx.queueBusy || active >= MAX_ACTIVE_SESSIONS) return;
       const head = [...ctx.queue.values()]
         .filter(
           (entry) =>
             entry.receipt.state === "queued" &&
             !heldByPause(entry) &&
+            !waitingForSpace.has(entry.receipt.scope.identity.sessionId) &&
             !unwatched(entry.receipt.scope.clientId),
         )
         .toSorted((a, b) =>
@@ -368,6 +386,9 @@ export function installQueue(ctx: RuntimeContext): void {
       if (!stillHeld) ctx.queuePauses.delete(key);
       ctx.queueBusy = true;
       publishQueue();
+      const { sessionId } = head.receipt.scope.identity;
+      // The journal is opened after this module is installed.
+      onWaitingForSpace(ctx.journal, releaseWhileWaiting);
       let work: Promise<void>;
       work = head
         .run()
@@ -378,50 +399,53 @@ export function installQueue(ctx: RuntimeContext): void {
           },
         )
         .then(async () => {
-          await serializeQueue(async () => {
-            const view = ctx.views
-              .loadSessionView(head.receipt.scope.identity)
-              .find(
-                (candidate) =>
-                  candidate.clientId === head.receipt.scope.clientId &&
-                  candidate.submissionId === head.receipt.scope.submissionId,
-              );
-            const state =
-              view?.status === "completed"
-                ? "completed"
-                : view?.status === "stopped"
-                  ? "cancelled"
-                  : "failed";
-            if (!view || view.status === "reconciliation-required")
-              ctx.pauseSession(head.receipt.scope.identity, "blocked");
-            head.receipt = await onceSpaceReturns(ctx.journal, () =>
-              ctx.journal.transitionQueue({
+          // A full disk is waited out between attempts, so other requests to the queue are answered.
+          await onceSpaceReturns(ctx.journal, sessionId, () =>
+            serializeQueue(async () => {
+              const view = ctx.views
+                .loadSessionView(head.receipt.scope.identity)
+                .find(
+                  (candidate) =>
+                    candidate.clientId === head.receipt.scope.clientId &&
+                    candidate.submissionId === head.receipt.scope.submissionId,
+                );
+              const state =
+                view?.status === "completed"
+                  ? "completed"
+                  : view?.status === "stopped"
+                    ? "cancelled"
+                    : "failed";
+              if (!view || view.status === "reconciliation-required")
+                ctx.pauseSession(head.receipt.scope.identity, "blocked");
+              head.receipt = await ctx.journal.transitionQueue({
                 scope: head.receipt.scope,
                 expectedVersion: head.receipt.version,
                 state,
-              }),
-            );
-            ctx.indexQueue(head.receipt);
-            const stopKey =
-              JSON.stringify(head.receipt.scope.identity) + head.receipt.scope.submissionId;
-            if (
-              ctx.continueAfterStop.delete(stopKey) &&
-              view?.status === "stopped" &&
-              ctx.controllingUsers.size > 0
-            )
-              ctx.queuePauses.delete(pauseKey(head.receipt.scope.identity));
-            ctx.queueBusy = false;
-            publishQueue();
-          });
+              });
+              ctx.indexQueue(head.receipt);
+              const stopKey =
+                JSON.stringify(head.receipt.scope.identity) + head.receipt.scope.submissionId;
+              if (
+                ctx.continueAfterStop.delete(stopKey) &&
+                view?.status === "stopped" &&
+                ctx.controllingUsers.size > 0
+              )
+                ctx.queuePauses.delete(pauseKey(head.receipt.scope.identity));
+              // A turn that waited for space gave the queue away already.
+              if (!waitingForSpace.has(sessionId)) ctx.queueBusy = false;
+              publishQueue();
+            }),
+          );
           return undefined;
         })
         .catch((error: unknown) => {
           ctx.reportFailure("a queued turn could not be completed; its session is paused", error);
           ctx.pauseSession(head.receipt.scope.identity, "blocked");
-          ctx.queueBusy = false;
+          if (!waitingForSpace.has(sessionId)) ctx.queueBusy = false;
           publishQueue();
         })
         .finally(() => {
+          waitingForSpace.delete(sessionId);
           head.lease?.release();
           head.releaseCustomization?.();
           delete head.releaseCustomization;
@@ -437,6 +461,12 @@ export function installQueue(ctx: RuntimeContext): void {
       ctx.activeDispatches.add(work);
       ctx.turnDispatches.add(work);
     }).catch((error: unknown) => {
+      // Nothing started, so nothing is paused: the message stays queued until there is space.
+      if (isDiskFull(error)) {
+        clearTimeout(retryPromotion);
+        retryPromotion = setTimeout(promoteQueue, 1_000).unref();
+        return;
+      }
       ctx.reportFailure("a queued turn could not be promoted; its session is paused", error);
       if (attempted) ctx.pauseSession(attempted.receipt.scope.identity, "blocked");
       else ctx.pauseAllSessions();

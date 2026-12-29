@@ -193,7 +193,10 @@ describe("session delete and helper agents", () => {
       "1",
     );
 
-    expect(await journal.deleteSession(identity("parent"))).toEqual({ status: "deleted" });
+    expect(await journal.deleteSession(identity("parent"))).toEqual({
+      status: "deleted",
+      helpers: ["helper"],
+    });
     expect(tablesHolding("helper-secret")).toEqual([]);
   });
 });

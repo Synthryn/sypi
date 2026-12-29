@@ -93,6 +93,10 @@ jobs:
         if: success() || failure()
         working-directory: scripts/plugin-lock
         run: pnpm audit --ignore-workspace
+      - name: audit the published MCP servers
+        if: success() || failure()
+        working-directory: scripts/mcp-peers
+        run: pnpm audit --ignore-workspace
 
   check:
     name: check
@@ -233,6 +237,11 @@ jobs:
           timeout --signal=TERM 120s node --experimental-strip-types --test --test-reporter=tap --test-concurrency=1 --test-timeout=300000 \
             tests/integration/mcp-revisions.test.mjs |
             node scripts/ci-test-summary.mjs 22 tests/integration/mcp-revisions.test.mjs
+      # The reference server as published, over stdio and HTTP, driven by a scripted editor.
+      - name: install the published MCP servers
+        run: pnpm --dir scripts/mcp-peers install --ignore-workspace --frozen-lockfile --ignore-scripts
+      - name: drive the published MCP servers through --acp
+        run: timeout --signal=TERM 120s pnpm exec vitest run --config scripts/mcp-peers/vitest.config.ts
 
   unit:
     name: unit suite (${{ matrix.name }})
@@ -439,9 +448,85 @@ jobs:
           tests/unit/runtime/plugins/manifest.test.ts
           tests/integration/embed-sdk.test.ts
 
+  # The safe git runner depends on what git reads from a repository: the tests that run real git
+  # meet the oldest git SyPi supports (--config-env, 2.31) and the newest release.
+  git-versions:
+    name: git ${{ matrix.git }}
+    needs: [history]
+    # A push legitimately skips history; the gate still requires its result.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        git: ["2.31.0", "newest"]
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: corepack enable pnpm
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The build checks package sources against their pinned catalog commit.
+          fetch-depth: 0
+      - name: locate the pnpm store
+        run: echo "PNPM_STORE=$(pnpm store path)" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: prepare clean pinned dependencies
+        run: node scripts/setup.mjs
+      - name: build the plugin test packages
+        run: pnpm run prepare:plugin-tests
+      - name: install the newest git
+        if: matrix.git == 'newest'
+        run: |
+          sudo add-apt-repository -y ppa:git-core/ppa
+          sudo apt-get update
+          sudo apt-get install -y git
+      # Built from source: no distribution of this runner still ships it.
+      - name: build the oldest supported git
+        if: matrix.git != 'newest'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y zlib1g-dev
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.31.0.tar.xz"
+          echo "e8f162cbdb3283e13cd7388d864ed23485f1b046a19e969f12ed2685fb789a40  git-2.31.0.tar.xz" | sha256sum -c -
+          tar xf git-2.31.0.tar.xz
+          make -C git-2.31.0 -j4 prefix="$RUNNER_TEMP/git" NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 \
+            NO_PYTHON=1 NO_EXPAT=1 NO_CURL=1 NO_OPENSSL=1 install
+          echo "$RUNNER_TEMP/git/bin" >> "$GITHUB_PATH"
+      - name: run the tests that use git
+        env:
+          WANTED: ${{ matrix.git }}
+        run: |
+          set -euo pipefail
+          git --version
+          test "$WANTED" = newest || test "$(git --version)" = "git version $WANTED"
+          timeout --signal=TERM --kill-after=10s 420s pnpm exec vitest run --config vitest.base.ts \
+            tests/unit/runtime/safe-git.test.ts tests/unit/runtime/addresses \
+            tests/unit/runtime/commands/command-safety.test.ts \
+            tests/unit/runtime/plugins/command-folder.test.ts \
+            tests/unit/runtime/provisioning/provision.test.ts \
+            tests/unit/runtime/service tests/unit/runtime/sessions/child-worktree.test.ts \
+            tests/unit/runtime/sessions/attachments.test.ts \
+            tests/unit/runtime/tools/core-tools.test.ts \
+            plugins/auto-format/test plugins/autoresearch/test plugins/checkpoints/test \
+            plugins/coverage/test plugins/docs-gen/test plugins/git/test plugins/git-graph/test \
+            plugins/merge-conflicts/test plugins/review/test
+          timeout --signal=TERM --kill-after=10s 180s pnpm exec vitest run --config apps/sypi/vitest.config.ts \
+            tests/unit/sypi/cli/uninstall-worktrees.test.ts tests/unit/sypi/cli/version.test.ts \
+            tests/unit/sypi/features/composer/sources.test.ts tests/unit/sypi/features/explorer \
+            tests/unit/sypi/features/home/workspace.test.ts tests/unit/sypi/repo-content.test.ts
+
   gate:
     name: green gate
-    needs: [history, check, package, unit, node-tests, docs, node-compat]
+    needs: [history, check, package, unit, node-tests, docs, node-compat, git-versions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -458,6 +543,10 @@ jobs:
         env:
           COMPAT_RESULT: ${{ needs.node-compat.result }}
         run: test "$COMPAT_RESULT" = success
+      - name: require the oldest and newest git
+        env:
+          GIT_RESULT: ${{ needs.git-versions.result }}
+        run: test "$GIT_RESULT" = success
       - name: require the docs site
         env:
           DOCS_RESULT: ${{ needs.docs.result }}

@@ -2,8 +2,9 @@ import type { ReactElement, ReactNode } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import { useUiMode } from "../slots/slot.tsx";
 import { useEnvironment } from "../theme/context.tsx";
-import { useTranscriptLayout } from "./transcript-layout.ts";
 import type { IconId } from "../theme/tokens.ts";
+import { CardButtonSize } from "./button.tsx";
+import { Column } from "./column.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
@@ -33,9 +34,7 @@ export function DockCard({
   /** No padding inside the frame: the content draws its own rows edge to edge (the Full command card). */
   readonly flush?: boolean;
 }): ReactElement {
-  const layout = useTranscriptLayout();
   const { theme } = useEnvironment();
-  const { page } = useMetrics();
   const roomy = useRoomy();
   const mode = useUiMode();
   if (mode === "minimal") {
@@ -51,9 +50,9 @@ export function DockCard({
     );
   }
   return (
-    <div
-      className={`flex flex-col min-h-0 shrink w-full self-center ${px(page)} ${roomy ? "pb-row-1" : ""}`}
-      style={{ maxHeight: `${maxRows}rem`, maxWidth: `${layout.columnWidth}ch` }}
+    <Column
+      className={`min-h-0 shrink ${roomy ? "pb-row-1" : ""}`}
+      style={{ maxHeight: `${maxRows}rem` }}
     >
       {/* No entrance motion: a button that moves a row after it appears is missed by a press. */}
       <OnCardProvider value>
@@ -63,7 +62,7 @@ export function DockCard({
           {children}
         </div>
       </OnCardProvider>
-    </div>
+    </Column>
   );
 }
 
@@ -108,15 +107,21 @@ export function DockHeader({
   );
 }
 
-/** The answers of a docked card: one trailing row of buttons, a row of air above it where the window or the touch size has room. */
+/**
+ * The answers of a docked card: one trailing row of buttons, a row of air above it where the window
+ * or the touch size has room. Buttons take one height (leave `size` unset); order them as the consent
+ * card does: the refusal first, the primary answer last.
+ */
 export function DockActions({ children }: { readonly children: ReactNode }): ReactElement {
   const { touch } = useMetrics();
   const roomy = useRoomy();
+  const { config } = useEnvironment();
+  const short = useRenderContext().viewport.rows < config.ask.compactBelowRows;
   return (
     <div
       className={`flex flex-row flex-wrap items-center justify-end shrink-0 gap-col-1 ${touch || roomy ? "pt-row-1" : ""}`}
     >
-      {children}
+      <CardButtonSize value={short ? "compact" : undefined}>{children}</CardButtonSize>
     </div>
   );
 }

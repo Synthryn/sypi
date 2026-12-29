@@ -11,10 +11,8 @@ import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/contro
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { mountFeature } from "../testing.tsx";
 import { deferred } from "../usage/saved-harness.tsx";
-import {
-  INSTRUCTIONS_PREVIEW,
-  instructionsFeature,
-} from "../../../../../apps/sypi/src/features/instructions/index.tsx";
+import { INSTRUCTIONS_PREVIEW } from "../../../../../apps/sypi/src/features/instructions/ids.ts";
+import { instructionsFeature } from "../../../../../apps/sypi/src/features/instructions/index.tsx";
 
 const wait = (): Promise<unknown> => new Promise((resolve) => setImmediate(resolve));
 

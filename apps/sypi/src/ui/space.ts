@@ -15,3 +15,15 @@ export const px = (cols: Cols): string => PX[cols];
 export const gap = (cols: Cols): string => GAP[cols];
 export const py = (rows: Rows): string => PY[rows];
 export const gapY = (rows: Rows): string => GAP_Y[rows];
+
+/**
+ * The air a bordered card needs inside its top and bottom edge: a row on pixels, where the line
+ * takes none and the text would touch it; nothing on cells, where the line is that row.
+ */
+export const EDGE_PAD = "pixel:py-row-1";
+
+/** Half a row of air on pixels only, where cells would round it up to a whole row: a framed card's header. */
+export const HALF_PAD_Y = "pixel:py-[0.5rem]";
+
+/** `HALF_PAD_Y` under a framed card's body only, so its last line stands off the border. */
+export const HALF_PAD_BOTTOM = "pixel:pb-[0.5rem]";

@@ -242,7 +242,12 @@ export function installPluginSessions(ctx: RuntimeContext): void {
   ctx.applyBinding = applyBinding;
   function sessionPluginEvent(
     sessionId: string,
-    phase: "session.opened" | "session.attached" | "session.detached" | "session.closed",
+    phase:
+      | "session.opened"
+      | "session.attached"
+      | "session.detached"
+      | "session.closed"
+      | "session.deleted",
   ): void {
     if (!ctx.pluginLifecycleActive || !ctx.options.pluginRoute?.events.hasConsumers) return;
     const captured = ctx.pluginSessions.get(sessionId);

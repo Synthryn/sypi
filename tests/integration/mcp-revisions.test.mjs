@@ -177,6 +177,7 @@ for (const version of versions) {
       await assert.rejects(
         initializeCurrentMcp(fixture.transport, {
           protocolVersion: version === "2025-11-25" ? "2025-06-18" : "2025-11-25",
+          exactProtocolVersion: true,
         }),
         /unsupported initialization result/,
       );

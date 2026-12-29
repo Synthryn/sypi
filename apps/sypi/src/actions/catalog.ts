@@ -1,3 +1,4 @@
+import { parseKeySequence } from "@synthryn/sytui";
 import { isRecord } from "../config/files.ts";
 import { actionIconOf } from "./action-icons.ts";
 import { COMMAND_ALIASES } from "./aliases.ts";
@@ -58,6 +59,8 @@ interface Completion {
 export interface ActionCatalog {
   readonly actions: readonly ResolvedAction[];
   readonly diagnostics: readonly string[];
+  /** Chords two actions were set to by hand: the person is told both. A preset taking a default is not one. */
+  readonly clashes: readonly string[];
   byKey(chord: string): ResolvedAction | undefined;
   bySlash(name: string): ResolvedAction | undefined;
   /** Canonical names only, hidden actions absent, ordered by priority then name. */
@@ -80,12 +83,21 @@ function normalizeStroke(stroke: string): string {
 export const normalizeChord = (chord: string): string =>
   chord.trim().toLowerCase().split(/\s+/u).map(normalizeStroke).join(" ");
 
-/** Whether every stroke of a normalized chord has a key and only known modifiers. */
-const readable = (chord: string): boolean =>
-  chord.split(" ").every((stroke) => {
-    const parts = stroke.split("+");
-    return parts.pop() !== "" && parts.every((m) => MODIFIERS.includes(m));
+/**
+ * A normalized chord spelled with SyTUI's key names (`esc` is `escape`), or `undefined` when a
+ * key or modifier does not exist.
+ */
+function canonicalChord(chord: string): string | undefined {
+  const parsed = parseKeySequence(chord);
+  if (!parsed.ok) return undefined;
+  const strokes = parsed.value.map(({ key, modifiers }) => {
+    const mods = (modifiers ?? []).map((m) => (m === "control" ? "ctrl" : m));
+    // `+` separates the parts of a chord, so the key itself keeps its name.
+    return normalizeStroke([...mods, key === "+" ? "plus" : key].join("+"));
   });
+  // A terminal cannot send Meta apart from Alt, and no action asks for it.
+  return strokes.some((stroke) => stroke.includes("meta+")) ? undefined : strokes.join(" ");
+}
 
 const visible = (a: ResolvedAction): boolean => !a.hidden;
 
@@ -114,6 +126,7 @@ export function buildCatalog(
 ): ActionCatalog {
   const declared = new Set(specs.flatMap((spec) => (spec.slash ?? []).map(normalizeSlash)));
   const diagnostics: string[] = [];
+  const clashes: string[] = [];
   const drafts = specs.map((spec) => {
     const command = overrides.commands[spec.id];
     const keymap = overrides.keymap[spec.id];
@@ -146,12 +159,12 @@ export function buildCatalog(
         },
       },
       keys: (keymap?.keys ?? spec.keys ?? []).flatMap((raw) => {
-        const chord = normalizeChord(raw);
-        if (readable(chord)) return [chord];
-        if (chord !== "")
-          diagnostics.push(
-            `key setting of "${spec.title}" (${spec.id}): cannot read "${raw}", so it is not bound; modifiers are ctrl, alt, shift, super or cmd`,
-          );
+        if (raw.trim() === "") return [];
+        const chord = canonicalChord(normalizeChord(raw));
+        if (chord !== undefined) return [chord];
+        diagnostics.push(
+          `key setting of "${spec.title}" (${spec.id}): cannot read "${raw}", so it is not bound; use a key name such as a, enter or f5, after ctrl, alt, shift, super or cmd`,
+        );
         return [];
       }),
       slash: [...new Set(slash)],
@@ -171,6 +184,14 @@ export function buildCatalog(
       won.set(name, winner.action);
       if (kind === "key") {
         for (const loser of ranked.slice(1)) (loser.action.lostKeys as string[]).push(name);
+        const byHand =
+          ranked.some((c) => c.rank === RANK.user) || ranked.every((c) => c.rank === RANK.default);
+        if (byHand && ranked.length > 1) {
+          const named = ranked.map((c) => `"${c.action.title}" (${c.action.id})`).join(" and ");
+          clashes.push(
+            `key ${name} is set for ${named}: only "${winner.action.title}" gets it, so change one of them`,
+          );
+        }
       }
       if (ranked.length > 1) {
         const rest = ranked.slice(1).map((c) => c.action.id);
@@ -212,6 +233,7 @@ export function buildCatalog(
   return {
     actions,
     diagnostics,
+    clashes,
     byKey: (chord) => keyOwner.get(normalizeChord(chord)),
     bySlash: (name) => slashOwner.get(normalizeSlash(name)),
     complete(prefix) {
@@ -285,5 +307,10 @@ export function parseOverrides(input: { keymap?: unknown; commands?: unknown }):
     if (p !== undefined) out.priority = p;
     commands[id] = out;
   });
+  // `/stats` moved from the `stats` package into `usage-insights`: what was bound for the old page follows it.
+  for (const bound of [keymap, commands] as Record<string, unknown>[]) {
+    const old = bound["page.stats.stats"];
+    if (old !== undefined) bound["page.usage-insights.stats"] ??= old;
+  }
   return { overrides: { keymap, commands }, problems };
 }

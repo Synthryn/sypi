@@ -26,8 +26,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### General: Project config
 
-- `config.projectWalkUp` (boolean, default `true`): Also read `.sypi/*.toml` from the folders above the workspace, up to the repository root (up to your home folder when there is no repository); the nearest folder wins for each key. Files read this way follow the same rules as the workspace's: a setting a project file may not set is ignored there too. Off, only the workspace's own `.sypi` is read.
-- `workspace.requireTrust` (boolean, default `false`): Ask before SyPi opens a folder for the first time. Until you answer yes, nothing starts there: no git command, no rule file, no plugin. A run with no terminal to ask in stops instead. Each folder is trusted by its own real path (a subfolder asks again); answers are kept in trusted-folders.json in the SyPi home.
+- `config.projectWalkUp` (boolean, default `true`; not in project files): Also read `.sypi/*.toml` from the folders above the workspace, up to the repository root (up to your home folder when there is no repository); the nearest folder wins for each key. Files read this way follow the same rules as the workspace's: a setting a project file may not set is ignored there too. Off, only the workspace's own `.sypi` is read.
+- `workspace.requireTrust` (boolean, default `false`; not in project files): Ask before SyPi opens a folder for the first time. Until you answer yes, nothing starts there: no git command, no rule file, no plugin. A run with no terminal to ask in stops instead. Each folder is trusted by its own real path (a subfolder asks again); answers are kept in trust/folders.json in the SyPi home.
 
 ### General: Reload
 
@@ -43,33 +43,33 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Model: Fallback
 
-- `models.accountRouting` (enum, default `"off"`; one of `"off"`, `"on"`): on: when a model fails on one account, the same model on your other signed-in accounts is tried first (best priority first), skipping disabled accounts and accounts whose subscription usage is within the reserve of its limit, then the fallback chain follows the same skipping. off: only the fallback chain is used.
-- `models.accountSelection` (enum, default `"pinned"`; one of `"pinned"`, `"headroom"`): pinned: each profile's turns run on the account it is bound to. headroom: each turn runs on the best signed-in account serving the same model (cool short usage window first, then your account priority, measured usage before unmeasured, then the lowest weekly usage), skipping disabled accounts and accounts within the reserve. A conversation stays on its account while that account is healthy. Also applies the same skipping when a turn fails and other accounts are tried.
-- `models.accountReservePct` (integer, default `10`; 0 to 99): With account routing on, an account whose subscription usage window is this percent or less from its limit (and not yet reset) is skipped as a fallback; 0 skips only an exhausted window.
-- `models.accountPolicies` (object, default `[]`): Per-account routing rules, used with account routing on: a list of { credential, priority (lower first, default 0), reserve (percent, optional), disabled (default false) }. A disabled account is never used as a fallback.
-- `models.contextPromotion` (enum, default `"off"`; one of `"off"`, `"on"`): on: when the provider refuses a request because the context is too large, the turn is sent again on the larger-context model named in Context promotion targets instead of compacting the conversation, and the notice names both models. Only a turn that got no reply yet is moved, and never twice. A target that is not signed in or admitted, or whose window is not larger, is skipped and the conversation is compacted as before. The request goes to the target's own account and is billed there. off: the conversation is compacted.
-- `models.contextPromotionTargets` (object, default `{}`): The model each chosen model is promoted to on a context overflow, with Context promotion on. A key like "codex/gpt-5" or "codex/\*" (provider family and model, or every model of the family): the exact model wins over the wildcard. Value: one { credential, model } runtime reference, the same form as the fallback chain; the request uses that credential.
-- `models.fallbackChain` (object, default `[]`): Models a turn moves to, in order, when its own model fails before replying: rate limited, out of quota, a server error, unreachable or not available. The message is then sent again on the next model, and the notice says which answered. A turn that already got a reply is never sent again. Each step is { credential, model } runtime references; empty turns this off. After a fallback answered, "Return to chosen model" decides whether the next message tries the chosen model again (next-turn) or stays on the fallback (stay).
-- `models.fallbackChains` (object, default `{}`): Chains used instead of the fallback chain. A role key (fast, slow, plan, vision, task, memory, commit) covers a side question, handoff summary or background call on that role's model; a role without an entry uses the fallback chain (memory and commit use their own model, else the fast one, but never the fast role's chain). A key like "codex/gpt-5" or "codex/\*" (provider family and model, or every model of the family) covers a main-session turn whose chosen model is that one: the exact model wins over the wildcard, and a model with neither uses the fallback chain. Value: a list of { credential, model } runtime references.
-- `models.fallbackRevert` (enum, default `"next-turn"`; one of `"next-turn"`, `"stay"`): After a fallback model answered: next-turn tries your chosen model again with the next message; stay keeps the fallback until you switch models or the chain changes.
-- `models.fallbackOn` (enum, default `"all"`; one of `"all"`, `"rate-limit"`, `"unavailable"`): Which failures move to the next model: rate-limit is a rate limit or exhausted quota; unavailable is a server error, an unreachable provider or a model that is not available; all is both.
+- `models.accountRouting` (enum, default `"off"`; one of `"off"`, `"on"`; not in project files): on: when a model fails on one account, the same model on your other signed-in accounts is tried first (best priority first), skipping disabled accounts and accounts whose subscription usage is within the reserve of its limit, then the fallback chain follows the same skipping. off: only the fallback chain is used.
+- `models.accountSelection` (enum, default `"pinned"`; one of `"pinned"`, `"headroom"`; not in project files): pinned: each profile's turns run on the account it is bound to. headroom: each turn runs on the best signed-in account serving the same model (cool short usage window first, then your account priority, measured usage before unmeasured, then the lowest weekly usage), skipping disabled accounts and accounts within the reserve. A conversation stays on its account while that account is healthy. Also applies the same skipping when a turn fails and other accounts are tried.
+- `models.accountReservePct` (integer, default `10`; 0 to 99; not in project files): With account routing on, an account whose subscription usage window is this percent or less from its limit (and not yet reset) is skipped as a fallback; 0 skips only an exhausted window.
+- `models.accountPolicies` (object, default `[]`; not in project files): Per-account routing rules, used with account routing on: a list of { credential, priority (lower first, default 0), reserve (percent, optional), disabled (default false) }. A disabled account is never used as a fallback.
+- `models.contextPromotion` (enum, default `"off"`; one of `"off"`, `"on"`; not in project files): on: when the provider refuses a request because the context is too large, the turn is sent again on the larger-context model named in Context promotion targets instead of compacting the conversation, and the notice names both models. Only a turn that got no reply yet is moved, and never twice. A target that is not signed in or admitted, or whose window is not larger, is skipped and the conversation is compacted as before. The request goes to the target's own account and is billed there. off: the conversation is compacted.
+- `models.contextPromotionTargets` (object, default `{}`; not in project files): The model each chosen model is promoted to on a context overflow, with Context promotion on. A key like "codex/gpt-5" or "codex/\*" (provider family and model, or every model of the family): the exact model wins over the wildcard. Value: one { credential, model } runtime reference, the same form as the fallback chain; the request uses that credential.
+- `models.fallbackChain` (object, default `[]`; not in project files): Models a turn moves to, in order, when its own model fails before replying: rate limited, out of quota, a server error, unreachable or not available. The message is then sent again on the next model, and the notice says which answered. A turn that already got a reply is never sent again. Each step is { credential, model } runtime references; empty turns this off. After a fallback answered, "Return to chosen model" decides whether the next message tries the chosen model again (next-turn) or stays on the fallback (stay).
+- `models.fallbackChains` (object, default `{}`; not in project files): Chains used instead of the fallback chain. A role key (fast, slow, plan, vision, task, memory, commit) covers a side question, handoff summary or background call on that role's model; a role without an entry uses the fallback chain (memory and commit use their own model, else the fast one, but never the fast role's chain). A key like "codex/gpt-5" or "codex/\*" (provider family and model, or every model of the family) covers a main-session turn whose chosen model is that one: the exact model wins over the wildcard, and a model with neither uses the fallback chain. Value: a list of { credential, model } runtime references.
+- `models.fallbackRevert` (enum, default `"next-turn"`; one of `"next-turn"`, `"stay"`; not in project files): After a fallback model answered: next-turn tries your chosen model again with the next message; stay keeps the fallback until you switch models or the chain changes.
+- `models.fallbackOn` (enum, default `"all"`; one of `"all"`, `"rate-limit"`, `"unavailable"`; not in project files): Which failures move to the next model: rate-limit is a rate limit or exhausted quota; unavailable is a server error, an unreachable provider or a model that is not available; all is both.
 
 ### Model: Presets
 
-- `model.presets` (object, default `{}`): Named model and reasoning-effort pairs. The Presets list of the model page switches to one, saves and deletes them.
+- `model.presets` (object, default `{}`; not in project files): Named model and reasoning-effort pairs. The Presets list of the model page switches to one, saves and deletes them.
 
 ### Model: Model picker
 
 - `models.setAsDefault` (boolean, default `false`): Choosing a model also saves it to the profile, so new sessions start on it.
-- `models.confirmDestination` (boolean, default `true`): Before the history is sent to a different provider or account after a model switch, say so and ask.
+- `models.confirmDestination` (boolean, default `true`; not in project files): Before the history is sent to a different provider or account after a model switch, say so and ask.
 - `models.askReasoning` (boolean, default `true`): After choosing a model that takes reasoning levels, ask which level to use.
 - `models.favourites` (string, default `""`): Model ids listed first under Favourites, separated by commas.
 - `models.recentCount` (integer, default `3`; 0 to 20): How many recently chosen models are listed under Recent; 0 hides the group.
 - `models.signInModels` (string, default `""`): Model the sign-in form starts with per provider, as provider=model pairs separated by commas.
-- `models.signInUrls` (string, default `""`): Address the sign-in form starts with per provider that asks for one, as provider=address pairs separated by commas (a comma inside an address is written %2C). A remote address still needs your confirmation in the sign-in sheet; the key is never read from here.
-- `models.signInAccounts` (string, default `""`): Account name the sign-in form starts with per provider, as provider=name pairs separated by commas; others use the starting account name.
+- `models.signInUrls` (string, default `""`; not in project files): Address the sign-in form starts with per provider that asks for one, as provider=address pairs separated by commas (a comma inside an address is written %2C). A remote address still needs your confirmation in the sign-in sheet; the key is never read from here.
+- `models.signInAccounts` (string, default `""`; not in project files): Account name the sign-in form starts with per provider, as provider=name pairs separated by commas; others use the starting account name.
 - `models.cycleFavourites` (boolean, default `true`): Cycling models by key goes through the favourites when some are set; off cycles through every model.
-- `models.recent` (string, default `""`): Keys of the models chosen lately, latest first, separated by commas. Kept by the picker.
+- `models.recent` (string, default `""`; not in project files): Keys of the models chosen lately, latest first, separated by commas. Kept by the picker.
 - `models.providerOrder` (string, default `""`): Providers listed first in the model picker, by name or id, separated by commas; the rest follow in the runtime's order.
 - `models.hidden` (string, default `""`): Models kept out of the picker and the cycle key, by id or name, separated by commas. The model in use is always listed.
 - `models.cycleOrder` (string, default `""`): Roles whose models the cycle key walks, in this order, instead of the favourites; a role without a model is skipped.
@@ -91,23 +91,23 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Model: Routing
 
-- `models.openrouterVariant` (enum, default `"none"`; one of `"none"`, `"nitro"`, `"floor"`, `"online"`, `"exacto"`): Routing suffix added to OpenRouter model ids that name none: nitro (fastest), floor (cheapest), online (with web search) or exacto.
-- `models.tierOpenai` (enum, default `"unset"`; one of `"unset"`, `"auto"`, `"default"`, `"flex"`, `"priority"`): Service tier of OpenAI requests (flex is cheaper and slower, priority is faster and costs more). A model that does not take the tier is sent nothing. Unset sends nothing.
-- `models.tierAnthropic` (enum, default `"unset"`; one of `"unset"`, `"auto"`, `"standard_only"`, `"fast"`): Service tier of Anthropic requests. fast is the faster-output mode (premium price), sent only to the models that offer it; any other model is sent nothing. Unset sends nothing.
-- `models.tierFireworks` (enum, default `"unset"`; one of `"unset"`, `"priority"`): Serving path of Fireworks requests. priority sends service\_tier priority: steadier at peak traffic, at a higher price. Fireworks' -fast models are their own path and are sent nothing. Unset sends nothing.
-- `models.tierGoogle` (enum, default `"unset"`; one of `"unset"`, `"auto"`, `"default"`, `"flex"`, `"priority"`): Service tier of Gemini API requests (flex is cheaper and slower, priority is faster and costs more). Vertex AI ignores it and gets nothing, as does a model that does not take the tier. Unset sends nothing.
-- `models.modelTiers` (object, default `{}`): Service tier per model id (OpenAI and Gemini: auto, default, flex, priority; Fireworks: priority; Anthropic: auto, standard\_only, fast for the models that offer the faster mode at premium prices), over the provider-wide tier. The model list shows which tiers each model takes; a tier the model does not take is refused and nothing is sent for it.
+- `models.openrouterVariant` (enum, default `"none"`; one of `"none"`, `"nitro"`, `"floor"`, `"online"`, `"exacto"`; not in project files): Routing suffix added to OpenRouter model ids that name none: nitro (fastest), floor (cheapest), online (with web search) or exacto.
+- `models.tierOpenai` (enum, default `"unset"`; one of `"unset"`, `"auto"`, `"default"`, `"flex"`, `"priority"`; not in project files): Service tier of OpenAI requests (flex is cheaper and slower, priority is faster and costs more). A model that does not take the tier is sent nothing. Unset sends nothing.
+- `models.tierAnthropic` (enum, default `"unset"`; one of `"unset"`, `"auto"`, `"standard_only"`, `"fast"`; not in project files): Service tier of Anthropic requests. fast is the faster-output mode (premium price), sent only to the models that offer it; any other model is sent nothing. Unset sends nothing.
+- `models.tierFireworks` (enum, default `"unset"`; one of `"unset"`, `"priority"`; not in project files): Serving path of Fireworks requests. priority sends service\_tier priority: steadier at peak traffic, at a higher price. Fireworks' -fast models are their own path and are sent nothing. Unset sends nothing.
+- `models.tierGoogle` (enum, default `"unset"`; one of `"unset"`, `"auto"`, `"default"`, `"flex"`, `"priority"`; not in project files): Service tier of Gemini API requests (flex is cheaper and slower, priority is faster and costs more). Vertex AI ignores it and gets nothing, as does a model that does not take the tier. Unset sends nothing.
+- `models.modelTiers` (object, default `{}`; not in project files): Service tier per model id (OpenAI and Gemini: auto, default, flex, priority; Fireworks: priority; Anthropic: auto, standard\_only, fast for the models that offer the faster mode at premium prices), over the provider-wide tier. The model list shows which tiers each model takes; a tier the model does not take is refused and nothing is sent for it.
 - `models.fastCommand` (boolean, default `false`): Offer the /fast command, which turns the fast service tier of the model in use on or off (OpenAI, Gemini and Fireworks priority, Anthropic fast mode). Fast tiers cost more. Off by default: with it off /fast does not exist.
-- `models.cacheRetention` (enum, default `"short"`; one of `"short"`, `"long"`, `"off"`): How long Anthropic and OpenAI keep the start of a request (instructions, tools, earlier messages) cached so a repeat costs less: short is about 5 minutes on Anthropic and 30 minutes on OpenAI (in memory on models before GPT-5.5); long is 1 hour on Anthropic, which costs more to write, and 12 hours on OpenAI (24 hours on GPT-5.5 and earlier models that offer it); off sends no caching fields.
-- `models.cacheKeepalive` (boolean, default `false`): Keep the Anthropic prompt cache alive with Anthropic's cache\_touch keepalive: a subscription request on the 1-hour cache asks for the keepalive beta and, when the server holds a record for it, the runtime renews that record every 30 seconds while the window is open and the session was active in the last 10 minutes. A refused touch (400/403) or three failures in a row pause it for an hour. The cost of a touch is unconfirmed, so it is off by default. Only Anthropic's subscription account, and only with models.cacheRetention long. The idle re-send ping (models.cacheWarming) stands down while touches run.
+- `models.cacheRetention` (enum, default `"short"`; one of `"short"`, `"long"`, `"off"`; not in project files): How long Anthropic and OpenAI keep the start of a request (instructions, tools, earlier messages) cached so a repeat costs less: short is about 5 minutes on Anthropic and 30 minutes on OpenAI (in memory on models before GPT-5.5); long is 1 hour on Anthropic, which costs more to write, and 12 hours on OpenAI (24 hours on GPT-5.5 and earlier models that offer it); off sends no caching fields.
+- `models.cacheKeepalive` (boolean, default `false`; not in project files): Keep the Anthropic prompt cache alive with Anthropic's cache\_touch keepalive: a subscription request on the 1-hour cache asks for the keepalive beta and, when the server holds a record for it, the runtime renews that record every 30 seconds while the window is open and the session was active in the last 10 minutes. A refused touch (400/403) or three failures in a row pause it for an hour. The cost of a touch is unconfirmed, so it is off by default. Only Anthropic's subscription account, and only with models.cacheRetention long. The idle re-send ping (models.cacheWarming) stands down while touches run.
 - `models.connectionPrewarm` (boolean, default `true`): When a session opens, or you pick a model, open the connection to Anthropic's API host ahead of your first message so that turn skips the DNS, TCP and TLS setup. It sends one HEAD request to https://api.anthropic.com/api/hello with no headers and no credentials (the network.proxy setting applies), at most once every 30 seconds; nothing is billed, and a failure is ignored. Only for Anthropic's Messages and subscription accounts.
-- `models.cacheWarming` (boolean, default `false`): While you are idle, keep the Anthropic prompt cache of the last request alive by re-sending it shortly before the cache would expire (every ~4.5 minutes on short, ~54 minutes on long) and cutting the reply off at once. Each ping costs a cached read of the whole prompt, about a tenth of its normal price; the next turn then reads the cache instead of rewriting it at 1.25x or 2x. Stops when the session closes, after models.cacheWarmingMaxIdleMinutes without a turn, when a ping misses the cache or fails, or (strategy auto) when the prompt is large. Only Anthropic's own account, and only with models.cacheRetention not off. A note on your next turn says how many pings were sent. Off by default.
+- `models.cacheWarming` (boolean, default `false`; not in project files): While you are idle, keep the Anthropic prompt cache of the last request alive by re-sending it shortly before the cache would expire (every ~4.5 minutes on short, ~54 minutes on long) and cutting the reply off at once. Each ping costs a cached read of the whole prompt, about a tenth of its normal price; the next turn then reads the cache instead of rewriting it at 1.25x or 2x. Stops when the session closes, after models.cacheWarmingMaxIdleMinutes without a turn, when a ping misses the cache or fails, or (strategy auto) when the prompt is large. Only Anthropic's own account, and only with models.cacheRetention not off. A note on your next turn says how many pings were sent. Off by default.
 - `models.cacheWarmingStrategy` (enum, default `"auto"`; one of `"auto"`, `"keepalive"`): auto stops pinging once the prompt reaches the smaller of models.cacheWarmingCompactPercent of the window and models.cacheWarmingCompactTokens, since a prompt that large is cheaper to compact than to keep paying for; keepalive pings whatever the size. Only used while models.cacheWarming is on.
 - `models.cacheWarmingCompactPercent` (integer, default `60`; 1 to 100): Share of the context window, in percent, from which strategy auto stops pinging; the smaller of this and models.cacheWarmingCompactTokens applies.
 - `models.cacheWarmingCompactTokens` (integer, default `150000`; 1000 to 10000000): Prompt tokens from which strategy auto stops pinging; the smaller of this and models.cacheWarmingCompactPercent of the window applies.
 - `models.cacheWarmingMaxIdleMinutes` (integer, default `30`; 1 to 1440): How long after your last turn pings keep going before the cache is left to expire. With the short cache this is the cap on how many pings an idle session can cost (about one per 4.5 minutes).
 - `models.openaiNativeSearch` (enum, default `"auto"`; one of `"auto"`, `"off"`): OpenAI's own Responses service can search the web itself on models that have it built in (GPT-5 and GPT-6 models, gpt-4o, gpt-4.1 except nano). auto: such a request carries OpenAI's web search and leaves out the Web search extension's tool, unless your prompt names a tool ("search for X using tavily"), which keeps that tool. off: the extension's tool is always used. Custom endpoints, xAI and Meta are never changed.
-- `models.contextWindows` (object, default `{}`): Context window in tokens per model id. A model not listed uses its standard window: the provider's own limit, or 200000 on Anthropic's own account, where a larger one (up to the model's maximum, for example 1000000) is a paid long-context beta that is only turned on when you choose it. Any value up to the standard window is taken (earlier compaction, a smaller bill). A value above the model's maximum, above the standard window on a route that cannot turn on a larger one (Bedrock, Vertex, no reported maximum), or for a model whose limit is unreported is refused, and the turn says so. Kept in the profile.
+- `models.contextWindows` (object, default `{}`; not in project files): Context window in tokens per model id. A model not listed uses its standard window: the provider's own limit, or 200000 on Anthropic's own account, where a larger one (up to the model's maximum, for example 1000000) is a paid long-context beta that is only turned on when you choose it. Any value up to the standard window is taken (earlier compaction, a smaller bill). A value above the model's maximum, above the standard window on a route that cannot turn on a larger one (Bedrock, Vertex, no reported maximum), or for a model whose limit is unreported is refused, and the turn says so. Kept in the profile.
 
 ### Model: Sampling
 
@@ -127,16 +127,16 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Model: Model roles
 
-- `modelRoles.fast` (object, default `{"credential":"","model":"","label":"","effort":""}`): Model for quick jobs: side questions, session titles, auto-effort judging and prompt suggestions; also memory and commit work until they have a model of their own. Enter chooses one; an effort in the file pins its reasoning level.
-- `modelRoles.slow` (object, default `{"credential":"","model":"","label":"","effort":""}`): Model for hard tasks. Enter chooses one; an effort in the file pins its reasoning level.
-- `modelRoles.plan` (object, default `{"credential":"","model":"","label":"","effort":""}`): Model for plans. Enter chooses one; an effort in the file pins its reasoning level.
-- `modelRoles.vision` (object, default `{"credential":"","model":"","label":"","effort":""}`): Model for images. Enter chooses one; an effort in the file pins its reasoning level.
-- `modelRoles.task` (object, default `{"credential":"","model":"","label":"","effort":""}`): Model for subagents. Enter chooses one; an effort in the file pins its reasoning level.
-- `modelRoles.memory` (object, default `{"credential":"","model":"","label":"","effort":""}`): Model for memory reflection. Enter chooses one; an effort in the file pins its reasoning level.
-- `modelRoles.commit` (object, default `{"credential":"","model":"","label":"","effort":""}`): Model for commit messages and commit splitting. Enter chooses one; an effort in the file pins its reasoning level.
-- `modelRoles.localRoles` (object, default `[]`): Roles that stay on a local OpenAI-compatible server (Ollama, LM Studio, llama.cpp) bound to them as a Custom endpoint account. Such a role never uses the profile's own model or the shared fallback chain: when its server is down the job is skipped with one notice, unless a fallback chain for that role is set in models.fallbackChains. Use fast for titles, auto-effort judging and prompt suggestions, memory for reflection.
-- `modelRoles.allowRemoteLocal` (boolean, default `false`): Let a local-only role use a Custom endpoint that is not on this machine (a confirmed https host). Off keeps local-only roles on loopback addresses.
-- `subagents.rolesDirs` (object, default `[]`): More folders of agent role files (\*.md with a --- header: name, label, tools, model; the text after it is the role's instructions), by absolute path. Read after the project's .sypi/agents; a role there with the same name wins. A role file never adds a tool or a model beyond what the profile's roles and subagents.allowedModels give. At most 16.
+- `modelRoles.fast` (object, default `{"credential":"","model":"","label":"","effort":""}`; not in project files): Model for quick jobs: side questions, session titles, auto-effort judging and prompt suggestions; also memory and commit work until they have a model of their own. Enter chooses one; an effort in the file pins its reasoning level.
+- `modelRoles.slow` (object, default `{"credential":"","model":"","label":"","effort":""}`; not in project files): Model for hard tasks. Enter chooses one; an effort in the file pins its reasoning level.
+- `modelRoles.plan` (object, default `{"credential":"","model":"","label":"","effort":""}`; not in project files): Model for plans. Enter chooses one; an effort in the file pins its reasoning level.
+- `modelRoles.vision` (object, default `{"credential":"","model":"","label":"","effort":""}`; not in project files): Model for images. Enter chooses one; an effort in the file pins its reasoning level.
+- `modelRoles.task` (object, default `{"credential":"","model":"","label":"","effort":""}`; not in project files): Model for subagents. Enter chooses one; an effort in the file pins its reasoning level.
+- `modelRoles.memory` (object, default `{"credential":"","model":"","label":"","effort":""}`; not in project files): Model for memory reflection. Enter chooses one; an effort in the file pins its reasoning level.
+- `modelRoles.commit` (object, default `{"credential":"","model":"","label":"","effort":""}`; not in project files): Model for commit messages and commit splitting. Enter chooses one; an effort in the file pins its reasoning level.
+- `modelRoles.localRoles` (object, default `[]`; not in project files): Roles that stay on a local OpenAI-compatible server (Ollama, LM Studio, llama.cpp) bound to them as a Custom endpoint account. Such a role never uses the profile's own model or the shared fallback chain: when its server is down the job is skipped with one notice, unless a fallback chain for that role is set in models.fallbackChains. Use fast for titles, auto-effort judging and prompt suggestions, memory for reflection.
+- `modelRoles.allowRemoteLocal` (boolean, default `false`; not in project files): Let a local-only role use a Custom endpoint that is not on this machine (a confirmed https host). Off keeps local-only roles on loopback addresses.
+- `subagents.rolesDirs` (object, default `[]`; not in project files): More folders of agent role files (\*.md with a --- header: name, label, tools, model; the text after it is the role's instructions), by absolute path. Read after the project's .sypi/agents; a role there with the same name wins. A role file never adds a tool or a model beyond what the profile's roles and subagents.allowedModels give. At most 16.
 
 ### Model: Provider requests
 
@@ -148,21 +148,21 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `providers.maxInFlight` (integer, default `2`; 1 to 16): Model requests that may be in flight at once; the rest wait their turn. It is never below the number of agents allowed to run at once.
 - `providers.maxInFlightByProvider` (object, default `{}`): Requests in flight at once for one provider, as provider id to number (for example ollama-cloud = 1), on top of providers.maxInFlight: a slow or metered provider waits for its own slot while the others go on. A provider not listed has no cap of its own; a cap never raises the overall limit.
 - `providers.customFile` (boolean, default `true`): Read your own providers file (providers.json in your SyPi config folder): custom OpenAI-, Anthropic- or Responses-compatible endpoints with their models. The file names where each key comes from (an environment variable or a stored account), never the key itself. Turning this off removes those providers and their accounts; the file is kept.
-- `providers.customFilePath` (string, default `""`): Absolute path of the providers file; empty uses providers.json in your SyPi config folder. Only your own settings can change it, because the file decides which hosts receive your prompts and which environment variables are read as keys.
+- `providers.customFilePath` (string, default `""`; not in project files): Absolute path of the providers file; empty uses providers.json in your SyPi config folder. Only your own settings can change it, because the file decides which hosts receive your prompts and which environment variables are read as keys.
 - `providers.openaiResponsesWebsockets` (boolean, default `false`): Send turns to the official OpenAI Responses endpoint over one reused WebSocket, chaining each turn from the last when the history only grew. Applies only to an OpenAI API key; the conversation is not stored at OpenAI. Unlike other requests, it does not go through the network proxy. A second request in the session goes the usual way.
 - `providers.museCodeStoreResponses` (boolean, default `false`): Ask Meta to store Muse Code responses, so a turn whose connection dropped can be recovered on the host. Stored responses keep prompts and outputs on Meta's side; off sends store:false.
 
 ### Model: Package model calls
 
-- `runtime.backgroundModelTokens` (integer, default `256`; 0 to 4096): Most tokens one background model call from a package may answer with. 0 refuses every such call. Read when the runtime starts.
-- `runtime.backgroundModelSeconds` (integer, default `20`; 1 to 120): Seconds one background model call from a package may take before it is stopped. Read when the runtime starts.
+- `runtime.backgroundModelTokens` (integer, default `256`; 0 to 4096; not in project files): Most tokens one background model call from a package may answer with. 0 refuses every such call. Read when the runtime starts.
+- `runtime.backgroundModelSeconds` (integer, default `20`; 1 to 120; not in project files): Seconds one background model call from a package may take before it is stopped. Read when the runtime starts.
 
 ### Model: Subscription limits
 
 - `subscription.resumeJitterSeconds` (integer, default `15`; 0 to 600): Largest random delay after the provider's reset time before the runtime resumes by itself.
 - `subscription.unstatedBackoffSeconds` (object, default `[30,120,600]`): Seconds to pause a subscription account after each consecutive rate limit whose reply states no reset time or Retry-After; the last step repeats until a request succeeds. An empty list never pauses on such a reply.
 - `usage.refreshInterval` (enum, default `"5m"`; one of `"30s"`, `"1m"`, `"5m"`, `"off"`): How often the runtime re-reads each signed-in account's usage and limits from the provider, so a limit is known before a request meets it. Off relies on the limits that replies carry.
-- `subscription.autoWait` (boolean, default `true`): Pause requests until a subscription usage window or rate limit resets, then resume by itself. Off, the request fails with the provider's rejection instead; you can still retry by hand. Read when the runtime starts.
+- `subscription.autoWait` (boolean, default `true`; not in project files): Pause requests until a subscription usage window or rate limit resets, then resume by itself. Off, the request fails with the provider's rejection instead; you can still retry by hand. Read when the runtime starts.
 
 ### Model: Subscription display
 
@@ -173,34 +173,34 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Agent: Turn guards
 
-- `model.loopGuard` (boolean, default `true`): Stop a reply that repeats the same block of text over and over, drop it, and tell the model to move on. Read when the runtime starts.
-- `model.loopGuardReasoning` (boolean, default `true`): Apply the repeating-reply check to the model's reasoning text too, so a reasoning stream stuck on one block is cut off the same way. Needs the repeating-replies setting on. Read when the runtime starts.
-- `model.toolLoopGuard` (boolean, default `true`): Tell the model when it makes the same tool call with the same arguments several times in a row. Read when the runtime starts.
-- `model.toolLoopThreshold` (integer, default `5`; 2 to 100): Identical tool calls in a row before the model is told it is looping. Read when the runtime starts.
-- `model.streamAbortRetries` (integer, default `1`; 0 to 5): How many times a plugin's stream rule may stop a reply mid-stream and have the request made again with the rule told to the model, per turn. 0 stops the reply and ends the turn with a notice instead of retrying. Only matters with a plugin that stops replies, such as stream-rules abort rules. Read when the runtime starts.
-- `model.autoRecover` (boolean, default `true`): When a reply is empty or its stream is cut off, tell the model to carry on, up to 2 times in a turn, then ask you what to do. Read when the runtime starts.
+- `model.loopGuard` (boolean, default `true`; not in project files): Stop a reply that repeats the same block of text over and over, drop it, and tell the model to move on. Read when the runtime starts.
+- `model.loopGuardReasoning` (boolean, default `true`; not in project files): Apply the repeating-reply check to the model's reasoning text too, so a reasoning stream stuck on one block is cut off the same way. Needs the repeating-replies setting on. Read when the runtime starts.
+- `model.toolLoopGuard` (boolean, default `true`; not in project files): Tell the model when it makes the same tool call with the same arguments several times in a row. Read when the runtime starts.
+- `model.toolLoopThreshold` (integer, default `5`; 2 to 100; not in project files): Identical tool calls in a row before the model is told it is looping. Read when the runtime starts.
+- `model.streamAbortRetries` (integer, default `1`; 0 to 5; not in project files): How many times a plugin's stream rule may stop a reply mid-stream and have the request made again with the rule told to the model, per turn. 0 stops the reply and ends the turn with a notice instead of retrying. Only matters with a plugin that stops replies, such as stream-rules abort rules. Read when the runtime starts.
+- `model.autoRecover` (boolean, default `true`; not in project files): When a reply is empty or its stream is cut off, tell the model to carry on, up to 2 times in a turn, then ask you what to do. Read when the runtime starts.
 
 ### Agent: Instructions
 
-- `instructions.append` (string, default `""`): Text added to the agent's instructions after the base ones; it never replaces or removes them. Also set by --append-instructions. Read when the runtime starts.
-- `prompt.personality` (enum, default `"default"`; one of `"default"`, `"concise"`, `"friendly"`, `"direct"`, `"custom"`): One style sentence added to the agent's instructions: concise, friendly or direct, or custom to add your own text from Personality text. Default adds nothing. Read when the runtime starts.
-- `prompt.personalityText` (string, default `""`): Your own style text (an output style: tone, length, format), added after the base instructions when Personality is custom. It never replaces them. Read when the runtime starts.
+- `instructions.append` (string, default `""`; not in project files): Text added to the agent's instructions after the base ones; it never replaces or removes them. Also set by --append-instructions. Read when the runtime starts.
+- `prompt.personality` (enum, default `"default"`; one of `"default"`, `"concise"`, `"friendly"`, `"direct"`, `"custom"`; not in project files): One style sentence added to the agent's instructions: concise, friendly or direct, or custom to add your own text from Personality text. Default adds nothing. Read when the runtime starts.
+- `prompt.personalityText` (string, default `""`; not in project files): Your own style text (an output style: tone, length, format), added after the base instructions when Personality is custom. It never replaces them. Read when the runtime starts.
 
 ### Agent: Todos
 
-- `todos.reminders` (boolean, default `true`): When the model stops while todos are still open, remind it to finish them or mark them done or dropped. Each reminder also counts against the profile's continuations per turn. Read when the runtime starts.
-- `todos.remindersMax` (integer, default `3`; 0 to 20): Most todo reminders sent in one turn. Read when the runtime starts.
-- `todos.usage` (enum, default `"balanced"`; one of `"low"`, `"balanced"`, `"high"`): How readily the model uses the todo list: low keeps it for long work, balanced is the standard guidance, high plans with it and updates it after every step. Read when the runtime starts.
+- `todos.reminders` (boolean, default `true`; not in project files): When the model stops while todos are still open, remind it to finish them or mark them done or dropped. Each reminder also counts against the profile's continuations per turn. Read when the runtime starts.
+- `todos.remindersMax` (integer, default `3`; 0 to 20; not in project files): Most todo reminders sent in one turn. Read when the runtime starts.
+- `todos.usage` (enum, default `"balanced"`; one of `"low"`, `"balanced"`, `"high"`; not in project files): How readily the model uses the todo list: low keeps it for long work, balanced is the standard guidance, high plans with it and updates it after every step. Read when the runtime starts.
 
 ### Agent: Runtime
 
-- `runtime.toolHeartbeatMs` (integer, default `2000`; 0 to 3600000): Interval between elapsed-time updates of a running tool, in milliseconds; 0 turns them off. Read when the runtime starts.
+- `runtime.toolHeartbeatMs` (integer, default `2000`; 0 to 3600000; not in project files): Interval between elapsed-time updates of a running tool, in milliseconds; 0 turns them off. Read when the runtime starts.
 - `runtime.confirmInterrupt` (boolean, default `false`): Esc (or Stop) while an answer is being written first asks for a second press within three seconds, so a stray key does not cut a long turn short.
 - `runtime.continueWords` (string, default `""`): Comma-separated words (for example go, continue) that, sent alone after a stop, resume the run with the continue message instead of being sent as typed. Empty sends them as typed.
 
 ### Agent: Memory
 
-- `memory.confirmForget` (boolean, default `true`): Ask before a memory is forgotten.
+- `memory.confirmForget` (boolean, default `true`; not in project files): Ask before a memory is forgotten.
 
 ### Agent: Memory display
 
@@ -218,19 +218,19 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `ask.maxHeightPercent` (integer, default `60`; 20 to 100): Tallest the question card grows as a share of the terminal height; the options scroll inside it so the question and the buttons stay in view.
 - `ask.minRows` (integer, default `11`; 6 to 100): Rows the question card keeps on a short screen, so its question, a few options and its buttons stay in reach even when the share of the screen is smaller.
 - `ask.hideComposer` (boolean, default `true`): Hide the message box while a question waits, so the card has the room on a short screen. The draft is kept and the box returns when the question is answered.
-- `ask.settingGuardMillis` (integer, default `1000`; 200 to 5000): Milliseconds a settings-change card ignores presses after it appears, so keys typed for the message box approve nothing. The card itself is always required.
+- `ask.settingGuardMillis` (integer, default `1000`; 200 to 5000; not in project files): Milliseconds a settings-change card ignores presses after it appears, so keys typed for the message box approve nothing. The card itself is always required.
 - `ask.compactBelowRows` (integer, default `30`; 4 to 200): Below this many screen rows the answer buttons of a question, permission or settings card are one row tall, so the words keep their room.
-- `ask.permissionGuardMillis` (integer, default `1000`; 0 to 10000): Milliseconds a permission card ignores presses after it appears, so keys typed for the message box answer nothing.
+- `ask.permissionGuardMillis` (integer, default `1000`; 0 to 10000; not in project files): Milliseconds a permission card ignores presses after it appears, so keys typed for the message box answer nothing.
 - `ask.showDescriptions` (boolean, default `true`): Show the one-line description under each option.
 - `ask.showCountdown` (boolean, default `true`): Show the time left on a question that answers itself.
 - `ask.showKeys` (boolean, default `true`): Show the key hints under the options.
 
 ### Agent: Meta addresses
 
-- `addresses.modelWrites` (enum, default `"read-only"`; one of `"read-only"`, `"allowed"`): Whether the model may write through meta addresses. read-only: it only reads them. allowed: it may also message its own agents and same-profile sessions (@agents/\<id\>, @agents/peers/\<id\>), stop its own subagents (@agents/\<id\>/stop), write its own scratch files (@out is a scratch folder for the run) and stop its own background jobs (@jobs/\<id\>). A package's kind is writable only when that package declares address-write and is enabled for the profile. Other profiles' sessions are never writable; settings changes have their own switch below. A run takes this when it starts.
-- `addresses.settingsWrites` (enum, default `"ask"`; one of `"ask"`, `"off"`): Whether the model may propose changes to your settings by writing @settings/\<key\>, even with model writes off. ask: every change waits for your approval card showing the exact setting and value (decline, until SyPi restarts, or save). off: it can read settings but not propose changes. It can never change credentials, approvals, permissions, redaction, programs or this setting. A run takes this when it starts.
-- `addresses.settingApprovalSeconds` (integer, default `600`; 30 to 3600): Seconds a settings-change card waits for you before it counts as a refusal and the agent is told nothing changed.
-- `addresses.settingMaxValueChars` (integer, default `512`; 64 to 4096): Longest new value, in characters, the agent may propose for a setting. A longer proposal is refused before you are asked; structured settings are one line of JSON.
+- `addresses.modelWrites` (enum, default `"read-only"`; one of `"read-only"`, `"allowed"`; not in project files): Whether the model may write through meta addresses. read-only: it only reads them. allowed: it may also message its own agents and same-profile sessions (@agents/\<id\>, @agents/peers/\<id\>), stop its own subagents (@agents/\<id\>/stop), write its own scratch files (@out is a scratch folder for the run) and stop its own background jobs (@jobs/\<id\>). A package's kind is writable only when that package declares address-write and is enabled for the profile. Other profiles' sessions are never writable; settings changes have their own switch below. A run takes this when it starts.
+- `addresses.settingsWrites` (enum, default `"ask"`; one of `"ask"`, `"off"`; not in project files): Whether the model may propose changes to your settings by writing @settings/\<key\>, even with model writes off. ask: every change waits for your approval card showing the exact setting and value (decline, until SyPi restarts, or save). off: it can read settings but not propose changes. It can never change credentials, approvals, permissions, redaction, programs or this setting. A run takes this when it starts.
+- `addresses.settingApprovalSeconds` (integer, default `600`; 30 to 3600; not in project files): Seconds a settings-change card waits for you before it counts as a refusal and the agent is told nothing changed.
+- `addresses.settingMaxValueChars` (integer, default `512`; 64 to 4096; not in project files): Longest new value, in characters, the agent may propose for a setting. A longer proposal is refused before you are asked; structured settings are one line of JSON.
 - `addresses.sessionSearchSessions` (integer, default `400`; 1 to 2000): How many of the newest saved sessions an agent's @session search looks through. A search that hits this limit says so.
 - `addresses.sessionSearchRecords` (integer, default `4000`; 100 to 20000): How many saved records of each session an agent's @session search reads. A longer session is searched only up to this point, and the search says so.
 - `addresses.sessionSearchBudget` (integer, default `16384`; 256 to 65536): Bytes an @session search result may take unless the agent asks for another budget with ?budget=; anything longer is cut.
@@ -248,11 +248,11 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `jobs.showElapsed` (boolean, default `true`): Show how long each job has run.
 - `jobs.tickMs` (integer, default `1000`; 100 to 60000): Milliseconds between redraws of the running time of active jobs.
 - `jobs.segmentWhenIdle` (boolean, default `false`): Keep the status segment with nothing running (it reads 0) instead of hiding it.
-- `jobs.stopWithRun` (boolean, default `true`): Stopping a run also stops the background commands it started; off lets them keep running until they end or SyPi closes. Applies at once.
-- `jobs.autoDeliver` (boolean, default `true`): Tell the agent when a background command ends, and pass on output lines it asked to watch for, without a wait call; off leaves the agent to call wait. Applies at once.
-- `jobs.autoBackgroundSeconds` (integer, default `20`; 0 to 3600): A command the agent runs in the foreground that is still going after this many seconds moves to the background as a job, and the agent is told its job id; 0 keeps every command in front. Applies at once.
-- `jobs.watchMaxLines` (integer, default `20`; 1 to 200): Most output lines of one job that are sent to the agent because they matched the pattern it asked to watch; after that the job stays silent. Applies at once.
-- `jobs.watchIntervalSeconds` (integer, default `10`; 1 to 300): Least seconds between two messages of watched output lines from one job; lines in between are sent together. Applies at once.
+- `jobs.stopWithRun` (boolean, default `true`; not in project files): Stopping a run also stops the background commands it started; off lets them keep running until they end or SyPi closes. Applies at once.
+- `jobs.autoDeliver` (boolean, default `true`; not in project files): Tell the agent when a background command ends, and pass on output lines it asked to watch for, without a wait call; off leaves the agent to call wait. Applies at once.
+- `jobs.autoBackgroundSeconds` (integer, default `20`; 0 to 3600; not in project files): A command the agent runs in the foreground that is still going after this many seconds moves to the background as a job, and the agent is told its job id; 0 keeps every command in front. Applies at once.
+- `jobs.watchMaxLines` (integer, default `20`; 1 to 200; not in project files): Most output lines of one job that are sent to the agent because they matched the pattern it asked to watch; after that the job stays silent. Applies at once.
+- `jobs.watchIntervalSeconds` (integer, default `10`; 1 to 300; not in project files): Least seconds between two messages of watched output lines from one job; lines in between are sent together. Applies at once.
 
 ### Agent: Job colours
 
@@ -281,15 +281,15 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Agent: Isolation
 
-- `subagents.worktreeBase` (string, default `""`): Absolute folder that holds isolated agents' repository copies. Empty uses SyPi's own state folder. At start, copies there that an earlier SyPi run left behind for this repository are removed if unchanged or offered to apply or discard; nothing else in the folder is touched.
+- `subagents.worktreeBase` (string, default `""`; not in project files): Absolute folder that holds isolated agents' repository copies. Empty uses SyPi's own state folder. At start, copies there that an earlier SyPi run left behind for this repository are removed if unchanged or offered to apply or discard; nothing else in the folder is touched.
 - `subagents.worktreeOnExit` (enum, default `"settled-removed"`; one of `"settled-removed"`, `"keep-all"`): Remove when the run ends: an isolated copy nobody applied is deleted when the run that started it ends. Keep all: it is kept; the next start offers one that holds changes to apply or discard and leaves unchanged ones in place.
-- `subagents.isolatedCommands` (enum, default `"deny"`; one of `"deny"`, `"ask"`): ask: an isolated agent may run commands in its own copy of the repository; each command asks you first, the card says it runs in the agent's copy, and no remembered approval covers it. deny: isolated agents run no commands.
-- `subagents.isolationBackend` (enum, default `"git-worktree"`; one of `"git-worktree"`, `"copy-on-write"`): How an isolated agent's copy is made. git-worktree: a git worktree and branch. copy-on-write: a copy-on-write checkout made by the ovnfs tool, which also works outside git and opens without copying; it must be installed (SyPi never installs it) and is recommended when it is found on your PATH.
-- `ovnfs.path` (string, default `""`): The ovnfs executable used when subagents.isolationBackend is copy-on-write. Empty looks for ovnfs on your PATH. A path that is not an executable file makes copy-on-write unavailable (no other ovnfs is tried).
+- `subagents.isolatedCommands` (enum, default `"deny"`; one of `"deny"`, `"ask"`; not in project files): ask: an isolated agent may run commands in its own copy of the repository; each command asks you first, the card says it runs in the agent's copy, and no remembered approval covers it. deny: isolated agents run no commands.
+- `subagents.isolationBackend` (enum, default `"git-worktree"`; one of `"git-worktree"`, `"copy-on-write"`; not in project files): How an isolated agent's copy is made. git-worktree: a git worktree and branch. copy-on-write: a copy-on-write checkout made by the ovnfs tool, which also works outside git and opens without copying; it must be installed (SyPi never installs it) and is recommended when it is found on your PATH.
+- `ovnfs.path` (string, default `""`; not in project files): The ovnfs executable used when subagents.isolationBackend is copy-on-write. Empty looks for ovnfs on your PATH. A path that is not an executable file makes copy-on-write unavailable (no other ovnfs is tried).
 
 ### Agent: Fallbacks
 
-- `subagents.fallbacks` (object, default `{}`): Models an agent role falls back to, in order, when its own model errors or is rate limited. Key: role id; value: a list of { credential, model } runtime references.
+- `subagents.fallbacks` (object, default `{}`; not in project files): Models an agent role falls back to, in order, when its own model errors or is rate limited. Key: role id; value: a list of { credential, model } runtime references.
 
 ### Agent: Hub
 
@@ -301,14 +301,14 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Agent: Models
 
-- `subagents.allowedModels` (object, default `[]`): Models an agent may pick when it delegates, by credential and model reference, each with the efforts it may ask for, e.g. \[{ credential = "work", model = "small", efforts = \["low"\] }\]. Empty means agents never choose a model. A choice above subagents.maxEffort is refused.
-- `subagents.maxEffort` (enum, default `"high"`; one of `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"`): Highest reasoning effort an agent may ask for when it delegates to one of the approved models; a higher request is refused.
+- `subagents.allowedModels` (object, default `[]`; not in project files): Models an agent may pick when it delegates, by credential and model reference, each with the efforts it may ask for, e.g. \[{ credential = "work", model = "small", efforts = \["low"\] }\]. Empty means agents never choose a model. A choice above subagents.maxEffort is refused.
+- `subagents.maxEffort` (enum, default `"high"`; one of `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"`; not in project files): Highest reasoning effort an agent may ask for when it delegates to one of the approved models; a higher request is refused.
 
 ### Agent: Pool
 
 - `subagents.parallel` (integer, default `4`; 1 to 16): Agents that run at once; a call that starts more queues the rest.
 - `subagents.isolation` (boolean, default `true`): Let an agent work in its own copy of the repository when its task asks for isolation. Off refuses such a task.
-- `subagents.autoApply` (boolean, default `false`): Merge an isolated agent's changes into your files, left uncommitted, as soon as it completes, without waiting for the apply request you would approve. A change that does not fit the current files stays in its copy.
+- `subagents.autoApply` (boolean, default `false`; not in project files): Merge an isolated agent's changes into your files, left uncommitted, as soon as it completes, without waiting for the apply request you would approve. A change that does not fit the current files stays in its copy.
 - `subagents.maxRuntimeSeconds` (integer, default `0`; 0 to 86400): Seconds an agent may run before it is stopped; 0 sets no limit.
 - `subagents.maxBackground` (integer, default `3`; 0 to 16): Agents the model may start in the background at once (it carries on while they work and their results arrive as messages). 0 turns background agents off.
 - `subagents.maxDetached` (integer, default `0`; 0 to 16): Agents the model may start detached at once: they keep working after the turn that started them ends, until the session stops or you stop them, and their result arrives later as a message. Revived agents count too (revive always allows one). 0 turns detached agents off.
@@ -336,94 +336,94 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Tools and permissions: Command rules
 
-- `grants.commandDeny` (string, default `""`): Commands the agent is always refused, even where a permission or Approve all would allow them. Each entry is the start of a command: a program and its first arguments, such as "git push" or "rm -rf"; there are no wildcards or regular expressions. A bare program name matches it from any folder. A script run with sh, bash or zsh -c is checked piece by piece. Add " =\> reason" after an entry, such as "git push =\> open a pull request instead", and the agent is shown that reason when the entry refuses a command; a reason cannot contain a comma. Read when the runtime starts.
-- `grants.commandAsk` (string, default `""`): Commands that always go to a person, even where a remembered permission or Approve all would allow them (a critical command, shown as such). Each entry is the start of a command: a program and its first arguments, such as "git push" or "kubectl apply"; there are no wildcards or regular expressions. A bare program name matches it from any folder. A script run with sh, bash or zsh -c is checked piece by piece. A command that also matches Commands always refused is refused. Read when the runtime starts.
+- `grants.commandDeny` (string, default `""`; not in project files): Commands the agent is always refused, even where a permission or Approve all would allow them. Each entry is the start of a command: a program and its first arguments, such as "git push" or "rm -rf"; there are no wildcards or regular expressions. A bare program name matches it from any folder. A script run with sh, bash or zsh -c is checked piece by piece. Add " =\> reason" after an entry, such as "git push =\> open a pull request instead", and the agent is shown that reason when the entry refuses a command; a reason cannot contain a comma. Read when the runtime starts.
+- `grants.commandAsk` (string, default `""`; not in project files): Commands that always go to a person, even where a remembered permission or Approve all would allow them (a critical command, shown as such). Each entry is the start of a command: a program and its first arguments, such as "git push" or "kubectl apply"; there are no wildcards or regular expressions. A bare program name matches it from any folder. A script run with sh, bash or zsh -c is checked piece by piece. A command that also matches Commands always refused is refused. Read when the runtime starts.
 
 ### Tools and permissions: Path rules
 
-- `permissions.deniedPaths` (string, default `"~/.ssh,~/.aws,~/.gnupg"`): Folders and globs the agent can never read, change or run a command in, whatever a permission or approval mode says. A relative entry is under the workspace, ~ is your home folder, an absolute path is used as it is; a folder covers everything below it, \* ? \[a-z\] and \*\* work in globs, and a name with no / matches at any depth. Links are followed first, so a link into a denied folder is refused too. Denied files are left out of listings and searches. Entries are separated by commas, so a glob cannot use {a,b}. Read when the runtime starts.
-- `permissions.envFiles` (enum, default `"ask"`; one of `"ask"`, `"allow"`, `"deny"`): What happens when the agent reads, edits or writes a secret file (.env, .env.\<name\>, \<name\>.env, .envrc, .netrc, .npmrc, .pypirc, .git-credentials, Docker config, kubeconfig, private keys and \*.pem, \*.key, \*.p12, \*.pfx; names ending .example, .sample, .template or .dist are templates and are left alone) with the file tools. "ask" asks you each time with Yes, No, Always and Never; Always and Never are remembered by the runtime and stop the question (delete settings/env-files.json in the runtime state folder to be asked again). "allow" and "deny" never ask and win over a remembered answer. With no one to ask, the file is refused. Commands that read such a file are not covered. Read when the runtime starts.
-- `tools.approval` (string, default `""`): Per-tool rule: a tool-name glob set to allow, ask or deny. deny refuses the call and tells the model why; ask has you approve each call, even for a tool that would not ask; allow changes nothing, so a safety refusal or an approval the call already needs still applies. Names: a built-in tool by its name (command, read, write), an MCP tool as mcp.\<server\>.\<tool\>, a plugin tool as \<package\>.\<tool\>. \* and ? are wildcards; the rule with the most literal characters wins, and a tie goes to the later entry. Entries are separated by commas. Read when the runtime starts.
+- `permissions.deniedPaths` (string, default `"~/.ssh,~/.aws,~/.gnupg"`; not in project files): Folders and globs the agent can never read, change or run a command in, whatever a permission or approval mode says. A relative entry is under the workspace, ~ is your home folder, an absolute path is used as it is; a folder covers everything below it, \* ? \[a-z\] and \*\* work in globs, and a name with no / matches at any depth. Links are followed first, so a link into a denied folder is refused too. Denied files are left out of listings and searches. Entries are separated by commas, so a glob cannot use {a,b}. Read when the runtime starts.
+- `permissions.envFiles` (enum, default `"ask"`; one of `"ask"`, `"allow"`, `"deny"`; not in project files): What happens when the agent reads, edits or writes a secret file (.env, .env.\<name\>, \<name\>.env, .envrc, .netrc, .npmrc, .pypirc, .git-credentials, Docker config, kubeconfig, private keys and \*.pem, \*.key, \*.p12, \*.pfx; names ending .example, .sample, .template or .dist are templates and are left alone) with the file tools. "ask" asks you each time with Yes, No, Always and Never; Always and Never are remembered by the runtime and stop the question (delete settings/env-files.json in the runtime state folder to be asked again). "allow" and "deny" never ask and win over a remembered answer. With no one to ask, the file is refused. Commands that read such a file are not covered. Read when the runtime starts.
+- `tools.approval` (string, default `""`; not in project files): Per-tool rule: a tool-name glob set to allow, ask or deny. deny refuses the call and tells the model why; ask has you approve each call, even for a tool that would not ask; allow changes nothing, so a safety refusal or an approval the call already needs still applies. Names: a built-in tool by its name (command, read, write), an MCP tool as mcp.\<server\>.\<tool\>, a plugin tool as \<package\>.\<tool\>. \* and ? are wildcards; the rule with the most literal characters wins, and a tie goes to the later entry. Entries are separated by commas. Read when the runtime starts.
 
 ### Tools and permissions: Tools
 
-- `runtime.parallelReads` (boolean, default `true`): Run the read-only tool calls of one turn (read, search, workspace search, glob, skill resources) at the same time; results keep the order of the calls. Edits, writes, commands and approvals always run one after another. Read when the runtime starts.
-- `tools.listMaxEntries` (integer, default `200`; 10 to 2000): Most entries a read of a directory lists; the rest are counted and marked cut. Read when the runtime starts.
-- `read.imageMaxBytes` (integer, default `600000`; 16384 to 675000): Largest png, jpg or webp image file a read returns to the model; a larger file is refused (a tool result must fit one 1 MiB conversation record, so the limit tops out at 675000). Images are returned only when the profile does not withhold images. Read when the runtime starts.
-- `pdf.pageImages` (enum, default `"auto"`; one of `"off"`, `"auto"`, `"always"`): Whether reading a PDF also returns its pages as images (needs pdftoppm from poppler; the text is always read). off: text only. auto: images only for pages with no text layer, such as scans. always: the first pdf.maxImagePages pages. Images reach the model only when the provider takes images in tool results and the profile does not withhold them. Read when the runtime starts.
-- `pdf.maxImagePages` (integer, default `4`; 1 to 10): Most page images one PDF read returns. The images also share the read.imageMaxBytes limit; pages that do not fit are left out and the result says so. Read when the runtime starts.
-- `pdf.imageScale` (integer, default `150`; 25 to 300): Size of a PDF page image as a percentage of 72 dpi (150 renders at 108 dpi). A page that exceeds the image size limit is retried at half this size. Read when the runtime starts.
-- `search.regex` (boolean, default `true`): Let workspace search take a regular expression as well as literal text. Off refuses a regular-expression search. Read when the runtime starts.
-- `search.gitignore` (boolean, default `true`): Whether workspace search and glob leave out files git ignores when the call does not say. Outside a git repository nothing is ignored. Read when the runtime starts.
-- `tools.globMaxResults` (integer, default `200`; 1 to 1000): Most paths one glob call returns; the call may ask for fewer. Read when the runtime starts.
-- `tools.globTimeoutSeconds` (integer, default `10`; 1 to 60): Seconds one glob call may spend walking the workspace before it returns what it has, marked cut. Read when the runtime starts.
-- `tools.maxLineChars` (integer, default `2000`; 80 to 100000): Longest line, in characters, shown in file reads, search results and command output; a longer line is cut and marked with how many characters were left out. Read when the runtime starts.
-- `tools.outputInlineBytes` (integer, default `51200`; 4096 to 1048576): Bytes of one command output stream shown to the agent; a longer one keeps its start and end, and the whole output stays readable through its @out address. Read when the runtime starts.
-- `tools.outputInlineLines` (integer, default `3000`; 10 to 100000): Lines of one command output stream shown to the agent before its middle is left out and the rest is read through its @out address. Read when the runtime starts.
-- `tools.outputMaxBytes` (integer, default `16777216`; 65536 to 67108864): Bytes of one command output stream kept to be read back through its @out address; a larger one keeps its start and end. Read when the runtime starts.
-- `runtime.readMaxBytes` (integer, default `65536`; 4096 to 262144): Largest slice of a file one read returns, and the largest file the agent may edit. Read when the runtime starts.
-- `runtime.withholdTools` (string, default `""`): Tools the agent is never offered, whatever it is allowed; hiding command also hides wait. Read when the runtime starts.
-- `runtime.toolIntent` (boolean, default `true`): Let the agent add a short sentence on why it calls a tool, shown with the call. Read when the runtime starts.
-- `runtime.toolDescriptionOverrides` (object, default `{}`): Replaces what the model is told a tool does, by tool name (read, edit, write, search, workspace\_search, command, read\_skill\_resource), up to 4096 characters each. A description that contains your credential is refused. Read when the runtime starts.
-- `runtime.originalRetentionDays` (integer, default `7`; 1 to 365): Days stored originals of command output and edits are kept before the first time a client saves its own retention; that saved value then wins. Read when the runtime starts.
-- `tools.allowed` (string, default `""`): The only tools the agent is offered; empty offers all of them. Tools left out are withheld, and leaving out command also withholds wait. Also set by the permissions page and --tools. Read when the runtime starts.
-- `runtime.allowFiles` (string, default `"."`): The workspace directory the agent may ask to read and edit files in; each use still asks you first. Empty gives the agent no file tools. Read when the runtime starts.
-- `runtime.allowFileWrites` (string, default `"."`): The workspace directory the agent may ask to create or replace files in; each use still asks you first. Empty offers no file creation. Read when the runtime starts.
-- `runtime.allowCommands` (string, default `"/bin/sh"`): Turns the agent's command tool on: empty gives it none, and a listed program that does not exist is skipped. This does not limit what runs: the agent may ask for any other program, and a shell such as /bin/sh (Git for Windows' bash on Windows) runs whatever its script names. To refuse a command, add a deny pattern. Read when the runtime starts.
-- `runtime.commandApproval` (enum, default `"always-ask"`; one of `"always-ask"`, `"auto-approve"`, `"approve-all"`): A command runs unasked only when you have saved a permission for it (Always allow); every other command waits for you, in all three modes. With a saved permission, Always ask and Approve all run it, and Auto-approve lets the runtime's reviewer check it first. Approve all also answers the permission requests of a provider's own agent without asking. Critical commands (deleting a system or home folder, wiping a disk, force-pushing, shutting down) always ask. Read when the runtime starts.
+- `runtime.parallelReads` (boolean, default `true`; not in project files): Run the read-only tool calls of one turn (read, search, workspace search, glob, skill resources) at the same time; results keep the order of the calls. Edits, writes, commands and approvals always run one after another. Read when the runtime starts.
+- `tools.listMaxEntries` (integer, default `200`; 10 to 2000; not in project files): Most entries a read of a directory lists; the rest are counted and marked cut. Read when the runtime starts.
+- `read.imageMaxBytes` (integer, default `600000`; 16384 to 675000; not in project files): Largest png, jpg or webp image file a read returns to the model; a larger file is refused (a tool result must fit one 1 MiB conversation record, so the limit tops out at 675000). Images are returned only when the profile does not withhold images. Read when the runtime starts.
+- `pdf.pageImages` (enum, default `"auto"`; one of `"off"`, `"auto"`, `"always"`; not in project files): Whether reading a PDF also returns its pages as images (needs pdftoppm from poppler; the text is always read). off: text only. auto: images only for pages with no text layer, such as scans. always: the first pdf.maxImagePages pages. Images reach the model only when the provider takes images in tool results and the profile does not withhold them. Read when the runtime starts.
+- `pdf.maxImagePages` (integer, default `4`; 1 to 10; not in project files): Most page images one PDF read returns. The images also share the read.imageMaxBytes limit; pages that do not fit are left out and the result says so. Read when the runtime starts.
+- `pdf.imageScale` (integer, default `150`; 25 to 300; not in project files): Size of a PDF page image as a percentage of 72 dpi (150 renders at 108 dpi). A page that exceeds the image size limit is retried at half this size. Read when the runtime starts.
+- `search.regex` (boolean, default `true`; not in project files): Let workspace search take a regular expression as well as literal text. Off refuses a regular-expression search. Read when the runtime starts.
+- `search.gitignore` (boolean, default `true`; not in project files): Whether workspace search and glob leave out files git ignores when the call does not say. Outside a git repository nothing is ignored. Read when the runtime starts.
+- `tools.globMaxResults` (integer, default `200`; 1 to 1000; not in project files): Most paths one glob call returns; the call may ask for fewer. Read when the runtime starts.
+- `tools.globTimeoutSeconds` (integer, default `10`; 1 to 60; not in project files): Seconds one glob call may spend walking the workspace before it returns what it has, marked cut. Read when the runtime starts.
+- `tools.maxLineChars` (integer, default `2000`; 80 to 100000; not in project files): Longest line, in characters, shown in file reads, search results and command output; a longer line is cut and marked with how many characters were left out. Read when the runtime starts.
+- `tools.outputInlineBytes` (integer, default `51200`; 4096 to 1048576; not in project files): Bytes of one command output stream shown to the agent; a longer one keeps its start and end, and the whole output stays readable through its @out address. Read when the runtime starts.
+- `tools.outputInlineLines` (integer, default `3000`; 10 to 100000; not in project files): Lines of one command output stream shown to the agent before its middle is left out and the rest is read through its @out address. Read when the runtime starts.
+- `tools.outputMaxBytes` (integer, default `16777216`; 65536 to 67108864; not in project files): Bytes of one command output stream kept to be read back through its @out address; a larger one keeps its start and end. Read when the runtime starts.
+- `runtime.readMaxBytes` (integer, default `65536`; 4096 to 262144; not in project files): Largest slice of a file one read returns, and the largest file the agent may edit. Read when the runtime starts.
+- `runtime.withholdTools` (string, default `""`; not in project files): Tools the agent is never offered, whatever it is allowed; hiding command also hides wait. Read when the runtime starts.
+- `runtime.toolIntent` (boolean, default `true`; not in project files): Let the agent add a short sentence on why it calls a tool, shown with the call. Read when the runtime starts.
+- `runtime.toolDescriptionOverrides` (object, default `{}`; not in project files): Replaces what the model is told a tool does, by tool name (read, edit, write, search, workspace\_search, command, read\_skill\_resource), up to 4096 characters each. A description that contains your credential is refused. Read when the runtime starts.
+- `runtime.originalRetentionDays` (integer, default `7`; 1 to 365; not in project files): Days stored originals of command output and edits are kept before the first time a client saves its own retention; that saved value then wins. Read when the runtime starts.
+- `tools.allowed` (string, default `""`; not in project files): The only tools the agent is offered; empty offers all of them. Tools left out are withheld, and leaving out command also withholds wait. Also set by the permissions page and --tools. Read when the runtime starts.
+- `runtime.allowFiles` (string, default `"."`; not in project files): The workspace directory the agent may ask to read and edit files in; each use still asks you first. Empty gives the agent no file tools. Read when the runtime starts.
+- `runtime.allowFileWrites` (string, default `"."`; not in project files): The workspace directory the agent may ask to create or replace files in; each use still asks you first. Empty offers no file creation. Read when the runtime starts.
+- `runtime.allowCommands` (string, default `"/bin/sh"`; not in project files): Turns the agent's command tool on: empty gives it none, and a listed program that does not exist is skipped. This does not limit what runs: the agent may ask for any other program, and a shell such as /bin/sh (Git for Windows' bash on Windows) runs whatever its script names. To refuse a command, add a deny pattern. Read when the runtime starts.
+- `runtime.commandApproval` (enum, default `"always-ask"`; one of `"always-ask"`, `"auto-approve"`, `"approve-all"`; not in project files): A command runs unasked only when you have saved a permission for it (Always allow); every other command waits for you, in all three modes. With a saved permission, Always ask and Approve all run it, and Auto-approve lets the runtime's reviewer check it first. Approve all also answers the permission requests of a provider's own agent without asking. Critical commands (deleting a system or home folder, wiping a disk, force-pushing, shutting down) always ask. Read when the runtime starts.
 
 ### Tools and permissions: Commands
 
-- `command.timeoutMax` (integer, default `300`; 1 to 300): Longest time limit, in seconds, the agent may ask for on one command (timeoutSeconds); a larger request is lowered to this. A command that names no time uses the command time limit. Read when the runtime starts.
-- `runtime.commandTimeoutSeconds` (integer, default `30`; 1 to 300): Seconds a command may run before it is stopped. Read when the runtime starts.
-- `runtime.commandIdleSeconds` (integer, default `0`; 0 to 300): Seconds a foreground command may write nothing before it is stopped with "stopped: no output for N s". 0 turns the limit off. Background commands are not stopped for silence. Read when the runtime starts.
-- `runtime.commandPrefix` (string, default `""`): A program, with any arguments, that every command the agent runs is started behind, for example `nice -n 10`. Found on the PATH when the runtime starts; there is no quoting. Personal settings only: a project file cannot set it. Read when the runtime starts.
-- `runtime.commandEnvPass` (string, default `""`): Names of SyPi's own environment variables (such as HOME) that commands the agent runs start with, besides PATH; PATH leaves out directories inside the workspace unless you list it here. Names containing KEY, TOKEN, SECRET, PASSWORD, CREDENTIAL, AUTH or COOKIE are refused. The variables are not part of what an approval shows. Read when the runtime starts.
-- `runtime.backgroundCommands` (boolean, default `true`): Let the agent start commands that keep running while it works, and wait for them. Off removes background mode and the wait tool. Read when the runtime starts.
-- `runtime.maxRunningJobs` (integer, default `8`; 1 to 64): Background commands that may run at once; the agent is refused another until one ends. Read when a background command starts.
-- `runtime.jobOutputBytes` (integer, default `1048576`; 4096 to 8388608): Bytes of output kept per background command; the oldest bytes leave first. Read when a background command starts.
-- `runtime.jobDeadlineMinutes` (integer, default `60`; 1 to 1440): Minutes a background command may run before it is stopped. Read when a background command starts.
-- `runtime.waitDefaultSeconds` (integer, default `60`; 1 to 3600): Seconds the wait tool waits when the agent names no time; never above the wait limit. Read when the runtime starts.
-- `runtime.waitMaxSeconds` (integer, default `600`; 10 to 3600): Longest wait the agent may ask the wait tool for. Read when the runtime starts.
-- `runtime.sandbox` (enum, default `"off"`; one of `"off"`, `"workspace"`, `"readonly"`, `"auto"`): Run commands in an operating-system sandbox; it uses sandbox-exec on macOS and bubblewrap (bwrap) on Linux. "workspace" lets commands read broadly but write only in the workspace (the copy, for an isolated subagent), temp folders and cache folders (~/.cache, ~/.npm, ~/Library/Caches); when the tool is missing, commands are refused rather than run unsandboxed. "readonly" lets commands read broadly but write only in temp and cache folders: not in the workspace and not in git directories (so git cannot commit); a missing tool refuses commands too. The sandbox is tried once when the runtime starts; a tool that is installed but cannot work counts as missing. "auto" is "workspace" where the sandbox works and runs commands unsandboxed, with a notice, where it does not (or on another platform); with runtime.sandboxNetwork "block" it refuses them instead. A sandboxed command cannot read SyPi's own folder and state (scratch files, skills and installed plugins stay readable) or runtime.sandboxHiddenFolders. With "workspace", git can commit, but .git/hooks and .git/config stay read-only. Plain folder and file entries of permissions.deniedPaths are hidden from commands; globs are not. Reads are not restricted, nor is the network unless runtime.sandboxNetwork says so, and services reachable by socket or Mach lookup can still act for a command. Background jobs are sandboxed too. Read when the runtime starts.
-- `runtime.sandboxNetwork` (enum, default `"allow"`; one of `"allow"`, `"block"`): Whether sandboxed commands may use the network. "block" gives them none: sandbox-exec denies network access, bubblewrap unshares the network namespace. The SSH agent is hidden too. Sockets of services that could act for a command (Docker, Podman, and on Linux D-Bus and systemd) are hidden whatever this says; other Unix sockets may stay reachable. It has no effect when runtime.sandbox is off; with "auto" and no working sandbox, commands are refused. Read when the runtime starts.
-- `runtime.sandboxGitOverSsh` (boolean, default `false`): Lets sandboxed commands read ~/.ssh, so git can push and fetch over ssh with your key files. Read when the runtime starts.
-- `plugins.sandbox` (boolean, default `false`): Run plugins that request no capabilities and declare no direct use of this computer in an operating-system sandbox (sandbox-exec on macOS, bubblewrap on Linux), each in a process of its own: no network, no files but its own package and state, and nothing it started outlives it. Such a plugin does not start when the sandbox cannot. Other plugins run as before, with your full rights. Read when the runtime starts.
-- `runtime.commandSplitAnd` (boolean, default `false`): Check "sh -c 'a && b'" (also bash and zsh) piece by piece: it runs without asking when a remembered permission covers every piece. Any piece without one, and any script with ;, |, a redirection, $( ), a backtick, a variable or a wildcard, asks as one command. Read when the runtime starts.
-- `runtime.commandNonInteractive` (boolean, default `true`): Start the agent's commands with no pager, no editor, no git or ssh password prompt, no colour and TERM=dumb, so none can wait for input that never comes. Variables you pass (runtime.commandEnvPass) win. The command tool's nonInteractive field overrides this per call. Read when the runtime starts.
-- `runtime.commandDirenv` (boolean, default `false`): Load the .envrc nearest a command's directory through direnv (installed, and approved with "direnv allow") before the agent's command runs there. You are asked once per .envrc; a blocked file is reported and not loaded. Values of credential-named variables are masked in everything shown or stored. Read when the runtime starts.
+- `command.timeoutMax` (integer, default `300`; 1 to 300; not in project files): Longest time limit, in seconds, the agent may ask for on one command (timeoutSeconds); a larger request is lowered to this. A command that names no time uses the command time limit. Read when the runtime starts.
+- `runtime.commandTimeoutSeconds` (integer, default `30`; 1 to 300; not in project files): Seconds a command may run before it is stopped. Read when the runtime starts.
+- `runtime.commandIdleSeconds` (integer, default `0`; 0 to 300; not in project files): Seconds a foreground command may write nothing before it is stopped with "stopped: no output for N s". 0 turns the limit off. Background commands are not stopped for silence. Read when the runtime starts.
+- `runtime.commandPrefix` (string, default `""`; not in project files): A program, with any arguments, that every command the agent runs is started behind, for example `nice -n 10`. Found on the PATH when the runtime starts; there is no quoting. Personal settings only: a project file cannot set it. Read when the runtime starts.
+- `runtime.commandEnvPass` (string, default `""`; not in project files): Names of SyPi's own environment variables (such as HOME) that commands the agent runs start with, besides PATH; PATH leaves out directories inside the workspace unless you list it here. Names containing KEY, TOKEN, SECRET, PASSWORD, CREDENTIAL, AUTH or COOKIE are refused. The variables are not part of what an approval shows. Read when the runtime starts.
+- `runtime.backgroundCommands` (boolean, default `true`; not in project files): Let the agent start commands that keep running while it works, and wait for them. Off removes background mode and the wait tool. Read when the runtime starts.
+- `runtime.maxRunningJobs` (integer, default `8`; 1 to 64; not in project files): Background commands that may run at once; the agent is refused another until one ends. Read when a background command starts.
+- `runtime.jobOutputBytes` (integer, default `1048576`; 4096 to 8388608; not in project files): Bytes of output kept per background command; the oldest bytes leave first. Read when a background command starts.
+- `runtime.jobDeadlineMinutes` (integer, default `60`; 1 to 1440; not in project files): Minutes a background command may run before it is stopped. Read when a background command starts.
+- `runtime.waitDefaultSeconds` (integer, default `60`; 1 to 3600; not in project files): Seconds the wait tool waits when the agent names no time; never above the wait limit. Read when the runtime starts.
+- `runtime.waitMaxSeconds` (integer, default `600`; 10 to 3600; not in project files): Longest wait the agent may ask the wait tool for. Read when the runtime starts.
+- `runtime.sandbox` (enum, default `"off"`; one of `"off"`, `"workspace"`, `"readonly"`, `"auto"`; not in project files): Run commands in an operating-system sandbox; it uses sandbox-exec on macOS and bubblewrap (bwrap) on Linux. "workspace" lets commands read broadly but write only in the workspace (the copy, for an isolated subagent), temp folders and cache folders (~/.cache, ~/.npm, ~/Library/Caches); when the tool is missing, commands are refused rather than run unsandboxed. "readonly" lets commands read broadly but write only in temp and cache folders: not in the workspace and not in git directories (so git cannot commit); a missing tool refuses commands too. The sandbox is tried once when the runtime starts; a tool that is installed but cannot work counts as missing. "auto" is "workspace" where the sandbox works and runs commands unsandboxed, with a notice, where it does not (or on another platform); with runtime.sandboxNetwork "block" it refuses them instead. A sandboxed command cannot read SyPi's own folder and state (scratch files, skills and installed plugins stay readable) or runtime.sandboxHiddenFolders. With "workspace", git can commit, but .git/hooks and .git/config stay read-only. Plain folder and file entries of permissions.deniedPaths are hidden from commands; globs are not. Reads are not restricted, nor is the network unless runtime.sandboxNetwork says so, and services reachable by socket or Mach lookup can still act for a command. Background jobs are sandboxed too. Read when the runtime starts.
+- `runtime.sandboxNetwork` (enum, default `"allow"`; one of `"allow"`, `"block"`; not in project files): Whether sandboxed commands may use the network. "block" gives them none: sandbox-exec denies network access, bubblewrap unshares the network namespace. The SSH agent is hidden too. Sockets of services that could act for a command (Docker, Podman, and on Linux D-Bus and systemd) are hidden whatever this says; other Unix sockets may stay reachable. It has no effect when runtime.sandbox is off; with "auto" and no working sandbox, commands are refused. Read when the runtime starts.
+- `runtime.sandboxGitOverSsh` (boolean, default `false`; not in project files): Lets sandboxed commands read ~/.ssh, so git can push and fetch over ssh with your key files. Read when the runtime starts.
+- `plugins.sandbox` (boolean, default `true`; not in project files): Run plugins other than the official ones in an operating-system sandbox (sandbox-exec on macOS, bubblewrap on Linux), each in a process of its own. One that declares no direct use of this computer gets no network and no files but its own package and state; a declaration opens only its kind. Such a plugin does not start when the sandbox cannot. Has no effect on Windows, which has no sandbox. Read when the runtime starts.
+- `runtime.commandSplitAnd` (boolean, default `false`; not in project files): Check "sh -c 'a && b'" (also bash and zsh) piece by piece: it runs without asking when a remembered permission covers every piece. Any piece without one, and any script with ;, |, a redirection, $( ), a backtick, a variable or a wildcard, asks as one command. Read when the runtime starts.
+- `runtime.commandNonInteractive` (boolean, default `true`; not in project files): Start the agent's commands with no pager, no editor, no git or ssh password prompt, no colour and TERM=dumb, so none can wait for input that never comes. Variables you pass (runtime.commandEnvPass) win. The command tool's nonInteractive field overrides this per call. Read when the runtime starts.
+- `runtime.commandDirenv` (boolean, default `false`; not in project files): Load the .envrc nearest a command's directory through direnv (installed, and approved with "direnv allow") before the agent's command runs there. You are asked once per .envrc; a blocked file is reported and not loaded. Values of credential-named variables are masked in everything shown or stored. Read when the runtime starts.
 
 ### Tools and permissions: Command review
 
-- `runtime.commandReviewerProvider` (enum, default `"off"`; one of `"off"`, `"anthropic-messages"`, `"google-generate-content"`, `"openai-responses"`): A model that rates each command's risk before the approval runs; needs a model and a credential below. Read when the runtime starts.
-- `runtime.commandReviewerModel` (string, default `""`): Reference of the model that reviews commands. Read when the runtime starts.
-- `runtime.commandReviewerCredential` (string, default `""`): Reference of the stored credential the reviewer uses; never the secret itself. Read when the runtime starts.
-- `runtime.commandReviewerMaximumRisk` (enum, default `"moderate"`; one of `"low"`, `"moderate"`, `"high"`, `"critical"`): Highest risk the reviewer may clear without asking you. Read when the runtime starts.
+- `runtime.commandReviewerProvider` (enum, default `"off"`; one of `"off"`, `"anthropic-messages"`, `"google-generate-content"`, `"openai-responses"`; not in project files): A model that rates each command's risk before the approval runs; needs a model and a credential below. Read when the runtime starts.
+- `runtime.commandReviewerModel` (string, default `""`; not in project files): Reference of the model that reviews commands. Read when the runtime starts.
+- `runtime.commandReviewerCredential` (string, default `""`; not in project files): Reference of the stored credential the reviewer uses; never the secret itself. Read when the runtime starts.
+- `runtime.commandReviewerMaximumRisk` (enum, default `"moderate"`; one of `"low"`, `"moderate"`, `"high"`, `"critical"`; not in project files): Highest risk the reviewer may clear without asking you. Read when the runtime starts.
 
 ### Tools and permissions: Git guard
 
-- `runtime.gitGuard` (boolean, default `false`): Refuse git stash, reset --hard, clean, restore and checkout over uncommitted changes in a main checkout; a linked worktree is not guarded. Commands on the allow list below pass; commands on the deny list are refused in a main checkout even when it is clean. Read when the runtime starts.
-- `runtime.gitGuardAllow` (string, default `""`): Git commands the guard lets through, written without "git" (such as "stash list" or "checkout -b"). Read when the runtime starts.
-- `runtime.gitGuardDeny` (string, default `""`): Git commands the guard always refuses in a main checkout, written without "git" (such as "rebase" or "branch -D"). The deny list wins over the allow list. Read when the runtime starts.
+- `runtime.gitGuard` (boolean, default `false`; not in project files): Refuse git stash, reset --hard, clean, restore and checkout over uncommitted changes in a main checkout; a linked worktree is not guarded. Commands on the allow list below pass; commands on the deny list are refused in a main checkout even when it is clean. Read when the runtime starts.
+- `runtime.gitGuardAllow` (string, default `""`; not in project files): Git commands the guard lets through, written without "git" (such as "stash list" or "checkout -b"). Read when the runtime starts.
+- `runtime.gitGuardDeny` (string, default `""`; not in project files): Git commands the guard always refuses in a main checkout, written without "git" (such as "rebase" or "branch -D"). The deny list wins over the allow list. Read when the runtime starts.
 
 ### Tools and permissions: Network
 
-- `network.proxy` (string, default `""`): Send provider, web, plugin and MCP requests through this HTTP or HTTPS proxy (https goes through a CONNECT tunnel). Empty uses HTTPS\_PROXY, HTTP\_PROXY and NO\_PROXY from the environment (lower case wins); "off" ignores them. NO\_PROXY applies to a proxy set here too, and loopback addresses never use a proxy. A user name and password in the address are sent to the proxy only and never shown in messages. Read when the runtime starts.
+- `network.proxy` (string, default `""`; not in project files): Send provider, web, plugin and MCP requests through this HTTP or HTTPS proxy (https goes through a CONNECT tunnel). Empty uses HTTPS\_PROXY, HTTP\_PROXY and NO\_PROXY from the environment (lower case wins); "off" ignores them. NO\_PROXY applies to a proxy set here too, and loopback addresses never use a proxy. A user name and password in the address are sent to the proxy only and never shown in messages. Read when the runtime starts.
 
 ### Tools and permissions: Edit formats
 
 - `edits.profileFormats` (object, default `{}`): Edit format a profile's models use, by profile id: whole, patch, hashline or replace. A model entry below wins over this.
 - `edits.modelFormats` (object, default `{}`): Edit format by model id fragment (case-insensitive, the longest match wins), e.g. gpt = "patch". Models not listed here or on the profile use the built-in table.
 - `edits.readLineNumbers` (boolean, default `false`): Number the lines of every file the agent reads under the whole, patch and replace formats (hashline always shows anchored line numbers). The numbers are display only: the agent is told to leave them out of what it writes. Applies from the next run.
-- `edits.fuzzy` (boolean, default `true`): When a patch, patchset or replace edit finds no exact match, accept a single place whose lines match ignoring whitespace (see the threshold). Several such places still refuse the edit. Applies from the next run.
-- `edits.fuzzyThreshold` (integer, default `95`; 50 to 100): Percent of an edit's lines that must match, ignoring whitespace, for fuzzy matching to accept a place. At the default every line must match in blocks up to 19 lines; longer blocks may differ by a few lines.
-- `edits.requireRead` (boolean, default `true`): Refuse a patch, patchset, hashline or replace edit of lines the agent has not read this session, or that changed since it read them. Whole-file edits and writes are not checked. Applies from the next run.
-- `edits.generatedNudge` (enum, default `"both"`; one of `"none"`, `"lockfiles"`, `"headers"`, `"both"`): Generated files the agent is warned about when it edits or writes them: none, lockfiles (package-lock.json, Cargo.lock and the like), headers (a header such as @generated or DO NOT EDIT in the first lines) or both. The edit still asks for approval and the agent is told to change the source or generator instead. A kind blocked by edits.generatedBlock is refused instead. Applies from the next run.
-- `edits.generatedBlock` (enum, default `"none"`; one of `"none"`, `"lockfiles"`, `"headers"`, `"both"`): Generated files whose edits and writes are refused outright: none, lockfiles, headers or both (see edits.generatedNudge for what each means). Applies from the next run.
+- `edits.fuzzy` (boolean, default `true`; not in project files): When a patch, patchset or replace edit finds no exact match, accept a single place whose lines match ignoring whitespace (see the threshold). Several such places still refuse the edit. Applies from the next run.
+- `edits.fuzzyThreshold` (integer, default `95`; 50 to 100; not in project files): Percent of an edit's lines that must match, ignoring whitespace, for fuzzy matching to accept a place. At the default every line must match in blocks up to 19 lines; longer blocks may differ by a few lines.
+- `edits.requireRead` (boolean, default `true`; not in project files): Refuse a patch, patchset, hashline or replace edit of lines the agent has not read this session, or that changed since it read them. Whole-file edits and writes are not checked. Applies from the next run.
+- `edits.generatedNudge` (enum, default `"both"`; one of `"none"`, `"lockfiles"`, `"headers"`, `"both"`; not in project files): Generated files the agent is warned about when it edits or writes them: none, lockfiles (package-lock.json, Cargo.lock and the like), headers (a header such as @generated or DO NOT EDIT in the first lines) or both. The edit still asks for approval and the agent is told to change the source or generator instead. A kind blocked by edits.generatedBlock is refused instead. Applies from the next run.
+- `edits.generatedBlock` (enum, default `"none"`; one of `"none"`, `"lockfiles"`, `"headers"`, `"both"`; not in project files): Generated files whose edits and writes are refused outright: none, lockfiles, headers or both (see edits.generatedNudge for what each means). Applies from the next run.
 
 ### Tools and permissions: Unattended approvals
 
-- `approvals.unattendedMinutes` (integer, default `60`; 0 to 1440): Minutes a run that waits for an approval keeps waiting while no SyPi window is attached (after you quit and keep it running) before the approval is cancelled and the runtime exits. 0 waits until a window returns.
+- `approvals.unattendedMinutes` (integer, default `60`; 0 to 1440; not in project files): Minutes a run that waits for an approval keeps waiting while no SyPi window is attached (after you quit and keep it running) before the approval is cancelled and the runtime exits. 0 waits until a window returns.
 
 ### Tools and permissions: Change-by-change approval
 
@@ -506,15 +506,15 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Input and completion: Prompt templates
 
 - `prompts.enabled` (boolean, default `true`): The saved prompts plugin: each prompt as a /command, the /prompts manager and its palette entry. Off removes them.
-- `prompts.directory` (string, default `""`): Folder of your own saved prompts (\*.md); empty means prompts/ in the SyPi home.
-- `prompts.extraDirectories` (object, default `[]`): More folders of saved prompts (\*.md), by absolute path, read after your own folder: a prompt there is a /command too, but one with the same name in your folder wins. At most 8.
+- `prompts.directory` (string, default `""`; not in project files): Folder of your own saved prompts (\*.md); empty means prompts/ in the SyPi home.
+- `prompts.extraDirectories` (object, default `[]`; not in project files): More folders of saved prompts (\*.md), by absolute path, read after your own folder: a prompt there is a /command too, but one with the same name in your folder wins. At most 8.
 - `commands.foreignDirs` (object, default `{".claude/commands":true,".codex/prompts":true,".opencode/commands":true,".agents/commands":true}`): Saved prompts kept in these folders, in the workspace and in your home folder, also become /commands, each folder switched on or off. They are read as plain prompt text (\*.md): front matter and $ARGUMENTS work as in your own prompts; a prompt in your own folders wins a name clash.
 - `prompts.width` (integer, default `100`; 40 to 240): Width of the prompts manager, in cells; it never exceeds the window.
 - `prompts.previewLines` (integer, default `4`; 1 to 50): Lines of a prompt's text the manager's preview shows before it cuts with an ellipsis.
 
 ### Sessions: Session commands
 
-- `session.cdConfirm` (enum, default `"dirty"`; one of `"always"`, `"dirty"`, `"never"`): When /cd asks before moving: always, only when the session has messages or a draft, or never.
+- `session.cdConfirm` (enum, default `"dirty"`; one of `"always"`, `"dirty"`, `"never"`; not in project files): When /cd asks before moving: always, only when the session has messages or a draft, or never.
 - `context.idleCompactMinutes` (integer, default `0`; 0 to 10080): Minutes without activity after which a conversation the runtime reports at or above its compaction threshold (or at `context.idleCompactTokens`, when set) is compacted. Runs only with no run active and no approval waiting, and may cost tokens for the summary. 0 turns it off.
 - `context.idleCompactTokens` (integer, default `0`; 0 to 10000000): Tokens of context at which an idle conversation is compacted. 0 compacts once the runtime reports the context at or above the profile's own compaction threshold. Needs context.idleCompactMinutes above 0.
 - `context.idleCompactMethod` (enum, default `"summary"`; one of `"summary"`, `"shake"`): How an idle conversation is compacted. summary: the profile's usual compaction, which asks the model for a summary. shake: trim old tool results locally with no model call (the originals stay readable). Needs context.idleCompactMinutes above 0.
@@ -553,8 +553,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `handoff.includeFiles` (boolean, default `true`): Give the summary the list of files the session changed.
 - `handoff.maxChars` (integer, default `40000`; 2000 to 56000): Most conversation text sent to the model for the summary, in characters. The oldest messages are left out first.
 - `handoff.timeoutSeconds` (integer, default `0`; 0 to 3600): Seconds the model has to write the handoff summary before the attempt is cancelled and the sheet says so. 0 waits as long as it takes.
-- `handoff.saveToDisk` (boolean, default `false`): Also write the reviewed summary to a Markdown file in the workspace when the new session starts. The file is never overwritten.
-- `handoff.directory` (string, default `".sypi/handoffs"`): The workspace folder that saved handoff summaries go in, relative to the workspace root.
+- `handoff.saveToDisk` (boolean, default `false`; not in project files): Also write the reviewed summary to a Markdown file in the workspace when the new session starts. The file is never overwritten.
+- `handoff.directory` (string, default `".sypi/handoffs"`; not in project files): The workspace folder that saved handoff summaries go in, relative to the workspace root.
 
 ### Sessions: Older history
 
@@ -610,10 +610,13 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `notifications.onPlanReady` (boolean, default `false`): Notify when a plan is ready for your approval.
 - `notifications.channelTerminal` (boolean, default `true`): Notify through the terminal (OSC 9, 99 or 777, whichever it reads); works over SSH and tmux.
 - `notifications.channelNative` (boolean, default `true`): Notify through the operating system (osascript or notify-send); only used when running locally.
-- `notifications.channelNtfy` (boolean, default `false`): Send a push message to the ntfy topic below.
+- `notifications.channelNtfy` (boolean, default `false`; not in project files): Send a push message to the ntfy topic below.
+- `notifications.channelBell` (boolean, default `false`): Ring the terminal bell for an approval, a question, a finished run or a failed one.
+- `notifications.nativeAlways` (boolean, default `false`): Raise the system and multiplexer messages even when the terminal already raised a notification.
+- `notifications.whileFocused` (boolean, default `false`): Announce approvals, questions, finished and failed runs through the terminal also while it has the focus, for a screen reader.
 - `notifications.minRunSeconds` (integer, default `10`; 0 to 86400): Runs shorter than this many seconds do not notify when they finish.
 - `notifications.quietEnabled` (boolean, default `false`): Hold every notification during the quiet hours.
-- `notifications.ntfyUrl` (string, default `""`): The ntfy topic URL.
+- `notifications.ntfyUrl` (string, default `""`; not in project files): The ntfy topic URL.
 - `notifications.ntfyPriority` (enum, default `"default"`; one of `"min"`, `"low"`, `"default"`, `"high"`, `"max"`): ntfy message priority.
 
 ### Notifications: Notification center
@@ -645,7 +648,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `images.chipRows` (integer, default `4`; 1 to 20): Height of the thumbnail on an attached image's chip, in rows.
 - `images.maxBytes` (integer, default `600000`; 1000 to 700000): Largest image file that can be attached, in bytes. All images of a prompt travel in one message of about 1 MiB, so the runtime refuses more than 675 000 bytes in total.
 - `images.maxPerPrompt` (integer, default `4`; 1 to 8): Most images one prompt takes.
-- `images.autoResize` (boolean, default `true`): Shrink an attached image whose longest side is over the maximum dimension, or whose file is over the largest image, to a JPEG before it is attached, using the machine's sips, magick or convert program. Off, or no such program, refuses an image over the limit; an animated GIF keeps only its first frame. Files up to 25 MB, and images sent by the terminal up to 8 MiB, are read for shrinking.
+- `images.autoResize` (boolean, default `true`; not in project files): Shrink an attached image whose longest side is over the maximum dimension, or whose file is over the largest image, to a JPEG before it is attached, using the machine's sips, magick or convert program. Off, or no such program, refuses an image over the limit; an animated GIF keeps only its first frame. Files up to 25 MB, and images sent by the terminal up to 8 MiB, are read for shrinking.
 - `images.resizeMaxDimension` (integer, default `1568`; 64 to 8000): Longest side, in pixels, an image keeps when it is shrunk; larger sides gain nothing for a model and cost request size.
 - `images.resizeQuality` (integer, default `80`; 20 to 95): JPEG quality, from 20 to 95, of a shrunk image.
 - `images.attachOnPaste` (boolean, default `true`): A pasted or dropped path to an image file attaches the image instead of inserting the path.
@@ -677,13 +680,13 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Media: Diagram renderers
 
-- `diagrams.mermaidEngine` (enum, default `"auto"`; one of `"auto"`, `"builtin"`, `"mmdc"`): Which program draws Mermaid: auto uses the built-in renderer for flowcharts, state and sequence diagrams and mermaid-cli (mmdc) for the rest; builtin never starts mmdc; mmdc always does.
-- `diagrams.mmdcPath` (string, default `"mmdc"`): mermaid-cli program name (looked up on PATH) or absolute path.
-- `diagrams.dotPath` (string, default `"dot"`): Graphviz program name (looked up on PATH) or absolute path.
-- `diagrams.plantumlPath` (string, default `"plantuml"`): PlantUML program name (looked up on PATH) or absolute path.
-- `diagrams.svgPath` (string, default `"rsvg-convert"`): librsvg program name (looked up on PATH) or absolute path.
-- `diagrams.mmdcBrowserConfig` (string, default `""`): Puppeteer config file given to mermaid-cli (-p), for browsers that need flags.
-- `diagrams.mmdcSandbox` (boolean, default `true`): macOS: run mermaid-cli in a sandbox with no network and no access to your files; turn off only if your mermaid-cli install cannot start in it.
+- `diagrams.mermaidEngine` (enum, default `"auto"`; one of `"auto"`, `"builtin"`, `"mmdc"`; not in project files): Which program draws Mermaid: auto uses the built-in renderer for flowcharts, state and sequence diagrams and mermaid-cli (mmdc) for the rest; builtin never starts mmdc; mmdc always does.
+- `diagrams.mmdcPath` (string, default `"mmdc"`; not in project files): mermaid-cli program name (looked up on PATH) or absolute path.
+- `diagrams.dotPath` (string, default `"dot"`; not in project files): Graphviz program name (looked up on PATH) or absolute path.
+- `diagrams.plantumlPath` (string, default `"plantuml"`; not in project files): PlantUML program name (looked up on PATH) or absolute path.
+- `diagrams.svgPath` (string, default `"rsvg-convert"`; not in project files): librsvg program name (looked up on PATH) or absolute path.
+- `diagrams.mmdcBrowserConfig` (string, default `""`; not in project files): Puppeteer config file given to mermaid-cli (-p), for browsers that need flags.
+- `diagrams.mmdcSandbox` (boolean, default `true`; not in project files): macOS: run mermaid-cli in a sandbox with no network and no access to your files; turn off only if your mermaid-cli install cannot start in it.
 
 ### Media: Diagram limits
 
@@ -733,9 +736,9 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `multiplexers.splitPercent` (integer, default `50`; 10 to 90): Share of the space a native split takes (tmux, herdr, rex).
 - `multiplexers.focusNew` (boolean, default `true`): Move focus to a native pane when it opens.
 - `multiplexers.titleTarget` (enum, default `"pane"`; one of `"pane"`, `"tab"`): Whether the title names this pane or its tab (tmux: window).
-- `multiplexers.terminalTitle` (boolean, default `false`): When no multiplexer takes the title, name the terminal window or tab the same way; the old title returns on exit where the terminal keeps one.
+- `multiplexers.terminalTitle` (boolean, default `true`): When no multiplexer takes the title, name the terminal window or tab the same way; the old title returns on exit where the terminal keeps one.
 - `multiplexers.titleSpinner` (boolean, default `false`): While the agent works, a spinner leads the terminal window title; with reduced motion it stays still.
-- `multiplexers.shellCommand` (string, default `""`): Program of the shell pane; empty is your login shell.
+- `multiplexers.shellCommand` (string, default `""`; not in project files): Program of the shell pane; empty is your login shell.
 - `multiplexers.layoutEditor` (boolean, default `true`): The workspace layout opens the editor pane.
 - `multiplexers.layoutGit` (boolean, default `true`): The workspace layout opens the git pane.
 
@@ -748,19 +751,19 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `panes.minMainRows` (integer, default `14`; 4 to 100): Rows left to the conversation; a bottom pane gives way to keep them.
 - `panes.fullscreen` (boolean, default `false`): A pane opens over the whole conversation area; Esc chord or the toggle restores it.
 - `panes.onExit` (enum, default `"closeOnSuccess"`; one of `"keep"`, `"close"`, `"closeOnSuccess"`): What happens to a pane whose program ended: keep its tab with the exit state, close it, or close it only when the exit code is 0.
-- `panes.programs` (string, default `""`): Programs for terminals that installed packages declare, as `kind=command arguments`, entries separated by a lone `;` (quote an argument that holds spaces). A package can open only a kind listed here.
+- `panes.programs` (string, default `""`; not in project files): Programs for terminals that installed packages declare, as `kind=command arguments`, entries separated by a lone `;` (quote an argument that holds spaces). A package can open only a kind listed here.
 
 ### Environment and editors: Lazygit pane
 
-- `panes.lazygitCommand` (string, default `"lazygit"`): Executable of the lazygit pane, found on PATH when it has no slash.
-- `panes.lazygitArgs` (string, default `""`): Arguments of the lazygit pane, separated by spaces.
-- `panes.lazygitCwd` (string, default `""`): Working directory of the lazygit pane; empty is the session's workspace.
+- `panes.lazygitCommand` (string, default `"lazygit"`; not in project files): Executable of the lazygit pane, found on PATH when it has no slash.
+- `panes.lazygitArgs` (string, default `""`; not in project files): Arguments of the lazygit pane, separated by spaces.
+- `panes.lazygitCwd` (string, default `""`; not in project files): Working directory of the lazygit pane; empty is the session's workspace.
 
 ### Environment and editors: Neovim pane
 
-- `panes.nvimCommand` (string, default `"nvim"`): Executable of the nvim pane, found on PATH when it has no slash.
-- `panes.nvimArgs` (string, default `""`): Arguments of the nvim pane, separated by spaces.
-- `panes.nvimCwd` (string, default `""`): Working directory of the nvim pane; empty is the session's workspace.
+- `panes.nvimCommand` (string, default `"nvim"`; not in project files): Executable of the nvim pane, found on PATH when it has no slash.
+- `panes.nvimArgs` (string, default `""`; not in project files): Arguments of the nvim pane, separated by spaces.
+- `panes.nvimCwd` (string, default `""`; not in project files): Working directory of the nvim pane; empty is the session's workspace.
 
 ### Environment and editors: Editor server (sypi --acp)
 
@@ -791,7 +794,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Git and destinations: Git host setup
 
-- `forgeSetup.directoryWrites` (boolean, default `true`): Whether the API setup starts with the repository's directory write destination turned on (offered only when the package takes it).
+- `forgeSetup.directoryWrites` (boolean, default `true`; not in project files): Whether the API setup starts with the repository's directory write destination turned on (offered only when the package takes it).
 - `forgeSetup.maxResponseBytes` (integer, default `32768`; 1024 to 49152): Largest response the setup's read destination accepts, in bytes.
 
 ### Git and destinations: Work tracker setup
@@ -805,7 +808,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### MCP: MCP servers
 
-- `mcp.confirmRemove` (boolean, default `true`): Ask before a server is removed.
+- `mcp.confirmRemove` (boolean, default `true`; not in project files): Ask before a server is removed.
 - `mcp.maxTools` (integer, default `20`; 1 to 500): Tools of a server listed before 'and N more'.
 - `mcp.newScope` (enum, default `"global"`; one of `"global"`, `"project"`, `"profile"`): Where a new server is saved: for every project, this project, or this profile.
 - `mcp.renderMarkdownResults` (boolean, default `true`): Draw a server's plain-text tool result as Markdown in its card. A result that is JSON stays as formatted JSON.
@@ -827,15 +830,15 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### MCP: Server access
 
-- `mcp.injectInstructions` (boolean, default `false`): Add the usage notes a connected server sends about itself to the model's instructions. They are untrusted text written by the server, cut to 2 KiB each, and labelled with the server's name. Read when a message is sent.
-- `mcp.roots` (enum, default `"ask"`; one of `"off"`, `"ask"`, `"on"`): Whether a server may learn which workspace folders you work in. off: never, and servers are not told this is possible. ask: you are shown the folders and decide once per server. on: every server that asks is told. Read when a server connects.
-- `mcp.readProjectFile` (enum, default `"off"`; one of `"off"`, `"ask"`, `"on"`): Whether the workspace's .mcp.json lists servers. off: it is not read. ask and on: its servers appear disabled; each exact command needs your approval once before it can start, and environment and header values in the file are ignored.
-- `mcp.elicitation` (boolean, default `true`): Whether a connected server may ask you for input in a form. Each question names the server and can be dismissed; links to other pages are always refused. Read when a server connects.
+- `mcp.injectInstructions` (boolean, default `false`; not in project files): Add the usage notes a connected server sends about itself to the model's instructions. They are untrusted text written by the server, cut to 2 KiB each, and labelled with the server's name. Read when a message is sent.
+- `mcp.roots` (enum, default `"ask"`; one of `"off"`, `"ask"`, `"on"`; not in project files): Whether a server may learn which workspace folders you work in. off: never, and servers are not told this is possible. ask: you are shown the folders and decide once per server. on: every server that asks is told. Read when a server connects.
+- `mcp.readProjectFile` (enum, default `"off"`; one of `"off"`, `"ask"`, `"on"`; not in project files): Whether the workspace's .mcp.json lists servers. off: it is not read. ask and on: its servers appear disabled; each exact command needs your approval once before it can start, and environment and header values in the file are ignored.
+- `mcp.elicitation` (boolean, default `true`; not in project files): Whether a connected server may ask you for input in a form. Each question names the server and can be dismissed; links to other pages are always refused. Read when a server connects.
 - `mcp.elicitationSeconds` (integer, default `120`; 10 to 600): Seconds a question from a server (a request for your folders, a form field) waits for your answer before it counts as dismissed.
 
 ### MCP: MCP context
 
-- `mcpContext.hold` (boolean, default `true`): Keep an unknown slash command from reaching the model while MCP prompt mappings load or failed to load.
+- `mcpContext.hold` (boolean, default `true`; not in project files): Keep an unknown slash command from reaching the model while MCP prompt mappings load or failed to load.
 - `mcpContext.insertPrompts` (boolean, default `true`): Put the result of a prompt command in the composer for review instead of sending it.
 - `mcpContext.slashPrefix` (string, default `""`): Text put before a prompt's slash name, to keep it apart from other commands.
 
@@ -848,7 +851,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Plugins: Plugin manager
 
-- `extensions.confirmRemove` (boolean, default `true`): Ask before a plugin is removed.
+- `extensions.confirmRemove` (boolean, default `true`; not in project files): Ask before a plugin is removed.
 - `extensions.heavyMemoryMb` (integer, default `256`; 1 to 65536): Resident memory, in MB, above which a running plugin is flagged as heavy.
 - `extensions.heavyCpuPercent` (integer, default `50`; 1 to 6400): Recent CPU use, in percent of one core, above which a running plugin is flagged as heavy.
 - `extensions.resourcePollMs` (integer, default `2000`; 0 to 60000): Milliseconds between readings of each plugin's memory and CPU while the manager is open; 0 reads once. Nothing is read while it is closed.
@@ -859,17 +862,17 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `extensions.enableScope` (enum, default `"project"`; one of `"project"`, `"global"`, `"profile"`): Where turning a plugin on or off applies: this project, every project, or this profile.
 - `extensions.settleMode` (enum, default `"drain"`; one of `"drain"`, `"cancel"`): What happens to work still running under an old version or a removed plugin: wait for it to finish, or cancel it.
 - `extensions.purgeOnRemove` (boolean, default `false`): Delete the data a plugin stored when it is removed.
-- `extensions.upgradeNoticeDone` (boolean, default `false`): The one-time offer to install the stats and panes packages (they were part of the client before) was answered or dismissed. It is not shown again once true.
+- `extensions.upgradeNoticeDone` (boolean, default `false`; not in project files): The one-time offer to install the usage-insights and panes packages (they were part of the client before) was answered or dismissed. It is not shown again once true.
 
 ### Plugins: Catalog sources
 
-- `extensionSources.list` (object, default `[]`): Catalog sources you added in the plugin manager: the https address of each community index (a JSON document). Add and remove them there; every source is reviewed before it is kept, and a listed package still goes through the normal package review.
+- `extensionSources.list` (object, default `[]`; not in project files): Catalog sources you added in the plugin manager: the https address of each community index (a JSON document). Add and remove them there; every source is reviewed before it is kept, and a listed package still goes through the normal package review.
 - `extensionSources.shown` (integer, default `12`; 1 to 100): Packages of a catalog source listed in its review before 'and N more'.
 
 ### Plugins: Plugin bundles
 
-- `pluginBundles.directories` (object, default `[]`): Folders to read plugin bundles from, by absolute path (at most 16). A bundle is a folder with .claude-plugin/plugin.json, or a folder whose marketplace.json lists them. Reading a folder runs nothing: every bundle starts disabled, and its skills, prompts, hooks and MCP servers are used only after you review and enable it. `--plugin-dir` adds a folder for one run.
-- `pluginBundles.consent` (object, default `{}`): The bundles you enabled, each with the fingerprint of what you reviewed. Written by the Enable and Disable buttons; a bundle whose contents changed is disabled until reviewed again.
+- `pluginBundles.directories` (object, default `[]`; not in project files): Folders to read plugin bundles from, by absolute path (at most 16). A bundle is a folder with .claude-plugin/plugin.json, or a folder whose marketplace.json lists them. Reading a folder runs nothing: every bundle starts disabled, and its skills, prompts, hooks and MCP servers are used only after you review and enable it. `--plugin-dir` adds a folder for one run.
+- `pluginBundles.consent` (object, default `{}`; not in project files): The bundles you enabled, each with the fingerprint of what you reviewed. Written by the Enable and Disable buttons; a bundle whose contents changed is disabled until reviewed again.
 
 ### Plugins: Plugin updates and removal
 
@@ -895,8 +898,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Plugins: Package buttons
 
-- `pluginViews.clipboardRead` (enum, default `"ask"`; one of `"ask"`, `"allow"`, `"never"`): Whether a package button may hand the text on your clipboard to its own command: ask first (press again), always allow, or never.
-- `pluginViews.selectionRead` (enum, default `"ask"`; one of `"ask"`, `"allow"`, `"never"`): Whether a package button may hand your selected text (the terminal's primary selection, where it has one) to its own command: ask first, always allow, or never.
+- `pluginViews.clipboardRead` (enum, default `"ask"`; one of `"ask"`, `"allow"`, `"never"`; not in project files): Whether a package button may hand the text on your clipboard to its own command: ask first (press again), always allow, or never.
+- `pluginViews.selectionRead` (enum, default `"ask"`; one of `"ask"`, `"allow"`, `"never"`; not in project files): Whether a package button may hand your selected text (the terminal's primary selection, where it has one) to its own command: ask first, always allow, or never.
 - `pluginViews.maxPayloads` (integer, default `8`; 0 to 64): Most long texts one package view may hold for its copy and insert buttons; further ones are ignored. 0 turns long texts off.
 - `pluginViews.maxPayloadBytes` (integer, default `32768`; 256 to 65536): Longest text, in bytes, a package button may copy or insert from a view.
 
@@ -913,7 +916,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `pluginViews.focusShare` (integer, default `75`; 10 to 100): Tallest the plugin panel grows, as a percentage of the window's rows, while the keyboard is inside it: a form needs room to be filled in.
 - `pluginViews.focusSharePhone` (integer, default `70`; 10 to 100): Tallest the plugin panel grows, as a percentage of the window's rows, while the keyboard is inside it on a narrow window (a phone).
 - `pluginViews.homeShare` (integer, default `80`; 10 to 100): Tallest the plugin panel grows, as a percentage of the window's rows, on the empty home screen, where no conversation needs the room. The larger of this and the panel's other shares applies.
-- `pluginViews.confirmDestructive` (boolean, default `true`): A package button that deletes, removes or discards (see the destructive words) asks for a second tap before it sends.
+- `pluginViews.confirmDestructive` (boolean, default `true`; not in project files): A package button that deletes, removes or discards (see the destructive words) asks for a second tap before it sends.
 
 ### Plugins: Plugin surfaces
 
@@ -952,12 +955,12 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Profiles: Profiles
 
-- `profiles.active` (string, default `""`): The profile whose settings layer is active; empty uses none. Switching applies live and never touches a run already in flight.
+- `profiles.active` (string, default `""`; not in project files): The profile whose settings layer is active; empty uses none. Switching applies live and never touches a run already in flight.
 
 ### Privacy and storage: Privacy
 
-- `session.private` (boolean, default `false`): Do not keep this session. Its saved messages are erased when SyPi closes, and no resume line is printed. While SyPi runs they are on disk, as in any session; a crash can leave them until you delete the session. Starts a fresh session instead of resuming the last one. `--private` sets it for one run.
-- `privacy.offline` (boolean, default `false`): Block every network destination a plugin may reach, plugins' own model calls and the version check. Your conversation's model requests and sign-in still work. `--offline` sets it for one run.
+- `session.private` (boolean, default `false`; not in project files): Do not keep this session. Its saved messages are erased when SyPi closes, and no resume line is printed. While SyPi runs they are on disk, as in any session; a crash can leave them until you delete the session. Starts a fresh session instead of resuming the last one. `--private` sets it for one run.
+- `privacy.offline` (boolean, default `false`; not in project files): Block every network destination a plugin may reach, plugins' own model calls and the version check. Your conversation's model requests and sign-in still work. `--offline` sets it for one run.
 
 ### Privacy and storage: Storage
 
@@ -971,13 +974,13 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Privacy and storage: Secret masking
 
-- `redaction.transcript` (boolean, default `true`): Mask secrets in the activity and tool results the runtime sends to the transcript.
-- `redaction.log` (boolean, default `true`): Mask secrets in runtime logs and failure messages.
-- `redaction.display` (boolean, default `true`): Mask secrets in this client's panels, such as permission arguments.
-- `redaction.patterns` (object, default `[]`): Extra regular expressions whose matches are masked, beside the built-in key, token and password shapes.
-- `redaction.secretFiles` (object, default `[".env*","*.env"]`): Globs of files whose every value is masked in permission panels, diffs and tool cards (keys stay visible). A glob without a slash matches the file name in any folder.
-- `redaction.heldMinLength` (integer, default `8`; 4 to 64): Once a secret has been masked in a conversation, later bare occurrences of it are masked too when it is at least this many characters; shorter ones are left alone because they would match ordinary text.
-- `redaction.storedSecrets` (boolean, default `true`): Mask every secret SyPi holds (provider accounts, plugin secrets, network and MCP credentials) wherever its text appears in tool output, transcripts and model text, even when no pattern recognizes it. Secrets shorter than the shortest remembered secret are left alone. Turning this off lets a stored secret that matches no pattern through.
+- `redaction.transcript` (boolean, default `true`; not in project files): Mask secrets in the activity and tool results the runtime sends to the transcript.
+- `redaction.log` (boolean, default `true`; not in project files): Mask secrets in runtime logs and failure messages.
+- `redaction.display` (boolean, default `true`; not in project files): Mask secrets in this client's panels, such as permission arguments.
+- `redaction.patterns` (object, default `[]`; not in project files): Extra regular expressions whose matches are masked, beside the built-in key, token and password shapes.
+- `redaction.secretFiles` (object, default `[".env*","*.env",".netrc","_netrc",".npmrc",".pypirc",".docker/config.json",".kube/config"]`; not in project files): Globs of files whose every value is masked in permission panels, diffs and tool cards (keys stay visible). A glob without a slash matches the file name in any folder.
+- `redaction.heldMinLength` (integer, default `8`; 4 to 64; not in project files): Once a secret has been masked in a conversation, later bare occurrences of it are masked too when it is at least this many characters; shorter ones are left alone because they would match ordinary text.
+- `redaction.storedSecrets` (boolean, default `true`; not in project files): Mask every secret SyPi holds (provider accounts, plugin secrets, network and MCP credentials) wherever its text appears in tool output, transcripts and model text, even when no pattern recognizes it. Secrets shorter than the shortest remembered secret are left alone. Turning this off lets a stored secret that matches no pattern through.
 
 ### Panels and menus: Find in conversation
 
@@ -1062,7 +1065,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `copy.toolbarAlign` (enum, default `"end"`; one of `"start"`, `"end"`): Which side of the block the toolbar sits on.
 - `copy.toolbarReserveRow` (boolean, default `true`): Keep the row above a code block free while the toolbar is hidden (and no language is named there) so the reply does not jump when it appears. Off uses no space until the toolbar shows.
 - `copy.showLanguage` (boolean, default `true`): Name the fence's language at the start of the row above each code block. Off leaves the row to the toolbar.
-- `copy.runMode` (enum, default `"insert"`; one of `"insert"`, `"run"`): What Run does: insert puts the command in the prompt behind the shell prefix for you to check and send; run starts it at once as your own shell command, under the same approvals as any command.
+- `copy.runMode` (enum, default `"insert"`; one of `"insert"`, `"run"`; not in project files): What Run does: insert puts the command in the prompt behind the shell prefix for you to check and send; run starts it at once as your own shell command, under the same approvals as any command.
 
 ### Panels and menus: Quit dialog
 
@@ -1149,12 +1152,12 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Onboarding and tips: Onboarding
 
-- `onboarding.done` (boolean, default `false`): The first-run flow was finished or skipped. It is not shown again once true; the palette can run it again.
+- `onboarding.done` (boolean, default `false`; not in project files): The first-run flow was finished or skipped. It is not shown again once true; the palette can run it again.
 - `onboarding.keyActions` (string, default `"session.send,composer.newline,run.stop;palette.open,settings.open,cheatsheet.open,session.new"`): Actions the key basics step lists with their current keys, in groups split by semicolons (titled by the key groups text).
 
 ### Onboarding and tips: Guided tour
 
-- `tour.done` (boolean, default `false`): The guided tour was finished or skipped. It is not offered again once true; /tour runs it again.
+- `tour.done` (boolean, default `false`; not in project files): The guided tour was finished or skipped. It is not offered again once true; /tour runs it again.
 
 ### Onboarding and tips: Tips
 
@@ -1208,8 +1211,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `keys.toolActivity` (string, default `""`): Cycle how much of each tool call the conversation shows: detailed, short, hidden. Unbound by default.
 - `keys.suspend` (string, default `"ctrl+z"`): Suspend the client to the shell; fg brings it back. In the composer it suspends only with nothing typed: with a draft, Ctrl+Z undoes. Not on Windows.
 - `keys.editDraft` (string, default `"alt+e"`): Edit the draft in the program $VISUAL or $EDITOR names; the text comes back when it closes.
-- `actions.keymap` (object, default `{}`): Rebinds an action: \[actions.keymap."run.stop"\] keys = \["ctrl+x"\]; an empty list unbinds it.
-- `actions.commands` (object, default `{}`): Renames, aliases or hides an action: \[actions.commands."session.new"\] rename = "fresh".
+- `actions.keymap` (object, default `{}`; not in project files): Rebinds an action: \[actions.keymap."run.stop"\] keys = \["ctrl+x"\]; an empty list unbinds it.
+- `actions.commands` (object, default `{}`; not in project files): Renames, aliases or hides an action: \[actions.commands."session.new"\] rename = "fresh".
 
 ### Keys: Scrolling
 
@@ -1227,9 +1230,14 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `composer.doubleEscape` (enum, default `"none"`; one of `"none"`, `"rewind"`, `"tree"`): What pressing Escape twice quickly does on an empty composer while nothing runs: nothing, open /rewind (needs the checkpoints package), or open the session tree.
 - `composer.doubleEscapeMs` (integer, default `500`; 150 to 2000): Longest gap between two Escape presses that count as a double press, in milliseconds.
 
+### Keys: Key sequences
+
+- `keys.chordTimeoutMs` (integer, default `1000`; 0 to 60000): Milliseconds a key sequence waits for its next key; 0 waits for it.
+- `keys.chordHint` (string, default `"{keys} … waiting for the next key"`): Shown while a key sequence waits; {keys} is what was pressed. Needs a SyTUI that reports it.
+
 ### Theme: Theme
 
-- `theme.directory` (string, default `""`): Folder of user themes, one .json file per theme; empty means \<home\>/themes.
+- `theme.directory` (string, default `""`; not in project files): Folder of user themes, one .json file per theme; empty means \<home\>/themes.
 - `theme.overrides` (object, default `{}`): Token overrides laid over the active theme: colours, fonts, spacing, icons.
 - `theme.auto` (boolean, default `false`): Follow the light or dark appearance: the dark theme in dark mode, the light theme in light mode, switching while the app runs. A terminal that reports its own background decides; otherwise macOS's system appearance is read every few seconds, and elsewhere the terminal's COLORFGBG variable once at start. Off keeps the theme you chose.
 
@@ -1246,7 +1254,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `studio.nudge` (integer, default `5`; 1 to 50): Percent of lightness one Lighter or Darker press moves the colour in the theme studio.
 - `studio.hueStep` (integer, default `15`; 1 to 180): Degrees one Hue press turns the colour around the colour wheel in the theme studio.
 - `studio.applyLive` (boolean, default `false`): Draw the whole app in the colours being edited as they change. Off keeps the app as it is and shows the edit in the preview only; saving always switches to the saved theme.
-- `studio.exportDirectory` (string, default `""`): Folder a shareable theme file is exported to; empty means \<home\>/theme-exports. Keep it apart from the user themes folder, which loads every file in it.
+- `studio.exportDirectory` (string, default `""`; not in project files): Folder a shareable theme file is exported to; empty means \<home\>/theme-exports. Keep it apart from the user themes folder, which loads every file in it.
 
 ### Theme: Theme studio look
 
@@ -1299,7 +1307,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Chat: Code blocks
 
 - `chat.codeBorder` (enum, default `"none"`; one of `"none"`, `"line"`): A thin outline around fenced code.
-- `chat.codeBackground` (enum, default `"sunk"`; one of `"card"`, `"sunk"`, `"none"`): Fill behind fenced code: the card colour, the darker page colour, or none (code sits on the bubble).
+- `chat.codeBackground` (enum, default `"card"`; one of `"card"`, `"sunk"`, `"none"`): Fill behind fenced code: the card colour, the darker page colour, or none (code sits on the bubble).
 - `chat.codeWrap` (boolean, default `true`): Fold long code lines onto further rows instead of clipping them at the edge.
 
 ### Chat: Activity line
@@ -1310,7 +1318,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Chat: Progress
 
-- `progress.reduceMotion` (boolean, default `false`): Hold every progress animation still: the spinner shows one frame and the live reply neither pulses nor shimmers.
+- `progress.reduceMotion` (boolean, default `false`): Hold every progress animation still: the spinner shows one frame and the live reply neither pulses nor shimmers. Unset, it follows the system's reduced-motion setting.
 - `progress.livePulse` (enum, default `"shimmer"`; one of `"off"`, `"pulse"`, `"shimmer"`): How the reply that is still streaming shows life: a light sweeping over its name, its bubble breathing, or nothing.
 - `progress.pulseMs` (integer, default `400`; 100 to 4000): Milliseconds between steps of the live reply's pulse or shimmer.
 - `progress.smoothElapsed` (boolean, default `true`): Keep a running tool's elapsed time counting between the runtime's reports instead of jumping.
@@ -1436,12 +1444,12 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Tool cards: Approval panel
 
-- `approvals.enabled` (boolean, default `true`): Show the approval panel above the composer when the agent asks for permission.
-- `approvals.showArguments` (boolean, default `true`): Show the exact arguments of the request; off shows only the tool and its scope.
-- `approvals.maxArgumentLines` (integer, default `8`; 1 to 200): Longest list of argument lines drawn; the rest is summarised by the overflow label.
-- `approvals.codeRows` (integer, default `5`; 1 to 100): Rows the arguments box shows before a long command is cut; a button then shows all of it.
-- `approvals.showDiff` (boolean, default `true`): Show the change a file edit would make as a diff before it is allowed.
-- `approvals.diffLines` (integer, default `400`; 1 to 2000): Longest diff drawn before the rest is cut; a button then shows all of it.
+- `approvals.enabled` (boolean, default `true`; not in project files): Show the approval panel above the composer when the agent asks for permission.
+- `approvals.showArguments` (boolean, default `true`; not in project files): Show the exact arguments of the request; off shows only the tool and its scope.
+- `approvals.maxArgumentLines` (integer, default `8`; 1 to 200; not in project files): Longest list of argument lines drawn; the rest is summarised by the overflow label.
+- `approvals.codeRows` (integer, default `5`; 1 to 100; not in project files): Rows the arguments box shows before a long command is cut; a button then shows all of it.
+- `approvals.showDiff` (boolean, default `true`; not in project files): Show the change a file edit would make as a diff before it is allowed.
+- `approvals.diffLines` (integer, default `400`; 1 to 2000; not in project files): Longest diff drawn before the rest is cut; a button then shows all of it.
 - `approvals.inlineColumns` (integer, default `80`; 20 to 400): From this width in columns every answer (once, session, always, deny) sits on the card; below it only once and deny do and the rest fold into the menu.
 - `approvals.smoothScroll` (boolean, default `true`): Glide the panel to where its scroll keys point instead of jumping there.
 - `approvals.showKeys` (boolean, default `true`): Show the key of each answer next to its button.
@@ -1556,7 +1564,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `header.showTitle` (boolean, default `false`): Show the app title beside the mark.
 - `header.showMark` (boolean, default `true`): Show the mark at the left of the header.
 - `header.showSettings` (boolean, default `true`): Show the settings icon button at the right of the header.
-- `header.showGear` (boolean, default `true`): Show a gear icon button at the far right edge of the header, after Commands.
+- `header.showGear` (boolean, default `false`): Show a gear icon button at the far right edge of the header, after Commands.
 
 ### Layout: Small screens
 
@@ -1617,14 +1625,14 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Interface: Intro
 
 - `launch.mode` (enum, default `"first"`; one of `"first"`, `"every"`, `"off"`): The short intro (mark and title fading in) after the app opens: on the first launch only, on every launch, or never. Reduced motion skips it.
-- `launch.played` (boolean, default `false`): The first-launch intro has played. It is set by the app; clear it to see it again.
+- `launch.played` (boolean, default `false`; not in project files): The first-launch intro has played. It is set by the app; clear it to see it again.
 - `launch.durationMs` (integer, default `1600`; 200 to 6000): How long the intro takes, in milliseconds.
 
 ### Interface: Landing
 
 - `hero.enabled` (boolean, default `true`): Open an empty conversation on the landing: the artwork above a centred composer. Off keeps the composer docked at the bottom with the dashboard above it.
 - `hero.art` (enum, default `"mountain"`; one of `"mountain"`, `"file"`, `"none"`): The artwork on the landing: the built-in mountains, a file of your own (hero.file), or nothing.
-- `hero.file` (string, default `""`): Path of your own artwork: a PNG or JPEG picture on graphics terminals, or a text file (braille or blocks, optionally with truecolor escapes) elsewhere. Used when the artwork is `file`.
+- `hero.file` (string, default `""`; not in project files): Path of your own artwork: a PNG or JPEG picture on graphics terminals, or a text file (braille or blocks, optionally with truecolor escapes) elsewhere. Used when the artwork is `file`.
 - `hero.render` (enum, default `"auto"`; one of `"auto"`, `"image"`, `"cells"`): How the artwork is drawn: auto uses pixels on a graphics terminal and braille cells elsewhere; image or cells force one.
 - `hero.tint` (enum, default `"theme"`; one of `"theme"`, `"original"`, `"mono"`): Colours of the built-in artwork: recoloured from the theme (sun in the accent, lines in the text colours), as drawn, or in the text colour alone.
 - `hero.fill` (boolean, default `true`): Fill the mountains with the raised surface colour in the picture; off draws lines only.
@@ -1662,14 +1670,14 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Interface: Saved resets
 
-- `usage.savedResets` (boolean, default `false`): Show the saved rate-limit resets of each subscription account in /usage and offer /usage reset to spend one. Uses unofficial provider endpoints; a reset is only ever spent after you confirm.
+- `usage.savedResets` (boolean, default `false`; not in project files): Show the saved rate-limit resets of each subscription account in /usage and offer /usage reset to spend one. Uses unofficial provider endpoints; a reset is only ever spent after you confirm.
 
 ### Interface: Saved resets (automatic)
 
-- `savedResets.autoSpendAfterMinutes` (integer, default `0`; 0 to 1440): Spend one saved reset of a subscription account that has been blocked by a usage limit for this many minutes (any vendor with saved resets). 0 never spends automatically. Needs usage.savedResets.
-- `savedResets.keepInReserve` (integer, default `0`; 0 to 20): How many saved resets per account an automatic spend after a block leaves unspent. Expiry salvage may still spend a reset that is about to be lost.
-- `savedResets.salvageExpiring` (boolean, default `false`): Spend a saved reset that would otherwise expire within savedResets.spendBeforeExpiryHours, ignoring the reserve. Needs usage.savedResets.
-- `savedResets.spendBeforeExpiryHours` (integer, default `6`; 1 to 720): How close to its expiry, in hours, a saved reset is spent by expiry salvage.
+- `savedResets.autoSpendAfterMinutes` (integer, default `0`; 0 to 1440; not in project files): Spend one saved reset of a subscription account that has been blocked by a usage limit for this many minutes (any vendor with saved resets). 0 never spends automatically. Needs usage.savedResets.
+- `savedResets.keepInReserve` (integer, default `0`; 0 to 20; not in project files): How many saved resets per account an automatic spend after a block leaves unspent. Expiry salvage may still spend a reset that is about to be lost.
+- `savedResets.salvageExpiring` (boolean, default `false`; not in project files): Spend a saved reset that would otherwise expire within savedResets.spendBeforeExpiryHours, ignoring the reserve. Needs usage.savedResets.
+- `savedResets.spendBeforeExpiryHours` (integer, default `6`; 1 to 720; not in project files): How close to its expiry, in hours, a saved reset is spent by expiry salvage.
 - `savedResets.notifyBeforeExpiry` (boolean, default `true`): Post a notice, once per reset, when a saved reset is about to expire. Needs usage.savedResets.
 - `savedResets.expiryNoticeHours` (integer, default `24`; 1 to 720): How many hours before its expiry a saved reset is announced.
 
@@ -1819,10 +1827,10 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Session text: Prompt templates
 
-- `prompts.projectDirectory` (string, default `".sypi/prompts"`): Folder of the project's prompts, relative to the workspace; empty reads none.
+- `prompts.projectDirectory` (string, default `".sypi/prompts"`; not in project files): Folder of the project's prompts, relative to the workspace; empty reads none.
 - `prompts.newCommand` (string, default `"new"`): `/prompts new <name>` starts a prompt in the editor.
 - `prompts.editCommand` (string, default `"edit"`): `/prompts edit <name>` opens a prompt in the editor.
-- `prompts.openCommand` (string, default `""`): Program that opens a prompt file from the manager; empty uses the system opener (open or xdg-open).
+- `prompts.openCommand` (string, default `""`; not in project files): Program that opens a prompt file from the manager; empty uses the system opener (open or xdg-open).
 
 ### Session text: Stats
 
@@ -2022,10 +2030,10 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Profile and onboarding text: Onboarding profile steps
 
-- `onboarding.grantsOtherCommands` (string, default `"other commands"`): Commands no rule allows.
-- `onboarding.grantsShowDetailsKeyed` (string, default `"Show details (d)"`): Show details on a keyboard, naming the key that presses it.
-- `onboarding.grantsHideDetailsKeyed` (string, default `"Hide details (d)"`): Hide details on a keyboard, naming the key that presses it.
-- `onboarding.grantsConfirmKeyed` (string, default `"Allow these (c)"`): Allow these on a keyboard, naming the key that presses it.
+- `onboarding.grantsOtherCommands` (string, default `"other commands"`; not in project files): Commands no rule allows.
+- `onboarding.grantsShowDetailsKeyed` (string, default `"Show details (d)"`; not in project files): Show details on a keyboard, naming the key that presses it.
+- `onboarding.grantsHideDetailsKeyed` (string, default `"Hide details (d)"`; not in project files): Hide details on a keyboard, naming the key that presses it.
+- `onboarding.grantsConfirmKeyed` (string, default `"Allow these (c)"`; not in project files): Allow these on a keyboard, naming the key that presses it.
 
 ### Profile and onboarding text: Onboarding text
 
@@ -2040,7 +2048,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Permissions: Starting folder
 
-- `startup.homeFolderPrompt` (enum, default `"ask"`; one of `"ask"`, `"never"`): Starting SyPi in your home folder: ask first whether to work there (ask), or never ask (never). The question offers Yes, No and Never ask again; the last one saves never here.
+- `startup.homeFolderPrompt` (enum, default `"ask"`; one of `"ask"`, `"never"`; not in project files): Starting SyPi in your home folder: ask first whether to work there (ask), or never ask (never). The question offers Yes, No and Never ask again; the last one saves never here.
 
 ## Wording
 
@@ -2062,15 +2070,15 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Agent: Turn guards
 
-- `model.toolLoopExempt` (default `"wait"`): Tools exempt from the repeat check
+- `model.toolLoopExempt` (default `"wait"`; not in project files): Tools exempt from the repeat check
 
 ### Agent: Instructions
 
-- `context.basePrompt` (default `"builtin"`): Base prompt
+- `context.basePrompt` (default `"builtin"`; not in project files): Base prompt
 
 ### Agent: Isolation
 
-- `subagents.branchPrefix` (default `"sypi/child-"`): Branch prefix
+- `subagents.branchPrefix` (default `"sypi/child-"`; not in project files): Branch prefix
 
 ### Agent: Hub
 
@@ -2085,11 +2093,11 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Tools and permissions: Tools
 
-- `runtime.searchExcludes` (default `".git,.hg,.svn,node_modules"`): Directories search skips
+- `runtime.searchExcludes` (default `".git,.hg,.svn,node_modules"`; not in project files): Directories search skips
 
 ### Tools and permissions: Commands
 
-- `runtime.sandboxHiddenFolders` (default `"~/.ssh,~/.aws,~/.gnupg"`): Folders hidden from commands
+- `runtime.sandboxHiddenFolders` (default `"~/.ssh,~/.aws,~/.gnupg"`; not in project files): Folders hidden from commands
 
 ### Tools and permissions: Edit formats
 
@@ -2124,7 +2132,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `notifications.quietFrom` (default `"22:00"`): Quiet from
 - `notifications.quietTo` (default `"07:00"`): Quiet until
-- `notifications.ntfyTokenEnv` (default `"SYPI_NTFY_TOKEN"`): ntfy token variable
+- `notifications.ntfyTokenEnv` (default `"SYPI_NTFY_TOKEN"`; not in project files): ntfy token variable
 
 ### Notifications: Notification center
 
@@ -2141,10 +2149,12 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Environment and editors: Multiplexers
 
-- `multiplexers.titleFormat` (default `"{title} · {status}"`): Title format
+- `multiplexers.titleFormat` (default `"{status} · {title}"`): Title format
 - `multiplexers.statusRunning` (default `"running"`): Running status
-- `multiplexers.statusWaiting` (default `"waiting for approval"`): Waiting status
+- `multiplexers.statusWaiting` (default `"needs you"`): Waiting status
 - `multiplexers.statusIdle` (default `"ready"`): Idle status
+- `multiplexers.statusFailed` (default `"failed"`): Failed status
+- `multiplexers.statusDone` (default `"done"`): Done status
 - `multiplexers.unavailable` (default `"{reason}"`): Unavailable message
 
 ### Environment and editors: Panes
@@ -2158,19 +2168,19 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Git and destinations: Git host setup
 
-- `forgeSetup.credentialReference` (default `"forgejo"`): Credential reference
-- `forgeSetup.destinationPrefix` (default `"forgejo"`): Destination prefix
-- `forgeSetup.apiCredentialReference` (default `"git-api"`): API credential reference
+- `forgeSetup.credentialReference` (default `"forgejo"`; not in project files): Credential reference
+- `forgeSetup.destinationPrefix` (default `"forgejo"`; not in project files): Destination prefix
+- `forgeSetup.apiCredentialReference` (default `"git-api"`; not in project files): API credential reference
 - `forgeSetup.apiDestinationPrefix` (default `"git-api"`): API destination prefix
 
 ### Git and destinations: Work tracker setup
 
-- `trackerSetup.credentialReference` (default `"tracker"`): Credential reference
-- `trackerSetup.destinationPrefix` (default `"tracker"`): Destination prefix
+- `trackerSetup.credentialReference` (default `"tracker"`; not in project files): Credential reference
+- `trackerSetup.destinationPrefix` (default `"tracker"`; not in project files): Destination prefix
 
 ### Git and destinations: HTTP API setup
 
-- `httpSetup.destinationPrefix` (default `"http"`): Destination prefix
+- `httpSetup.destinationPrefix` (default `"http"`; not in project files): Destination prefix
 
 ### MCP: MCP servers
 
@@ -2226,7 +2236,6 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Panels and menus: Command palette
 
 - `palette.featured` (default `"help.open cheatsheet.open model.pick model.effort model.fast session.new session.switch session.tree"`): Commands listed first
-- `palette.chordFirst` (default `"session.new cheatsheet.open settings.open"`): Commands shown by their key
 - `palette.title` (default `"Command palette"`): Title
 - `palette.placeholder` (default `"Type a command, session or setting"`): Placeholder
 
@@ -2333,7 +2342,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Chat and tool text: Turn headers
 
 - `turns.separator` (default `"  ·  "`): Separator
-- `turns.timeGap` (default `"  "`): Time gap
+- `turns.timeGap` (default `" · "`): Time gap
 - `turns.checkpointTitle` (default `"Checkpoint"`): Checkpoint title
 - `turns.checkpointRule` (default `"Checkpoints"`): Checkpoint rule label
 - `turns.checkpointDetail` (default `"turn {turn} · {files}"`): Checkpoint detail
@@ -2528,6 +2537,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Chat and tool text: Changed files
 
 - `changes.segment` (default `"{files} files +{added} -{removed}"`): Status line text
+- `changes.segmentOne` (default `"{files} file +{added} -{removed}"`): Status line text, one file
 - `changes.title` (default `"Changes {files}"`): Sidebar title
 - `changes.row` (default `"{path} +{added} -{removed}"`): Row text
 - `changes.more` (default `"+{n} more files"`): More text
@@ -2569,6 +2579,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `images.undrawable` (default `"not drawn: {why}"`): Not drawn note
 - `images.whyFormat` (default `"only PNG and JPEG are drawn"`): Reason: format
 - `images.whySize` (default `"over {limit}"`): Reason: size
+- `images.limitPixels` (default `"4 megapixels"`): Pixel limit
+- `images.limitSide` (default `"4096 pixels a side"`): Side limit
 
 ### Chat and tool text: Diagram text
 
@@ -2986,14 +2998,14 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Approval and permission text: Approvals
 
-- `approvals.criticalLabel` (default `"Always asks, even with Approve all: it {reason}."`): Critical command label
-- `approvals.redactMask` (default `"[redacted]"`): Redaction mask
+- `approvals.criticalLabel` (default `"Always asks, even with Approve all: it {reason}."`; not in project files): Critical command label
+- `approvals.redactMask` (default `"[redacted]"`; not in project files): Redaction mask
 - `approvals.title` (default `"Permission needed"`): Title
-- `approvals.scopeLabel` (default `"Scope"`): Scope label
-- `approvals.once` (default `"Allow once"`): Allow once
-- `approvals.session` (default `"Allow for session"`): Allow for session
-- `approvals.always` (default `"Always allow"`): Allow always
-- `approvals.deny` (default `"Deny"`): Deny
+- `approvals.scopeLabel` (default `"Scope"`; not in project files): Scope label
+- `approvals.once` (default `"Allow once"`; not in project files): Allow once
+- `approvals.session` (default `"Allow for session"`; not in project files): Allow for session
+- `approvals.always` (default `"Always allow"`; not in project files): Allow always
+- `approvals.deny` (default `"Deny"`; not in project files): Deny
 - `approvals.queue` (default `"{count} more waiting"`): Queue label
 - `approvals.overflow` (default `"… {count} more lines"`): Overflow label
 - `approvals.expand` (default `"Show all"`): Show all
@@ -3001,16 +3013,16 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `approvals.collapse` (default `"Show less"`): Show less
 - `approvals.sending` (default `"Sending…"`): Sending
 - `approvals.failed` (default `"Not sent"`): Answer failed
-- `approvals.alwaysPositions` (default `"Always allow these arguments"`): Always allow these arguments
-- `approvals.alwaysProgram` (default `"Always allow this program here"`): Always allow this program here
+- `approvals.alwaysPositions` (default `"Always allow these arguments"`; not in project files): Always allow these arguments
+- `approvals.alwaysProgram` (default `"Always allow this program here"`; not in project files): Always allow this program here
 - `approvals.waiting` (default `"Waiting for your approval"`): Waiting label
 - `approvals.denyNote` (default `"Deny and say what to do instead"`): Deny with a note label
 - `approvals.denyNotePlaceholder` (default `"What should it do instead? Enter sends, Esc cancels"`): Denial note hint
 - `approvals.diffCut` (default `"The change is longer than this preview"`): Preview cut label
 - `approvals.createsFolder` (default `"Creates folder {folders}"`): Creates folder label
-- `approvals.removesMost` (default `"Removes most of the file: {from} lines become {to}."`): Large removal warning
+- `approvals.removesMost` (default `"Removes most of the file: {from} lines become {to}."`; not in project files): Large removal warning
 - `approvals.runsTool` (default `"This lets the plugin run the tool; anything it changes still asks you separately."`): Plugin tool note
-- `approvals.moreLabel` (default `"More answers"`): More answers label
+- `approvals.moreLabel` (default `"More answers"`; not in project files): More answers label
 
 ### Approval and permission text: Change-by-change approval
 
@@ -3122,10 +3134,6 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `grants.forgetPartialNotice` (default `"Forgot {done} of {count} approvals; the rest could not be confirmed. Refresh before retrying."`): Forgot partly notice
 - `grants.toolsTitle` (default `"Tools"`): Tools title
 - `grants.toolsIntro` (default `"The tools the agent is offered. A tool that is off is never offered, whatever it is allowed."`): Tools intro
-- `grants.toolOnLine` (default `"{tool}: on"`): Tool on text
-- `grants.toolOffLine` (default `"{tool}: off"`): Tool off text
-- `grants.toolWithdraw` (default `"Turn off {tool}"`): Tool off button
-- `grants.toolOffer` (default `"Turn on {tool}"`): Tool on button
 - `grants.toolsLast` (default `"At least one tool stays on."`): Last tool text
 - `grants.toolsUnsaved` (default `"The tool choice was not saved."`): Tools not saved text
 - `grants.toolsRestart` (default `"Applies when the runtime next starts."`): Tools restart text
@@ -3323,7 +3331,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `library.close` (default `"Close"`): Close button
 - `library.placeholder` (default `"Search sessions"`): Search hint
 - `library.noMatches` (default `"No session matches"`): No matches
-- `library.noSessions` (default `"Start one with Ctrl+N or /new. It is listed here once you have."`): No sessions
+- `library.noSessions` (default `"Start one with {newSession}. It is listed here once you have."`): No sessions
 - `library.noSessionsTitle` (default `"No sessions yet"`): No sessions title
 - `library.loading` (default `"Loading sessions"`): Loading
 - `library.unavailable` (default `"This runtime keeps no session catalogue"`): Unavailable
@@ -4484,6 +4492,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `explorer.title` (default `"Files"`): Title
 - `explorer.placeholder` (default `"Filter files"`): Filter placeholder
 - `explorer.summary` (default `"{root}/"`): Summary
+- `explorer.match` (default `"1 file matches"`): One match
 - `explorer.matches` (default `"{n} files match"`): Match count
 - `explorer.changed` (default `"{n} changed"`): Changed count
 - `explorer.clean` (default `"no changes"`): No changes
@@ -4552,6 +4561,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `contextMenu.disabled` (default `"Context menus are turned off in the settings"`): Disabled notice
 - `contextMenu.cutDraft` (default `"Cut draft"`): Cut draft item
 - `contextMenu.copyDraft` (default `"Copy draft"`): Copy draft item
+- `contextMenu.cutSelection` (default `"Cut selection"`): Cut selection item
+- `contextMenu.copySelection` (default `"Copy selection"`): Copy selection item
 - `contextMenu.pasteDraft` (default `"Paste"`): Paste item
 - `contextMenu.clearDraft` (default `"Clear draft"`): Clear draft item
 - `contextMenu.newLine` (default `"New line"`): New line item
@@ -4761,7 +4772,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `editors.buttonUp` (default `"Up"`): Move up button
 - `editors.buttonDown` (default `"Down"`): Move down button
 - `editors.hintStatusline` (default `"Up/Down choose  Shift+Left/Right change group  Shift+Up/Down reorder  Alt+Up/Down priority  Esc back"`): Status line hints
-- `editors.hintThemes` (default `"Type to search  Up/Down preview  Enter keep  Alt+Shift+I edit  Ctrl+N new  Left/Right option  Esc back"`): Themes hints
+- `editors.hintThemes` (default `"Type to search  Up/Down preview  Enter keep  Alt+Shift+I edit{newTheme}  Left/Right option  Esc back"`): Themes hints
 - `editors.capture` (default `"Press the new keys (Esc cancels)"`): Capture prompt
 - `editors.conflict` (default `"{keys} already runs {action}"`): Conflict notice
 - `editors.swapHint` (default `"press {swap} to swap, anything else to cancel"`): Swap hint
@@ -4791,6 +4802,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `editors.wordOn` (default `"on"`): On word
 - `editors.wordOff` (default `"off"`): Off word
 - `editors.staged` (default `"selected"`): Selected word
+- `editors.noTerminal` (default `"needs a newer SyTUI"`): Terminal unavailable note
 
 ### Panel and dialog text: Environment
 
@@ -5098,26 +5110,26 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `onboarding.starterPlanningDetail` (default `"Good for thinking a change through first; your code stays untouched."`): Planning starter detail
 - `onboarding.starterName` (default `"{starter}"`): Starter profile name
 - `onboarding.starterCreated` (default `"Created {name}"`): Starter created text
-- `onboarding.grantsTitle` (default `"Permissions"`): Permissions title
-- `onboarding.grantsBody` (default `"Choose what the agent may do without asking. You can change it any time."`): Permissions text
-- `onboarding.grantsHints` (default `"↑↓ move  Space choose  Esc skip all"`): Permissions hints
-- `onboarding.grantsCustomize` (default `"Customize"`): Customize choice
-- `onboarding.grantsSandbox` (default `"Run commands in a sandbox (can't write outside your project)"`): Sandbox choice
-- `onboarding.grantsCustomizeText` (default `"Switch single tools on or off; a tool that is off never runs."`): Customize text
-- `onboarding.grantsFree` (default `"Runs without asking: {list}"`): Runs without asking line
-- `onboarding.grantsAsks` (default `"Asks first: {list}"`): Asks first line
-- `onboarding.grantsNever` (default `"Never runs: {list}"`): Never runs line
-- `onboarding.grantsNothing` (default `"nothing"`): Nothing word
-- `onboarding.grantsInFolder` (default `"{tools} in {path}"`): Tools in a folder
-- `onboarding.grantsElsewhere` (default `"{tools} elsewhere"`): Tools elsewhere
-- `onboarding.grantsRequested` (default `"Requested"`): Requested heading
-- `onboarding.grantsRisk` (default `"Risk: {risk}"`): Risk line
-- `onboarding.grantsEffective` (default `"Allowed now"`): Effective heading
-- `onboarding.grantsNoStarter` (default `"Nothing runs without asking yet. The sandbox switch keeps commands from writing outside your project."`): No preset offered text
-- `onboarding.grantsShowDetails` (default `"Show details"`): Show details button
-- `onboarding.grantsHideDetails` (default `"Hide details"`): Hide details button
-- `onboarding.grantsConfirm` (default `"Allow these"`): Allow button
-- `onboarding.grantsConfirmed` (default `"{starter} allowed. Change or take it back in Profiles."`): Allowed text
+- `onboarding.grantsTitle` (default `"Permissions"`; not in project files): Permissions title
+- `onboarding.grantsBody` (default `"Choose what the agent may do without asking. You can change it any time."`; not in project files): Permissions text
+- `onboarding.grantsHints` (default `"↑↓ move  Space choose  Esc skip all"`; not in project files): Permissions hints
+- `onboarding.grantsCustomize` (default `"Customize"`; not in project files): Customize choice
+- `onboarding.grantsSandbox` (default `"Run commands in a sandbox (can't write outside your project)"`; not in project files): Sandbox choice
+- `onboarding.grantsCustomizeText` (default `"Switch single tools on or off; a tool that is off never runs."`; not in project files): Customize text
+- `onboarding.grantsFree` (default `"Runs without asking: {list}"`; not in project files): Runs without asking line
+- `onboarding.grantsAsks` (default `"Asks first: {list}"`; not in project files): Asks first line
+- `onboarding.grantsNever` (default `"Never runs: {list}"`; not in project files): Never runs line
+- `onboarding.grantsNothing` (default `"nothing"`; not in project files): Nothing word
+- `onboarding.grantsInFolder` (default `"{tools} in {path}"`; not in project files): Tools in a folder
+- `onboarding.grantsElsewhere` (default `"{tools} elsewhere"`; not in project files): Tools elsewhere
+- `onboarding.grantsRequested` (default `"Requested"`; not in project files): Requested heading
+- `onboarding.grantsRisk` (default `"Risk: {risk}"`; not in project files): Risk line
+- `onboarding.grantsEffective` (default `"Allowed now"`; not in project files): Effective heading
+- `onboarding.grantsNoStarter` (default `"Nothing runs without asking yet. The sandbox switch keeps commands from writing outside your project."`; not in project files): No preset offered text
+- `onboarding.grantsShowDetails` (default `"Show details"`; not in project files): Show details button
+- `onboarding.grantsHideDetails` (default `"Hide details"`; not in project files): Hide details button
+- `onboarding.grantsConfirm` (default `"Allow these"`; not in project files): Allow button
+- `onboarding.grantsConfirmed` (default `"{starter} allowed. Change or take it back in Profiles."`; not in project files): Allowed text
 - `onboarding.importTitle` (default `"Bring your settings"`): Import title
 - `onboarding.importBody` (default `"Optional. Pick what other tools left on this computer. You see what it would create before anything is written, and MCP servers arrive switched off. Past conversations come in later, from the session library: its Import button takes a session file."`): Import text
 - `onboarding.importEverything` (default `"Import everything from .codex and .claude"`): Import everything row
@@ -5181,7 +5193,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `onboarding.themeHints` (default `"↑↓ choose  ←→ dark or light  Esc skip all"`): Theme key hints
 - `onboarding.providerHints` (default `"m catalogs  Esc skip all"`): Provider key hints
 - `onboarding.doneTitle` (default `"You are all set"`): Done title
-- `onboarding.doneBody` (default `"Send a message to start, or press Ctrl+K for every command. Settings has the rest."`): Done text
+- `onboarding.doneBody` (default `"Send a message to start, or press {commands} for every command. Settings has the rest."`): Done text
 - `onboarding.unavailable` (default `"Not available yet; use Settings later."`): Unavailable notice
 - `onboarding.back` (default `"Back"`): Back button
 - `onboarding.next` (default `"Continue"`): Next button
@@ -5211,7 +5223,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Labels: Onboarding
 
 - `onboarding.doneNoProviderTitle` (default `"Connect a provider to start"`): Done title without a provider
-- `onboarding.doneNoProviderBody` (default `"Nothing can answer yet. Type /login to sign in; Ctrl+K lists every command."`): Done text without a provider
+- `onboarding.doneNoProviderBody` (default `"Nothing can answer yet. Type /login to sign in; {commands} lists every command."`): Done text without a provider
 - `onboarding.tourButton` (default `"Take the tour (t)"`): Tour button
 
 ### Labels: Reload

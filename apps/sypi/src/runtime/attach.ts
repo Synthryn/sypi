@@ -82,7 +82,11 @@ export function runtimeOwner(
     if (owner === null || typeof owner !== "object" || !("pid" in owner)) continue;
     const { pid } = owner;
     if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) continue;
-    const state = lockOwnerState(pid, "startedAt" in owner ? owner.startedAt : undefined);
+    const state = lockOwnerState(
+      pid,
+      "startedAt" in owner ? owner.startedAt : undefined,
+      "start" in owner ? owner.start : undefined,
+    );
     if (state !== "dead") return { pid, verified: state === "same", record };
   }
   return undefined;
@@ -248,6 +252,16 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
   } finally {
     lease?.release();
   }
+}
+
+/** `--connect`: the endpoint of a runtime that is already listening; nothing is started or retired. */
+export async function connectedRuntime(stateDirectory: string): Promise<RuntimeEndpoint> {
+  const socketPath = resolve(stateDirectory, "runtime.sock");
+  if (!(await listening(socketPath)))
+    throw new Error(
+      `no SyPi runtime is listening at ${socketPath}; --connect never starts one, so start it (or your relay) first`,
+    );
+  return { socketPath, userCredentialPath: resolve(stateDirectory, "runtime-user.token") };
 }
 
 /**

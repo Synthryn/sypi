@@ -13,7 +13,7 @@ const ENTRY = "[^,\\u0000-\\u001f]*[^,\\s\\u0000-\\u001f][^,\\u0000-\\u001f]*";
 const LIST = new RegExp(`^${ENTRY}(?:,${ENTRY})*$`, "u");
 const EXPECT = "a comma-separated list of commands, each one program name and its first arguments";
 
-const commandDeny = sensitive(
+export const commandDeny = sensitive(
   textSetting({
     id: "grants.commandDeny",
     default: "",
@@ -109,7 +109,7 @@ export const sandboxMode = sensitive(
   }),
 );
 
-const sandboxNetwork = sensitive(
+export const sandboxNetwork = sensitive(
   choiceSetting({
     id: "runtime.sandboxNetwork",
     default: "allow",
@@ -120,7 +120,7 @@ const sandboxNetwork = sensitive(
   }),
 );
 
-const sandboxHiddenFolders = sensitive(
+export const sandboxHiddenFolders = sensitive(
   textSetting({
     id: "runtime.sandboxHiddenFolders",
     default: "~/.ssh,~/.aws,~/.gnupg",
@@ -133,7 +133,7 @@ const sandboxHiddenFolders = sensitive(
   }),
 );
 
-const sandboxGitOverSsh = sensitive(
+export const sandboxGitOverSsh = sensitive(
   boolSetting({
     id: "runtime.sandboxGitOverSsh",
     default: false,
@@ -146,8 +146,8 @@ const sandboxGitOverSsh = sensitive(
 const pluginSandbox = sensitive(
   boolSetting({
     id: "plugins.sandbox",
-    default: false,
-    description: `Run plugins that request no capabilities and declare no direct use of this computer in an operating-system sandbox (sandbox-exec on macOS, bubblewrap on Linux), each in a process of its own: no network, no files but its own package and state, and nothing it started outlives it. Such a plugin does not start when the sandbox cannot. Other plugins run as before, with your full rights.${RESTART}`,
+    default: true,
+    description: `Run plugins other than the official ones in an operating-system sandbox (sandbox-exec on macOS, bubblewrap on Linux), each in a process of its own. One that declares no direct use of this computer gets no network and no files but its own package and state; a declaration opens only its kind. Such a plugin does not start when the sandbox cannot. Has no effect on Windows, which has no sandbox.${RESTART}`,
     ui: { tab: "Runtime", group: "Commands", label: "Plugin sandbox" },
     ...knob,
   }),

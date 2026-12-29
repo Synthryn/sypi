@@ -598,7 +598,7 @@
       "origin": "local:sypi-usage-insights",
       "version": "0.1.0-alpha.1",
       "provenance": "official",
-      "description": "Usage insights: detailed local stats on requests, tools, approvals, cost",
+      "description": "Usage insights: the /stats page, and local records of requests, tools, approvals and cost with export",
       "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/usage-insights",
       "manifestSha256": "sha256:2bb0eab90d253f73235f92ec274069de4ff2c9520de1e499d356eb409a7e7085",
       "artifactSha256": "sha256:c7ce10406c32ddc511b6ab52694598da776590288bd2e37026d16ae5bf39c8ac"
@@ -628,7 +628,7 @@
       "origin": "local:sypi-loop",
       "version": "0.1.0-alpha.1",
       "provenance": "official",
-      "description": "Run a prompt again and again until a check passes, the model reports done, or a run or time limit is hit",
+      "description": "Run a prompt again and again, read-only, until a check passes, the model reports done, or a run or time limit is hit",
       "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/loop",
       "manifestSha256": "sha256:3b346e85117793f596384dee00831504e0d11cee651ed649748bf038e98bc476",
       "artifactSha256": "sha256:51b60946729fefeda3b6c33cd02529f12529c66421f0dd7656ae786e7bec73a9"
@@ -682,16 +682,6 @@
       "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/codemode",
       "manifestSha256": "sha256:626e772dd87a41243ef5997fb08f8dbb18d626504ac4dd2bf50bfe448bde4783",
       "artifactSha256": "sha256:2251a09c5ec42549def551ee29d507fb6ffa2cfbb4e411d2663b33a074037a37"
-    },
-    {
-      "id": "stats",
-      "origin": "local:sypi-stats",
-      "version": "0.1.0-alpha.1",
-      "provenance": "official",
-      "description": "The /stats page: tokens, cost, models, cache use, sessions, messages and tools by day (a client page; runs no program)",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/stats",
-      "manifestSha256": "sha256:47f0538756f5a73bfc60475ac851cce6b39fce8e7444f435c0ebe94c253dab4b",
-      "artifactSha256": "sha256:3fe60b5408deaba54a0d9432804a54b532565499caaa607ea16de37b25034d6e"
     },
     {
       "id": "panes",

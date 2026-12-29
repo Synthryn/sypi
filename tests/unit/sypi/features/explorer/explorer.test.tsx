@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { configWith, mountFeature } from "../testing.tsx";
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
-import { CHANGES_REVIEW_OPEN } from "../../../../../apps/sypi/src/features/changes-review/index.tsx";
+import { CHANGES_REVIEW_OPEN } from "../../../../../apps/sypi/src/features/changes-review/ids.ts";
 import { cleanup, project } from "./fixture.ts";
 import { explorerFeature } from "../../../../../apps/sypi/src/features/explorer/index.tsx";
 import { lazyExplorer } from "../../../../../apps/sypi/src/features/explorer/lazy.ts";
@@ -114,7 +114,7 @@ describe("the file tree", () => {
     await m.actions.run(EXPLORER_OPEN, "b.ts");
     await until(m, "src/b.ts");
     expect(m.view.frame()).not.toContain("README.md");
-    expect(m.view.frame()).toContain("1 files match");
+    expect(m.view.frame()).toContain("1 file matches");
   });
 
   it("attaches the selected file as an @mention (quoted when its name has spaces)", async () => {

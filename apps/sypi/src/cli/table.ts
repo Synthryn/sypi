@@ -22,10 +22,12 @@
  * - Headless flags are valid only with `--print` or `--mode`.
  */
 
+import { CONNECT_FLAG } from "./connect-flag.ts";
 import { MODES, SHELLS } from "./modes.ts";
 import { MAINTENANCE_FLAGS } from "./maintenance-flags.ts";
 import { PLUGIN_DIR_FLAG } from "./plugin-dir-flag.ts";
 import { PLAN_FLAG } from "./plan-flag.ts";
+import { PRINT_FLAGS } from "./print-flags.ts";
 
 export type SectionId =
   | "session"
@@ -181,6 +183,7 @@ export const FLAGS: readonly FlagSpec[] = [
     path: "dir",
     summary: "Keep runtime state here.",
   },
+  CONNECT_FLAG,
   {
     flag: "--config-file",
     section: "session",
@@ -219,6 +222,13 @@ export const FLAGS: readonly FlagSpec[] = [
     choices: ["none", "minimal", "low", "medium", "high", "xhigh", "max"],
     summary: "Reasoning effort of the model, for this session.",
     detail: "Any level the chosen model lists; a level it does not take is refused with its own.",
+  },
+  {
+    flag: "--system-prompt",
+    section: "model",
+    value: "text|@file",
+    setting: "context.basePrompt",
+    summary: "Replace the agent's base instructions with this text or file.",
   },
   {
     flag: "--append-instructions",
@@ -273,14 +283,7 @@ export const FLAGS: readonly FlagSpec[] = [
     summary: "Block plugin network access and the version check for this run.",
   },
   PLAN_FLAG,
-  {
-    flag: "--print",
-    short: "-p",
-    detail:
-      "Prompt words come first, then anything piped on stdin. Pair it with --json for a single JSON object.",
-    section: "output",
-    summary: "Run once without the UI: the prompt words, then piped input, are the prompt.",
-  },
+  ...PRINT_FLAGS,
   {
     flag: "--mode",
     section: "output",

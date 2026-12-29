@@ -50,7 +50,7 @@ describe("shell header, sidebars, right rail and banner", () => {
     expect(frame).toContain("LIVE-PLUGIN");
     expect(frame).toContain("claude-4");
     expect(frame).toContain("Commands");
-    expect(frame).toContain("ctrl+k");
+    expect(frame).toContain("Ctrl+K");
     expect(t.view.queryByRole("button", { name: "Settings" })).not.toBeNull();
     expect(t.view.queryByRole("button", { name: "Panels" })).not.toBeNull();
 
@@ -81,7 +81,7 @@ describe("shell header, sidebars, right rail and banner", () => {
     expect(t.view.queryByRole("button", { name: "Panels" })).not.toBeNull();
     expect(t.view.queryByRole("button", { name: "Menu" })).not.toBeNull();
     expect(frame).not.toContain("Commands");
-    expect(frame).not.toContain("ctrl+k");
+    expect(frame).not.toContain("Ctrl+K");
     const lines = frame.split("\n");
     expect(lines.length).toBeGreaterThan(1);
     for (const line of lines) {
@@ -116,7 +116,8 @@ describe("shell header, sidebars, right rail and banner", () => {
     expect(frame).toContain("Bug triage");
     expect(frame).toContain("Sidebar panels");
     expect(frame).toContain("LEFTBAR");
-    expect(t.view.queryByRole("button", { name: "Workspace settings" })).not.toBeNull();
+    // The header has the Settings button, so the foot does not repeat it.
+    expect(t.view.queryByRole("button", { name: "Workspace settings" })).toBeNull();
 
     await t.view.user.press(t.view.getByRole("button", { name: "New session" }));
     expect(ran).toEqual(["new"]);

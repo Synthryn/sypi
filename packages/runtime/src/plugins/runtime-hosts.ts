@@ -21,7 +21,7 @@ import { managedRuntimeEnvironment } from "../provisioning/catalog.ts";
 import { hostValueEnvironment } from "./host-values.ts";
 import { admittedPackageConfiguration } from "../profiles/plugin-packages.ts";
 import { reviewedKey } from "./reviewed-record.ts";
-import { runsSandboxed, sandboxPlacement } from "./sandbox-placement.ts";
+import { pluginPlacement } from "./sandbox-placement.ts";
 import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { realPath } from "../../../protocol/src/real-path.ts";
 
@@ -457,7 +457,8 @@ export function createHostSupervisor(
               }),
             },
             stateRoot: input.stateDirectory,
-            placement: runsSandboxed(manifest) ? sandboxPlacement : placement,
+            placement:
+              pluginPlacement(manifest, binding.instance.package, folder.root) ?? placement,
             instance: binding.instance,
             ledger: ctx.state.ledger,
             grants: { revision: randomUUID(), actions: ["handler.invoke", "operation.cancel-own"] },

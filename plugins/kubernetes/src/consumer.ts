@@ -62,7 +62,7 @@ interface Session {
 }
 
 export class Consumer {
-  private readonly diffed = new Set<string>();
+  private readonly diffed = new Map<string, number>();
   private readonly host: Host;
   private readonly publisher: Publisher;
   private readonly sessions = new Map<string, Session>();
@@ -177,7 +177,7 @@ export class Consumer {
     if (tool === "k8s.apply.preview") {
       const { digest, ...asked } = input as Record<string, PluginHostJson>;
       // A fresh set: showing this on a card is not the k8s.diff an apply requires.
-      const call = { ...this.call(config, signal), diffed: new Set<string>() };
+      const call = { ...this.call(config, signal), diffed: new Map<string, number>() };
       const { card } = await diffOf(call, asked);
       const same = card.meta.some((fact) => fact.key === "digest" && fact.value === digest);
       const target = card.meta

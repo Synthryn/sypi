@@ -182,8 +182,6 @@ export function createStatelessHttpTransport(
 
   const acceptMessage = (message: RpcEnvelope, frame: Uint8Array, ownerRequest: string) => {
     assertCurrent();
-    if (ownerRequest === "" && message.kind !== "notification")
-      stopWith(new TypeError("MCP HTTP listener accepts notifications only"));
     if (modern && clientResponses.has(ownerRequest)) {
       stopWith(new TypeError("MCP HTTP stream sent a message after its final response"));
     }

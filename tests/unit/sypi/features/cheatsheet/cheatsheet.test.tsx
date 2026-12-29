@@ -5,7 +5,8 @@ import {
   cheatsheetFeature,
   CHEATSHEET_OPEN,
 } from "../../../../../apps/sypi/src/features/cheatsheet/index.tsx";
-import { chordLabel, sections } from "../../../../../apps/sypi/src/features/cheatsheet/model.ts";
+import { sections } from "../../../../../apps/sypi/src/features/cheatsheet/model.ts";
+import { formatChord } from "../../../../../apps/sypi/src/ui/shortcut.ts";
 import { opensCheatsheet } from "../../../../../apps/sypi/src/features/cheatsheet/trigger.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 
@@ -206,8 +207,8 @@ describe("shortcut sheet content", () => {
   });
 
   it("writes chords with capitalised keys and short key names", async () => {
-    expect(chordLabel("alt+pagedown")).toBe("Alt+PgDn");
-    expect(chordLabel("f6")).toBe("F6");
+    expect(formatChord("alt+pagedown")).toBe("Alt+PgDn");
+    expect(formatChord("f6")).toBe("F6");
   });
 });
 

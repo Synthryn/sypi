@@ -6,6 +6,12 @@ import { reportUsage, UsageError, USAGE_EXIT } from "./usage.ts";
 import { version } from "../../../../packages/runtime/src/package-version.ts";
 import { versionLine } from "./version.ts";
 
+/** A reader that stops early, as `head` does, ends the command quietly. */
+function endOnClosedPipe(error: NodeJS.ErrnoException): void {
+  if (error.code !== "EPIPE") throw error;
+  process.exit(0);
+}
+
 /**
  * Handles what needs no UI: a mode, `--help`, `--version` and a malformed command line.
  * Returns the exit status, or `undefined` when the run goes on (headless or terminal). Loads
@@ -25,6 +31,9 @@ export async function dispatch(
     return USAGE_EXIT;
   }
   const { mode } = parsed;
+  // A headless run stops its turn first (headless/index.ts); everything else just ends.
+  if (!isHeadless(argv) && !process.stdout.listeners("error").includes(endOnClosedPipe))
+    process.stdout.on("error", endOnClosedPipe);
   const asked = parsed.given.find((entry) => entry.spec.flag === "--help");
   if (asked !== undefined) {
     const topic = typeof asked.value === "string" ? asked.value : undefined;

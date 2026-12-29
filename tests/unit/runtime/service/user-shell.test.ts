@@ -558,4 +558,5 @@ it("pages the middle of an output far larger than the card holds, after the sess
     middle += Buffer.from(base64, "base64").toString("latin1");
   }
   expect(middle).toContain("\\\\u000amiddle-marker\\\\u000a");
+  // test-lint-allow no-timeout-override: prints, stores and pages 11 MB
 }, 120_000);

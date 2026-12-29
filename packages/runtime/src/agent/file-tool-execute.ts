@@ -1,4 +1,5 @@
 import type { PluginHookTool } from "../../../protocol/src/plugin-hooks-contract.ts";
+import { mcpResultText } from "../sessions/retained-call.ts";
 import { mcpHookTool } from "./mcp-hook-tool.ts";
 import {
   hasRequestTransforms,
@@ -478,6 +479,23 @@ async function runBatchCalls(
           const receipt = await journal.recordIntent(scope, call.callId, operation);
           if (!receipt.created)
             return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          // What the card shows after the call: the server, the tool and its answer or why there is none.
+          const retain = async (outcome: Record<string, unknown>) => {
+            if (!receipt.effect) return;
+            try {
+              await admitted.tools.originals?.capture(receipt.effect, {
+                operation,
+                result: {
+                  ...outcome,
+                  operation: "mcp-tool",
+                  server: binding.serverName ?? null,
+                  tool: binding.entry.provenance.name,
+                },
+              });
+            } catch {
+              // The card is a convenience; the model still hears the outcome.
+            }
+          };
           const invocation = await binding.catalogue.invokeTool({
             entry: binding.entry,
             arguments: call.arguments,
@@ -492,17 +510,44 @@ async function runBatchCalls(
               }),
           });
           if (invocation.status === "unknown") {
-            if (invocation.diagnostic !== undefined)
+            const diagnostic =
+              invocation.diagnostic === undefined
+                ? undefined
+                : withholdEnvEcho(invocation.diagnostic, binding.envEcho).value;
+            await retain({
+              status: "partial",
+              captureStatus: "partial",
+              reason: typeof diagnostic === "string" ? diagnostic : "The outcome is unknown",
+            });
+            if (diagnostic !== undefined)
               toolResults.push({
                 callId: call.callId,
-                result: {
-                  status: "reconcile",
-                  reason: "outcome-unknown",
-                  diagnostic: withholdEnvEcho(invocation.diagnostic, binding.envEcho).value,
-                },
+                result: { status: "reconcile", reason: "outcome-unknown", diagnostic },
               });
             return { status: "reconcile", toolResults: Object.freeze(toolResults) };
           }
+          const echoedCredential =
+            invocation.status === "completed" &&
+            (selectedMcpCredentials.get(binding) ?? []).some((credential) =>
+              mcpValueReflectsCredential(invocation.value, credential),
+            );
+          const echoed =
+            invocation.status === "completed"
+              ? withholdEnvEcho(invocation.value, binding.envEcho)
+              : undefined;
+          // A server's own error answer is a known outcome, shown as a failed call.
+          const answer = echoed?.value;
+          const failed =
+            typeof answer === "object" &&
+            answer !== null &&
+            "isError" in answer &&
+            answer["isError"] === true;
+          if (echoed && !echoedCredential)
+            await retain(
+              failed
+                ? { status: "failed", reason: mcpResultText(answer) }
+                : { status: "completed", value: answer },
+            );
           const settled = await journal.recordResult(
             scope,
             call.callId,
@@ -517,14 +562,10 @@ async function runBatchCalls(
               execution,
               scope,
             });
+            // The entry was current when the call started (invokeTool refuses otherwise); a new tool
+            // list announced during the call must not throw its result away.
             const projectable =
-              authorization === true &&
-              binding.catalogue.stale !== true &&
-              binding.catalogue.entries?.includes(binding.entry) === true &&
-              !signal?.aborted;
-            const echoedCredential = (selectedMcpCredentials.get(binding) ?? []).some(
-              (credential) => mcpValueReflectsCredential(invocation.value, credential),
-            );
+              authorization === true && binding.catalogue.entries !== undefined && !signal?.aborted;
             if (echoedCredential) {
               await journal.recordIntent(scope, CREDENTIAL_ECHO_EFFECT, {
                 kind: "credential-echo",
@@ -535,10 +576,6 @@ async function runBatchCalls(
               return { status: "reconcile", toolResults: Object.freeze(toolResults) };
             }
           }
-          const echoed =
-            invocation.status === "completed"
-              ? withholdEnvEcho(invocation.value, binding.envEcho)
-              : undefined;
           toolResult =
             invocation.status === "completed"
               ? {

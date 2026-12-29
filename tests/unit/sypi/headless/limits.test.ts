@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { watchMaxCost } from "../../../../apps/sypi/src/features/session-commands/max-cost.ts";
 import { createGuard, type Spend } from "../../../../apps/sypi/src/headless/limits.ts";
 import type { ClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
+import type { SubagentView } from "../../../../apps/sypi/src/runtime/subagents.ts";
+import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
+import { codeOfError } from "../../../../apps/sypi/src/headless/failure-code.ts";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -104,16 +107,17 @@ it("in a terminal session, --max-cost stops the run that spends it and the runs 
     push: () => {},
     flush: () => {},
   } as unknown as ClientStore;
-  let cost = 1;
+  const agents = createStore<readonly SubagentView[]>([]);
   const stops: string[] = [];
   watchMaxCost(
     0.5,
     client,
     {
       usage: async () =>
-        ({ cost: { value: cost }, input: { value: 1 }, output: { value: 1 } }) as never,
+        ({ cost: { value: 1 }, input: { value: 1 }, output: { value: 1 } }) as never,
       stop: async () => (stops.push("stop"), { ok: true }),
     },
+    agents,
     10,
   );
   const start = async (id: string) => {
@@ -127,7 +131,8 @@ it("in a terminal session, --max-cost stops the run that spends it and the runs 
     changed();
   };
   await start("one");
-  cost = 1.7;
+  // What a subagent spends counts, beside the session's own requests.
+  agents.set([{ usage: { costMicroUsd: 700_000 } } as SubagentView]);
   await vi.advanceTimersByTimeAsync(10);
   expect(stops).toHaveLength(1);
   finish("one");
@@ -144,4 +149,20 @@ it("--max-cost warns once when a model's requests have no price", async () => {
   await guard.end();
   expect(warnings).toEqual(["no price is known for this model, so --max-cost cannot apply"]);
   expect(stops).toEqual([]);
+});
+
+it("a --max-time past Node's longest timer does not stop the run at once", async () => {
+  const { breaches, guard } = setup({ maxTime: 30 * 24 * 3600 });
+  await guard.begin();
+  await vi.advanceTimersByTimeAsync(1000);
+  await guard.end();
+  expect(breaches).toEqual([]);
+});
+
+it("names the code of a limit, a lost runtime and a real sign-in failure only", () => {
+  expect(codeOfError("the run passed --max-time 1s")).toBe("max_time");
+  expect(codeOfError("cost $0.61 reached --max-cost $0.50")).toBe("max_cost");
+  expect(codeOfError("the runtime stopped")).toBe("lost");
+  expect(codeOfError("could not find the design in the repo")).toBeUndefined();
+  expect(codeOfError("you are not signed in")).toBe("auth");
 });

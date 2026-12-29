@@ -31,12 +31,12 @@ function setup() {
   const mark = join(base, "mark.sh");
   writeFileSync(mark, `#!/bin/sh\necho "$1" >> '${marks}'\ncat 2>/dev/null\nexit 0\n`);
   chmodSync(mark, 0o755);
-  const global = join(base, "user.gitconfig");
+  // Found through HOME: GIT_CONFIG_GLOBAL needs git 2.32.
+  const global = join(base, ".gitconfig");
   writeFileSync(global, "[user]\n\tname = t\n\temail = t@example.invalid\n");
   const env: NodeJS.ProcessEnv = {
     PATH: process.env["PATH"],
     HOME: base,
-    GIT_CONFIG_GLOBAL: global,
     GIT_CONFIG_NOSYSTEM: "1",
   };
   const plain = (cwd: string, ...args: string[]) =>
@@ -448,7 +448,12 @@ it("runs the user's own filter, also where the repository redefines it", async (
   expect(ran).not.toContain("theirs");
 });
 
-it("signs a commit with the user's own key and signer", async () => {
+// git signs with an SSH key from 2.34 on; an older one has no such feature to protect.
+const [major = 0, minor = 0] =
+  execFileSync("git", ["--version"]).toString().match(/\d+/gu)?.map(Number) ?? [];
+const sshSigning = major > 2 || (major === 2 && minor >= 34);
+
+it.skipIf(!sshSigning)("signs a commit with the user's own key and signer", async () => {
   const lab = setup();
   const key = join(lab.base, "key");
   execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]);
@@ -509,8 +514,9 @@ it.each([
   writeFileSync(join(dir, ".gitignore"), ".env\n");
   writeFileSync(join(dir, ".env"), "k\n");
   lab.plain(dir, "config", key, value);
-  for (const args of READ_PATHS.filter(([command]) => command !== "check-ignore"))
-    expect((await lab.run(dir, args)).code, args.join(" ")).toBe(0);
+  const local = READ_PATHS.filter(([command]) => command !== "check-ignore");
+  expect(local.length).toBeGreaterThan(0);
+  for (const args of local) expect((await lab.run(dir, args)).code, args.join(" ")).toBe(0);
   const files = (await visibleFiles(dir))?.files;
   expect(files?.has("a.txt")).toBe(true);
   expect(files?.has(".env")).toBe(false);

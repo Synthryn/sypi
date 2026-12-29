@@ -12,6 +12,7 @@ import { keyContextMenu, keyContextMenuAlt } from "./domains/context-menu.ts";
 import { centerKey } from "./domains/center.ts";
 import { findKey } from "./domains/find.ts";
 import { keyPreset } from "./domains/key-presets.ts";
+import { withMotionChoice } from "./domains/progress.ts";
 import { withPreset } from "../actions/presets.ts";
 import {
   compactHeaderColumns,
@@ -234,9 +235,8 @@ export interface SypiConfig extends DomainConfig {
     readonly confirmStop: string;
   };
 }
-
 export const configFrom = (settings: Settings, home: string): SypiConfig =>
-  configFromGetter((definition) => settings.get(definition), home);
+  withMotionChoice(settings, (get) => configFromGetter(get, home));
 /** The same configuration from any source of values, such as the Settings page's staged choices. */
 export function configFromGetter(get: ReadSetting, home: string): SypiConfig {
   const directory = get(themeDirectory);

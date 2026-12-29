@@ -4061,3 +4061,62 @@ it("a custom endpoint takes reasoning sent under both names once, with the finis
   );
   expect(result).toMatchObject({ status: "completed", text: "Hi", reasoningContent: "Hm." });
 });
+
+it("OpenRouter keeps a reply whose reasoning blocks have null fields, shared indexes or new ids", async () => {
+  const text = { type: "reasoning.text", format: null, index: 0 };
+  const secret = { type: "reasoning.encrypted", format: "x", index: 0 };
+  const result = await openrouterTurn([
+    routerChunk({ role: "assistant", reasoning_details: [{ ...text, id: "a", text: "One" }] }),
+    routerChunk({
+      role: "assistant",
+      reasoning_details: [{ ...text, text: null, signature: "s" }],
+    }),
+    routerChunk({ role: "assistant", reasoning_details: [{ ...text, id: "b", text: "Two" }] }),
+    routerChunk({ role: "assistant", reasoning_details: [{ ...secret, id: "c", data: "AA" }] }),
+    routerChunk({ role: "assistant", reasoning_details: [{ ...secret, data: "BB" }] }),
+    routerChunk({ role: "assistant", reasoning_details: [{ type: "reasoning.other", index: 0 }] }),
+    routerChunk({ role: "assistant", content: "Done" }, "stop"),
+    "data: [DONE]\n\n",
+  ]);
+  expect(result).toMatchObject({ status: "completed", text: "Done" });
+  expect(result.reasoningDetails).toEqual([
+    { ...text, id: "a", text: "One", signature: "s", index: 0 },
+    { ...text, id: "b", text: "Two", index: 1 },
+    { ...secret, id: "c", data: "AA", index: 2 },
+    { ...secret, data: "BB", index: 3 },
+  ]);
+});
+
+it("a custom endpoint may send null fields, unknown delta fields and events without choices", async () => {
+  const bare = (choices: ControlObject[]) =>
+    event({ id: "completion-1", choices, error: null, usage: null });
+  const result = await requestChatCompletions(
+    {
+      selection: { ...selection, apiKey: "" },
+      body: { messages: requestBody.messages },
+      service: "local",
+      local: {
+        endpoint: "http://127.0.0.1:4000/v1/chat/completions",
+        capabilities: "none",
+        responseMode: "sse",
+      },
+    },
+    async () =>
+      streamResponse(
+        [
+          bare([]),
+          bare([
+            {
+              index: 0,
+              delta: { role: null, refusal: null, tool_calls: null, function_call: null, x: 1 },
+              finish_reason: null,
+            },
+          ]),
+          bare([{ index: 0, delta: { content: "Hi" }, finish_reason: "stop" }]),
+          "data: [DONE]\n\n",
+        ].join(""),
+        64,
+      ),
+  );
+  expect(result).toMatchObject({ status: "completed", text: "Hi" });
+});

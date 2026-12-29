@@ -7,7 +7,8 @@ import type { FeatureContext } from "../feature.ts";
 import { composerShortcut, FIND_OPEN } from "../find-bar/shortcut.ts";
 import { COMPOSER_EOF, COMPOSER_INTERRUPT } from "./exit-keys.ts";
 import { COMPOSER_PASTE_IMAGE } from "./use-paste-image.ts";
-import { APP_SUSPEND } from "../../suspend-key.tsx";
+import { APP_SUSPEND, UNDO_HINT } from "../../suspend-key.tsx";
+import { postNotice } from "../../state/notice.ts";
 import { matchesChord } from "./model.ts";
 
 interface KeyEvent {
@@ -46,6 +47,16 @@ function typed(event: KeyEvent): string {
   );
 }
 
+const isSuspendChord = (
+  event: Parameters<typeof matchesChord>[0],
+  catalog: ActionCatalog,
+): boolean =>
+  catalog.actions
+    .find((action) => action.id === APP_SUSPEND)
+    ?.keys.some((chord) => matchesChord(event, chord)) ?? false;
+
+let undoHinted = false;
+
 /**
  * What a key typed in the composer asks for instead of editing the text: the id of an action to
  * run, `null` to swallow the key (vim normal mode never types), or `undefined` to leave it to
@@ -70,8 +81,12 @@ export function composerKey(
   const shortcut = composerShortcut(event, config, find);
   if (shortcut !== undefined) return shortcut;
   // The text field reads Ctrl+Z as undo; with nothing typed there is nothing to undo, so it suspends.
-  const suspend = catalog.actions.find((action) => action.id === APP_SUSPEND)?.keys ?? [];
-  if (draft === "" && suspend.some((chord) => matchesChord(event, chord))) return APP_SUSPEND;
+  // With a draft it undoes instead: say why the first time.
+  if (isSuspendChord(event, catalog)) {
+    if (draft === "") return APP_SUSPEND;
+    if (!undoHinted) postNotice(context.client, UNDO_HINT);
+    undoHinted = true;
+  }
   const { preset, vimNormal } = config.keyPresets;
   if (preset === "vim") {
     if (!normal) {

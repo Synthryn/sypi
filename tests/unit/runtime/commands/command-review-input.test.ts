@@ -68,6 +68,7 @@ describe("reviewAction for a person who approves", () => {
   ])("writes out %s and keeps the payload", (_name, script, marks) => {
     const shown = shell(script);
     expect(shown).toContain(EVIL);
+    expect(marks.length).toBeGreaterThan(0);
     for (const hidden of marks) expect(shown).toContain(`\u27E8${hidden}\u27E9`);
   });
 

@@ -6,7 +6,10 @@ import { createClientStore } from "../../../../../apps/sypi/src/state/client-sto
 import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
-import { ntfyRequest } from "../../../../../apps/sypi/src/features/notifications/channels.ts";
+import {
+  ntfyRequest,
+  terminalChannel,
+} from "../../../../../apps/sypi/src/features/notifications/channels.ts";
 import {
   createNotifier,
   inQuietHours,
@@ -33,7 +36,12 @@ function rig(settings: Values, options: { remote?: boolean; at?: Date } = {}) {
   const channel = (name: string) => () => void calls.push(name);
   const send = createNotifier({
     config,
-    channels: { terminal: channel("terminal"), native: channel("native"), ntfy: channel("ntfy") },
+    channels: {
+      terminal: channel("terminal"),
+      native: channel("native"),
+      ntfy: channel("ntfy"),
+      bell: channel("bell"),
+    },
     remote: () => options.remote === true,
     now: () => options.at ?? new Date(2026, 10, 22, 12, 0),
   });
@@ -88,11 +96,65 @@ describe("notification routing", () => {
         terminal: () => Promise.reject(new Error("no terminal")),
         native: () => void calls.push("native"),
         ntfy: undefined,
+        bell: undefined,
       },
     });
     send(NOTICE);
     await settle();
     expect(calls).toEqual(["native"]);
+  });
+});
+
+describe("assertive events", () => {
+  it("one popup per event: the system channel only when the terminal raised none", async () => {
+    const run = async (raised: boolean) => {
+      const calls: string[] = [];
+      createNotifier({
+        config: createStore<SypiConfig>(testConfig()),
+        remote: () => false,
+        channels: {
+          terminal: () => raised,
+          native: () => void calls.push("native"),
+          ntfy: undefined,
+          bell: undefined,
+        },
+      })(NOTICE);
+      await settle();
+      return calls;
+    };
+    expect(await run(true)).toEqual([]);
+    expect(await run(false)).toEqual(["native"]);
+  });
+
+  it("the bell is opt-in and rings only for events that need the person", async () => {
+    expect(rig({}).send(NOTICE)).not.toContain("bell");
+    const on = { notifications: { channelBell: true } };
+    expect(rig(on).send(NOTICE)).toContain("bell");
+    expect(rig(on).send({ ...NOTICE, event: "jobFinished" })).not.toContain("bell");
+  });
+
+  it("announces an approval through a focused terminal only when asked to", async () => {
+    const focusedSend = async (whileFocused: boolean, event: Notice["event"]) => {
+      const sent: unknown[] = [];
+      createNotifier({
+        config: createStore<SypiConfig>(testConfig({ notifications: { whileFocused } })),
+        remote: () => true,
+        channels: {
+          terminal: terminalChannel(() => (request) => {
+            sent.push("always" in request ? request.always : undefined);
+            return Promise.resolve({ emitted: true } as never);
+          }),
+          native: undefined,
+          ntfy: undefined,
+          bell: undefined,
+        },
+      })({ ...NOTICE, event });
+      await settle();
+      return sent;
+    };
+    expect(await focusedSend(true, "approval")).toEqual([true]);
+    expect(await focusedSend(false, "approval")).toEqual([undefined]);
+    expect(await focusedSend(true, "jobFinished")).toEqual([undefined]);
   });
 });
 

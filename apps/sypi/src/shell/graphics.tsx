@@ -10,8 +10,9 @@ export function useGraphics(): boolean {
 }
 
 /**
- * Whether a probe reply proved the terminal draws images. Before that (or when it never answers) the
- * engine paints an image on cells, which prints its name over the picture's box: draw art as cells then.
+ * Whether a probe reply proved the terminal draws images. Over SSH the library never reports the
+ * proof, so layout follows {@link useGraphics}. Only art waits for this: an image the engine cannot
+ * paint yet prints its name over the picture's box.
  */
 export function useGraphicsProven(): boolean {
   return useContext(ProvenContext);

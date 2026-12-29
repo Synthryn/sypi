@@ -118,12 +118,14 @@ export const forMultiplexer = (sequence: string, env: NodeJS.ProcessEnv = proces
  * Writes to the controlling terminal, skipping the app's captured stdout. Silent where there is
  * none (no TTY, headless, CI).
  */
-export function ttyWriter(): (text: string) => void {
+export function ttyWriter(platform: NodeJS.Platform = process.platform): (text: string) => void {
+  // Windows has no /dev/tty; CONOUT$ is the console output of the process.
+  const device = platform === "win32" ? "\\\\.\\CONOUT$" : "/dev/tty";
   let fd: number | null | undefined;
   return (text) => {
     if (fd === undefined) {
       try {
-        fd = process.stdout.isTTY ? openSync("/dev/tty", "w") : null;
+        fd = process.stdout.isTTY ? openSync(device, "w") : null;
       } catch {
         fd = null;
       }
@@ -136,3 +138,10 @@ export function ttyWriter(): (text: string) => void {
     }
   };
 }
+
+/**
+ * The writer for everything sent while the app runs (OSC 9;4, 7501, 7577, the bell): the one place
+ * to switch to SyTUI's queued `writeSequence` once it has it, so a sequence cannot land in a frame.
+ * Records sent while quitting stay on {@link ttyWriter}, which writes at once.
+ */
+export const liveWriter = (): ((sequence: string) => void) => ttyWriter();

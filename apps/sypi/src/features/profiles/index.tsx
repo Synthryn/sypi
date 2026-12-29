@@ -1,16 +1,14 @@
 import { createElement } from "react";
-import { SETTINGS, profilesActive } from "../../config/definitions.ts";
 import type { Settings } from "../../config/settings.ts";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
-import { postNotice } from "../../state/notice.ts";
 import { GRANTS_OPEN } from "../grants/index.tsx";
 import { startersOf } from "../onboarding/flow.ts";
 import { createEditorPage } from "./editor-model.ts";
 import { hideForPage, pageContained } from "../page.ts";
 import { createProfilesPage } from "./page.ts";
-import { ProfileStore } from "./store.ts";
+import { followProfiles, type FollowedProfiles } from "./follow.ts";
 import { ProfilesHost } from "./host.tsx";
 
 const PROFILE_PICK = "profile.pick";
@@ -29,22 +27,15 @@ export function profilesFeature(deps: {
   readonly home: string;
   readonly admin: ProfileAdmin;
   readonly onAttach?: (listener: () => void) => () => void;
+  /** Already following; its owner stops it. */
+  readonly followed?: FollowedProfiles;
 }): Feature {
   return {
     id: "profiles",
-    install({ slots, actions, config, client }) {
-      // A file can be found damaged before any session is open; its notice waits for one.
-      const pending: string[] = [];
-      const deliver = (): void => {
-        if (client.get().activeSessionId === undefined) return;
-        for (const message of pending.splice(0)) postNotice(client, message);
-      };
-      const store = new ProfileStore(deps.home, SETTINGS, (message) => {
-        pending.push(message);
-        deliver();
-      });
-      const stopDelivery = client.subscribe(deliver);
-      store.sync();
+    install(context) {
+      const { slots, actions, config } = context;
+      const followed = deps.followed ?? followProfiles(context, deps);
+      const { store } = followed;
       const page = createProfilesPage({
         store,
         settings: deps.settings,
@@ -56,9 +47,6 @@ export function profilesFeature(deps: {
         folderRows: () => config.get().importSheet.folderRows,
         openGrants: (profileId) => void actions.run(GRANTS_OPEN, profileId),
         starters: () => startersOf(config.get().onboarding.starters),
-      });
-      const stopActive = deps.settings.handle(profilesActive).listen((name) => {
-        deps.settings.useProfile(name === "" ? undefined : name);
       });
       let shown: (() => void) | undefined;
       const show = (slotsOf: SlotRegistry): (() => void) => {
@@ -106,9 +94,8 @@ export function profilesFeature(deps: {
       });
       return () => {
         undo();
-        stopDelivery();
         for (const stop of stops) stop();
-        stopActive();
+        if (deps.followed === undefined) followed.stop();
         shown?.();
         shown = undefined;
       };

@@ -1,7 +1,7 @@
 import type { Registration } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
-import { CHANGES_REVIEW_OPEN } from "../changes-review/index.tsx";
+import { CHANGES_REVIEW_OPEN } from "../changes-review/ids.ts";
 import { sameChanges, selectChanges, totalsOf, type FileChange } from "./model.ts";
 import { ChangesList } from "./view.tsx";
 import { fill } from "../../text/template.ts";
@@ -21,10 +21,10 @@ export const changes: Feature = {
     // A fresh function per change: the status line draws again only when its slots change.
     const segment = (): SegmentRender => {
       const totals = latest;
-      return ({ config: current }) =>
-        totals.length === 0 || current.changes.segment === ""
-          ? null
-          : fill(current.changes.segment, totalsOf(totals));
+      return ({ config: current }) => {
+        const text = totals.length === 1 ? current.changes.segmentOne : current.changes.segment;
+        return totals.length === 0 || text === "" ? null : fill(text, totalsOf(totals));
+      };
     };
     const bar = slots.register({
       slot: "statusline.segment.changes",

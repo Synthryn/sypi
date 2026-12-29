@@ -94,8 +94,8 @@ export function StepRail({
                   },
                 }
               : {})}
-            style={{ height: "2rem" }}
-            className={`flex flex-row shrink-0 items-center rounded-control ${px(1)} ${gap(1)} ${theme.typography.chrome} ${rowClass}`}
+            // On cells the row below is a margin, so the selected fill covers only the text.
+            className={`cell:h-[1rem] cell:mb-row-1 pixel:h-[2rem] flex flex-row shrink-0 items-center rounded-control ${px(1)} ${gap(1)} ${theme.typography.chrome} ${rowClass}`}
           >
             <div className="w-[3ch] shrink-0 flex flex-row justify-center">{badge}</div>
             <span className="min-w-0 flex-1 truncate">{label}</span>

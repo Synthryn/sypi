@@ -23,6 +23,7 @@ import {
   withPrivateFileLock,
   writePrivateJsonAtomic,
   PrivateFileBusyError,
+  lockOwnerState,
 } from "../../../../packages/runtime/src/storage/private-files.ts";
 
 function createPrivateDirectory(): { root: string; path: string } {
@@ -379,4 +380,9 @@ it("honours a live holder whose lock still has its publishing name, and takes it
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+it.skipIf(process.platform === "win32")("knows a reused process id by its kernel start", () => {
+  // The recorded wall-clock time is nonsense on purpose: a clock step must not matter.
+  expect(lockOwnerState(process.ppid, 1, "not the start of this process")).toBe("dead");
 });

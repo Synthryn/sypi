@@ -99,7 +99,7 @@ const TEXTS = {
     "Key hints of the status line editor.",
   ],
   hintThemes: [
-    "Type to search  Up/Down preview  Enter keep  Alt+Shift+I edit  Ctrl+N new  Left/Right option  Esc back",
+    "Type to search  Up/Down preview  Enter keep  Alt+Shift+I edit{newTheme}  Left/Right option  Esc back",
     "Themes hints",
     "Key hints of the themes editor.",
   ],
@@ -193,6 +193,11 @@ const TEXTS = {
   wordOn: ["on", "On word", "Marks a listed choice that is on."],
   wordOff: ["off", "Off word", "Marks a listed choice that is off."],
   staged: ["selected", "Selected word", "Marks the theme kept in this editor."],
+  noTerminal: [
+    "needs a newer SyTUI",
+    "Terminal unavailable note",
+    "Marks the Terminal theme where SyTUI cannot read the terminal's colours.",
+  ],
 } as const;
 
 export type EditorsConfig = TextValues<typeof TEXTS>;

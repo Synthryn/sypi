@@ -17,7 +17,7 @@ import {
   describeTransportFailure,
 } from "../provider-failure.ts";
 import { noteStop } from "../../context/request-notes.ts";
-import { RECORD_LIMIT_BLOCKED } from "../../context/compaction-text.ts";
+import { recordLimitFailure } from "../../context/compaction-text.ts";
 import { contextSettings, requestBudget } from "../../profiles/context-settings.ts";
 import { handoffTool } from "../../plugins/handoff.ts";
 import type { SelectedModelTool } from "../../plugins/tools.ts";
@@ -886,7 +886,8 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       observed.detail = ctx.redactor.text("transcript", refusal).slice(0, 400);
     }
     const stopped = result?.status === "stopped";
-    const interrupted = stopped || activeTurn.controller.signal.aborted;
+    const cut = activeTurn.controller.signal.aborted && result?.status !== "completed";
+    const interrupted = stopped || cut;
     if (observed.responded && !observed.rejection && !interrupted)
       Object.assign(observed, describeStreamFailure(result, credentials, redactText));
     const status = stopped
@@ -964,10 +965,9 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     if (status === "completed" && resent && rolled && policy.revert === "stay")
       fallback.holds.set(sessionKey, { primary: keyOf(rolled), ref: resent.ref });
     else if (heldRef && status !== "completed") fallback.holds.delete(sessionKey);
-    if (ctx.contextControl.state(current.identity.sessionId)?.reason === RECORD_LIMIT_BLOCKED)
-      if (status === "context-unavailable")
-        Object.assign(observed, { rejection: status, detail: RECORD_LIMIT_BLOCKED });
-    const saved = await onceSpaceReturns(ctx.journal, () =>
+    const limit = ctx.contextControl.state(current.identity.sessionId)?.reason;
+    Object.assign(observed, recordLimitFailure(status, limit));
+    const saved = await onceSpaceReturns(ctx.journal, current.identity.sessionId, () =>
       storeView(
         current,
         admitted,

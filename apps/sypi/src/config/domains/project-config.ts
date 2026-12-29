@@ -19,7 +19,7 @@ const requireTrust = sensitive(
     id: "workspace.requireTrust",
     default: false,
     description:
-      "Ask before SyPi opens a folder for the first time. Until you answer yes, nothing starts there: no git command, no rule file, no plugin. A run with no terminal to ask in stops instead. Each folder is trusted by its own real path (a subfolder asks again); answers are kept in trusted-folders.json in the SyPi home.",
+      "Ask before SyPi opens a folder for the first time. Until you answer yes, nothing starts there: no git command, no rule file, no plugin. A run with no terminal to ask in stops instead. Each folder is trusted by its own real path (a subfolder asks again); answers are kept in trust/folders.json in the SyPi home.",
     ui: { tab: "Behaviour", group: "Project config", label: "Ask before opening a new folder" },
   }),
 );

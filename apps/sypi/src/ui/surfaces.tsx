@@ -22,9 +22,18 @@ export const PRESSED_ON_CARD = "active:bg-surface";
 /** The states of a row that is itself the click surface (not a button): the selection tint under the pointer and under keyboard focus, a step on every ground, and the pressed fill while held. */
 export const ROW_SURFACE = `hover:bg-selected focus-visible:bg-selected ${PRESSED}`;
 
+/** A focus fill takes the ink for itself and for every child, or their own colours vanish into it on cells. */
+export const FOCUS_INK = "data-[focus-visible]:text-ink data-[focus-visible]:**:text-ink";
+
 /** Keyboard focus on a row or segment: stronger than the selected fill, so Tab shows on a selected row too. */
-export const ROW_FOCUS =
-  "data-[focus-visible]:bg-[color-mix(in_srgb,var(--color-primary)_45%,var(--color-surface))]";
+export const ROW_FOCUS = `data-[focus-visible]:bg-[color-mix(in_srgb,var(--color-primary)_45%,var(--color-surface))] ${FOCUS_INK}`;
+
+/**
+ * Keyboard focus of a button or segment on pixels: one ring, inside the box, so that no window or
+ * card edge cuts it. A ring has no room on cells, where the fill above shows it instead.
+ */
+export const INSET_RING =
+  "data-[focus-visible]:ring-2 data-[focus-visible]:ring-inset data-[focus-visible]:ring-ring";
 
 /**
  * A raised surface with the card radius and padding; compact is the dense form. No border of its own.
@@ -84,6 +93,34 @@ export function Card({
           children
         )}
       </OnCardProvider>
+    </div>
+  );
+}
+
+/**
+ * The app's framed card. On cells the frame is a border: one row above and below the content and one
+ * column each side, which a ring cannot promise (it is dropped where the cells around it are taken).
+ * On pixels it is a ring, which takes no room. Content that is measured in columns gets two fewer on cells.
+ */
+export function FramedCard({
+  children,
+  fill = "bg-canvas",
+  square = false,
+  className = "",
+  ...box
+}: Omit<JSX.IntrinsicElements["div"], "className" | "children"> & {
+  readonly children: ReactNode;
+  readonly fill?: string;
+  /** Sharp corners, for the ASCII appearance. */
+  readonly square?: boolean;
+  readonly className?: string;
+}): ReactElement {
+  return (
+    <div
+      {...box}
+      className={`flex flex-col ${fill} ${square ? "" : "rounded-card"} cell:border cell:border-hair pixel:ring-1 pixel:ring-hair ${className}`}
+    >
+      <OnCardProvider value>{children}</OnCardProvider>
     </div>
   );
 }

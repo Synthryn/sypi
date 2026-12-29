@@ -35,18 +35,19 @@ for this run only; nothing is written to a file.
 
 ### Session and resume
 
-| Flag                               | Value     | Setting    | Does                                                                                                                                                                                                              |
-| ---------------------------------- | --------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-c`, `--continue[=id]`            | id        |            | Continues the session with that id, or this workspace's newest one.                                                                                                                                               |
-| `-r`, `--resume[=id]`, `--session` | id        |            | Resumes the session with that id, or opens the session list to pick one.                                                                                                                                          |
-| `--profile <name>`                 | name      |            | Starts a new session under a runtime profile; the `SYPI_PROFILE` environment variable does the same when the flag is absent. Cannot be combined with `--continue` or `--resume`: a session keeps its own profile. |
-| `--workspace <dir>`, `--cwd`       | dir       |            | Work in this directory (default: the current one).                                                                                                                                                                |
-| `--add-dir <dir>`                  | dir       |            | Also lets the agent work in this directory for this run. Repeatable. A refused directory is reported and the run goes on.                                                                                         |
-| `--fork <id>`                      | id        |            | Starts a new session as a fork of that session. Cannot be combined with `--continue`, `--resume` or `--profile`.                                                                                                  |
-| `--state-directory <dir>`          | dir       |            | Keep runtime state here (default: `<home>/state`).                                                                                                                                                                |
-| `--config-file <file>`             | file      |            | Read settings from this one file in place of the global settings layer.                                                                                                                                           |
-| `--set <key=value>`                | key=value |            | Overrides one setting for this run. Repeatable. See below.                                                                                                                                                        |
-| `--theme <id>`                     | id        | `theme.id` | Use this theme for this run.                                                                                                                                                                                      |
+| Flag                               | Value     | Setting    | Does                                                                                                                                                                                                                   |
+| ---------------------------------- | --------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-c`, `--continue[=id]`            | id        |            | Continues the session with that id, or this workspace's newest one.                                                                                                                                                    |
+| `-r`, `--resume[=id]`, `--session` | id        |            | Resumes the session with that id, or opens the session list to pick one.                                                                                                                                               |
+| `--profile <name>`                 | name      |            | Starts a new session under a runtime profile; the `SYPI_PROFILE` environment variable does the same when the flag is absent. Cannot be combined with `--continue` or `--resume`: a session keeps its own profile.      |
+| `--workspace <dir>`, `--cwd`       | dir       |            | Work in this directory (default: the current one).                                                                                                                                                                     |
+| `--add-dir <dir>`                  | dir       |            | Also lets the agent work in this directory for this run. Repeatable. A refused directory is reported and the run goes on.                                                                                              |
+| `--fork <id>`                      | id        |            | Starts a new session as a fork of that session. Cannot be combined with `--continue`, `--resume` or `--profile`.                                                                                                       |
+| `--state-directory <dir>`          | dir       |            | Keep runtime state here (default: `<home>/state`).                                                                                                                                                                     |
+| `--connect <dir>`                  | dir       |            | Attaches to the runtime already serving that folder (its `runtime.sock` and `runtime-user.token`, or a relay of them), and never starts or replaces one. Paths, `--workspace` among them, are the runtime's machine's. |
+| `--config-file <file>`             | file      |            | Read settings from this one file in place of the global settings layer.                                                                                                                                                |
+| `--set <key=value>`                | key=value |            | Overrides one setting for this run. Repeatable. See below.                                                                                                                                                             |
+| `--theme <id>`                     | id        | `theme.id` | Use this theme for this run.                                                                                                                                                                                           |
 
 ### Model and effort
 
@@ -78,13 +79,17 @@ for this run only; nothing is written to a file.
 
 ### Output and headless
 
-Using a screen reader: SyPi has no linear (line by line) mode yet. Until it does, use
-`sypi --print`, which writes plain text without drawing the screen.
+Using a screen reader: `sypi --screen-reader` talks in plain lines without drawing the screen. New
+text is written once, a sentence at a time; approvals and questions are numbered choices; `/quit`
+leaves. Slash commands are not available in it. For a single answer, use `sypi --print`.
 
 | Flag                               | Value    | Does                                                                                                                   |
 | ---------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `-p`, `--print`                    |          | Runs once without the screen. The prompt words, then piped input, are the prompt.                                      |
+| `--screen-reader`                  |          | Talks in plain lines without the screen, for a screen reader.                                                          |
 | `--mode ndjson`                    | `ndjson` | The machine protocol on stdin and stdout.                                                                              |
+| `--stream`                         |          |                                                                                                                        | With `--print`: writes each event as a JSON line, then the result. |
+| `--fail-on-error`                  |          |                                                                                                                        | With `--mode ndjson`: exits 1 when the last run failed.            |
 | `--json`                           |          | Headless: prints one JSON object instead of the text.                                                                  |
 | `--output-schema <file>[:lenient]` | file     | Headless: checks the final `--print` answer against a JSON Schema; `format`, `$defs` and boolean branches are refused. |
 | `--color`                          |          | Headless: colours the error line.                                                                                      |
@@ -171,7 +176,7 @@ screen go before it, and prompt words cannot be combined with a mode. All modes 
 
 | Usage                                                                     | Does                                                                                                                                                          |
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sypi --config get <key>`                                                 | Prints a setting, where its value comes from, and any layer it shadows. A changed sensitive value shows as `<hidden>`.                                        |
+| `sypi --config get <key>`                                                 | Prints a setting, where its value comes from, and any layer it shadows. A changed sensitive value that is free text, a number or a list shows as `<hidden>`.  |
 | `sypi --config set <key> <value> [--scope global\|project\|profile]`      | Writes a setting through the same check as the settings page (default scope `global`).                                                                        |
 | `sypi --config list [--changed] [prefix]`                                 | Lists settings, or only the ones changed from their default.                                                                                                  |
 | `sypi --debug config [--all]`                                             | The changed settings (or all), masked, with their source and any file problems.                                                                               |
@@ -302,7 +307,7 @@ each was read from. It then prints the size of each part of the state folder, th
 any lock left
 behind and whether a runtime is running. With no runtime running it also checks a temporary copy of
 the journal: its integrity, its format version, turns left running by a crash and sessions this
-folder cannot open. It exits 0 when nothing is wrong and 1 otherwise. `sypi --doctor --fix` closes
+folder cannot open. It exits 0 when nothing is wrong and 1 otherwise; a stale lock is named but does not count, since the next start removes it. `sypi --doctor --fix` closes
 the cut-off turns and replaces a damaged journal with what can be read from it, keeping the old file
 beside it, as a start does. It changes nothing while a runtime is running.
 
@@ -378,7 +383,8 @@ already here (or was imported before) becomes a fork of it, never an overwrite. 
 
 `/retry` (send your last message again), `/pin` and `/unpin` (the open session), `/remove-dir <path>` and `/forget-approvals` are
 hidden in the slash list. Show one with `commands.<id>.hidden=false`, for example
-`commands.session.retry.hidden=false`. `/copy` opens a list with a snippet of each reply to pick; `/copy N` copies reply N (counted from the
+`commands.session.retry.hidden=false`. `/export [file]` writes the open session to one HTML page with secrets masked
+(default `sypi-session-<id>.html`); `sypi --pack <id> <file>.html` does the same from a shell. `/copy` opens a list with a snippet of each reply to pick; `/copy N` copies reply N (counted from the
 first reply) without the list, `/copy last` the last reply, `/copy code [N]` a code block of the last reply (OSC 52, so it
 works over SSH). `/scrollback` writes the whole conversation to the terminal's normal screen, where it stays in the scrollback,
 and returns to SyPi. `/open-in-editor` opens it in `$VISUAL` (else `$EDITOR`) as a temporary file that is deleted when the

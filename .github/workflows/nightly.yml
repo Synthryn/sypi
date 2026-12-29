@@ -81,3 +81,26 @@ jobs:
       - run: node scripts/setup.mjs
       - run: pnpm run build
       - run: node scripts/run-workloads.mjs
+
+  # A scheduled run fails silently otherwise. One open issue collects the failures.
+  report:
+    needs: [plan, publish, audit, workloads]
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Nightly run failed"
+          number="$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')"
+          if [[ -n "$number" ]]; then
+            gh issue comment "$number" --body "Failed again: $RUN"
+          else
+            gh issue create --title "$title" --body "$RUN"
+          fi

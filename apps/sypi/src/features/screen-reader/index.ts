@@ -1,0 +1,223 @@
+/**
+ * `sypi --screen-reader`: a conversation as plain lines, without the screen. New text is written once,
+ * a sentence at a time; every wait names what it is for; approvals and questions are numbered choices.
+ */
+import type { RuntimeSession } from "../../runtime/connect-shared.ts";
+import type { ClientStore } from "../../state/client-store.ts";
+import { allows, type HeadlessOptions } from "../../headless/args.ts";
+import { headlessReason } from "../../headless/failure-code.ts";
+import { decideMcp, mcpPrompts, type McpPrompt } from "../../headless/mcp-consent.ts";
+import type { Output } from "../../headless/print.ts";
+import { prepareSession } from "../../headless/session.ts";
+import { watchRun, type HeadlessEvent } from "../../headless/watch.ts";
+
+type Event =
+  | HeadlessEvent
+  | { readonly type: "mcp"; readonly consent: McpPrompt }
+  | { readonly type: "compact" }
+  | { readonly type: "held"; readonly id: string };
+
+/** Reads one typed line; `undefined` once the input has ended. */
+type Ask = (question: string) => Promise<string | undefined>;
+
+/** The numbers typed (`2`, or `1, 3` with `many`), asked again until they name choices. */
+async function choose(
+  ask: Ask,
+  question: string,
+  choices: readonly string[],
+  many = false,
+): Promise<readonly number[] | undefined> {
+  const list = choices.map((choice, index) => `${index + 1}. ${choice}`).join("\n");
+  const how = many
+    ? "Type the numbers, separated by commas, then Enter:"
+    : "Type a number, then Enter:";
+  for (;;) {
+    const typed = await ask(`${question}\n${list}\n${how}`);
+    if (typed === undefined) return undefined;
+    const picked = typed.split(",").map((part) => Number(part.trim()) - 1);
+    if (
+      (many || picked.length === 1) &&
+      picked.every((index) => Number.isInteger(index) && index >= 0 && index < choices.length)
+    )
+      return picked;
+  }
+}
+
+/** Text up to the end of its last whole sentence or line, so a word is never read in halves. */
+const sentences = (text: string): number => {
+  let end = 0;
+  for (const match of text.matchAll(/\n|[.!?](?=\s)/gu)) end = match.index + 1;
+  return end;
+};
+
+export async function runScreenReader(
+  session: RuntimeSession,
+  client: ClientStore,
+  options: HeadlessOptions,
+  lines: AsyncIterator<string>,
+  out: Output,
+): Promise<number> {
+  const { control } = session;
+  const say = (line: string) => out.stdout(`${line}\n`);
+  const ask: Ask = async (question) => {
+    say(question);
+    const next = await lines.next();
+    return next.done === true ? undefined : next.value.trim();
+  };
+  const prepared = await prepareSession(session, client, options);
+  for (const warning of prepared.warnings) say(`Warning: ${warning}`);
+  say("SyPi, screen-reader mode. /quit leaves; Control C stops at once.");
+
+  /** One message and everything it leads to; false once the input has ended. */
+  const turn = async (message: string): Promise<boolean> => {
+    const events: Event[] = [];
+    let wake: (() => void) | undefined;
+    const push = (event: Event) => {
+      events.push(event);
+      wake?.();
+    };
+    const watch = watchRun(client, push, session.readback);
+    const stopMcp = mcpPrompts(control, watch.owns, (consent) => push({ type: "mcp", consent }));
+    const stopCompaction = control.onContextChanged?.(() => push({ type: "compact" }));
+    const stopHeld = session.queue.view.subscribe(() => {
+      const held = session.queue.view
+        .get()
+        .rows.find((row) => row.held === true && row.sessionId === prepared.sessionId);
+      if (held !== undefined) push({ type: "held", id: held.id });
+    });
+    let text = "";
+    const speak = (end = text.length) => {
+      const whole = text.slice(0, end).trim();
+      text = text.slice(end);
+      if (whole !== "") say(whole);
+    };
+    let compacting = false;
+    let open = true;
+    /** The person is gone: nothing may be answered for them. */
+    const leave = async () => {
+      open = false;
+      await control.stop();
+    };
+    try {
+      const sent = await control.send(message);
+      if (!sent.ok) {
+        say(`Not sent: ${headlessReason(sent)}`);
+        return true;
+      }
+      watch.claim(sent.submissionId);
+      while (open) {
+        const event = events.shift();
+        if (event === undefined) {
+          await new Promise<void>((resolve) => (wake = resolve));
+          continue;
+        }
+        if (event.type === "text") {
+          text += event.text;
+          speak(sentences(text));
+          continue;
+        }
+        if (event.type === "thinking" || event.type === "tool_update") continue;
+        if (event.type === "compact") {
+          if (compacting) continue;
+          const view = await control.context?.();
+          if (view?.phase !== "awaiting-consent") continue;
+          compacting = true;
+          const picked = await choose(ask, "The conversation is nearly too long. Compact it?", [
+            "Compact",
+            "Do not compact",
+          ]);
+          if (picked === undefined) await leave();
+          else await control.decideCompaction?.(picked[0] === 0 ? "once" : "decline");
+          compacting = false;
+          continue;
+        }
+        speak();
+        if (event.type === "tool_started") say(`Running ${event.name}.`);
+        else if (event.type === "tool_finished")
+          say(
+            event.status === "done"
+              ? `${event.name} finished.`
+              : `${event.name} ${event.status}: ${event.output.split("\n", 1)[0] ?? ""}`,
+          );
+        else if (event.type === "approval_request") {
+          const { approvalId, tool, critical } = event;
+          let allowed = allows(options.allow, tool) && critical === undefined;
+          if (!allowed) {
+            const warning = critical === undefined ? "" : `\nWarning, critical: it ${critical}.`;
+            const picked = await choose(
+              ask,
+              `Approval needed for ${tool}: ${event.arguments}${warning}`,
+              ["Deny", "Allow once"],
+            );
+            if (picked === undefined) {
+              await control.approve(approvalId, "deny");
+              await leave();
+              continue;
+            }
+            allowed = picked[0] === 1;
+          }
+          const answered = await control.approve(approvalId, allowed ? "once" : "deny");
+          if (!answered.ok) say(`The answer was not taken: ${answered.reason}`);
+        } else if (event.type === "mcp") {
+          const { consent } = event;
+          const picked = allows(options.allow, consent.tool)
+            ? [1]
+            : await choose(
+                ask,
+                `Approval needed for ${consent.tool} of server ${consent.server}: ${consent.arguments}`,
+                ["Deny", "Allow once"],
+              );
+          const decided = await decideMcp(control, consent, picked?.[0] === 1);
+          if (!decided.ok) say(`The answer was not taken: ${decided.reason}`);
+          if (picked === undefined) await leave();
+        } else if (event.type === "ask_request") {
+          let answer: { selected: string[]; text: string } | null = null;
+          if (event.mode === "text") {
+            const typed = await ask(`${event.question}\nType an answer, then Enter:`);
+            if (typed !== undefined) answer = { selected: [], text: typed };
+          } else {
+            const picked = await choose(
+              ask,
+              event.question,
+              event.options,
+              event.mode === "multiple",
+            );
+            if (picked !== undefined)
+              answer = { selected: picked.map((index) => event.options[index] ?? ""), text: "" };
+          }
+          const answered = await control.answerAsk?.(event.askId, answer);
+          if (answered?.ok === false) say(`The answer was not taken: ${answered.reason}`);
+          if (answer === null) await leave();
+        } else if (event.type === "held") {
+          await session.queue.remove(event.id);
+          say("The session's queue is paused, so the message was not run.");
+          open = false;
+        } else {
+          say(event.ok ? "Reply finished." : `The run failed: ${event.error ?? "no reason given"}`);
+          return true;
+        }
+      }
+      speak();
+      return true;
+    } finally {
+      watch.stop();
+      stopMcp();
+      stopCompaction?.();
+      stopHeld();
+    }
+  };
+
+  let message = options.prompt.trim();
+  for (;;) {
+    if (message === "") {
+      const typed = await ask("Your message:");
+      if (typed === undefined) break;
+      message = typed;
+    }
+    if (message === "/quit" || message === "/exit") break;
+    if (message.startsWith("/")) say("Commands are not available in screen-reader mode.");
+    else if (message !== "") await turn(message);
+    message = "";
+  }
+  return 0;
+}

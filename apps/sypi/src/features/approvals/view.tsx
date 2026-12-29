@@ -36,8 +36,8 @@ import {
 import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { modalsOpen, useRaised } from "../../ui/modals-open.ts";
-import { AboveSheets, answerChord } from "./above-sheets.tsx";
+import { useRaised } from "../../ui/modals-open.ts";
+import { useOverSheet, AboveSheets, answerChord } from "./above-sheets.tsx";
 import { planReview } from "./review.ts";
 import { MoreMenu, type MoreItem } from "./more-menu.tsx";
 import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
@@ -64,9 +64,11 @@ export function ApprovalDock({
   const { touch } = useMetrics();
   const roomy = useRoomy();
   // The card sits beside any docked sidebar, so the answers fit the width left to it, not the window's.
-  const room = useCardRoom(app, columns, rows);
+  const { room, fit } = useCardRoom(app, columns, rows);
   const narrow = columns < config.responsive.narrowColumns;
   const short = cardIsShort(rows);
+  // Card actions take the regular button size; a short window keeps them one row.
+  const tight = rows < config.responsive.compactBelowRows ? "compact" : undefined;
   const maxRows = Math.min(config.layout.dockMaxRows, cardRows(rows));
   const wide = !narrow && room >= config.approvals.inlineColumns;
   const [argsOpen, setArgsOpen] = useState<Opened>(undefined);
@@ -74,7 +76,7 @@ export function ApprovalDock({
   // The approval whose change-by-change review the person left for the whole diff (shared by both docks).
   const wholeId = useStore(approvals.whole, (value) => value);
   const settings = config.approvals;
-  const overSheet = useStore(modalsOpen, (count) => count > 0);
+  const overSheet = useOverSheet(current?.id);
   const mode = useUiMode();
   const minimal = mode === "minimal";
   const plan = useMemo(() => planReview(current?.detail, config), [current?.detail, config]);
@@ -165,9 +167,7 @@ export function ApprovalDock({
       ? `${settings[choice]} (${chord})`
       : settings[choice];
   };
-  // Each answer takes its label and its key cap (4 cells of padding); the card keeps 7 of border, padding and page margin.
-  const rowNeed = choices.reduce((sum, [choice]) => sum + chordLabel(choice).length + 4, 7);
-  const fits = wide && (!fullCommand || room >= rowNeed);
+  const fits = wide && fit(choices, chordLabel, fullCommand);
   // Until the details arrive the card cannot say what it asks for: allowing it takes the menu.
   const loading = detail === undefined;
   const inline = (choice: ApprovalChoice): boolean =>
@@ -362,7 +362,8 @@ export function ApprovalDock({
       ) : (
         <DockActions>
           {loadingNote}
-          {inlineChoices.map(([choice]) => (
+          <MoreMenu items={more} approvals={approvals} />
+          {inlineChoices.toReversed().map(([choice]) => (
             <Button
               key={choice}
               testId={`approval-${choice}`}
@@ -373,12 +374,11 @@ export function ApprovalDock({
                   ? { icon: "danger" as const }
                   : {})}
               variant={choice === "once" ? "primary" : choice === "deny" ? "cancel" : "secondary"}
-              size="compact"
+              size={tight}
               iconOnly={false}
               onPress={() => void approvals.decide(current.id, choice)}
             />
           ))}
-          <MoreMenu items={more} approvals={approvals} />
         </DockActions>
       )}
     </DockCard>

@@ -324,8 +324,18 @@ export type ContextDropResult =
   | { readonly ok: false; readonly reason: string };
 
 export type SessionDeleteResult =
-  | { readonly status: "deleted" | "not-found" }
+  | { readonly status: "not-found" }
+  | {
+      readonly status: "deleted";
+      /** Damaged journals set aside earlier, which the delete does not rewrite and still hold its text. */
+      readonly setAside?: readonly string[];
+    }
   | { readonly status: "refused"; readonly reason: string };
+
+/** What every delete route says when set-aside journals still hold deleted text. */
+export function setAsideNotice(paths: readonly string[]): string {
+  return `A damaged journal set aside earlier still holds deleted text; delete it yourself if you no longer need it: ${paths.join(", ")}`;
+}
 
 const CONTEXT_BLOCK_KINDS: readonly string[] = [
   "user",
@@ -385,6 +395,11 @@ export function parseContextDropResult(value: unknown): ContextDropResult {
 }
 
 export function parseSessionDeleteResult(value: unknown): SessionDeleteResult {
+  if (catalogRecord(value, ["status", "setAside"]) && value["status"] === "deleted") {
+    const setAside = value["setAside"];
+    if (Array.isArray(setAside) && setAside.every((path) => typeof path === "string"))
+      return { status: "deleted", setAside };
+  }
   if (
     catalogRecord(value, ["status"]) &&
     (value["status"] === "deleted" || value["status"] === "not-found")

@@ -61,8 +61,7 @@ export function editorConsent(io: {
     const id = io.sessionId();
     if (id === undefined) return;
     client.flush();
-    const callId =
-      client.get().entities.approvals[prompt.approvalId]?.toolCallId ?? prompt.approvalId;
+    const callId = prompt.toolCallId ?? prompt.approvalId;
     const event: Approval = {
       type: "approval_request",
       approvalId: prompt.approvalId,
@@ -71,8 +70,7 @@ export function editorConsent(io: {
       scope: "once",
       prompt: "",
     };
-    // shortcut: the prompt names its server only by a digest, so the title omits it; name it once the runtime sends the name.
-    const title = `MCP tool "${prompt.tool}"`;
+    const title = `MCP tool "${prompt.tool}" on server "${prompt.server}"`;
     const request = permissionRequest(id, callId, event, undefined, false, title);
     void permit(prompt.approvalId, request, (choice) =>
       decideMcp(control, prompt, choice === "once"),

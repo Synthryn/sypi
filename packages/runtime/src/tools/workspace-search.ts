@@ -319,11 +319,17 @@ export async function searchWorkspace(
           }
           done = path;
         } else {
+          // A refused secret file is passed over like a denied one, or the search would end there.
+          const refused =
+            result.status === "denied" ||
+            (result.status === "rejected" && result.forbidden === true)
+              ? result.reason
+              : undefined;
           diagnostics.push({
             path,
-            reason: result.status === "denied" ? `denied:${result.reason}` : result.status,
+            reason: refused === undefined ? result.status : `denied:${refused}`,
           });
-          if (result.status !== "denied") truncated = true;
+          if (refused === undefined) truncated = true;
           else done = path;
         }
         if (truncated) break;

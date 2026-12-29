@@ -24,7 +24,7 @@ async function conversation(options: Parameters<typeof mountMenu>[0]) {
 function onSecondCard(m: Menu, mark: string): { row: number; column: number } {
   const lines = m.view.frame().split("\n");
   const row = lines.findIndex((line) => line.includes("src/two.ts"));
-  const column = lines[row]?.indexOf(mark) ?? -1;
+  const column = lines[row]?.lastIndexOf(mark) ?? -1;
   expect(column).toBeGreaterThanOrEqual(0);
   return { row, column };
 }
@@ -106,7 +106,9 @@ describe("touch", () => {
     const m = await conversation({ columns: 40, rows: 20 });
     await tap(m, onSecondCard(m, MORE_MARK));
     expect(onScreen(m, "Copy path src/two.ts")).toBe(false);
-    for (const name of ITEMS.slice(1)) {
+    const rest = ITEMS.slice(1);
+    expect(rest.length).toBeGreaterThan(0);
+    for (const name of rest) {
       await m.view.user.keyboard("{ArrowDown}");
       await m.settle();
       expect([name, onScreen(m, name)]).toEqual([name, true]);

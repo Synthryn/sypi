@@ -103,6 +103,7 @@ export function withWorkspaceSwitch(options: {
     pauses.set(next.subscription.pauses.get());
     agents.set(next.subagents.agents.get());
     queued.set(next.queue.view.get());
+    outside.set(next.queue.outside.get());
     leftoverItems.set(next.leftovers?.items.get() ?? []);
     unmirror = [
       next.leftovers?.items.subscribe(() => leftoverItems.set(next.leftovers?.items.get() ?? [])) ??

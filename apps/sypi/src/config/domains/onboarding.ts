@@ -229,7 +229,7 @@ const onboardingDoneTitle = text(
 );
 const onboardingDoneBody = text(
   "doneBody",
-  "Send a message to start, or press Ctrl+K for every command. Settings has the rest.",
+  "Send a message to start, or press {commands} for every command. Settings has the rest.",
   "Done text",
   "Body of the last step.",
 );

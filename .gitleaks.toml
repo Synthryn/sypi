@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+# The throwaway key the HTTPS tests once committed; history still holds it. It protects nothing.
+[allowlist]
+paths = ['''tests/fixtures/mcp-https-key\.pem''']

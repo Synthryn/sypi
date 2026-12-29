@@ -7,8 +7,14 @@ const RIGHT = /[\u258c\ue0b4]/u;
 function paintedCells(
   frame: readonly string[][],
   label: string,
+  size: "compact" | "regular",
 ): { column: number; row: number }[] {
   const row = frame.findIndex((line) => line.join("").includes(label));
+  if (size === "regular") {
+    // A regular button is a fill with no caps: its label and the padding row on each side of it.
+    const column = (frame[row] ?? []).join("").indexOf(label);
+    return [-1, 0, 1].map((edge) => ({ column, row: row + edge }));
+  }
   const line = frame[row] ?? [];
   const start = line.join("").indexOf(label);
   let left = start;
@@ -41,7 +47,7 @@ describe("approval dock hit areas", () => {
           ["Allow once", "once"],
           ["Deny", "deny"],
         ] as const) {
-          const cells = paintedCells(frame, label);
+          const cells = paintedCells(frame, label, buttonSize);
           expect(cells.length).toBeGreaterThan(0);
           for (const cell of cells) {
             const before = t.control.answers.length;

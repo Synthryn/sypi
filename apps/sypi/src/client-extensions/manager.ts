@@ -209,6 +209,15 @@ export function createClientExtensions(deps: {
           .filter((extension) => extension.enabled && extension.failed !== true)
           .map((extension) => [extension.id, extension]),
       );
+      // One package per client module, the first by id: two would each keep their own copy of its
+      // records (an installed `stats` beside the `usage-insights` that took its page over).
+      const taken = new Set<string>();
+      for (const id of [...wanted.keys()].toSorted()) {
+        const module = wanted.get(id)?.clientSurfaces?.module;
+        if (module === undefined) continue;
+        if (taken.has(module)) wanted.delete(id);
+        else taken.add(module);
+      }
       for (const [id, entry] of running) {
         const next = wanted.get(id);
         if (

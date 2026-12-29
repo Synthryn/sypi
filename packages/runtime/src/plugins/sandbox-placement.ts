@@ -2,32 +2,88 @@ import { existsSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
-import { platformSandbox, quoted } from "../commands/sandbox.ts";
+import {
+  platformSandbox,
+  quoted,
+  sandboxed,
+  sandboxedEnvironment,
+  type SandboxMode,
+  type SandboxNetwork,
+  sandboxSettings,
+} from "../commands/sandbox.ts";
+import { readBundledPackageCatalog } from "./catalog.ts";
 import { type HostPlacement, processPlacement } from "./placement.ts";
 import { realPath } from "../../../protocol/src/real-path.ts";
 
 let enabled = false;
+let official: ReadonlySet<string> | undefined;
 
 /** Installs the process-wide choice (`plugins.sandbox`); a running plugin keeps how it started. */
 export function setPluginSandbox(on: boolean): void {
   enabled = on;
 }
 
+interface PackageBytes {
+  readonly origin: string;
+  readonly id: string;
+  readonly digest: string;
+}
+
+const key = (origin: string, id: string, digest: string) => JSON.stringify([origin, id, digest]);
+
 /**
- * Whether this package runs in the operating-system sandbox. One that requests a capability (or,
- * with `inherit-profile`, all of the profile's) or
- * declares direct use of the machine does not: those declarations are prose, so no rule can be
- * made from them, and the person read them before installing.
+ * Whether `plugins.sandbox` confines this package: everything but the official packages, known by
+ * the bytes the catalog pins. A manifest names its own origin, so the origin alone proves nothing.
  */
-export function runsSandboxed(
-  manifest: Pick<PluginManifest, "permissionMode" | "requestedCapabilities" | "machineUse">,
-): boolean {
-  return (
-    enabled &&
-    manifest.permissionMode !== "inherit-profile" &&
-    manifest.requestedCapabilities.length === 0 &&
-    Object.values(manifest.machineUse ?? {}).every((uses) => !uses?.length)
+export function confinesPlugin({ origin, id, digest }: PackageBytes): boolean {
+  if (!enabled) return false;
+  official ??= new Set(
+    readBundledPackageCatalog()
+      .packages.filter(({ provenance }) => provenance === "official")
+      .map((entry) => key(entry.origin, entry.id, entry.artifactSha256)),
   );
+  return !official.has(key(origin, id, digest));
+}
+
+type Declared = Pick<PluginManifest, "permissionMode" | "requestedCapabilities" | "machineUse">;
+
+/**
+ * How the package's process has to start; undefined when nothing confines it.
+ *
+ * A confined package that declares no direct use of the machine gets nothing: no network, only
+ * system files and its own package. Declarations are prose, so each kind opens what that kind needs
+ * in the command sandbox: `network` or `listen` the network, `programs` child processes,
+ * `workspaceWrites` the workspace. Secret folders stay hidden. A capability the host performs itself
+ * opens nothing, except `command.prepare`, whose command the package starts.
+ *
+ * With `runtime.sandbox` on, a package that starts programs runs in the command sandbox too, so
+ * what it starts is held like the `command` tool.
+ */
+export function pluginPlacement(
+  manifest: Declared,
+  identity: PackageBytes,
+  workspace: string,
+): HostPlacement | undefined {
+  const inherits = manifest.permissionMode === "inherit-profile";
+  const prepares = manifest.requestedCapabilities.includes("command.prepare");
+  const needs = (kind: keyof NonNullable<Declared["machineUse"]>) =>
+    inherits || (manifest.machineUse?.[kind]?.length ?? 0) > 0;
+  const user = sandboxSettings();
+  if (confinesPlugin(identity)) {
+    const declares =
+      inherits || prepares || Object.values(manifest.machineUse ?? {}).some((uses) => uses?.length);
+    if (!declares) return sandboxPlacement;
+    const writes = prepares || needs("workspaceWrites");
+    return commandPlacement(workspace, {
+      mode: user.mode === "readonly" || !writes ? "readonly" : "workspace",
+      network:
+        user.network !== "block" && (needs("network") || needs("listen")) ? "allow" : "block",
+      noFork: !prepares && !needs("programs"),
+    });
+  }
+  // One that asks the host for `command.prepare` has each command wrapped there instead.
+  if (user.mode === "off" || prepares || !needs("programs")) return undefined;
+  return commandPlacement(workspace, { ...user, noFork: false });
 }
 
 /** What a runtime needs to start: system files, none of them a person's own. */
@@ -69,6 +125,21 @@ function runtimeFiles(executable: string): string[] {
 
 const HEAP_FLAG = "--max-old-space-size=256";
 
+const runtimeArgv = (executable: string, argv: readonly string[]) => [
+  ...(executable === realPath(process.execPath) ? [HEAP_FLAG] : []),
+  ...argv,
+];
+
+function ownFolders(writable: readonly string[]): string[] {
+  return writable
+    .filter((path) => existsSync(path))
+    .map((path) => {
+      // Its target would become writable, and the plugin may have made the link itself.
+      if (lstatSync(path).isSymbolicLink()) throw new Error(`plugin folder is a link: ${path}`);
+      return realPath(path);
+    });
+}
+
 interface Launch {
   readonly executable: string;
   readonly argv: readonly string[];
@@ -84,26 +155,19 @@ export function confined(launch: Launch, writable: readonly string[]) {
   const { name, tool } = platformSandbox("plugins.sandbox is on, but the plugin sandbox");
   const cwd = realPath(launch.cwd);
   const executable = realPath(launch.executable);
-  const own = writable
-    .filter((path) => existsSync(path))
-    .map((path) => {
-      // Its target would become writable, and the plugin may have made the link itself.
-      if (lstatSync(path).isSymbolicLink()) throw new Error(`plugin folder is a link: ${path}`);
-      return realPath(path);
-    });
+  const own = ownFolders(writable);
   const packaged = !relative(cwd, executable).startsWith("..");
   const readable = [...SYSTEM[name], ...(packaged ? [] : runtimeFiles(executable)), cwd];
-  const command = [
-    executable,
-    ...(executable === realPath(process.execPath) ? [HEAP_FLAG] : []),
-    ...launch.argv,
-  ];
+  const command = [executable, ...runtimeArgv(executable, launch.argv)];
   const prefix =
     name === "sandbox-exec"
       ? ["-p", seatbelt(readable, own)]
       : [
           // The plugin is in a process namespace of its own, so all it started ends with it.
           "--unshare-all",
+          // Run as root, the plugin would otherwise keep the capability to remount folders writable.
+          "--cap-drop",
+          "ALL",
           "--die-with-parent",
           "--proc",
           "/proc",
@@ -159,14 +223,45 @@ const HANDED = ["SYPI_PLUGIN_STATE_DIR", "SYPI_PLUGIN_DATA_DIR"];
 const themes = (path: string | undefined) =>
   path !== undefined && existsSync(path) ? [realPath(path)] : [];
 
+const handed = (env: Readonly<Record<string, string>>) => [
+  ...HANDED.flatMap((name) => env[name] ?? []),
+  ...themes(env["SYPI_PLUGIN_THEMES_DIR"]),
+];
+
 /** One process per plugin, inside the operating-system sandbox. */
 export const sandboxPlacement: HostPlacement = {
-  start: (launch) =>
-    processPlacement.start({
-      ...launch,
-      ...confined(launch, [
-        ...HANDED.flatMap((name) => launch.env[name] ?? []),
-        ...themes(launch.env["SYPI_PLUGIN_THEMES_DIR"]),
-      ]),
-    }),
+  start: (launch) => processPlacement.start({ ...launch, ...confined(launch, handed(launch.env)) }),
 };
+
+/** One process per plugin, inside the sandbox the `command` tool uses, with these rules. */
+function commandPlacement(
+  workspace: string,
+  rules: { mode: SandboxMode; network: SandboxNetwork; noFork: boolean },
+): HostPlacement {
+  return {
+    start: (launch) => {
+      const cwd = realPath(launch.cwd);
+      const executable = realPath(launch.executable);
+      return processPlacement.start({
+        ...launch,
+        env: sandboxedEnvironment(launch.env, rules.mode, undefined, rules.network),
+        ...sandboxed(
+          {
+            executable,
+            argv: runtimeArgv(executable, launch.argv),
+            cwd,
+            own: {
+              readable: [cwd, ...runtimeFiles(executable)],
+              writable: ownFolders(handed(launch.env)),
+            },
+            noFork: rules.noFork,
+          },
+          workspace,
+          rules.mode,
+          undefined,
+          rules.network,
+        ),
+      });
+    },
+  };
+}

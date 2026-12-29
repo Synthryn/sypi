@@ -1,20 +1,15 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import {
-  accessSync,
-  closeSync,
-  constants,
-  existsSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  lstatSync,
-  statSync,
-  type Dirent,
-} from "node:fs";
+import { spawnSync } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, openSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep, delimiter } from "node:path";
+import {
+  below,
+  gitAccess,
+  unique,
+  WORKTREE_CONFIG,
+  SandboxRefused,
+  hasCode,
+} from "./sandbox-git.ts";
 import { deniedFolders } from "../tools/denied-paths.ts";
 import { nonInteractiveEnvironment } from "./command-env.ts";
 import { realPath } from "../../../protocol/src/real-path.ts";
@@ -44,6 +39,8 @@ export interface SandboxHost {
   /** Runs the sandbox tool once; why it could not, or undefined when it worked. */
   readonly probe: (tool: string, argv: readonly string[]) => string | undefined;
 }
+
+const isPermissionError = (error: unknown) => hasCode(error, "EACCES", "EPERM");
 
 const MAC_TOOL = "/usr/bin/sandbox-exec";
 
@@ -118,6 +115,9 @@ export function setSandbox(
   secrets = kept;
   tested.clear();
 }
+
+/** The `runtime.sandbox` and `runtime.sandboxNetwork` in force. */
+export const sandboxSettings = () => ({ mode, network });
 
 /** The runtime's state folder, which holds its access token: hidden from sandboxed commands. */
 export function setSandboxStateDirectory(path: string | undefined): void {
@@ -221,288 +221,6 @@ function writableFolders(root: string, on: SandboxHost = host, withRoot: boolean
   return [...new Set(wanted.filter((path) => on.exists(path)).map((path) => on.real(path)))];
 }
 
-/**
- * Names inside a git directory that git runs as programs (hooks, or config such as core.fsmonitor
- * and core.pager) or that say which repository git is looking at (`commondir`, `gitdir`).
- */
-const WORKTREE_CONFIG = "config.worktree";
-const GIT_EXEC_VECTORS = ["hooks", "config", WORKTREE_CONFIG, "commondir", "gitdir"];
-
-interface GitAccess {
-  /** The repository's git directories, parents first: git must write here (index, objects, refs). */
-  readonly writable: string[];
-  /** What inside them (and the `.git` file itself) stays read-only because git later runs it unsandboxed. */
-  readonly readOnly: string[];
-  /** Directories that cannot be renamed or replaced, so a read-only name inside cannot be swapped out with its parent. */
-  readonly pinned: string[];
-  /** Directories git runs hooks from that must exist so they can be bound read-only. */
-  readonly ensure: string[];
-}
-
-const unique = (paths: string[]) => [...new Set(paths)];
-
-const isDirectory = (path: string) => {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-};
-
-/** Git's own folders in a git directory: large, or read-only already, and rarely a submodule's parent. */
-const GIT_FOLDERS = new Set([
-  "objects",
-  "refs",
-  "logs",
-  "lfs",
-  "annex",
-  "rr-cache",
-  "hooks",
-  "modules",
-  "worktrees",
-]);
-
-const hasCode = (error: unknown, ...codes: string[]) =>
-  codes.includes((error as NodeJS.ErrnoException).code ?? "");
-const isPermissionError = (error: unknown) => hasCode(error, "EACCES", "EPERM");
-
-/** The command was not started, because the sandbox could not protect what it must. */
-export class SandboxRefused extends Error {}
-
-/**
- * What a folder holds; nothing when it has just gone. Without search permission its entries would
- * look missing instead of failing, so that is asked for as well.
- */
-function entriesOf(folder: string): Dirent[] {
-  try {
-    accessSync(folder, constants.R_OK | constants.X_OK);
-    return readdirSync(folder, { withFileTypes: true });
-  } catch (error) {
-    if (hasCode(error, "ENOENT")) return [];
-    throw error;
-  }
-}
-
-/** The submodules `<dir>/config` names. A sandboxed command cannot write that file. */
-function submoduleNames(dir: string): string[] {
-  let text: string;
-  try {
-    text = readFileSync(join(dir, "config"), "utf8");
-  } catch (error) {
-    if (hasCode(error, "ENOENT")) return [];
-    throw error;
-  }
-  return [...text.matchAll(/^\s*\[submodule\s+"((?:[^"\\]|\\.)*)"\]/gimu)].map((match) =>
-    (match[1] ?? "").replaceAll(/\\(.)/gu, "$1"),
-  );
-}
-
-/** The working folder a submodule's own config names; a sandboxed command cannot write that file. */
-function submoduleTree(module: string): string | undefined {
-  for (const name of [WORKTREE_CONFIG, "config"]) {
-    let text: string;
-    try {
-      text = readFileSync(join(module, name), "utf8");
-    } catch (error) {
-      if (hasCode(error, "ENOENT")) continue;
-      throw error;
-    }
-    const path = [...text.matchAll(/^\s*worktree\s*=\s*"?(.+?)"?\s*$/gimu)].at(-1)?.[1];
-    if (path !== undefined) return resolve(module, path);
-  }
-  return undefined;
-}
-
-/** A folder reached without following a link. */
-function isPlainFolder(path: string): boolean {
-  try {
-    return realPath(path) === path && statSync(path).isDirectory();
-  } catch (error) {
-    if (hasCode(error, "ENOENT", "ENOTDIR")) return false;
-    throw error;
-  }
-}
-
-/**
- * Submodule git directories under `<dir>/modules` (a name may contain slashes): those the config
- * names, and any other folder with a `HEAD` or `config` file, as one no longer in use can come back.
- * The search goes on below one, since either file may have been planted in `vendor` to hide
- * `vendor/lib`. Links are not followed: git makes none here, and one could name any folder.
- * `parents` lead to one. Other folders are left out: git must be able to remove `rebase-merge`.
- */
-function submoduleGitDirs(dir: string, depth = 0): { dirs: string[]; parents: string[] } {
-  const modules = join(dir, "modules");
-  if (depth > 4 || !lstatSync(modules, { throwIfNoEntry: false })?.isDirectory())
-    return { dirs: [], parents: [] };
-  const dirs = new Set<string>();
-  const parents = new Set([modules]);
-  const add = (child: string) => {
-    if (dirs.has(child)) return;
-    dirs.add(child);
-    for (let up = dirname(child); below(up, modules); up = dirname(up)) parents.add(up);
-    const nested = submoduleGitDirs(child, depth + 1);
-    for (const one of nested.dirs) dirs.add(one);
-    for (const one of nested.parents) parents.add(one);
-  };
-  for (const name of submoduleNames(dir)) {
-    const child = join(modules, name);
-    if (below(child, modules) && isPlainFolder(child)) add(child);
-  }
-  const walk = (folder: string, level: number, inside: boolean) => {
-    for (const entry of entriesOf(folder)) {
-      if (!entry.isDirectory()) continue;
-      const child = join(folder, entry.name);
-      const files = entriesOf(child).filter((one) => !one.isDirectory());
-      const has = (name: string) => files.some((one) => one.name === name);
-      const own = inside && GIT_FOLDERS.has(entry.name);
-      // `logs` has a HEAD of its own.
-      const module = has("config") || (!own && has("HEAD"));
-      if (own && !module) continue;
-      if (module) add(child);
-      if (level < 4) walk(child, level + 1, module);
-    }
-  };
-  walk(modules, 0, false);
-  return { dirs: [...dirs], parents: [...parents] };
-}
-
-/** The `core.hooksPath` git itself resolves for `root` (includes, comments, global config), relative to `base`. */
-function hooksPath(root: string, base: string): string | undefined {
-  try {
-    const value = execFileSync("git", ["config", "--type=path", "--get", "core.hooksPath"], {
-      cwd: root,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-    return value === "" ? undefined : resolve(base, value);
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * The git directories of the repository that holds `root` (the root itself or a parent, as for a
- * subfolder workspace or an isolated worktree), found by reading `.git` rather than running git.
- */
-function gitAccess(root: string, on: SandboxHost = host): GitAccess {
-  const writable: string[] = [];
-  const readOnly: string[] = [];
-  const pinned: string[] = [];
-  const ensure: string[] = [];
-  let opens = true;
-  for (let dir = root; ; dir = dirname(dir)) {
-    const dotGit = join(dir, ".git");
-    if (on.exists(dotGit)) {
-      try {
-        let gitDir = dotGit;
-        const linked = !statSync(dotGit).isDirectory();
-        if (linked) {
-          // It says where git looks. This comes first: a command that breaks the repository
-          // (by renaming its HEAD) must not make the pointer writable for the next one.
-          readOnly.push(on.real(dotGit));
-          const pointer = /^gitdir:\s*(.+?)\s*$/mu.exec(readFileSync(dotGit, "utf8"))?.[1];
-          if (pointer === undefined) break;
-          gitDir = resolve(dir, pointer);
-        }
-        let common = gitDir;
-        // Only a linked worktree has a `commondir`; one inside a plain `.git` folder was planted.
-        if (linked)
-          try {
-            common = resolve(gitDir, readFileSync(join(gitDir, "commondir"), "utf8").trim());
-          } catch {
-            // A submodule: the git directory is the common directory.
-          }
-        const real = (one: string) => (on.exists(one) ? on.real(one) : undefined);
-        // A planted pointer or link must not open a folder that is no repository. One that only
-        // lost its HEAD keeps its protection: the next command could restore it.
-        opens = [join(gitDir, "HEAD"), join(common, "HEAD"), join(common, "objects")].every(
-          (path) => on.exists(path),
-        );
-        opens ||= lstatSync(dotGit).isDirectory();
-        const realCommon = real(common);
-        const realGit = real(gitDir);
-        const protect = (found: string) => {
-          writable.push(found);
-          readOnly.push(...GIT_EXEC_VECTORS.map((name) => join(found, name)));
-          pinned.push(found);
-        };
-        // Git runs a linked worktree's git directory later, from the user's shell or the host's
-        // sweep: its `commondir`, `gitdir` and config must not be repointed.
-        const protectWorktrees = (repository: string) => {
-          const worktrees = join(repository, "worktrees");
-          if (!isDirectory(worktrees)) return;
-          pinned.push(worktrees);
-          for (const { name: id } of entriesOf(worktrees)) {
-            const folder = join(worktrees, id);
-            if (!isDirectory(folder)) continue;
-            // Fails for a folder made unreadable, whose files would look missing below.
-            entriesOf(folder);
-            pinned.push(folder);
-            readOnly.push(...["commondir", "gitdir", WORKTREE_CONFIG].map((n) => join(folder, n)));
-            // Beside a SyPi child's worktree: names the checkout its changes are applied to.
-            try {
-              const pointer = readFileSync(join(folder, "gitdir"), "utf8").trim();
-              readOnly.push(`${dirname(pointer)}.checkout`);
-            } catch {
-              // A worktree without a pointer has no folder to name.
-            }
-          }
-        };
-        if (realCommon !== undefined) {
-          // Without search permission everything below looks missing instead of failing.
-          readdirSync(realCommon);
-          accessSync(realCommon, constants.X_OK);
-          protect(realCommon);
-          const modules = submoduleGitDirs(realCommon);
-          ensure.push(...[realCommon, ...modules.dirs].map((one) => join(one, "hooks")));
-          for (const parent of modules.parents) {
-            writable.push(parent);
-            pinned.push(parent);
-          }
-          for (const module of modules.dirs) protect(module);
-          for (const module of [realCommon, ...modules.dirs]) protectWorktrees(module);
-          for (const module of modules.dirs) {
-            const tree = submoduleTree(module);
-            // Outside the workspace it is not writable, and pinning it would make it so.
-            if (tree === undefined || !below(tree, on.real(root)) || !isPlainFolder(tree)) continue;
-            readOnly.push(join(tree, ".git"));
-            pinned.push(tree);
-          }
-          // Renaming the folder that holds a worktree's git directory would swap it just as well.
-          if (realGit !== undefined && realGit !== realCommon)
-            writable.push(join(realCommon, "worktrees"));
-        }
-        if (realGit !== undefined && realGit !== realCommon) protect(realGit);
-        // A hooks folder configured inside a writable area is run by git just like `.git/hooks`.
-        const inside = [on.real(root), ...writable];
-        const path = hooksPath(root, dir);
-        const at = path === undefined ? undefined : (real(path) ?? path);
-        if (at !== undefined && inside.some((area) => at === area || at.startsWith(area + sep)))
-          readOnly.push(at);
-      } catch (error) {
-        // A command can make a git folder unreadable (by its permissions, or a path too long to
-        // open), and the next one undo that. Only a repository that is gone needs no protection.
-        if (!hasCode(error, "ENOENT"))
-          throw new SandboxRefused(
-            `The command was not run: SyPi cannot read all of the git folder of ${dir}, so the sandbox cannot protect it (${(error as Error).message.slice(0, 200)}). Make the folder readable, then try again.`,
-            { cause: error },
-          );
-      }
-      break;
-    }
-    if (dirname(dir) === dir) break;
-  }
-  const already = opens ? [] : writableFolders(root, on);
-  const kept = (paths: string[]) =>
-    unique(opens ? paths : paths.filter((path) => already.some((folder) => below(path, folder))));
-  return {
-    writable: opens ? unique(writable).toSorted((a, b) => a.length - b.length) : [],
-    readOnly: kept(readOnly),
-    pinned: kept(pinned),
-    ensure: kept(ensure),
-  };
-}
-
 /** Plain denied-path entries that exist, as real paths; a path under the home folder reads as itself. */
 function hiddenPaths(on: SandboxHost): string[] {
   return [
@@ -534,9 +252,6 @@ export interface SandboxRules {
   /** No network for the command. */
   readonly blockNetwork?: boolean;
 }
-
-const below = (path: string, folder: string) =>
-  path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 
 /** Every folder above `path`, nearest first. */
 function parentsOf(path: string): string[] {
@@ -652,6 +367,9 @@ export function bwrapArguments(
   ].toSorted((a, b) => a.path.length - b.path.length);
   return [
     "--unshare-user-try",
+    // Run as root, a command would otherwise keep the capability to unmount what hides a folder.
+    "--cap-drop",
+    "ALL",
     "--unshare-pid",
     "--unshare-ipc",
     "--ro-bind",
@@ -745,6 +463,7 @@ function serviceSockets(on: SandboxHost, blockNetwork: boolean): string[] {
         agent,
         ...terminalSockets(on),
         "/private/var/run/docker.sock",
+        "/private/tmp/.X11-unix",
         join(on.real(tmpdir()), "podman"),
         ...[
           ".docker/run",
@@ -777,6 +496,8 @@ function serviceSockets(on: SandboxHost, blockNetwork: boolean): string[] {
     "/run/crio/crio.sock",
     "/run/dbus",
     "/run/systemd/private",
+    // An X server lets a client read the screen and type into other windows.
+    "/tmp/.X11-unix",
   ];
   return unique(
     named
@@ -878,6 +599,10 @@ export function sandboxed(
     readonly cwd: string;
     /** False keeps a repository outside `root` read-only, for a worktree of the person's own. */
     readonly gitWrites?: boolean;
+    /** The caller's own folders, usable though SyPi's home and state are hidden. */
+    readonly own?: { readonly readable: readonly string[]; readonly writable: readonly string[] };
+    /** No child processes (Seatbelt only). */
+    readonly noFork?: boolean;
   },
   root: string,
   current: SandboxMode = mode,
@@ -893,7 +618,7 @@ export function sandboxed(
     throw new SandboxRefused(refusal);
   }
   const readonly = current === "readonly";
-  const access = readonly ? undefined : gitAccess(root, on);
+  const access = readonly ? undefined : gitAccess(root, on, writableFolders(root, on));
   // The `.git` file stays protected either way: git follows it later, outside the sandbox.
   const git =
     access === undefined || command.gitWrites !== false
@@ -904,51 +629,76 @@ export function sandboxed(
           pinned: access.pinned.filter((path) => below(path, on.real(root))),
           ensure: [],
         };
-  const folders = [...new Set([...writableFolders(root, on, !readonly), ...(git?.writable ?? [])])];
+  const own = command.own?.writable ?? [];
+  const folders = [
+    ...new Set([...writableFolders(root, on, !readonly), ...(git?.writable ?? []), ...own]),
+  ];
   const hidden = hiddenPaths(on);
   const blockNetwork = net === "block";
+  const workspace = on.exists(root) ? on.real(root) : root;
+  const kept = concealedPaths(on);
+  const inSecret = (path: string) => kept.concealed.some((folder) => below(path, folder));
+  // A workspace (and its repository) below a hidden folder stays usable.
+  const repository = git ?? gitAccess(root, on, writableFolders(root, on));
+  // Readonly keeps the temp folders writable, and the workspace or its repository may be in one.
+  const protectedPaths = readonly
+    ? unique([workspace, ...(repository?.writable ?? []), ...(repository?.readOnly ?? [])])
+    : (git?.readOnly ?? []);
   if (name === "bwrap") {
     for (const hooks of git?.ensure ?? []) if (!on.exists(hooks)) on.mkdir(hooks);
     // An empty one changes nothing for git, and only an existing path can be bound read-only.
     for (const path of git?.readOnly ?? [])
       if (basename(path) === WORKTREE_CONFIG && !on.exists(path)) createUnlessReadOnly(path, on);
+    for (const path of repository?.included ?? []) {
+      // Under readonly the workspace cannot be written, so nothing needs to be there.
+      if (on.exists(path) || (readonly && below(path, workspace))) continue;
+      if (!on.exists(dirname(path))) on.mkdir(dirname(path));
+      createUnlessReadOnly(path, on);
+    }
+    // A mount holds what a link leads to, not the link, which a command could then replace.
+    const link = repository?.linked.find((path) => on.exists(path));
+    if (link !== undefined)
+      throw new SandboxRefused(
+        `The command was not run: git config includes ${link}, a link the sandbox cannot protect. Name the file it points to in the include instead.`,
+      );
   }
-  const kept = concealedPaths(on);
   const sockets = serviceSockets(on, blockNetwork);
   const pinned = unique([
     ...(git?.pinned ?? []),
+    // Otherwise the folder could be swapped for a link and its target handed out next time.
+    ...own,
     ...holders([...hidden, ...kept.concealed, ...sockets], folders),
+    // Renaming a folder above a protected path would let a command write another in its place.
+    ...holders(protectedPaths, folders).filter((path) => on.exists(path)),
     // Seatbelt knows a socket by name too. In bubblewrap its mount already holds it in place.
     ...(name === "sandbox-exec"
       ? sockets.filter((path) => folders.some((one) => below(path, one)))
       : []),
   ]);
-  const inSecret = (path: string) => kept.concealed.some((folder) => below(path, folder));
-  const workspace = on.exists(root) ? on.real(root) : root;
-  // A workspace (and its repository) below a hidden folder stays usable.
-  const repository = git ?? (inSecret(workspace) ? gitAccess(root, on) : undefined);
   const concealment = {
     concealed: kept.concealed,
     shownWritable: unique([...folders, ...pinned]).filter(inSecret),
     shown: unique([
       ...kept.shown,
       ...(readonly ? [workspace, ...(repository?.writable ?? [])] : []),
-      ...(git?.readOnly ?? []).filter((path) => on.exists(path)),
+      ...(command.own?.readable ?? []),
+      ...protectedPaths.filter((path) => on.exists(path)),
     ]).filter(inSecret),
   };
   if (name === "sandbox-exec") {
     const profile = seatbeltProfile(folders, {
-      readOnly: git?.readOnly ?? [],
+      readOnly: protectedPaths,
       pinned,
       hidden,
       sockets,
       blockNetwork,
       ...concealment,
     });
-    return { executable: tool, argv: ["-p", profile, command.executable, ...command.argv] };
+    const rules = command.noFork ? `${profile}\n(deny process-fork)` : profile;
+    return { executable: tool, argv: ["-p", rules, command.executable, ...command.argv] };
   }
   const prefix = bwrapArguments([...folders, ...mountedPins(pinned)], command.cwd, {
-    readOnly: (git?.readOnly ?? []).filter((path) => on.exists(path)),
+    readOnly: protectedPaths.filter((path) => on.exists(path)),
     hidden: unique([...hidden, ...sockets, ...deniedPrograms(on)]),
     blockNetwork,
     isFolder: on.isFolder,

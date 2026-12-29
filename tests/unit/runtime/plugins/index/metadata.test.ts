@@ -1,6 +1,4 @@
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
-import type * as Fs from "node:fs";
 import { createServer, type RequestOptions } from "node:https";
 import type * as Https from "node:https";
 import type { IncomingMessage } from "node:http";
@@ -29,11 +27,11 @@ import {
   sanitizeDescription,
   urlUnderOrigin,
 } from "../../../../../packages/runtime/src/plugins/index/schema.ts";
+import { cert, key } from "../../../../fixtures/mcp-https.ts";
 
 vi.mock("node:https", async (original) => {
   const https = await original<typeof Https>();
-  const fs = await vi.importActual<typeof Fs>("node:fs");
-  const ca = fs.readFileSync(new URL("../../../../fixtures/mcp-https-cert.pem", import.meta.url));
+  const { cert: ca } = await import("../../../../fixtures/mcp-https.ts");
   return {
     ...https,
     request: (url: URL, options: RequestOptions, callback: (response: IncomingMessage) => void) =>
@@ -345,8 +343,6 @@ it("sanitises hostile descriptions and rejects origin-less or host-wide publishe
 });
 
 it("pins the validated address, retains Host/SNI and streams the body over real TLS", async () => {
-  const cert = readFileSync(new URL("../../../../fixtures/mcp-https-cert.pem", import.meta.url));
-  const key = readFileSync(new URL("../../../../fixtures/mcp-https-key.pem", import.meta.url));
   const seen: {
     host: string | undefined;
     cookie: string | undefined;

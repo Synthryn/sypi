@@ -1,4 +1,4 @@
-import { textSetting, type SettingDefinition, type ReadSetting } from "../registry.ts";
+import { intSetting, textSetting, type SettingDefinition, type ReadSetting } from "../registry.ts";
 
 const CHORD = /^((ctrl|alt|shift|super|cmd)\+)*[a-z0-9,.]+$/iu;
 
@@ -178,12 +178,37 @@ const ACTION_KEYS = {
   ),
 } as const;
 
-export const KEY_ACTION_SETTINGS: readonly SettingDefinition[] = Object.values(ACTION_KEYS);
+const chordWait = { tab: "Keys", group: "Key sequences" };
+const chordTimeoutMs = intSetting({
+  id: "keys.chordTimeoutMs",
+  default: 1000,
+  min: 0,
+  max: 60_000,
+  description: "Milliseconds a key sequence waits for its next key; 0 waits for it.",
+  ui: { ...chordWait, label: "Key sequence wait" },
+});
+const chordHint = textSetting({
+  id: "keys.chordHint",
+  default: "{keys} … waiting for the next key",
+  description:
+    "Shown while a key sequence waits; {keys} is what was pressed. Needs a SyTUI that reports it.",
+  ui: { ...chordWait, label: "Waiting text" },
+});
 
-export type KeyActionChords = { readonly [K in keyof typeof ACTION_KEYS]: string };
+export const KEY_ACTION_SETTINGS: readonly SettingDefinition[] = [
+  ...Object.values(ACTION_KEYS),
+  chordTimeoutMs,
+  chordHint,
+];
+
+export type KeyActionChords = { readonly [K in keyof typeof ACTION_KEYS]: string } & {
+  readonly chordTimeoutMs: number;
+  readonly chordHint: string;
+};
 
 export function keyActionChords(get: ReadSetting): KeyActionChords {
-  return Object.fromEntries(
+  const chords = Object.fromEntries(
     Object.entries(ACTION_KEYS).map(([name, definition]) => [name, get(definition)]),
-  ) as KeyActionChords;
+  ) as Record<keyof typeof ACTION_KEYS, string>;
+  return { ...chords, chordTimeoutMs: get(chordTimeoutMs), chordHint: get(chordHint) };
 }

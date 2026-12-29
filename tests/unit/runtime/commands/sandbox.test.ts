@@ -7,6 +7,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
@@ -86,7 +87,7 @@ const host = (platform: NodeJS.Platform, tools: Record<string, string>): Sandbox
   tmp: "/tmp",
   // No secret folders or service sockets: their mounts have their own tests.
   exists: (path) =>
-    !/^(\/run\/|\/home\/u\/\.(sypi|ssh|aws|gnupg|docker))|\/(tmux-|zellij-|\.screen|wezterm|server\.sock)/u.test(
+    !/^(\/run\/|\/tmp\/\.X11-unix|\/home\/u\/\.(sypi|ssh|aws|gnupg|docker))|\/(tmux-|zellij-|\.screen|wezterm|server\.sock)/u.test(
       path,
     ),
   real: (path) => path,
@@ -143,7 +144,9 @@ it("readonly leaves the workspace and git directories out of the writable folder
   const linux = host("linux", { bwrap: "/usr/bin/bwrap" });
   const wrapped = sandboxed(command, "/ws", "readonly", linux);
   expect(wrapped.argv).toEqual([
-    ...bwrapArguments(["/tmp", "/var/tmp", "/home/u/.cache", "/home/u/.npm"], "/ws"),
+    ...bwrapArguments(["/tmp", "/var/tmp", "/home/u/.cache", "/home/u/.npm"], "/ws", {
+      readOnly: ["/ws"],
+    }),
     "/bin/ls",
   ]);
   expect(wrapped.argv.filter((arg) => arg === "--bind")).toHaveLength(4);
@@ -537,13 +540,15 @@ it.runIf(available)(
         [root, ".bare"],
         [main, ".git/modules/m"],
       ] as const) {
-        expect((await sh(workspace, `mv ${gitDir}/HEAD ${gitDir}/gone`)).exitCode).toBe(0);
+        // Kept outside the git folder: `mv` of that folder, tried below, copies across a mount point
+        // (GNU mv under bubblewrap) and then empties what it may, a kept-aside HEAD with it.
+        expect((await sh(workspace, `mv ${gitDir}/HEAD gone`)).exitCode).toBe(0);
         const config = readFileSync(join(workspace, gitDir, "config"), "utf8");
         expect((await sh(workspace, configAttack(gitDir))).exitCode).not.toBe(0);
         expect((await sh(workspace, hookAttack(gitDir))).exitCode).not.toBe(0);
         expect((await sh(workspace, `mv ${gitDir} moved`)).exitCode).not.toBe(0);
         expect(readFileSync(join(workspace, gitDir, "config"), "utf8")).toBe(config);
-        expect((await sh(workspace, `mv ${gitDir}/gone ${gitDir}/HEAD`)).exitCode).toBe(0);
+        expect((await sh(workspace, `mv gone ${gitDir}/HEAD`)).exitCode).toBe(0);
       }
     } finally {
       for (const path of [root, main]) rmSync(path, { recursive: true, force: true });
@@ -1024,6 +1029,7 @@ it.runIf(systemHost.platform === "darwin" && spawnSync(lldb, ["--version"]).stat
       rmSync(root, { recursive: true, force: true });
     }
   },
+  // test-lint-allow no-timeout-override: compiles a program and attaches lldb to it twice
   120_000,
 );
 
@@ -1101,3 +1107,89 @@ it.runIf(available)("block refuses a network connection that allow lets through"
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it.runIf(available)(
+  "readonly mode cannot write a workspace that lies in a temp folder",
+  async () => {
+    const workspace = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-ro-")));
+    const sibling = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-rw-")));
+    try {
+      execFileSync("git", ["init", "-q", workspace]);
+      setSandbox("readonly");
+      for (const target of ["file.txt", ".git/config", ".git/hooks/post-checkout"])
+        expect((await write(workspace, join(workspace, target))).exitCode, target).not.toBe(0);
+      expect(existsSync(join(workspace, "file.txt"))).toBe(false);
+      const moved = await run(workspace, "/bin/mv", [workspace, `${workspace}-moved`]);
+      expect(moved.exitCode).not.toBe(0);
+      expect((await write(workspace, join(sibling, "out.txt"))).exitCode).toBe(0);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+      rmSync(sibling, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)("keeps a command from writing what git config includes", async () => {
+  const workspace = fresh();
+  const config = (...args: string[]) => execFileSync("git", ["-C", workspace, "config", ...args]);
+  try {
+    execFileSync("git", ["init", "-q", workspace]);
+    mkdirSync(join(workspace, "tools"));
+    writeFileSync(join(workspace, "tools", "one.cfg"), "[include]\n\tpath = two.cfg\n");
+    config("include.path", "../tools/one.cfg");
+    config("includeIf.onbranch:later.path", "../later/three.cfg");
+    setSandbox("workspace", outsideTemp);
+    for (const target of ["tools/one.cfg", "tools/two.cfg", "later/three.cfg"])
+      expect((await write(workspace, join(workspace, target))).exitCode, target).not.toBe(0);
+    const moved = await run(workspace, "/bin/mv", [join(workspace, "tools"), join(workspace, "t")]);
+    expect(moved.exitCode).not.toBe(0);
+    expect((await write(workspace, join(workspace, "tools", "other.txt"))).exitCode).toBe(0);
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+it.runIf(available)("refuses a command when git config includes a link it could replace", () => {
+  const workspace = fresh();
+  try {
+    execFileSync("git", ["init", "-q", workspace]);
+    writeFileSync(join(workspace, "real.cfg"), "");
+    symlinkSync("real.cfg", join(workspace, "link.cfg"));
+    execFileSync("git", ["-C", workspace, "config", "include.path", "../link.cfg"]);
+    const command = { executable: "/bin/ls", argv: [], cwd: workspace };
+    const linux: SandboxHost = {
+      ...outsideTemp,
+      platform: "linux",
+      tool: () => "/usr/bin/bwrap",
+      probe: () => undefined,
+    };
+    expect(() => sandboxed(command, workspace, "workspace", linux)).toThrow(/link/u);
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+it("drops every capability and hides the X server's sockets", () => {
+  const { argv, at } = mounts(linuxWith(), "/ws");
+  expect(at("--cap-drop ALL")).toBeGreaterThan(-1);
+  expect(at("--tmpfs /tmp/.X11-unix")).toBeGreaterThan(-1);
+  expect(argv.indexOf("--cap-drop")).toBeLessThan(argv.indexOf("--"));
+  expect(seatbeltProfile(["/ws"])).not.toContain("cap-drop");
+});
+
+it.runIf(process.platform === "linux" && available)(
+  "leaves a command no capability, also when SyPi runs as root",
+  async () => {
+    const workspace = fresh();
+    try {
+      setSandbox("workspace", outsideTemp);
+      const held = await run(workspace, "/bin/sh", [
+        "-c",
+        "grep -q '^CapEff:\\s*0*$' /proc/self/status",
+      ]);
+      expect(held.exitCode).toBe(0);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  },
+);

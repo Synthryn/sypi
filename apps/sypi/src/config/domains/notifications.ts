@@ -20,7 +20,7 @@ const NOTIFICATION_EVENTS = [
   "planReady",
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
-const NOTIFICATION_CHANNELS = ["terminal", "native", "ntfy"] as const;
+const NOTIFICATION_CHANNELS = ["terminal", "native", "ntfy", "bell"] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 
 const GROUP = "Notifications";
@@ -101,7 +101,26 @@ const notificationChannels = {
     "Notify through the operating system (osascript or notify-send); only used when running locally.",
   ),
   ntfy: sensitive(channelFlag("ntfy", false, "Send a push message to the ntfy topic below.")),
+  bell: channelFlag(
+    "bell",
+    false,
+    "Ring the terminal bell for an approval, a question, a finished run or a failed one.",
+  ),
 };
+const notificationsNativeAlways = boolSetting({
+  id: "notifications.nativeAlways",
+  default: false,
+  description:
+    "Raise the system and multiplexer messages even when the terminal already raised a notification.",
+  ui: ui("Always use the system channel"),
+});
+const notificationsWhileFocused = boolSetting({
+  id: "notifications.whileFocused",
+  default: false,
+  description:
+    "Announce approvals, questions, finished and failed runs through the terminal also while it has the focus, for a screen reader.",
+  ui: ui("Announce while focused"),
+});
 const eventTexts = Object.fromEntries(
   NOTIFICATION_EVENTS.map((event) => [
     event,
@@ -173,6 +192,8 @@ export const NOTIFICATION_SETTINGS = [
   notificationsEnabled,
   ...Object.values(notificationEvents),
   ...Object.values(notificationChannels),
+  notificationsNativeAlways,
+  notificationsWhileFocused,
   notificationMinRunSeconds,
   notificationQuietEnabled,
   notificationQuietFrom,
@@ -187,6 +208,8 @@ export interface NotificationsConfig {
   readonly enabled: boolean;
   readonly events: Readonly<Record<NotificationEvent, boolean>>;
   readonly channels: Readonly<Record<NotificationChannel, boolean>>;
+  readonly nativeAlways: boolean;
+  readonly whileFocused: boolean;
   readonly minRunSeconds: number;
   readonly quiet: { readonly enabled: boolean; readonly from: string; readonly to: string };
   readonly ntfy: { readonly url: string; readonly tokenEnv: string; readonly priority: string };
@@ -216,7 +239,10 @@ export function notificationsConfig(get: ReadSetting): NotificationsConfig {
       terminal: get(notificationChannels.terminal),
       native: get(notificationChannels.native),
       ntfy: get(notificationChannels.ntfy),
+      bell: get(notificationChannels.bell),
     },
+    nativeAlways: get(notificationsNativeAlways),
+    whileFocused: get(notificationsWhileFocused),
     minRunSeconds: get(notificationMinRunSeconds),
     quiet: {
       enabled: get(notificationQuietEnabled),

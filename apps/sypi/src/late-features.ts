@@ -16,14 +16,24 @@ import {
   notificationsFeature,
 } from "./features/notifications/index.tsx";
 import { directoriesFeature } from "./features/directories/index.tsx";
-import { lazyAddresses, lazyHandoff, lazyOriginals, lazyReplay } from "./features/lazy-features.ts";
+import {
+  lazyAddresses,
+  lazyChangesReview,
+  lazyFindBar,
+  lazyForgeSetup,
+  lazyHandoff,
+  lazyHttpSetup,
+  lazyInstructions,
+  lazyMemory,
+  lazyOnboarding,
+  lazyOriginals,
+  lazyProfiles,
+  lazyReplay,
+  lazyTrackerSetup,
+} from "./features/lazy-features.ts";
 import { createContextMenuFeature } from "./features/context-menu/index.tsx";
 import { createPaletteFeature } from "./features/palette/index.tsx";
-import { changesReviewFeature } from "./features/changes-review/index.tsx";
 import { destinationsFeature } from "./features/destinations/index.tsx";
-import { forgeSetupFeature } from "./features/forge-setup/index.tsx";
-import { httpSetupFeature } from "./features/http-setup/index.tsx";
-import { trackerSetupFeature } from "./features/tracker-setup/index.tsx";
 import { pluginCredentialsFeature } from "./features/plugin-credentials/index.tsx";
 import { pluginEditorFeature } from "./features/plugin-editor/index.ts";
 import { pluginHandoffFeature } from "./features/plugin-handoff/index.ts";
@@ -40,10 +50,8 @@ import type { Feature } from "./features/feature.ts";
 import { goalFeature } from "./features/goal/index.tsx";
 import { grantsFeature } from "./features/grants/index.tsx";
 import { createToolSwitches } from "./features/grants/tool-switches.ts";
-import { findBarFeature } from "./features/find-bar/index.tsx";
 import { homeFeature } from "./features/home/index.tsx";
 import { recapFeature } from "./features/session-commands/recap.ts";
-import { instructionsFeature } from "./features/instructions/index.tsx";
 import { libraryFeature } from "./features/library/index.tsx";
 import { setCheckpointLoader, setRecentLoader } from "./shell/shell-client.ts";
 import { savedCheckpoints } from "./shell/workspace-checkpoints.ts";
@@ -51,7 +59,6 @@ import { forkFeature } from "./features/fork/index.tsx";
 import { projectsFeature } from "./features/projects/index.tsx";
 import { promptHistoryFeature } from "./features/prompt-history/index.tsx";
 import { mcpFeature } from "./features/mcp/index.tsx";
-import { memoryFeature } from "./features/memory/index.ts";
 import { launchFeature } from "./features/launch/index.tsx";
 import { leftoversFeature } from "./features/leftovers/index.ts";
 import { effortFeature } from "./features/effort/index.ts";
@@ -62,12 +69,11 @@ import { modelsCatalogHintDismissed, modelsSources } from "./config/domains/mode
 import { modelsFeature } from "./features/models/index.tsx";
 import { sessionSlashFeature } from "./features/session-commands/slash.ts";
 import { slashCommandsFeature } from "./features/slash-commands/index.tsx";
-import { onboardingFeature } from "./features/onboarding/index.tsx";
+import type { onboardingFeature } from "./features/onboarding/index.tsx";
 import { pluginNoticesFeature } from "./features/plugin-notices/index.ts";
 import { pluginStatusFeature } from "./features/plugin-status/index.ts";
 import { pluginViewsFeature } from "./features/plugin-views/index.tsx";
 import { planModeFeature } from "./features/plan-mode/index.ts";
-import { profilesFeature } from "./features/profiles/index.tsx";
 import { lazySettings } from "./features/settings/lazy.ts";
 import { skillsFeature } from "./features/skills/index.tsx";
 import { skillUsesIn } from "./features/skills/uses.ts";
@@ -96,6 +102,10 @@ import { dockPillsFeature } from "./features/dock-pills/index.tsx";
 import { tokenRateFeature } from "./features/token-rate/index.ts";
 import { realPath } from "../../../packages/protocol/src/real-path.ts";
 
+/** A first run opens onboarding at once, so it is loaded before install; later starts load it on demand. */
+export const firstRun = async (done: boolean): Promise<{ firstRun?: typeof onboardingFeature }> =>
+  done ? {} : { firstRun: (await import("./features/onboarding/index.tsx")).onboardingFeature };
+
 /**
  * The features that are not on the first screen: settings, profiles, the session library, models,
  * extensions and the rest. They load after the shell is drawn, so the composer is up sooner.
@@ -110,8 +120,8 @@ export function lateFeatures(deps: {
   readonly config: Store<SypiConfig>;
   /** The palette lists these profiles. */
   readonly profiles: () => readonly string[];
-  /** Open onboarding on install when it was never finished; false for fixtures and scripted runs. */
-  readonly onboard: boolean;
+  /** Set while onboarding was never finished: it opens at install. Absent for fixtures and scripted runs. */
+  readonly firstRun?: typeof onboardingFeature;
   /** The runtime's state folder (absent for fixtures): packages keep their own files under `data/`. */
   readonly stateDirectory?: string;
   /** Resolves once the runtime holds the settings saved so far. */
@@ -120,7 +130,7 @@ export function lateFeatures(deps: {
   readonly connected?: Promise<unknown>;
 }): Feature[] {
   const { settings, catalog, home, session, control, config } = deps;
-  const bundles = createAppBundleHost(settings, session.mcp);
+  const bundles = createAppBundleHost(settings, session.mcp, deps.stateDirectory);
   const attached =
     session.onAttach === undefined ? {} : { onAttach: session.onAttach.bind(session) };
   /** A write the settings file refuses still applies to this session. */
@@ -133,6 +143,18 @@ export function lateFeatures(deps: {
     return saved.ok || settings.set(definition, value, "live").ok
       ? { ok: true as const }
       : { ok: false as const, reason: saved.message };
+  };
+  const onboarding = {
+    settings,
+    themes: () => catalog.themes,
+    admin: session.admin,
+    extensions: session.extensions,
+    models: session.models,
+  };
+  const setup = {
+    destinations: session.admin.destinations,
+    editor: session.admin.editor,
+    extensions: session.extensions,
   };
   return [
     ...DEFERRED.map((feature) => {
@@ -166,14 +188,14 @@ export function lateFeatures(deps: {
     goalFeature({ control }),
     todoBoardFeature({ control }),
     pluginNoticesFeature({ control }),
-    changesReviewFeature({ home }),
+    lazyChangesReview({ home }),
     lazyReplay(),
     lazySettings({ settings, catalog }),
     themeStudioFeature({ catalog }),
     themeSchemeFeature({ catalog }),
     printOnExitFeature(),
     terminalHandoffFeature({ control }),
-    profilesFeature({ settings, home, admin: session.admin, ...attached }),
+    lazyProfiles({ settings, home, admin: session.admin, ...attached }),
     grantsFeature({
       source: session.admin.grants,
       tools: createToolSwitches(settings),
@@ -189,31 +211,12 @@ export function lateFeatures(deps: {
       ? []
       : [pluginSecretsFeature({ source: session.pluginSecrets })]),
     pluginSettingsFeature({ extensions: session.extensions, editor: session.admin.editor }),
-    forgeSetupFeature({
-      destinations: session.admin.destinations,
-      editor: session.admin.editor,
-      extensions: session.extensions,
-    }),
-    trackerSetupFeature({
-      destinations: session.admin.destinations,
-      editor: session.admin.editor,
-      extensions: session.extensions,
-    }),
-    httpSetupFeature({
-      destinations: session.admin.destinations,
-      editor: session.admin.editor,
-      extensions: session.extensions,
-    }),
-    onboardingFeature({
-      settings,
-      themes: () => catalog.themes,
-      admin: session.admin,
-      extensions: session.extensions,
-      models: session.models,
-      auto: deps.onboard,
-    }),
+    lazyForgeSetup(setup),
+    lazyTrackerSetup(setup),
+    lazyHttpSetup(setup),
+    deps.firstRun?.({ ...onboarding, auto: true }) ?? lazyOnboarding(onboarding),
     lazyTour({ settings }),
-    memoryFeature({ source: session.memory }),
+    lazyMemory({ source: session.memory }),
     extensionsFeature({
       source: session.extensions,
       settings,
@@ -320,8 +323,8 @@ export function lateFeatures(deps: {
     recapFeature({ home }),
     projectsFeature({ home }),
     lazyOriginals({ control }),
-    instructionsFeature({ control, admin: session.admin }),
-    findBarFeature,
+    lazyInstructions({ control, admin: session.admin }),
+    lazyFindBar(),
     tokenRateFeature(),
     dockPillsFeature(),
   ];

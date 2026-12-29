@@ -6,7 +6,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { postNotice } from "../../state/notice.ts";
 import { selectDraft } from "../../state/selectors.ts";
-import { CHANGES_REVIEW_OPEN } from "../changes-review/index.tsx";
+import { CHANGES_REVIEW_OPEN } from "../changes-review/ids.ts";
 import { sameChanges, selectChanges, type FileChange } from "../changes/model.ts";
 import { foldersAbove, repoStatus, type Repo } from "./git.ts";
 import { addedRows, insideRoots } from "./roots.ts";
@@ -55,7 +55,7 @@ const EMPTY: ExplorerState = {
   dirty: new Set(),
   inRepo: false,
   noStatus: false,
-  pending: false,
+  pending: true,
   agent: new Map(),
   agentDirs: new Set(),
 };
@@ -286,7 +286,8 @@ export function createExplorer(deps: {
         move(Number.MAX_SAFE_INTEGER);
         return true;
       case "Enter":
-        activate(cursor);
+        // The rows still belong to the last filter until the search lands.
+        if (!state.get().pending) activate(cursor);
         return true;
       case "ArrowRight":
         if (filter !== "" || row === undefined || !row.dir) return false;

@@ -168,7 +168,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     if (flying === undefined) return {};
     return flying.plugin === undefined
       ? {
-          tool: flying.kind,
+          tool: flying.mcp ?? flying.kind,
           input: JSON.stringify(flying.arguments ?? {}),
           // A running command shows what it has printed, not a word about its missing outcome.
           ...(flying.kind === "command" ? { content: readableOutput(flying.tail?.() ?? "") } : {}),
@@ -249,7 +249,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         id: `tool-${scope.submissionId}-${effect.effectId}`,
         kind: "tool",
         status:
-          effect.outcome === "completed"
+          effect.outcome === "completed" && call?.failed !== true
             ? "completed"
             : effect.outcome === "cancelled"
               ? "cancelled"
@@ -277,11 +277,12 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         .map((call) => [call.callId, call]),
     );
     // After a restart only the saved words are left.
-    for (const { effectId, outcome } of ran) {
-      if (outcome === "completed" || refusals.has(effectId)) continue;
-      const saved = ctx.toolTimings?.readRefusal(scope, effectId);
-      if (saved) refusals.set(effectId, saved);
-    }
+    const completed = new Set(
+      ran.flatMap(({ effectId, outcome }) => (outcome === "completed" ? [effectId] : [])),
+    );
+    for (const saved of ctx.toolTimings?.readRefusals(scope) ?? [])
+      if (!completed.has(saved.callId) && !refusals.has(saved.callId))
+        refusals.set(saved.callId, saved);
     for (const refused of refusals.values()) {
       // An edit that did not fit the file is a failed call the model can correct: nobody refused it.
       const title =

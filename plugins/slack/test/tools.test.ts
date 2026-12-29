@@ -31,11 +31,11 @@ describe("slack_read_channel", () => {
     expect(found.rows[0]).toEqual([
       "2025-11-20 09:50",
       "ana",
-      "Deploy is out @Jarod K :tada: release notes (https://example.org/notes) & https://example.org/x in #random @here",
+      "Deploy is out @Sam K :tada: release notes (https://example.org/notes) & https://example.org/x in #random @here",
       "2",
       "1763632200.000100",
     ]);
-    expect(found.rows[1]?.[1]).toBe("Jarod K");
+    expect(found.rows[1]?.[1]).toBe("Sam K");
     expect(found.rows[1]?.[2]).toBe("Thanks <3");
     // A bot message with no text still has a row, and a bot is named by what Slack gives.
     expect(found.rows[2]?.slice(1, 3)).toEqual(["ci-bot", "(no text)"]);
@@ -166,7 +166,7 @@ describe("slack_read_channel", () => {
     const h = start();
     await h.invoke("slack_read_channel", { channel: "general" });
     expect(h.panel()).toContain("#general");
-    expect(h.panel()).toContain("Deploy is out @Jarod K");
+    expect(h.panel()).toContain("Deploy is out @Sam K");
   });
 });
 

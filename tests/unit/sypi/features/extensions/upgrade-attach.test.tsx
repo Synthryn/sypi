@@ -42,7 +42,7 @@ const details = (id: string, name: string): ExtensionDetails => ({
   tools: [],
   surfaces: { statusSegments: [], actions: [] },
 });
-const STATS = details("stats", "Usage stats");
+const STATS = details("usage-insights", "Usage insights");
 const PANES = details("panes", "Panes and split view");
 
 const session = (id: string): LibrarySession => ({
@@ -89,7 +89,10 @@ async function lateHome(saved: LibrarySession[] | undefined) {
     version,
     description,
   }));
-  const base = inMemoryExtensions({ "catalog:stats": STATS, "catalog:panes": PANES }, offers);
+  const base = inMemoryExtensions(
+    { "catalog:usage-insights": STATS, "catalog:panes": PANES },
+    offers,
+  );
   let lists = 0;
   const runtime = lateRuntime(workspace, library, {
     extensions: {
@@ -111,7 +114,6 @@ async function lateHome(saved: LibrarySession[] | undefined) {
     effortOnce: createEffortOnce(),
     config,
     profiles: () => [],
-    onboard: false,
     connected: runtime.ready,
   });
   const extensions = features.find((candidate) => candidate.id === "extensions");
@@ -148,7 +150,7 @@ describe("moved packages notice on a runtime that attaches after the screen is u
       await m.settle();
       expect(m.view.frame()).toContain("Review panes");
     });
-    expect(m.view.frame()).toContain("Review stats");
+    expect(m.view.frame()).toContain("Review usage-insights");
     expect(m.answered()).toBeUndefined();
   });
 

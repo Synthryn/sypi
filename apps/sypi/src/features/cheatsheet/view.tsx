@@ -12,7 +12,7 @@ function Group({ section }: { readonly section: Section }): ReactElement {
   return (
     <div className="flex flex-col">
       <span className={theme.typography.footnote}>{section.title}</span>
-      <List box divided>
+      <List box>
         {section.entries.map((entry) => (
           <ListRow
             key={entry.id}

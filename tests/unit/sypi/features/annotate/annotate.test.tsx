@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { edit, TWO_HUNKS } from "../changes-review/harness.tsx";
 import type { Feature } from "../../../../../apps/sypi/src/features/feature.ts";
-import {
-  CHANGES_REVIEW_OPEN,
-  changesReviewFeature,
-} from "../../../../../apps/sypi/src/features/changes-review/index.tsx";
+import { CHANGES_REVIEW_OPEN } from "../../../../../apps/sypi/src/features/changes-review/ids.ts";
+import { changesReviewFeature } from "../../../../../apps/sypi/src/features/changes-review/index.tsx";
 import { createContextMenuFeature } from "../../../../../apps/sypi/src/features/context-menu/index.tsx";
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 import {

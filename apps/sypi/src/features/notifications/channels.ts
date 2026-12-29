@@ -9,11 +9,17 @@ export const terminalChannel =
   async (notice) => {
     const send = notify();
     if (send === undefined) return;
-    await send({
+    const receipt = await send({
       title: notice.title,
       body: notice.body,
       urgency: notice.event === "error" ? "critical" : "normal",
+      ...(notice.evenFocused === true ? { always: true } : {}),
     });
+    if (receipt.emitted) return true;
+    // Withheld because the window has the focus counts too: the person is looking at it.
+    // Published SyTUI does not list "focused" among its reasons yet; newer builds send it.
+    const reason: string = receipt.reason;
+    return reason === "focused";
   };
 
 type Exec = (file: string, args: readonly string[]) => void;
@@ -41,6 +47,12 @@ export function nativeChannel(
   }
   return undefined;
 }
+
+/** The terminal's own bell: one byte, so it can land anywhere between a frame's sequences. */
+export const bellChannel =
+  (write: (text: string) => void): Channel =>
+  () =>
+    write("\x07");
 
 export interface NtfyRequest {
   readonly url: string;

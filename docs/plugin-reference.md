@@ -210,6 +210,10 @@ state `value` needs no cast. Type the host request function as `HostRequest` (ex
 `@synthryn/sypi/sdk/host`; it is what `trackEffects` takes and returns), and type a panel delivery as
 `ContributionDelivery` so a malformed view tree fails at compile time.
 
+The public session contract lists some calls no runtime answers yet: `client.handshake`,
+`plugin.handshake`, `client.session.detach`, `client.session.cancel`, `client.session.replay`,
+`client.session.snapshot` and `plugin.contribution.describe`.
+
 ## Where a plugin runs
 
 A plugin whose entry runs on Node runs in a worker thread of the runtime, one thread per plugin;
@@ -218,10 +222,10 @@ it reads frames from stdin and writes them to stdout, `process.argv[1]` is its e
 `process.cwd()` is its directory, SIGTERM handlers run when SyPi stops it, and `process.exit`
 ends only that plugin. Permissions apply the same way in both.
 
-With [`plugins.sandbox`](security.md#plugins-in-a-sandbox) on, a plugin with no `requestedCapabilities`,
-no `inherit-profile` and no `machineUse` runs in a sandboxed process of its own instead: no network, no child processes on
-macOS, and no files but its package and the folders the host gives it. Declare what you use, or the
-plugin fails for people who switch this on.
+Unless it is an official plugin, [`plugins.sandbox`](security.md#plugins-in-a-sandbox) (on by default on
+macOS and Linux) runs it in a sandboxed process of its own instead: with nothing declared, no network,
+no child processes on macOS, and no files but its package and the folders the host gives it. Declare
+what you use in `machineUse`, or the plugin fails for the people who install it.
 
 What differs in a thread:
 
@@ -305,6 +309,9 @@ A manifest (`plugin-manifest.json`) is a closed object: an unknown key refuses i
 are described under [Reviewed contributions](#reviewed-contributions).
 
 ## Reviewed contributions
+
+`pluginManifest(declarations, { id, version, ... })` from the same entry writes a manifest from the
+plugin's declarations ([first plugin](plugin-sdk.md)).
 
 `PluginManifest` is exported from `@synthryn/sypi/sdk/contributions`. Manifest version 1
 retains commands, hooks, dependencies, requested capabilities and impact
@@ -546,7 +553,7 @@ export const statsModule: ClientModule = {
 };
 ```
 
-A package with no program of its own uses `"entry": {"kind": "declarative"}` (see `plugins/stats`); a package that
+A package with no program of its own uses `"entry": {"kind": "declarative"}` (see `plugins/panes`); a package that
 publishes the view its page shows runs its program as for any panel.
 
 ### Interface modes

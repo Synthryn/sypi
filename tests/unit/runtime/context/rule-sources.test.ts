@@ -46,3 +46,17 @@ it("reads the other tools' rule folders with their own path lists", async () => 
   expect(rules.text).toContain("Windsurf rule.");
   expect(rules.text).not.toContain("Copilot.");
 });
+
+it("reads local and override files and nested cursor rules when turned on", async () => {
+  await put(".claude/CLAUDE.md", "Folder Claude.");
+  await put("CLAUDE.local.md", "Local Claude.");
+  await put("AGENTS.override.md", "Override.");
+  await put(".cursor/rules/web/a.mdc", "---\nalwaysApply: true\n---\nNested rule.");
+  const rules = await loadRuleFiles(
+    root,
+    [".claude/CLAUDE.md", "CLAUDE.local.md", "AGENTS.override.md", ".cursor/rules"],
+    { walkUp: false },
+  );
+  for (const text of ["Folder Claude.", "Local Claude.", "Override.", "Nested rule."])
+    expect(rules.text).toContain(text);
+});

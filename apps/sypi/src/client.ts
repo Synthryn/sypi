@@ -34,6 +34,7 @@ import { relaunch, restartAction, type RestartRequest } from "./features/quit/re
 import { signal } from "./runtime/signal.ts";
 import { finishQuit } from "./features/terminal-status/index.ts";
 import { privateSessions } from "./features/private/session.ts";
+import { forgettingMarks } from "./features/changes-review/review.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
 import { FIRST_SCREEN, installFeatures } from "./features/index.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
@@ -61,10 +62,10 @@ import { queueFeature } from "./features/queue/index.ts";
 import { quitFeature } from "./features/quit/index.ts";
 import { createAppStore } from "./state/app-state.ts";
 import { createClientStore } from "./state/client-store.ts";
+import { postNotice } from "./state/notice.ts";
 import { createStore } from "./state/create-store.ts";
-import { tailwindThemeCss } from "./theme/css.ts";
-import { tailwindOptions } from "./theme/snapshot.ts";
-import { applyOverrides, buildCatalog } from "./theme/registry.ts";
+import { themeTailwind } from "./theme/snapshot.ts";
+import { buildCatalog } from "./theme/registry.ts";
 import { followThemeFolder, publishThemesDirectory } from "./theme/live.ts";
 import { loadUserThemes } from "./theme/spec.ts";
 import { builtinThemes } from "./theme/themes/builtin.ts";
@@ -195,7 +196,7 @@ async function main(): Promise<void> {
       ready,
     });
     const privates = privateSessions(() => configStore.get().privacy.private);
-    const control = privates.track(effort.wrap(chain.control));
+    const control = privates.track(forgettingMarks(effort.wrap(chain.control), home));
     const composer = createComposerFeature(
       runtimeSources(sources, control, {
         arguments: { models: session.models, mcp: session.mcp, themes: () => catalog },
@@ -269,7 +270,7 @@ async function main(): Promise<void> {
       quitFeature({ source: session.exit, exit: () => handle.exit() }).feature,
     ]);
     // Late features (settings, library, models, extensions...) install before the first draw: later, a click is lost.
-    const { lateFeatures } = await import("./late-features.ts");
+    const { lateFeatures, firstRun } = await import("./late-features.ts");
     const uninstallLate = installFeatures(
       context,
       lateFeatures({
@@ -281,7 +282,7 @@ async function main(): Promise<void> {
         effortOnce: effort.once,
         config: configStore,
         profiles: () => profileStore.list(),
-        onboard: fixture === undefined,
+        ...(fixture === undefined ? await firstRun(configStore.get().onboarding.done) : {}),
         settled: () => stopPolicy.settled(),
         ...(ready === undefined ? {} : { connected: ready }),
         ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),
@@ -303,9 +304,7 @@ async function main(): Promise<void> {
           onCommitted: firstCommit,
           ...(inspect === undefined ? {} : { onFrameAccessibility: inspect }),
           nativeTrustCache: join(home, "cache", "native-trust.json"), // no re-hash of the binary
-          tailwind: tailwindOptions(
-            tailwindThemeCss(applyOverrides(theme, current.theme.overrides)),
-          ),
+          tailwind: themeTailwind(theme, current.theme.overrides),
         },
       );
     };
@@ -321,7 +320,8 @@ async function main(): Promise<void> {
         // The palette and the shortcut sheet read the registry: it follows the key settings.
         const shipped = shippedCatalog(next, NO_OVERRIDES).actions;
         actions.rekey(new Map(shipped.map((a) => [a.id, a.keys])));
-        if (!compiles(next)) return; // an invalid chord keeps the working keymap
+        for (const problem of keyProblems(next)) postNotice(client, problem);
+        if (!compiles(next)) return; // a keymap SyTUI refuses keeps the working one
         keymap = { key: keys, compiled: buildKeymap(next) };
         handle.setKeymap(keymap.compiled);
       }

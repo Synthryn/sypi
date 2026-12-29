@@ -10,7 +10,7 @@ import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import type { ModelsSource, ProviderEntry } from "../../runtime/models.ts";
-import { signInProviders } from "./provider-list.tsx";
+import { hasAccount, signInProviders } from "./provider-list.tsx";
 import { createBundles, firstRunBundles, type Bundles } from "../extensions/bundles.ts";
 import { profileFlow, startersOf, START_FLOW, type Flow } from "./flow.ts";
 import { fill } from "../../text/template.ts";
@@ -32,11 +32,10 @@ export interface ThemeChoice {
 
 interface PageState {
   readonly open: boolean;
-  /** Index into the steps taken when the flow opened. */
   readonly step: number;
   /** Steps the person passed with Skip; the rail does not tick them. */
   readonly skipped: readonly string[];
-  /** Whether a provider account exists, read on reaching the last step. */
+  /** A provider account exists; read on leaving the provider step and on the last one. */
   readonly connected?: boolean | undefined;
   readonly steps: readonly string[];
   /** The theme in use when the flow opened; skipping restores it. */
@@ -231,11 +230,9 @@ export function createOnboardingPage(deps: {
       void flow.readGrants();
     }
     if (steps[to] === "import") void flow.scan();
-    if (steps[to] === "bundles") void bundles.load();
+    if (steps[to] === "bundles") void bundles.load(!deps.config().onboarding.done);
     if (steps[to] === "done")
-      void signInProviders(deps.models).then((entries) =>
-        patch({ connected: entries.some((entry) => entry.accounts.length > 0) }),
-      );
+      void hasAccount(deps.models).then((connected) => patch({ connected }));
   };
 
   const advance = async (): Promise<void> => {
@@ -255,6 +252,9 @@ export function createOnboardingPage(deps: {
     const started = id === "starter" ? await track(flow.start()) : { ok: true };
     if (gen !== generation || !state.get().open) return;
     if (!started.ok) return;
+    const unconnected = id === "provider" && !(await hasAccount(deps.models));
+    if (gen !== generation || !state.get().open) return;
+    if (unconnected) patch({ skipped: [...new Set([...state.get().skipped, id])] });
     go(s.step + 1);
     if ("notice" in started) patch({ notice: started.notice });
   };
@@ -286,7 +286,7 @@ export function createOnboardingPage(deps: {
       });
       bundles.clear();
       if (steps[0] === "import") void flow.scan();
-      if (steps[0] === "bundles") void bundles.load();
+      if (steps[0] === "bundles") void bundles.load(!deps.config().onboarding.done);
       app.set((now) => {
         const { signedIn: _signedIn, modelChosen: _modelChosen, ...rest } = now;
         return rest;
@@ -329,7 +329,7 @@ export function createOnboardingPage(deps: {
     },
     reloadBundles() {
       const { open, steps, step } = state.get();
-      if (open && steps[step] === "bundles") void bundles.load();
+      if (open && steps[step] === "bundles") void bundles.load(!deps.config().onboarding.done);
     },
     skipAll: () => close(false),
     moveTheme(delta) {

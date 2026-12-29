@@ -17,6 +17,7 @@ import { connectRuntimeFor, stateDirectoryFor } from "../runtime/open.ts";
 import { runtimePolicy } from "../runtime/policy.ts";
 import { resolveWorkspace, runtimeArguments } from "../runtime/launch-args.ts";
 import { createClientStore, type ClientStore } from "../state/client-store.ts";
+import { runScreenReader } from "../features/screen-reader/index.ts";
 import { parseHeadless, unknownAllowed, type HeadlessOptions } from "./args.ts";
 import type { HostToolsGate } from "./host-tools.ts";
 import { runNdjson } from "./ndjson.ts";
@@ -70,7 +71,7 @@ export async function openRuntime(
   const settings = load(options.settings);
   // An unreadable file is named by the error that stops the run.
   for (const problem of settings.problems.filter((entry) => entry.unreadable !== true))
-    process.stderr.write(`sypi: ${formatProblem(problem)}\n`);
+    writeStderr(`sypi: ${formatProblem(problem)}\n`);
   // Nobody can be asked here, so an unreadable file stops the run.
   await confirmSettingsReadable(settings, { interactive: false, ask: async () => "" });
   const config = configFrom(settings, home);
@@ -96,18 +97,19 @@ export async function openRuntime(
     }
   }
   // The runtime starts while the rest loads; the arguments match the TUI's so both share one.
-  beginEarlyLaunch(
-    state,
-    workspace,
-    runtimeArguments(
+  if (!args.connectOnly)
+    beginEarlyLaunch(
       state,
       workspace,
-      runtime.toolHeartbeatMs,
-      args.fixtureProvider,
-      runtime.access,
-      args.fixtureScenario,
-    ),
-  );
+      runtimeArguments(
+        state,
+        workspace,
+        runtime.toolHeartbeatMs,
+        args.fixtureProvider,
+        runtime.access,
+        args.fixtureScenario,
+      ),
+    );
   const { enableScope, settleMode, purgeOnRemove } = extensions;
   const session = await connectRuntimeFor(
     args,
@@ -117,12 +119,11 @@ export async function openRuntime(
     runtime.access,
     { policy: () => ({ enableScope, settleMode, purgeOnRemove }) },
     () => "",
-    (text) => process.stderr.write(`sypi: ${text}\n`),
+    (text) => writeStderr(`sypi: ${text}\n`),
   );
   // The runtime only tunes requests (cache retention among them) by what it has been told.
   const told = await session.setPolicy(runtimePolicy(config));
-  if (!told.ok)
-    process.stderr.write(`sypi: warning: the runtime refused your settings: ${told.reason}\n`);
+  if (!told.ok) writeStderr(`sypi: warning: the runtime refused your settings: ${told.reason}\n`);
   const opened = Object.assign(session, { hostToolsEnabled, handoff });
   if (!privacy.private) return opened;
   // A private run erases the sessions it started; one it only continued is kept.
@@ -201,16 +202,12 @@ export async function runHeadless(
       await quiesce(client, { timeoutMs: 1500 });
       await erase();
     });
-    return options.mode === "print"
-      ? await runPrint(session, client, options, prompt, io)
-      : await runNdjson(
-          session,
-          client,
-          options,
-          // The iterator is made at once: a line read before it exists is lost.
-          lines ?? createInterface({ input: io.stdin })[Symbol.asyncIterator](),
-          io.stdout,
-        );
+    if (options.mode === "print") return await runPrint(session, client, options, prompt, io);
+    // The iterator is made at once: a line read before it exists is lost.
+    const input = lines ?? createInterface({ input: io.stdin })[Symbol.asyncIterator]();
+    if (options.mode === "ndjson")
+      return await runNdjson(session, client, options, input, io.stdout);
+    return await runScreenReader(session, client, options, input[Symbol.asyncIterator](), io);
   } catch (error) {
     io.stderr(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;

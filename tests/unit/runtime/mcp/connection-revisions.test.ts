@@ -14,6 +14,7 @@ import {
   resolveEffectiveMcpSettings,
 } from "../../../../packages/runtime/src/mcp/settings.ts";
 import type { McpProtocolVersion } from "../../../../packages/runtime/src/mcp/current-lifecycle.ts";
+import { cert, key } from "../../../fixtures/mcp-https.ts";
 
 function configuredRuntime() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-era-"));
@@ -307,8 +308,6 @@ it("remote HTTPS uses origin-bound credentials and fences auth failures redirect
   const state = join(root, "state");
   const settings = new McpSettingsStore({ rootDirectory: state, workspaceDirectory: workspace });
   const credentials = new McpCredentials(state, workspace);
-  const cert = readFileSync(new URL("../../../fixtures/mcp-https-cert.pem", import.meta.url));
-  const key = readFileSync(new URL("../../../fixtures/mcp-https-key.pem", import.meta.url));
   const token = "synthetic-mcp-only-token";
   let mode: "normal" | "redirect" | "reflect" | "forbidden" = "normal";
   let requests = 0;

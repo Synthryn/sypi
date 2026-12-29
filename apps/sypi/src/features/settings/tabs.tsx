@@ -1,6 +1,5 @@
 import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
 import type { DirectHandle } from "@synthryn/sytui";
-import { useGraphicsProven } from "../../shell/graphics.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
@@ -35,7 +34,7 @@ export function TopBar({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const { frame, rule } = useBarRule();
-  const headPad = useGraphicsProven() ? "pb-row-1" : "";
+  const headPad = rule === null ? "" : "pb-row-1";
   const ui = config.settingsUi;
   const dirtyCount = useStore(page.state, (s) => Object.keys(s.pending).length);
   const canReset = useStore(page.state, () => page.canReset());
@@ -108,12 +107,13 @@ export function TopBar({
             label={ui.close}
             size="compact"
             className="ring-1 ring-border"
-            trailing={narrow ? undefined : <Kbd keys="esc" literal flat />}
+            trailing={narrow ? undefined : <Kbd keys="Esc" literal flat />}
             onPress={() => page.close()}
           />
         </div>
       </div>
-      {rule}
+      {/* A narrow window draws the search field up against this bar, where the rule would cross it. */}
+      {!narrow && rule}
     </div>
   );
 }

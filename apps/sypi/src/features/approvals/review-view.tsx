@@ -1,5 +1,10 @@
-import { useEffect, useRef, type ReactElement } from "react";
-import { TextArea, useRenderContext, type DirectHandle } from "@synthryn/sytui";
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  TextArea,
+  useRenderContext,
+  type DirectHandle,
+  type DirectLayoutEvent,
+} from "@synthryn/sytui";
 import { FieldFrame } from "../../ui/text-box.tsx";
 import type { ShownHunk } from "../../../../../packages/runtime/src/service/approval-hunks.ts";
 import { cardIsShort } from "../../shell/shell-classes.ts";
@@ -14,6 +19,7 @@ import { Chip, ROW_SURFACE } from "../../ui/surfaces.tsx";
 import { modalsOpen } from "../../ui/modals-open.ts";
 import type { Approvals } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { KeyCatcher } from "../key-catcher.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -160,7 +166,7 @@ export function ReviewList({
 }
 
 /**
- * The key hints and the field that takes the keys while the review is open (outside the scrolling
+ * The key hints and the box that takes the keys while the review is open (outside the scrolling
  * part, so focusing it never scrolls the changes): the keys named in the settings move, keep or
  * drop and rewrite; Enter applies what is kept. The composer gets the keys back afterwards.
  */
@@ -218,10 +224,10 @@ export function ReviewKeys({
       });
     else if (key === "enter") handled(event, () => void approvals.decide(approvalId, "once"));
     else if (key === "escape") handled(event, onLeave);
-    // The field only catches keys: typed letters must not pile up in it.
     else if (event.key.length === 1) event.preventDefault();
   };
 
+  const [room, setRoom] = useState<number>();
   const hints = fill(state.editing ? settings.reviewEditHints : settings.reviewHints, {
     next: settings.reviewKeyNext,
     prev: settings.reviewKeyPrev,
@@ -233,19 +239,20 @@ export function ReviewKeys({
   });
   return (
     <div className={`flex flex-col shrink-0 ${short ? "relative h-0" : ""}`}>
-      {!short && <KeyHints hints={hints} inset={2} />}
+      {!short && (
+        <div
+          className="w-full min-w-0"
+          onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.width)}
+        >
+          <KeyHints hints={hints} inset={2} width={room} />
+        </div>
+      )}
       {/* On a short window the key catcher lies over the empty start of the answers row, not on a row of its own. */}
       <div
         className={short ? "absolute top-0 left-0" : ""}
         style={{ width: "1rem", height: "1rem" }}
       >
-        <TextArea
-          data-testid={"approval-review-keys"}
-          ref={keys}
-          autoFocus={!floating}
-          className={() => "h-full w-full text-ink"}
-          onKeyDown={onKeyDown}
-        />
+        <KeyCatcher testId="approval-review-keys" catcherRef={keys} onKeyDown={onKeyDown} />
       </div>
     </div>
   );
@@ -275,25 +282,6 @@ export function ReviewButtons({
   return (
     <DockActions>
       <Button
-        testId="approval-review-apply"
-        label={fill(settings.reviewApply, { kept: String(kept), total: String(total) })}
-        icon="success"
-        variant="primary"
-        size={tight}
-        iconOnly={false}
-        disabled={kept === 0}
-        onPress={() => void approvals.decide(approvalId, "once")}
-      />
-      <Button
-        testId="approval-review-deny"
-        label={settings.deny}
-        icon="danger"
-        variant="secondary"
-        size={tight}
-        iconOnly={false}
-        onPress={() => void approvals.decide(approvalId, "deny")}
-      />
-      <Button
         testId="approval-review-whole"
         label={settings.reviewWhole}
         icon="panels"
@@ -302,6 +290,27 @@ export function ReviewButtons({
         iconOnly={narrow}
         onPress={onLeave}
       />
+      <div className="flex flex-row gap-col-1 shrink-0">
+        <Button
+          testId="approval-review-deny"
+          label={settings.deny}
+          icon="danger"
+          variant="secondary"
+          size={tight}
+          iconOnly={false}
+          onPress={() => void approvals.decide(approvalId, "deny")}
+        />
+        <Button
+          testId="approval-review-apply"
+          label={fill(settings.reviewApply, { kept: String(kept), total: String(total) })}
+          icon="success"
+          variant="primary"
+          size={tight}
+          iconOnly={false}
+          disabled={kept === 0}
+          onPress={() => void approvals.decide(approvalId, "once")}
+        />
+      </div>
     </DockActions>
   );
 }

@@ -6,7 +6,11 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
-import { createSafeProgress, reflectsSelectedCredential } from "../_shared/safe-progress.ts";
+import {
+  createPacer,
+  createSafeProgress,
+  reflectsSelectedCredential,
+} from "../_shared/safe-progress.ts";
 import {
   freezeTree,
   hasControl,
@@ -147,6 +151,7 @@ interface MutableBlock {
 interface StreamState {
   readonly selection: PinnedSelection;
   readonly projectProgress: (text: string, complete?: boolean) => boolean;
+  readonly checkBlock: (length: number) => boolean;
   readonly onReasoning: ((text: string) => void) | undefined;
   readonly onToolInput: ((text: string) => void) | undefined;
   readonly events: MessagesRawEvent[];
@@ -701,8 +706,13 @@ function processEvent(
   }
   if (type === "content_block_start" || type === "content_block_delta") {
     const block = state.blocks.get(boundedIndex(payload["index"]));
+    const length = block
+      ? block.partialJson.length +
+        (asText(block.native["text"]) ?? asText(block.native["thinking"]) ?? "").length
+      : 0;
     if (
       block &&
+      state.checkBlock(length) &&
       (payloadReflectsCredential(block.native, state.selection.apiKey) ||
         reflectsSelectedCredential(block.partialJson, state.selection.apiKey))
     ) {
@@ -733,6 +743,7 @@ export async function requestMessages(
   const state: StreamState = {
     selection,
     projectProgress: createSafeProgress(selection.apiKey, request.onProgress),
+    checkBlock: createPacer(),
     onReasoning: request.onReasoning,
     onToolInput: request.onToolInput,
     events: [],

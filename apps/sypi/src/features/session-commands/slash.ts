@@ -1,3 +1,4 @@
+import { packConfig } from "../../config/domains/storage.ts";
 import { fastCommand, TIER_CONTROLS } from "../../config/domains/model-tuning.ts";
 import { modelTiers } from "../../../../../packages/protocol/src/model-controls.ts";
 import type { Settings } from "../../config/settings.ts";
@@ -10,6 +11,7 @@ import { userMessages } from "../prompt-history/model.ts";
 export const SESSION_RETRY = "session.retry";
 export const SESSION_PIN = "session.pin";
 const SESSION_UNPIN = "session.unpin";
+const SESSION_EXPORT = "session.export";
 export const MODEL_FAST = "model.fast";
 /** The tier `/fast` turns on, per picker provider id, with the tier family the protocol knows it by. */
 const FAST: Readonly<
@@ -102,6 +104,28 @@ export function sessionSlashFeature(deps: {
             const last = userMessages(client.get(), id ?? "").at(-1);
             if (last === undefined) return { ok: false, reason: words().retryNone };
             return actions.run("session.send", last.text);
+          },
+        }),
+        actions.provide({
+          id: SESSION_EXPORT,
+          title: "Export session to HTML",
+          slash: ["export"],
+          async run(argument) {
+            const id = client.get().activeSessionId;
+            const ui = config.get().library;
+            const pack = deps.control.library?.pack;
+            if (id === undefined || pack === undefined)
+              return { ok: false, reason: ui.packUnavailable };
+            const name = argument?.trim() || `sypi-session-${id.slice(0, 8)}`;
+            const result = await pack.pack(
+              id,
+              name.endsWith(".html") ? name : `${name}.html`,
+              packConfig((definition) => deps.settings.get(definition)),
+            );
+            if (!result.ok)
+              return { ok: false, reason: fill(ui.packFailed, { reason: result.reason }) };
+            const { path, messages, files } = result.value;
+            return { ok: true, message: fill(ui.packDone, { path, messages, files }) };
           },
         }),
         actions.provide({

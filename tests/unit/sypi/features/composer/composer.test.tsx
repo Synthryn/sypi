@@ -379,6 +379,7 @@ describe("composer slash completion", () => {
       });
       await m.view.user.keyboard("/refused now{Enter}");
       // Well past the time a plain notice stays.
+      // test-lint-allow no-real-sleep: the notice must outlast its 1 ms timer, and staying gives no event
       await new Promise((done) => setTimeout(done, 100));
       await m.view.user.keyboard("");
       expect(m.view.frame()).toContain("no provider is connected");

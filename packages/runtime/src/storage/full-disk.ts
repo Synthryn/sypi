@@ -1,6 +1,12 @@
 /** How often a write that closes a turn is tried again while the disk is full. */
 const RETRY_MS = 1_000;
 const quitting = new WeakSet<object>();
+const waiting = new WeakMap<object, (sessionId: string) => void>();
+
+/** Called when a session's write has to wait for space, so its turn can stop blocking others. */
+export function onWaitingForSpace(journal: object, listener: (sessionId: string) => void): void {
+  waiting.set(journal, listener);
+}
 
 /** SQLite's own text: the journal worker passes on the message alone, not the error code. */
 export function isDiskFull(error: unknown): boolean {
@@ -23,6 +29,7 @@ export function resumeWaitingForSpace(journal: object): void {
  */
 export async function onceSpaceReturns<T>(
   journal: object,
+  sessionId: string,
   write: () => T | Promise<T>,
 ): Promise<T> {
   for (;;) {
@@ -31,6 +38,7 @@ export async function onceSpaceReturns<T>(
     } catch (error) {
       if (!isDiskFull(error) || quitting.has(journal)) throw error;
     }
+    waiting.get(journal)?.(sessionId);
     await new Promise<void>((resolve) => {
       setTimeout(resolve, RETRY_MS);
     });

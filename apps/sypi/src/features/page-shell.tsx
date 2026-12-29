@@ -6,6 +6,7 @@ import { useMetrics } from "../ui/metrics.ts";
 import { px } from "../ui/space.ts";
 import { HintLine } from "./hint-line.tsx";
 import { Refocus } from "../ui/page-focus.ts";
+import { KeyCatcher, type CaughtKey } from "./key-catcher.tsx";
 
 export interface PageKey {
   readonly key: string;
@@ -95,6 +96,11 @@ export function PageShell(props: PageShellProps): ReactElement {
   const editing = props.field !== undefined;
   // The page replaced the composer: the field takes its focus, again after a mode switch.
   useEffect(() => field.current?.focus(), [editing]);
+  const onKey = (event: CaughtKey): void => {
+    if (!props.onKey(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
   // Stable, so memoized rows that read it are not redrawn with every render of the page.
   const refocus = useCallback(() => field.current?.focus(), []);
   return (
@@ -106,19 +112,18 @@ export function PageShell(props: PageShellProps): ReactElement {
           </span>
           {props.prompt !== undefined && <span className="text-accent">{props.prompt}</span>}
           <div className="flex-1" style={{ height: "1rem" }}>
-            <TextArea
-              data-testid="page-keys"
-              key={editing ? "edit" : "keys"}
-              ref={field}
-              className={() => `h-full w-full text-ink ${editing ? "" : "caret-canvas"}`}
-              value={props.field?.value ?? ""}
-              onChange={(value) => props.field?.onChange(value)}
-              onKeyDown={(event) => {
-                if (!props.onKey(event)) return;
-                event.preventDefault();
-                event.stopPropagation();
-              }}
-            />
+            {props.field === undefined ? (
+              <KeyCatcher testId="page-keys" catcherRef={field} onKeyDown={onKey} />
+            ) : (
+              <TextArea
+                data-testid="page-keys"
+                ref={field}
+                className={() => "h-full w-full text-ink"}
+                value={props.field.value}
+                onChange={props.field.onChange}
+                onKeyDown={onKey}
+              />
+            )}
           </div>
           {props.close !== undefined && props.close.label !== "" && (
             <IconButton

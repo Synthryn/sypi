@@ -113,6 +113,8 @@ export function createEnvFileGate(
   const currentMode = options.mode ?? (() => mode);
   const currentStore = options.store ?? (() => store);
   let queue: Promise<unknown> = Promise.resolve();
+  // A withdrawn card means the run was stopped: calls still queued must not open another.
+  let withdrawn = false;
   const decide = async (path: string, signal?: AbortSignal): Promise<string | undefined> => {
     const setting = currentMode();
     if (setting === "allow") return undefined;
@@ -120,7 +122,7 @@ export function createEnvFileGate(
     const remembered = currentStore()?.read();
     if (remembered === "always") return undefined;
     if (remembered === "never") return REFUSALS.never;
-    if (options.ask === undefined) return REFUSALS.unanswered;
+    if (options.ask === undefined || withdrawn || signal?.aborted) return REFUSALS.unanswered;
     const answer = await options.ask(
       {
         kind: "dialog.ask",
@@ -136,6 +138,7 @@ export function createEnvFileGate(
       },
       signal,
     );
+    if (answer === "cancelled") withdrawn = true;
     if (answer === "cancelled" || answer.outcome !== "answered") return REFUSALS.unanswered;
     const choice = CHOICES.find((label) => label === answer.selected[0]);
     if (choice === "Yes") return undefined;

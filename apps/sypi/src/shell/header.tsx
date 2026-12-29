@@ -21,17 +21,17 @@ import {
   formatChord,
   gap,
   px,
+  useBarRule,
   useMetrics,
   useShortcut,
 } from "../ui/index.ts";
-import { useGraphicsProven } from "./graphics.tsx";
 import { GemMark } from "./gem-mark.tsx";
 import { regionsFor } from "./regions.ts";
 import { barBox } from "./responsive.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 import { PanelsButton, SIDEBAR_TOGGLE, useDrawn } from "./sidebars.tsx";
 import { SMALL_CONTROL, withoutFocusColors } from "../ui/control-size.ts";
-import { ROW_FOCUS } from "../ui/surfaces.tsx";
+import { INSET_RING, ROW_FOCUS } from "../ui/surfaces.tsx";
 
 /**
  * The header is 2.44 rows around a line of text. Pixels keep the fraction with the text centred;
@@ -56,9 +56,10 @@ function headerBox(
 // Indexed by the page padding; literals, because the build collects the stylesheet from them.
 const HEADER_PAD = ["pl-0 pr-0", "pl-2 pr-0", "pl-4 pr-2", "pl-6 pr-4", "pl-8 pr-6"] as const;
 
+/** Pages that head themselves: the header naming them again would show the title twice. */
+const SELF_TITLED = new Set(["settings", "library"]);
+
 const PAGE_TITLES: Readonly<Record<string, string>> = {
-  settings: "Settings",
-  library: "Sessions",
   extensions: "Plugins",
   models: "Models",
   profiles: "Profiles",
@@ -75,7 +76,10 @@ function useActivePageTitle(): string | undefined {
   );
   const replacement = slots.resolve("transcript", mode).find((item) => item.kind === "replace");
   if (replacement === undefined) return undefined;
-  return PAGE_TITLES[replacement.owner] ?? replacement.owner;
+  if (SELF_TITLED.has(replacement.owner)) return "";
+  // A plugin's page is owned by `plugin:<id>.<name>`: title it by the name, never the id.
+  const name = replacement.owner.replace(/^plugin:[^.]*\./u, "");
+  return PAGE_TITLES[name] ?? name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 /** The Full presentation's header. */
@@ -86,13 +90,14 @@ export function Header({
   readonly app: AppStore;
   readonly client?: ClientStore;
 }): ReactElement {
-  const { theme, config, actions } = useEnvironment();
+  const { theme, config, actions, graphics } = useEnvironment();
   const runtime = useStore(app, (state) => state.runtime);
   const prefs = useStore(app, (state) => state.sidebars);
   const client = useShellClient(app, explicitClient);
   const { columns, rows } = useRenderContext().viewport;
   const metrics = useMetrics();
-  const pixels = useGraphicsProven();
+  // A drawn rule means the page is laid out in pixels.
+  const pixels = useBarRule().rule !== null;
   // A touch-width window spends no gap cells between the buttons, so Commands and its key keep the right edge (each button pads itself).
   const headGap = metrics.touch ? gap(0) : gap(1);
   const narrow = columns < config.responsive.narrowColumns;
@@ -135,7 +140,9 @@ export function Header({
   const paneCovers = useStore(app, (state) => state.paneFullscreen === true);
   const sessionListed = !zen && show.left && !paneCovers && client !== undefined;
   const showSessionTitle =
-    pageTitle !== undefined || (!sessionListed && activeSessionTitle !== undefined);
+    pageTitle !== undefined
+      ? pageTitle !== ""
+      : config.header.showSession && !sessionListed && activeSessionTitle !== undefined;
   const displayTitle = pageTitle ?? activeSessionTitle ?? "";
 
   // Folded: Sessions, the model, Settings and Plugins share one menu; the panels toggle and Commands stay.
@@ -193,7 +200,7 @@ export function Header({
               }
             }}
             className={({ isHovered }) =>
-              `flex flex-row items-center min-w-[4ch] max-w-full rounded-control ${px(1)} ${titleClass} text-ink ${
+              `flex flex-row items-center min-w-[4ch] max-w-full rounded-control ${px(1)} ${titleClass} text-ink ${graphics ? INSET_RING : ROW_FOCUS} ${
                 isHovered ? "bg-mist" : ""
               }`
             }
@@ -219,7 +226,7 @@ export function Header({
             data-testid="header-model"
             onPress={() => void actions.run("model.pick")}
             className={({ defaultClassName, isHovered }) =>
-              `${withoutFocusColors(defaultClassName)} ${ROW_FOCUS} flex flex-row items-center shrink min-w-0 rounded-button pl-col-1 ${gap(1)} ${theme.typography.chrome} text-ink ${
+              `${withoutFocusColors(defaultClassName)} ${graphics ? INSET_RING : ROW_FOCUS} flex flex-row items-center shrink min-w-0 rounded-button pl-col-1 ${gap(1)} ${theme.typography.chrome} text-ink ${
                 isHovered ? "bg-mist" : ""
               }`
             }
@@ -241,7 +248,7 @@ export function Header({
             data-testid="header-settings"
             onPress={() => void actions.run("settings.open")}
             className={({ defaultClassName, isHovered }) =>
-              `${withoutFocusColors(defaultClassName)} ${ROW_FOCUS} flex flex-row items-center shrink-0 rounded-button ${gap(1)} ${theme.typography.chrome} text-ink ${
+              `${withoutFocusColors(defaultClassName)} ${graphics ? INSET_RING : ROW_FOCUS} flex flex-row items-center shrink-0 rounded-button ${gap(1)} ${theme.typography.chrome} text-ink ${
                 isHovered ? "bg-mist" : ""
               }`
             }
@@ -313,7 +320,7 @@ export function Header({
               ariaLabel={menuLabel}
               testId="header-commands"
               onPress={() => void actions.run("palette.open")}
-              {...(columns >= LABELLED_COLUMNS ? { keys: commandsKey.toLowerCase() } : {})}
+              {...(columns >= LABELLED_COLUMNS ? { keys: commandsKey } : {})}
             />
           </div>
         ))}

@@ -34,7 +34,12 @@ export interface GcReport {
     | { readonly eligible: readonly string[]; readonly archived: number }
     | undefined;
   /** Sessions past the age limit. Absent: there is no limit. */
-  readonly expired?: { readonly eligible: number; readonly deleted: number };
+  readonly expired?: {
+    readonly eligible: number;
+    readonly deleted: number;
+    /** Damaged journals set aside earlier that still hold text of the deleted sessions. */
+    readonly setAside?: readonly string[];
+  };
 }
 
 /** The days an original is kept: the setting when set, else the retention saved from the original output view. */
@@ -120,10 +125,15 @@ async function expire(
     ...(await untouched(input, journal, scope, "archived", days)),
   ];
   let deleted = 0;
+  const setAside = new Set<string>();
   if (input.apply)
-    for (const row of old)
-      if ((await journal.deleteSession(row.identity)).status === "deleted") deleted++;
-  return { eligible: old.length, deleted };
+    for (const row of old) {
+      const result = await journal.deleteSession(row.identity);
+      if (result.status !== "deleted") continue;
+      deleted++;
+      for (const path of result.setAside ?? []) setAside.add(path);
+    }
+  return { eligible: old.length, deleted, ...(setAside.size > 0 && { setAside: [...setAside] }) };
 }
 
 async function archiveCold(

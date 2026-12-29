@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
@@ -182,30 +182,97 @@ it("calling a session server's tool still asks for consent each call", async () 
   }
 });
 
-it("an approved stdio server starts in the session's folder under that folder's command approval", async () => {
+const stdio = (shown: Window, sessionId: string, log: string) => {
+  const server = fileURLToPath(new URL("../../../fixtures/mcp-revisions.mjs", import.meta.url));
+  return shown.rpc("client.acp.mcp.attach", {
+    profileId: profileOf(shown),
+    sessionId,
+    stdioApproved: ["local"],
+    servers: [
+      {
+        name: "local",
+        command: realpathSync(process.execPath),
+        args: [server, "2025-11-25", log],
+        env: [],
+      },
+    ],
+  });
+};
+
+it("the editor's yes starts a stdio server once, in the session's folder, with no second question", async () => {
   await withFolders(async ({ folders, window, commandAsked }) => {
     await window("window-a", folders.a);
     const b = await ownSession(await window("window-b", folders.b));
-    const server = fileURLToPath(new URL("../../../fixtures/mcp-revisions.mjs", import.meta.url));
-    const attached = b.rpc("client.acp.mcp.attach", {
-      profileId: profileOf(b),
-      sessionId: sessionOf(b),
-      stdioApproved: ["local"],
-      servers: [
-        {
-          name: "local",
-          command: realpathSync(process.execPath),
-          args: [server, "2025-11-25", join(folders.a, "..", "starts.txt")],
-          env: [],
-        },
-      ],
+    // A second question would hold the attach until the test times out.
+    await expect(stdio(b, sessionOf(b), "starts.txt")).resolves.toEqual({
+      connected: ["local"],
+      failed: [],
     });
-    // Asked as /B's command, never the launch folder's.
+    expect(existsSync(join(folders.b, "starts.txt"))).toBe(true);
+    // The yes is spent: starting it again is asked about, as /B's command.
+    const again = stdio(b, sessionOf(b), "starts.txt");
     const asked = await commandAsked();
     expect(asked["action"]).toMatchObject({ cwd: folders.b });
     await remember(b, asked, "workspace");
-    await expect(attached).resolves.toEqual({ connected: ["local"], failed: [] });
+    await expect(again).resolves.toEqual({ connected: ["local"], failed: [] });
     await b.rpc("client.acp.mcp.detach", { sessionId: sessionOf(b) });
+  });
+});
+
+it("a command only a person may approve is still asked about after the editor's yes", async () => {
+  await withFolders(async ({ folders, window, restart, commandAsked }) => {
+    await restart(folders.a, [
+      {
+        id: "node-asks",
+        executable: realpathSync(process.execPath),
+        directory: ".",
+        requireUserApproval: true,
+      },
+    ]);
+    const a = await ownSession(await window("window-a", folders.a));
+    const attached = stdio(a, sessionOf(a), "held.txt");
+    const asked = await commandAsked();
+    expect(existsSync(join(folders.a, "held.txt"))).toBe(false);
+    const target = targetOf(asked);
+    const offers = await a.rpc("client.command.approval.offers.get", { target });
+    await a.rpc("client.command.approval.decide", {
+      target,
+      decision: "deny",
+      offerId: offers["defaultOfferId"],
+      expectedEpoch: offers["epoch"],
+      revision: offers["revision"],
+      highRiskConfirmed: false,
+    });
+    await expect(attached).resolves.toMatchObject({ connected: [] });
+  });
+});
+
+it("a command allowed for one ACP session is asked again for another session's server", async () => {
+  await withFolders(async ({ folders, window, commandAsked }) => {
+    const windows = [await window("window-b1", folders.b), await window("window-b2", folders.b)];
+    const sessions: (readonly [Window, string])[] = [];
+    for (const shown of windows) sessions.push([shown, await created(shown)]);
+    const connected = { connected: ["local"], failed: [] };
+    const allowForSession = async (shown: Window) => {
+      const target = targetOf(await commandAsked());
+      const offers = await shown.rpc("client.command.approval.offers.get", { target });
+      await shown.rpc("client.command.approval.session", {
+        target,
+        offerId: offers["defaultOfferId"],
+        revision: offers["revision"],
+        expectedEpoch: offers["epoch"],
+        highRiskConfirmed: false,
+      });
+    };
+    for (const [shown, sessionId] of sessions) {
+      // The editor's yes starts it once; the next start asks, whatever the other session allowed.
+      await expect(stdio(shown, sessionId, "starts.txt")).resolves.toEqual(connected);
+      const again = stdio(shown, sessionId, "starts.txt");
+      await allowForSession(shown);
+      await expect(again).resolves.toEqual(connected);
+    }
+    for (const [shown, sessionId] of sessions)
+      await shown.rpc("client.acp.mcp.detach", { sessionId });
   });
 });
 
@@ -220,48 +287,5 @@ it("a stdio server the editor's person did not approve is refused before any com
     });
     expect(result["connected"]).toEqual([]);
     expect(JSON.stringify(result["failed"])).toContain("stdio");
-  });
-});
-
-it("a command allowed for one ACP session is asked again for another session's server", async () => {
-  await withFolders(async ({ folders, window, commandAsked }) => {
-    const first = await window("window-b1", folders.b);
-    const second = await window("window-b2", folders.b);
-    const server = fileURLToPath(new URL("../../../fixtures/mcp-revisions.mjs", import.meta.url));
-    const [one, two] = [await created(first), await created(second)];
-    const launch = (shown: Window, sessionId: string) =>
-      shown.rpc("client.acp.mcp.attach", {
-        profileId: profileOf(shown),
-        sessionId,
-        stdioApproved: ["local"],
-        servers: [
-          {
-            name: "local",
-            command: realpathSync(process.execPath),
-            args: [server, "2025-11-25", join(folders.a, "..", "starts.txt")],
-            env: [],
-          },
-        ],
-      });
-    const allowForSession = async (shown: Window) => {
-      const target = targetOf(await commandAsked());
-      const offers = await shown.rpc("client.command.approval.offers.get", { target });
-      await shown.rpc("client.command.approval.session", {
-        target,
-        offerId: offers["defaultOfferId"],
-        revision: offers["revision"],
-        expectedEpoch: offers["epoch"],
-        highRiskConfirmed: false,
-      });
-    };
-    const attached = launch(first, one);
-    await allowForSession(first);
-    await expect(attached).resolves.toEqual({ connected: ["local"], failed: [] });
-    // The grant is the first session's: the same command for the second session asks again.
-    const again = launch(second, two);
-    await allowForSession(second);
-    await expect(again).resolves.toEqual({ connected: ["local"], failed: [] });
-    await first.rpc("client.acp.mcp.detach", { sessionId: one });
-    await second.rpc("client.acp.mcp.detach", { sessionId: two });
   });
 });

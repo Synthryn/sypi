@@ -171,7 +171,7 @@ function Frame({
   const unboxed = !user && !failed;
   const replyHead =
     !user && !continued && (glyph !== "" || note !== false) ? (
-      <div className={`flex flex-row items-center min-w-0 ${gap}`}>
+      <div className={`flex flex-row items-center min-w-0 pixel:pb-[0.5rem] ${gap}`}>
         {glyph !== "" && <ReplyAvatar glyph={glyph} dim={dim} />}
         {note}
       </div>
@@ -195,8 +195,10 @@ function Frame({
       </div>
       {hasFooter && (
         <div className={`flex flex-row items-center ${gap} ${side}`}>
-          {user && note}
+          {/* Your time keeps the edge it is aligned to; the buttons appear on its inner side. */}
+          {user && layout.userAlign !== "right" && note}
           {actions}
+          {user && layout.userAlign === "right" && note}
           <ReplyFootnote turn={turn} role={role} continued={continued} />
         </div>
       )}
@@ -345,7 +347,8 @@ export const MessageItem = memo(function MessageItem({
         ? {}
         : { "data-testid": `transcript-message-${role}-${position}` })}
       style={fade}
-      className={`${gap} ${GUTTER_LEFT[left] ?? ""} ${GUTTER_RIGHT[margin] ?? ""}`}
+      // The first message keeps a row clear of the header, and scrolls away with it.
+      className={`${position === 0 ? "pt-1" : ""} ${gap} ${GUTTER_LEFT[left] ?? ""} ${GUTTER_RIGHT[margin] ?? ""}`}
     >
       {slot === undefined ? (
         <SystemText client={client} messageId={messageId} />

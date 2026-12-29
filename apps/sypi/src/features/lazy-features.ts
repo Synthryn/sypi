@@ -1,7 +1,19 @@
 import { detectEnvironment } from "@synthryn/sytui";
+import type { Settings } from "../config/settings.ts";
+import type { DestinationsSource } from "../runtime/destinations.ts";
+import type { ExtensionsSource } from "../runtime/extensions.ts";
+import type { MemorySource } from "../runtime/memory.ts";
+import type { ModelsSource } from "../runtime/models.ts";
+import type { ProfileAdmin } from "../runtime/profile-admin.ts";
+import type { ProfileEditorSource } from "../runtime/profile-editor.ts";
 import type { RuntimeControl } from "../runtime/control.ts";
+import type { ThemeChoice } from "./onboarding/page.ts";
 import type { Feature } from "./feature.ts";
 import { ADDRESS_VIEW } from "./addresses/model.ts";
+import { CHANGES_REVIEW_OPEN } from "./changes-review/ids.ts";
+import { FIND_OPEN } from "./find-bar/shortcut.ts";
+import { INSTRUCTIONS_PREVIEW, INSTRUCTIONS_RELOAD } from "./instructions/ids.ts";
+import { followProfiles, type FollowedProfiles } from "./profiles/follow.ts";
 import { SESSION_HANDOFF } from "./handoff/model.ts";
 import { lazyFeature } from "./lazy.ts";
 
@@ -57,4 +69,113 @@ export const lazyAddresses = (deps: { readonly control: RuntimeControl }): Featu
     id: "addresses",
     actions: [{ id: ADDRESS_VIEW, title: "View address", palette: false }],
     build: async () => (await import("./addresses/index.tsx")).addressesFeature(deps),
+  });
+
+/** The page loads on first use; inheritance and the active profile are followed from the start. */
+export function lazyProfiles(deps: {
+  readonly settings: Settings;
+  readonly home: string;
+  readonly admin: ProfileAdmin;
+  readonly onAttach?: (listener: () => void) => () => void;
+}): Feature {
+  let followed: FollowedProfiles;
+  return lazyFeature({
+    id: "profiles",
+    actions: [{ id: "profile.pick" }],
+    build: async () =>
+      (await import("./profiles/index.tsx")).profilesFeature({ ...deps, followed }),
+    early(context) {
+      followed = followProfiles(context, deps);
+      return followed.stop;
+    },
+  });
+}
+
+/** For every start after the first run, which `client.ts` installs outright. */
+export const lazyOnboarding = (deps: {
+  readonly settings: Settings;
+  readonly themes: () => readonly ThemeChoice[];
+  readonly admin: ProfileAdmin;
+  readonly extensions: ExtensionsSource;
+  readonly models: ModelsSource;
+}): Feature =>
+  lazyFeature({
+    id: "onboarding",
+    actions: ({ config }) => [
+      {
+        id: "onboarding.run",
+        title: config.get().onboarding.text["runTitle"] ?? "Run onboarding",
+        slash: ["onboarding"],
+      },
+    ],
+    build: async () =>
+      (await import("./onboarding/index.tsx")).onboardingFeature({ ...deps, auto: false }),
+  });
+
+interface SetupSources {
+  readonly destinations: DestinationsSource;
+  readonly editor: ProfileEditorSource;
+  readonly extensions: ExtensionsSource;
+}
+
+export const lazyForgeSetup = (deps: SetupSources): Feature =>
+  lazyFeature({
+    id: "forge-setup",
+    actions: [
+      { id: "forge-setup.open", title: "Connect a Git host" },
+      { id: "forge-setup.open-api", title: "Connect a Git API" },
+    ],
+    build: async () => (await import("./forge-setup/index.tsx")).forgeSetupFeature(deps),
+  });
+
+export const lazyTrackerSetup = (deps: SetupSources): Feature =>
+  lazyFeature({
+    id: "tracker-setup",
+    actions: [{ id: "tracker-setup.open", title: "Connect a work tracker" }],
+    build: async () => (await import("./tracker-setup/index.tsx")).trackerSetupFeature(deps),
+  });
+
+export const lazyHttpSetup = (deps: SetupSources): Feature =>
+  lazyFeature({
+    id: "http-setup",
+    actions: [{ id: "http-setup.open", title: "Connect an HTTP API" }],
+    build: async () => (await import("./http-setup/index.tsx")).httpSetupFeature(deps),
+  });
+
+export const lazyMemory = (deps: { readonly source: MemorySource }): Feature =>
+  lazyFeature({
+    id: "memory",
+    actions: [{ id: "memory.open", title: "Memory", slash: ["memory"] }],
+    build: async () => (await import("./memory/index.ts")).memoryFeature(deps),
+  });
+
+export const lazyInstructions = (deps: {
+  readonly control: RuntimeControl;
+  readonly admin: ProfileAdmin;
+}): Feature =>
+  lazyFeature({
+    id: "instructions",
+    actions: [
+      {
+        id: INSTRUCTIONS_PREVIEW,
+        title: "Preview next-request instructions",
+        slash: ["instructions"],
+      },
+      { id: INSTRUCTIONS_RELOAD, title: "Reload rule files", palette: false },
+    ],
+    build: async () => (await import("./instructions/index.tsx")).instructionsFeature(deps),
+  });
+
+export const lazyFindBar = (): Feature =>
+  lazyFeature({
+    id: "find-bar",
+    actions: [{ id: FIND_OPEN }],
+    build: async () => (await import("./find-bar/index.tsx")).findBarFeature,
+  });
+
+export const lazyChangesReview = (deps: { readonly home: string }): Feature =>
+  lazyFeature({
+    id: "changes-review",
+    actions: [{ id: CHANGES_REVIEW_OPEN, title: "Review changes", slash: ["changes"] }],
+    build: async () => (await import("./changes-review/index.tsx")).changesReviewFeature(deps),
   });

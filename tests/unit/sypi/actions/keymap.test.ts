@@ -1,3 +1,4 @@
+import { parseKeySequence } from "@synthryn/sytui";
 import { describe, expect, it } from "vitest";
 import {
   actionsCommands,
@@ -8,7 +9,7 @@ import { configFrom } from "../../../../apps/sypi/src/config/schema.ts";
 import { Settings } from "../../../../apps/sypi/src/config/settings.ts";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { defaultCatalog } from "../../../../apps/sypi/src/actions/defaults.ts";
-import { buildKeymap } from "../../../../apps/sypi/src/actions/keymap.ts";
+import { buildKeymap, keyProblems } from "../../../../apps/sypi/src/actions/keymap.ts";
 
 /** The chords a compiled keymap routes to one command. */
 function chords(config: ReturnType<typeof testConfig>, commandId: string): string[] {
@@ -17,6 +18,36 @@ function chords(config: ReturnType<typeof testConfig>, commandId: string): strin
 }
 
 describe("keymap and command overrides from settings", () => {
+  it("leaves out a chord it cannot read, says which, and still builds the keymap", () => {
+    const config = testConfig({
+      actions: { keymap: { "run.stop": { keys: ["crtl+x", "control+y", "Esc"] } } },
+    });
+    expect(chords(config, "run.stop").toSorted()).toEqual(["control+y", "escape"]);
+    expect(keyProblems(config)).toEqual([expect.stringContaining('cannot read "crtl+x"')]);
+  });
+
+  // Published SyTUI 0.1.0-alpha.1 accepts any key name, so there the chord stays and never fires.
+  it.runIf(!parseKeySequence("ctrl+nosuchkey").ok)(
+    "does the same for a key that does not exist",
+    () => {
+      const config = testConfig({
+        actions: { keymap: { "run.stop": { keys: ["ctrl+nosuchkey", "control+y"] } } },
+      });
+      expect(chords(config, "run.stop")).toEqual(["control+y"]);
+      expect(keyProblems(config)).toEqual([
+        expect.stringContaining('cannot read "ctrl+nosuchkey"'),
+      ]);
+    },
+  );
+
+  it("tells which two actions were set to the same key", () => {
+    const [clash, ...rest] = keyProblems(testConfig({ keys: { themeNext: "alt+a" } }));
+    expect(clash).toContain("alt+a");
+    expect(clash).toContain("(theme.next)");
+    expect(clash).toContain("(agents.open)");
+    expect(rest).toEqual([]);
+  });
+
   it("Esc stops the run until a setting moves the key", () => {
     expect(chords(testConfig(), "run.stop")).toEqual(["escape"]);
     const moved = testConfig({ actions: { keymap: { "run.stop": { keys: ["ctrl+x"] } } } });

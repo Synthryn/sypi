@@ -52,6 +52,7 @@ void test("the workflow retains bounded Linux checks", () => {
     "node-tests",
     "docs",
     "node-compat",
+    "git-versions",
   ]);
   assert.equal(github.jobs.gate.if, "always()");
   assert.equal(Object.hasOwn(github.on, "pull_request"), true);
@@ -73,12 +74,13 @@ void test("the workflow retains bounded Linux checks", () => {
   assert.equal(github.env.npm_config_jobs, "1");
 
   const jobs = Object.values(github.jobs);
-  assert.equal(jobs.length, 9);
+  assert.equal(jobs.length, 10);
   assert.deepEqual(Object.keys(github.jobs).toSorted(), [
     "audit",
     "check",
     "docs",
     "gate",
+    "git-versions",
     "history",
     "node-compat",
     "node-tests",
@@ -95,13 +97,17 @@ void test("the workflow retains bounded Linux checks", () => {
   for (const job of jobs) {
     assert.equal(job["runs-on"], "ubuntu-24.04");
     assert.ok(job["timeout-minutes"] <= 20);
-    // Only the unit shards and the engine range fan out.
-    if (job !== github.jobs.unit && job !== github.jobs["node-compat"])
+    // Only the unit shards, the engine range and the git range fan out.
+    if (
+      job !== github.jobs.unit &&
+      job !== github.jobs["node-compat"] &&
+      job !== github.jobs["git-versions"]
+    )
       assert.equal(job.strategy?.matrix, undefined);
   }
   // Jobs may cache only the pnpm store, which pnpm checks against the lockfile's integrity hashes.
   const caches = jobs.flatMap((job) => job.steps.filter((step) => step.uses?.includes("/cache@")));
-  assert.equal(caches.length, 5);
+  assert.equal(caches.length, 6);
   assert.deepEqual(
     caches.filter(
       (cache) =>
@@ -118,6 +124,7 @@ void test("the workflow retains bounded Linux checks", () => {
     "node-tests",
     "docs",
     "node-compat",
+    "git-versions",
   ]) {
     const checkout = github.jobs[jobName].steps.find((step) =>
       step.uses?.startsWith("actions/checkout@"),

@@ -55,8 +55,10 @@ export const sidebarsFeature: Feature = {
       // The left sidebar always hosts SessionSidebar once sidebarsFeature is installed.
       const defaultShown = side === "left" && (hasSlot || getShellClient(app) !== undefined);
       const asked = app.get().sidebars ?? {};
+      // A panel docked in a wider window is not on screen now: the key opens it, as a drawer.
+      const hidden = side === "right" && !fits && asked.rightDocked === true;
       const currentlyOpen =
-        asked[side] === true ? true : asked[side] === false ? false : defaultShown && fits;
+        asked[side] === true ? !hidden : asked[side] === false ? false : defaultShown && fits;
       const next = !currentlyOpen;
       // Matching what the width does on its own is no preference at all.
       const other = side === "left" ? "right" : "left";
@@ -64,6 +66,11 @@ export const sidebarsFeature: Feature = {
         ...state,
         sidebars: {
           ...(next && !fits ? {} : { [other]: asked[other] }),
+          ...(side === "right"
+            ? { rightDocked: next && fits }
+            : next && !fits
+              ? {}
+              : { rightDocked: asked.rightDocked }),
           [side]: next === (defaultShown && fits) ? undefined : next,
         },
       }));
@@ -154,7 +161,8 @@ export function Drawer({
         width={config.layout.leftSidebarWidth}
         onClose={close}
         testId="sidebar-left-drawer"
-        className="p-0 bg-surface border-r-0"
+        flush
+        className="bg-surface border-r-0"
       >
         <CloseChord id={SIDEBAR_TOGGLE.left} close={close} />
         <div {...regionProps("sidebarLeft")} className="flex flex-col flex-1 min-h-0 w-full">
