@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { interactionsOf, type Node } from "../src/panel.ts";
 import { panelOf, rig, scopeOf, textOf } from "./harness.ts";
@@ -151,9 +151,8 @@ it("Export CSV asks for an approved workspace write of a new file and says where
     expectedDigest: null;
     newText: string;
   };
-  expect(write.path).toMatch(
-    new RegExp(`^${box.workspace}/out/usage/usage-2026-11-28-\\d{6}\\.csv$`, "u"),
-  );
+  expect(dirname(write.path)).toBe(join(box.workspace, "out", "usage"));
+  expect(basename(write.path)).toMatch(/^usage-2026-11-28-\d{6}\.csv$/u);
   expect(write.expectedDigest).toBeNull();
   expect(write.newText.split("\n")[0]).toMatch(/^day,project,kind/u);
   expect(textOf(panelOf(box))).toMatch(/Saved out\/usage\/usage-2026-11-28-\d{6}\.csv/u);

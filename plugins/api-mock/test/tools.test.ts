@@ -41,7 +41,7 @@ describe("mock.start, mock.stop, mock.requests", () => {
     expect(await empty.tool("mock.start")).toMatchObject({ status: "refused", running: false });
     expect((await empty.tool("mock.start")).text).toContain("No OpenAPI or Swagger spec");
     const box = app();
-    expect((await box.tool("mock.start", { spec: "/etc/hosts" })).text).toContain(
+    expect((await box.tool("mock.start", { spec: process.execPath })).text).toContain(
       "outside the workspace",
     );
     const taken = await app().tool("mock.start");

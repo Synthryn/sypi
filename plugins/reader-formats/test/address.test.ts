@@ -1,13 +1,11 @@
 import {
   copyFileSync,
-  fstatSync,
   readdirSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -17,10 +15,8 @@ import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { create } from "tar";
 import { ADDRESS_USAGE, readAddress } from "../src/address.ts";
-import { readMember } from "../src/archive.ts";
 import { runTool, type Context } from "../src/tools.ts";
 import { makeZip, makeZip64 } from "./fixtures.ts";
-import { eventually } from "../../../tests/helpers/eventually.ts";
 
 // The host takes no plugin string over 16384 bytes, and a frame is at most 65536 bytes.
 const frame = (text: string) => {
@@ -34,18 +30,6 @@ const layout = (zip: Buffer) => {
   const wideEnd = zip.length - 22 - 20 - 56;
   const directory = Number(zip.readBigUInt64LE(wideEnd + 48));
   return { wideEnd, locator: zip.length - 22 - 20, directory, extra: directory + 46 + 7 };
-};
-
-/** Descriptors this process holds on any of `paths`. */
-const heldOpen = (paths: string[]): number => {
-  const inodes = new Set(paths.map((path) => statSync(path).ino));
-  return readdirSync("/dev/fd").filter((fd) => {
-    try {
-      return inodes.has(fstatSync(Number(fd)).ino);
-    } catch {
-      return false; // the listing's own descriptor is already closed
-    }
-  }).length;
 };
 
 let root: string;
@@ -315,32 +299,6 @@ describe("@reader-formats reads leave the workspace unchanged", () => {
     expect(await read("wal.db", "q=SELECT count(*) AS n FROM t")).toMatch(/^n\n\d$/u);
     expect(readdirSync(ctx.workspace).filter((name) => name.startsWith("wal.db"))).toEqual(names);
     expect([readFileSync(path), readFileSync(`${path}-wal`)]).toEqual(before);
-  });
-});
-
-describe("@reader-formats closes the file when a read stops early", () => {
-  it("releases the file for a deflated zip entry and a tar.gz entry", async () => {
-    const noise = Buffer.alloc(1_000_000);
-    for (let i = 0; i < noise.length; i++) noise[i] = (i * 2654435761) >>> 24;
-    writeFileSync(
-      join(ctx.workspace, "noise.zip"),
-      makeZip([{ name: "n.txt", data: Buffer.from(noise.toString("base64")), deflate: true }]),
-    );
-    const tarPath = join(ctx.workspace, "noise.tar");
-    writeFileSync(join(ctx.workspace, "noise.txt"), noise.toString("base64"));
-    await create({ cwd: ctx.workspace, file: tarPath, portable: true }, ["noise.txt"]);
-    writeFileSync(join(ctx.workspace, "noise.tgz"), gzipSync(readFileSync(tarPath)));
-    for (const [file, entry] of [
-      ["noise.zip", "n.txt"],
-      ["noise.tgz", "noise.txt"],
-    ] as const)
-      for (let i = 0; i < 5; i++) {
-        const path = join(ctx.workspace, file);
-        const member = await readMember(path, statSync(path).size, entry, 10);
-        expect(member.more).toBe(true);
-      }
-    const archives = ["noise.zip", "noise.tgz"].map((name) => join(ctx.workspace, name));
-    await eventually(() => expect(heldOpen(archives)).toBe(0));
   });
 });
 

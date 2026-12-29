@@ -137,6 +137,9 @@ it("delivers a note larger than one host string in pages that rebuild it, instea
     expect(pages).toBeGreaterThan(2);
     expect(rebuilt).toBe(big);
   } finally {
+    // Windows does not remove a database that is still open.
+    await runtime.close();
+    await journal.close();
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }

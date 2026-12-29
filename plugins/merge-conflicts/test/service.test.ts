@@ -319,15 +319,16 @@ describe("stage", () => {
   });
 
   it("stages only the named file when its name is a pathspec pattern", async () => {
-    make({ "*": FIVE, "app.ts": FIVE });
+    // As a pattern this also matches `app.ts` and `spp.ts`; Windows file names cannot hold `*`.
+    make({ "[as]pp.ts": FIVE, "app.ts": FIVE });
     const root = repo?.root ?? "";
-    writeFileSync(join(root, "*"), "fixed\n");
-    writeFileSync(join(root, "secret.env"), "TOKEN=1\n");
-    await service().conflicts.stage("*");
+    writeFileSync(join(root, "[as]pp.ts"), "fixed\n");
+    writeFileSync(join(root, "spp.ts"), "TOKEN=1\n");
+    await service().conflicts.stage("[as]pp.ts");
     const status = sh(root, "status", "--porcelain");
-    expect(status).toContain("M  *\n");
+    expect(status).toContain("M  [as]pp.ts\n");
     expect(status).toContain("UU app.ts\n");
-    expect(status).toContain("?? secret.env\n");
+    expect(status).toContain("?? spp.ts\n");
   });
 
   it("stages a file the person fixed by hand, which has no hunks left", async () => {

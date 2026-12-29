@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { interactionsOf } from "../src/nodes.ts";
 import { app, ALL, cleanup, folder } from "./helpers.ts";
@@ -90,7 +91,7 @@ it("/docs-gen api shows the symbols, a diff per file and an apply button; applyi
   expect(t.writes).toHaveLength(1);
   expect(t.writes[0]).toMatchObject({
     kind: "workspace.write",
-    path: expect.stringContaining("src/a.ts"),
+    path: expect.stringContaining(join("src", "a.ts")),
   });
   expect(t.read("src/a.ts")).toContain(
     "/**\n * Adds.\n *\n * @param a - The a.\n * @returns The result.\n */",

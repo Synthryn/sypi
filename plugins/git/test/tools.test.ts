@@ -97,9 +97,11 @@ describe("read-only git tools on a real repository", () => {
   });
 
   it("never runs programs named by repository config or an inherited GIT_ variable", async () => {
-    const marker = (name: string) => join(repo.root, `ran-${name}`);
+    // Git runs these through `sh`, which on Windows reads `\` as an escape.
+    const root = repo.root.replaceAll("\\", "/");
+    const marker = (name: string) => `${root}/ran-${name}`;
     const script = (name: string) => {
-      const path = join(repo.root, `${name}.sh`);
+      const path = `${root}/${name}.sh`;
       writeFileSync(path, `#!/bin/sh\ntouch '${marker(name)}'\ncat\n`);
       chmodSync(path, 0o755);
       return path;

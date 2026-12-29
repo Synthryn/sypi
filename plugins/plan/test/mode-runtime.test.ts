@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 import type { PluginHookTool, PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import type {
@@ -363,7 +364,7 @@ it("submitting writes nothing, even with autosave on; approving saves the plan, 
   await t.said("approve");
   const [first] = effects.written;
   expect(first).toMatchObject({
-    path: "/ws/notes/plans/20260304-050607-rework-login.md",
+    path: join("/ws", "notes/plans/20260304-050607-rework-login.md"),
     expectedDigest: null,
   });
   expect(first?.newText).toContain("# Rework login");
@@ -404,7 +405,7 @@ it("a blank folder means .sypi/plans; a folder outside the workspace writes noth
   await one.said("");
   await one.mode.submit("occ", scope(), PLAN);
   await one.said("approve");
-  expect(blank.written[0]?.path).toBe("/ws/.sypi/plans/20260304-050607-rework-login.md");
+  expect(blank.written[0]?.path).toBe(join("/ws", ".sypi/plans/20260304-050607-rework-login.md"));
 
   for (const outside of ["/etc", "../elsewhere", "plans/../../x", "a\\b"]) {
     const effects = new FakeEffects();

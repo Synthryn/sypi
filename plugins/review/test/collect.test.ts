@@ -77,7 +77,8 @@ describe("collect", () => {
 
   it("a ref named like an option is never read as one", async () => {
     const out = join(repo.root, "pwned");
-    const name = `--output=${out}`;
+    // Relative to the repository git runs in: a ref name cannot hold a Windows path.
+    const name = "--output=pwned";
     repo.git("update-ref", `refs/heads/${name}`, "HEAD");
     for (const arg of [name, `main ${name}`, `${name} main`]) {
       const got = await collect(repo.root, arg, DEFAULTS);

@@ -78,7 +78,8 @@ describe("undo", () => {
     ]);
   });
 
-  it("keeps the permission bits of a restored file", () => {
+  // Windows keeps no permission bits.
+  it.skipIf(process.platform === "win32")("keeps the permission bits of a restored file", () => {
     const box = make({ "run.sh": "#!/bin/sh\n" });
     chmodSync(join(box.workspace, "run.sh"), 0o755);
     box.agentDeletes("r1", "run.sh");
