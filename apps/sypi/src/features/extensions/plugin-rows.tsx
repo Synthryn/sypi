@@ -2,7 +2,17 @@ import { useContext, useEffect, useRef, type ReactElement } from "react";
 import { useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import type { ExtensionOffer, InstalledExtension } from "../../runtime/extensions.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Badge, Button, Card, List, ListRow, Reveal, gap, gapY } from "../../ui/index.ts";
+import {
+  Badge,
+  Button,
+  Card,
+  List,
+  ListRow,
+  Reveal,
+  gap,
+  gapY,
+  useMetrics,
+} from "../../ui/index.ts";
 import type { CapabilityLabels } from "../../config/domains/extension-capabilities.ts";
 import { describeCapabilities } from "./capabilities.ts";
 import type { Extensions } from "./model.ts";
@@ -43,9 +53,10 @@ export function PluginGroup({
   readonly children: ReactElement[];
 }): ReactElement | null {
   const { theme } = useEnvironment();
+  const { tight } = useMetrics();
   if (count === 0) return null;
   return (
-    <div data-testid={testId} className={`flex flex-col ${gapY(0)}`}>
+    <div data-testid={testId} className={`flex flex-col ${gapY(tight ? 0 : 1)}`}>
       <span className={`${theme.typography.strong} text-ink`}>{`${heading} ${count}`}</span>
       <Card compact>
         <List label={heading}>{children}</List>
@@ -78,7 +89,8 @@ export function InstalledPluginRow({
 }): ReactElement {
   const { config } = useEnvironment();
   const labels = config.extensions;
-  const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
+  // At the narrow width too, the description needs the badge's columns; the group names the state.
+  const narrow = useRenderContext().viewport.columns <= config.responsive.narrowColumns;
   const reveal = useContext(Reveal);
   const node = useRef<DirectHandle>(null);
   useEffect(() => {
@@ -181,7 +193,7 @@ export function AvailablePluginRow({
 }): ReactElement {
   const { config } = useEnvironment();
   const labels = config.extensions;
-  const narrow = useRenderContext().viewport.columns < config.responsive.narrowColumns;
+  const narrow = useRenderContext().viewport.columns <= config.responsive.narrowColumns;
 
   return (
     <div

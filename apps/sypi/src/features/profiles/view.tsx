@@ -36,7 +36,8 @@ export function ProfilesView({
   const { config, theme } = useEnvironment();
   const text = config.profiles;
   // A short window keeps its rows for the content, not for the air between the blocks.
-  const air = gapY(useMetrics().tight ? 0 : 1);
+  const { tight } = useMetrics();
+  const air = gapY(tight ? 0 : 1);
   const state = useStore(page.state, (s) => s);
   const field = useRef<DirectHandle>(null);
   const creating = state.creating !== undefined;
@@ -93,7 +94,7 @@ export function ProfilesView({
       <div
         className={`flex flex-col ${air} flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}
       >
-        <div className={`flex flex-row ${gap(1)} ${px(2)}`}>
+        <div className={`flex flex-row ${gap(1)} ${px(2)} ${tight ? "" : "pt-row-1"}`}>
           <Tabs current="client" onSelect={(tab) => tab === "runtime" && onRuntime()} />
         </div>
         <div className={`flex flex-row items-center ${gap(1)} ${px(2)}`}>

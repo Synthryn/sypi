@@ -7,12 +7,14 @@ import { testIdKey } from "../../ui/test-id.ts";
 import { keyActions } from "./editor-keys.ts";
 import type { EditorPage } from "./editor-page.ts";
 import { packTools, profileTools } from "./editor-tools.ts";
-import { linkText, type Row, type Target } from "./editor-rows.ts";
+import { type Target } from "./editor-rows.ts";
+import { RowLine } from "./editor-row-line.tsx";
 import { HintLine } from "../hint-line.tsx";
 import { Refocus } from "../../ui/page-focus.ts";
 import { Button, IconButton } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
+import { ControlHeight } from "../../ui/control-size.ts";
 import { gap, px } from "../../ui/space.ts";
 import { Card, Chip } from "../../ui/surfaces.tsx";
 import { Tabs } from "./tabs.tsx";
@@ -52,55 +54,6 @@ const PLACEHOLDER: Readonly<Record<string, keyof ProfileEditorConfig>> = {
 };
 const placeholder = (target: Target, text: ProfileEditorConfig): string =>
   String(text[PLACEHOLDER[target.split(":")[0] ?? ""] ?? "valuePlaceholder"]);
-
-function RowLine({
-  page,
-  row,
-  index,
-  selected,
-  refocus,
-}: {
-  readonly page: EditorPage;
-  readonly row: Row;
-  readonly index: number;
-  readonly selected: boolean;
-  /** Keys and typing go on in the page's field after a press on the row. */
-  readonly refocus: () => void;
-}): ReactElement {
-  const { config, theme } = useEnvironment();
-  const text = config.profileEditor;
-  const { columns } = useRenderContext().viewport;
-  const width = `${Math.min(text.labelWidth, Math.floor(columns * 0.55))}ch`;
-  return (
-    <ListRow
-      plain="inset"
-      tight={columns < config.responsive.narrowColumns}
-      title={row.label}
-      testId={`profile-editor-row-${testIdKey(row.id)}`}
-      selected={selected}
-      tabStop={false}
-      // At press start, not release: a key typed while the pointer is down already belongs to this row.
-      onPressStart={() => {
-        page.selectRow(index);
-        refocus();
-      }}
-      // The grants row only opens another view, so a tap opens it: a phone has no Enter to follow the tap with.
-      onPress={() => {
-        refocus();
-        if (row.kind === "grants") void page.enter();
-      }}
-    >
-      <span className="text-primary">{selected ? theme.icons.prompt : " "}</span>
-      <span className="text-subtle shrink-0 truncate" style={{ width }}>
-        {row.label}
-      </span>
-      <span className="text-ink flex-1 min-w-0 truncate">{row.value}</span>
-      {row.link !== undefined && row.kind !== "link" && (
-        <span className="text-subtle">{linkText(row.link, text)}</span>
-      )}
-    </ListRow>
-  );
-}
 
 /** The runtime's profiles and the selected one's editable rows: the page's primary pane. */
 export function RuntimeProfilesView({
@@ -165,8 +118,10 @@ export function RuntimeProfilesView({
     page.setInput(`${page.state.get().input?.text ?? ""}${event.text}`);
   };
 
-  const { columns } = useRenderContext().viewport;
+  const { columns, rows: windowRows } = useRenderContext().viewport;
   const metrics = useMetrics();
+  // A short window keeps the footer's buttons one row tall, as its docked cards do.
+  const short = windowRows < config.ask.compactBelowRows;
   const pad = px(metrics.page);
   // A phone has no width for ten words in one row: the secondary actions take rows of icon and label.
   const tools = profileTools(page, text);
@@ -226,7 +181,9 @@ export function RuntimeProfilesView({
         className={`flex flex-col flex-1 min-h-0 ${theme.typography.body}`}
         onKeyDown={onPageKey}
       >
-        <div className={`flex flex-row items-center ${gap(2)} ${pad}`}>
+        <div
+          className={`flex flex-row items-center ${gap(2)} ${pad} ${metrics.tight ? "" : "pt-row-1"}`}
+        >
           <Tabs current="runtime" onSelect={(tab) => tab === "client" && onClient()} />
           <div className="flex-1" />
           {closeButton}
@@ -332,8 +289,9 @@ export function RuntimeProfilesView({
         {state.notice !== undefined && state.notice !== "" && (
           <span className={`${pad} text-warning break-words`}>{state.notice}</span>
         )}
+        {/* Air from the card above and the buttons below. */}
         {showHints && (
-          <div className={`flex flex-col ${pad}`}>
+          <div className={`flex flex-col ${pad} ${metrics.tight ? "" : "py-row-1"}`}>
             <HintLine hints={text.hints} align="text-left" />
           </div>
         )}
@@ -373,26 +331,28 @@ export function RuntimeProfilesView({
             ))}
           </div>
         ) : (
-          <div className={`flex flex-row items-center ${gap(1)} ${pad}`}>
-            <Button
-              testId="profile-use"
-              variant="primary"
-              label={text.useLabel}
-              disabled={state.creating}
-              onPress={press(() => page.use())}
-            />
-            {edits.map(([id, label, run]) => (
-              <Button key={id} testId={id} label={label} {...act(run)} />
-            ))}
-            <div className="flex-1" />
-            <Button
-              testId="profile-delete"
-              variant="destructive"
-              label={text.deleteLabel}
-              disabled={state.creating}
-              onPress={press(() => page.requestDelete())}
-            />
-          </div>
+          <ControlHeight value={short ? "compact" : undefined}>
+            <div className={`flex flex-row items-center ${gap(1)} ${pad}`}>
+              <Button
+                testId="profile-use"
+                variant="primary"
+                label={text.useLabel}
+                disabled={state.creating}
+                onPress={press(() => page.use())}
+              />
+              {edits.map(([id, label, run]) => (
+                <Button key={id} testId={id} label={label} {...act(run)} />
+              ))}
+              <div className="flex-1" />
+              <Button
+                testId="profile-delete"
+                variant="destructive"
+                label={text.deleteLabel}
+                disabled={state.creating}
+                onPress={press(() => page.requestDelete())}
+              />
+            </div>
+          </ControlHeight>
         )}
       </div>
     </Refocus.Provider>

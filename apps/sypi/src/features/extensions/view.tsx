@@ -12,7 +12,6 @@ import {
   Notice,
   SearchField,
   Skeleton,
-  px,
   useMetrics,
 } from "../../ui/index.ts";
 import type { Bundles } from "./bundles.ts";
@@ -153,7 +152,8 @@ export function ExtensionsManager({
 
   return (
     <div
-      className={`flex flex-col ${gap} ${onClose === undefined ? "" : px(page)} py-1 ${theme.typography.body}`}
+      // The sheet it is on pads its sides: padding again would leave the title's column.
+      className={`flex flex-col ${gap} py-1 ${theme.typography.body}`}
     >
       {onClose === undefined && (
         <span

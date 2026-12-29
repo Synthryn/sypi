@@ -65,7 +65,13 @@ const FIELD_CHROME = 4;
 
 const ellipsize = (text: string, width: number): string => {
   const chars = graphemes(text);
-  return chars.length <= width ? text : `${chars.slice(0, Math.max(0, width - 1)).join("")}\u2026`;
+  // Never a space before the ellipsis.
+  return chars.length <= width
+    ? text
+    : `${chars
+        .slice(0, Math.max(0, width - 1))
+        .join("")
+        .trimEnd()}\u2026`;
 };
 
 /** Rows `text` takes in a box `width` cells wide (the caret takes a cell after the last character), up to `max`. */
