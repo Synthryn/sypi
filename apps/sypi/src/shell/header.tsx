@@ -31,7 +31,7 @@ import { barBox } from "./responsive.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 import { PanelsButton, SIDEBAR_TOGGLE, useDrawn } from "./sidebars.tsx";
 import { SMALL_CONTROL, withoutFocusColors } from "../ui/control-size.ts";
-import { ROW_FOCUS } from "../ui/surfaces.tsx";
+import { INSET_RING, ROW_FOCUS } from "../ui/surfaces.tsx";
 
 /**
  * The header is 2.44 rows around a line of text. Pixels keep the fraction with the text centred;
@@ -90,7 +90,7 @@ export function Header({
   readonly app: AppStore;
   readonly client?: ClientStore;
 }): ReactElement {
-  const { theme, config, actions } = useEnvironment();
+  const { theme, config, actions, graphics } = useEnvironment();
   const runtime = useStore(app, (state) => state.runtime);
   const prefs = useStore(app, (state) => state.sidebars);
   const client = useShellClient(app, explicitClient);
@@ -200,7 +200,7 @@ export function Header({
               }
             }}
             className={({ isHovered }) =>
-              `flex flex-row items-center min-w-[4ch] max-w-full rounded-control ${px(1)} ${titleClass} text-ink ${ROW_FOCUS} ${
+              `flex flex-row items-center min-w-[4ch] max-w-full rounded-control ${px(1)} ${titleClass} text-ink ${graphics ? INSET_RING : ROW_FOCUS} ${
                 isHovered ? "bg-mist" : ""
               }`
             }
@@ -226,7 +226,7 @@ export function Header({
             data-testid="header-model"
             onPress={() => void actions.run("model.pick")}
             className={({ defaultClassName, isHovered }) =>
-              `${withoutFocusColors(defaultClassName)} ${ROW_FOCUS} flex flex-row items-center shrink min-w-0 rounded-button pl-col-1 ${gap(1)} ${theme.typography.chrome} text-ink ${
+              `${withoutFocusColors(defaultClassName)} ${graphics ? INSET_RING : ROW_FOCUS} flex flex-row items-center shrink min-w-0 rounded-button pl-col-1 ${gap(1)} ${theme.typography.chrome} text-ink ${
                 isHovered ? "bg-mist" : ""
               }`
             }
@@ -248,7 +248,7 @@ export function Header({
             data-testid="header-settings"
             onPress={() => void actions.run("settings.open")}
             className={({ defaultClassName, isHovered }) =>
-              `${withoutFocusColors(defaultClassName)} ${ROW_FOCUS} flex flex-row items-center shrink-0 rounded-button ${gap(1)} ${theme.typography.chrome} text-ink ${
+              `${withoutFocusColors(defaultClassName)} ${graphics ? INSET_RING : ROW_FOCUS} flex flex-row items-center shrink-0 rounded-button ${gap(1)} ${theme.typography.chrome} text-ink ${
                 isHovered ? "bg-mist" : ""
               }`
             }

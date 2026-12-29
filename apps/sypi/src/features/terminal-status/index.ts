@@ -10,6 +10,7 @@ import { userMessageCount } from "../quit/resume-hint.ts";
 import {
   childClear,
   forMultiplexer,
+  liveWriter,
   PROGRESS_ACTIVE,
   PROGRESS_CLEAR,
   PROGRESS_PAUSED,
@@ -52,6 +53,8 @@ export interface TerminalStatusDeps {
   readonly client: ClientStore;
   readonly config: Store<SypiConfig>;
   readonly write: (text: string) => void;
+  /** Writes what is sent on the way out, when the app can no longer queue it; `write` by default. */
+  readonly quitWrite?: (text: string) => void;
   readonly env?: NodeJS.ProcessEnv;
   /** The host's resume token; by default the one taken out of the environment at start. */
   readonly token?: string | undefined;
@@ -105,7 +108,7 @@ export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
   const env = deps.env ?? process.env;
   const token = deps.token ?? resumeToken();
   // tmux reads progress and status itself and passes them on; only the resume record needs wrapping.
-  const send = deps.write;
+  let send = deps.write;
   const sendWrapped = (sequence: string) => deps.write(forMultiplexer(sequence, env));
   let progress: string | undefined;
   let beat: ReturnType<typeof setInterval> | undefined;
@@ -232,6 +235,7 @@ export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
   return () => {
     stopped = true;
     for (const stop of stops) stop();
+    send = deps.quitWrite ?? deps.write;
     setProgress(undefined);
     for (const id of children.keys()) send(childClear(id));
     if (reported !== undefined) send(STATUS_CLEAR);
@@ -266,7 +270,8 @@ export function createTerminalStatusFeature(
       const stop = watchTerminalStatus({
         client,
         config,
-        write: ttyWriter(),
+        write: liveWriter(),
+        quitWrite: ttyWriter(),
         support,
         model: () => app.get().runtime?.model,
         private: () => config.get().privacy.private,

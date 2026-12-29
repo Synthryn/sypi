@@ -43,7 +43,7 @@ export interface Rendered {
 }
 
 /** Bumped whenever the built-in drawing changes, so older cached pictures are not reused. */
-const DRAWING = 1;
+const DRAWING = 2;
 /** Drawing units per font pixel in the built-in renderer. */
 const TEXT_SIZE = 2;
 
@@ -100,7 +100,7 @@ function plan(kind: Kind, source: string, config: Options): Plan {
     const external = config.mermaidEngine === "auto" ? find(config.mmdcPath) : undefined;
     if (external) return { kind, type, engine: "mmdc", program: external };
     throw new RenderProblem(
-      `The diagram font has plain ASCII letters only, so these would be drawn as "?": ${lost}. mermaid-cli draws them (diagrams.mermaidEngine auto or mmdc, once installed).`,
+      `The diagram font has Latin, Greek and Cyrillic letters only, so these would be drawn as "?": ${lost}. mermaid-cli draws them (diagrams.mermaidEngine auto or mmdc, once installed).`,
     );
   }
   if (config.mermaidEngine === "builtin")

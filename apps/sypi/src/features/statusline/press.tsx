@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import { Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { ROW_FOCUS } from "../../ui/surfaces.tsx";
+import { INSET_RING, ROW_FOCUS } from "../../ui/surfaces.tsx";
 import type { Placed } from "./layout.ts";
 import { SMALL_CONTROL, withoutFocusColors } from "../../ui/control-size.ts";
 
@@ -25,7 +25,7 @@ function PressSegment({
   readonly className: string;
   readonly children: ReactNode;
 }): ReactElement {
-  const { actions } = useEnvironment();
+  const { actions, graphics } = useEnvironment();
   const metrics = useMetrics();
   return (
     <Pressable
@@ -36,7 +36,7 @@ function PressSegment({
       onPress={() => void actions.run(action)}
       className={({ defaultClassName }) => {
         const kit = withoutFocusColors(defaultClassName);
-        return `${metrics.touch ? kit : bareSegment(kit)} ${className} ${ROW_FOCUS}`;
+        return `${metrics.touch ? kit : bareSegment(kit)} ${className} ${graphics ? INSET_RING : ROW_FOCUS}`;
       }}
     >
       {children}

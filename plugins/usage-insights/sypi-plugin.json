@@ -49,11 +49,18 @@
   "ui": {
     "portable": true,
     "surfaces": ["session-panel", "running-work"],
-    "layouts": []
+    "layouts": [],
+    "modes": ["full"]
   },
   "state": {
     "schema": 1,
     "concurrentGenerationWrites": false
+  },
+  "clientSurfaces": {
+    "version": 1,
+    "module": "usage-stats",
+    "pages": [{ "id": "stats", "title": "Stats", "slash": ["stats"], "icon": "chart" }],
+    "terminals": []
   },
   "hostValues": ["dataDirectory"],
   "requestedCapabilities": ["presentation.publish", "workspace.write"],

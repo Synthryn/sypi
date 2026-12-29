@@ -862,7 +862,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `extensions.enableScope` (enum, default `"project"`; one of `"project"`, `"global"`, `"profile"`): Where turning a plugin on or off applies: this project, every project, or this profile.
 - `extensions.settleMode` (enum, default `"drain"`; one of `"drain"`, `"cancel"`): What happens to work still running under an old version or a removed plugin: wait for it to finish, or cancel it.
 - `extensions.purgeOnRemove` (boolean, default `false`): Delete the data a plugin stored when it is removed.
-- `extensions.upgradeNoticeDone` (boolean, default `false`; not in project files): The one-time offer to install the stats and panes packages (they were part of the client before) was answered or dismissed. It is not shown again once true.
+- `extensions.upgradeNoticeDone` (boolean, default `false`; not in project files): The one-time offer to install the usage-insights and panes packages (they were part of the client before) was answered or dismissed. It is not shown again once true.
 
 ### Plugins: Catalog sources
 
