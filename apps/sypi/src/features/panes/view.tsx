@@ -15,13 +15,17 @@ import { useEnvironment } from "../../theme/context.tsx";
 import {
   Button,
   Card,
+  FramedCard,
   IconButton,
   formatChord,
   gap,
   px,
+  py,
   useMetrics,
   useShortcut,
 } from "../../ui/index.ts";
+import { CardButtonSize } from "../../ui/button.tsx";
+import { TabStrip } from "../../ui/tabs.tsx";
 import { PANES_FULLSCREEN, PANE_ESCAPE, type PaneHost, type PaneInstance } from "./model.ts";
 import { fill } from "../../text/template.ts";
 import { cells } from "../../text/graphemes.ts";
@@ -46,14 +50,16 @@ export interface PaneProps {
 }
 
 /**
- * Takes focus whenever `focusSeq` changes while active. The surface only accepts focus once the
+ * Takes focus whenever `focusSeq` changes while active (merely being shown takes none). The surface only accepts focus once the
  * child has drawn its first screen, so it asks again for a moment (and no longer, so a click
  * elsewhere is not taken back).
  */
 function useTakeFocus(ref: RefObject<DirectHandle | null>, on: boolean, seq: number): () => void {
   const stopped = useRef<(() => void) | undefined>(undefined);
+  const wanted = useRef(on);
+  wanted.current = on;
   useEffect(() => {
-    if (!on) return undefined;
+    if (!wanted.current) return undefined;
     let tries = 0;
     const ask = (): void => {
       tries += 1;
@@ -64,7 +70,7 @@ function useTakeFocus(ref: RefObject<DirectHandle | null>, on: boolean, seq: num
     stopped.current = () => clearInterval(timer);
     ask();
     return () => clearInterval(timer);
-  }, [ref, on, seq]);
+  }, [ref, seq]);
   return () => stopped.current?.();
 }
 
@@ -88,7 +94,7 @@ export function PaneTerminal({
   );
   if (pane.unavailable !== undefined) {
     return (
-      <div className="flex flex-col px-2 py-1" style={{ width: `${columns}rem` }}>
+      <div className={`flex flex-col ${px(2)} ${py(1)}`} style={{ width: `${columns}rem` }}>
         <Card>
           <span className="text-warning break-words">{pane.unavailable}</span>
         </Card>
@@ -122,38 +128,39 @@ export function PaneTerminal({
         }}
       />
       {pane.exit !== undefined && (
-        <div className="flex flex-row items-center gap-2 px-2 bg-surface">
-          <span className="text-subtle flex-1">
-            {fill(config.panes.exited, {
-              title: pane.title,
-              code: pane.exit.code ?? `signal ${pane.exit.signal ?? "?"}`,
-            })}
-          </span>
-          <Button
-            label={config.panes.restartLabel}
-            variant="primary"
-            size="compact"
-            onPress={() => host.restart(pane.id)}
-          />
-          <IconButton
-            icon="close"
-            variant="quiet"
-            size="compact"
-            label={config.panes.closeLabel}
-            onPress={() => host.close(pane.id)}
-          />
-        </div>
+        <CardButtonSize.Provider value="compact">
+          <div className={`flex flex-row items-center ${gap(2)} ${px(2)} bg-surface`}>
+            <span className="text-subtle flex-1">
+              {fill(config.panes.exited, {
+                title: pane.title,
+                code: pane.exit.code ?? `signal ${pane.exit.signal ?? "?"}`,
+              })}
+            </span>
+            <Button
+              label={config.panes.restartLabel}
+              variant="primary"
+              onPress={() => host.restart(pane.id)}
+            />
+            <IconButton
+              icon="close"
+              variant="quiet"
+              label={config.panes.closeLabel}
+              onPress={() => host.close(pane.id)}
+            />
+          </div>
+        </CardButtonSize.Provider>
       )}
     </div>
   );
 }
 
-/** A button's padding (two) and the gap after it; a tab's close button adds three. */
+/** A button's padding (two) and the gap after it. */
 const BUTTON_CELLS = 3;
-const TAB_CELLS = BUTTON_CELLS + 3;
+/** A tab's padding (two), the gap before its close mark, and the mark with its padding. */
+const TAB_CELLS = 6;
 const STRIP_PAD_CELLS = 4;
 
-function Tabs({
+function PaneTabs({
   host,
   app,
   width,
@@ -170,79 +177,67 @@ function Tabs({
   const p = config.panes;
   const fullscreenKey = useShortcut(PANES_FULLSCREEN) ?? formatChord("alt+shift+f");
   const fullscreenText = fullscreen ? p.restoreLabel : p.fullscreenLabel;
-  // Narrowing order: the key hint, then the other tabs (a count cycles them), then the button's words.
-  const tabCells = (panes: typeof state.panes): number =>
-    panes.reduce((sum, pane) => sum + cells(pane.title) + TAB_CELLS, 0) +
+  // Narrowing order: the key hint, then the button's words; the other tabs' words are cut after that.
+  const tabCells =
+    state.panes.reduce((sum, pane) => sum + cells(pane.title) + TAB_CELLS, 0) +
     // The strip's own side padding and the gaps between its parts take room too.
     STRIP_PAD_CELLS +
-    panes.length +
+    state.panes.length +
     1;
   const labelled = cells(fullscreenText) + BUTTON_CELLS + 2;
   const room = width ?? Infinity;
+  const iconOnly = tabCells + labelled > room;
   const showChord =
     columns >= config.responsive.narrowColumns &&
-    tabCells(state.panes) + labelled + cells(fullscreenKey) + BUTTON_CELLS <= room;
-  const compact = state.panes.length > 1 && tabCells(state.panes) + labelled > room;
-  // Compact: one tab, the active one, with how many wait behind it; pressing it shows the next.
-  const rest = compact ? ` +${state.panes.length - 1}` : "";
-  const shown = compact
-    ? state.panes
-        .filter((pane) => pane.id === state.active)
-        .map((pane) => ({ ...pane, title: pane.title + rest }))
-    : state.panes;
-  const iconOnly = tabCells(shown) + labelled > room;
+    tabCells + labelled + cells(fullscreenKey) + BUTTON_CELLS <= room;
   return (
-    <div
-      data-testid="pane-tabs"
-      className={`flex flex-row items-center border-b border-hair ${iconOnly ? "" : `${gap(1)} ${px(2)}`} bg-surface ${theme.typography.body}`}
-    >
-      {shown.map((pane) => (
-        <div key={pane.id} className="flex flex-row items-center">
-          <Button
-            testId={`pane-tab-${pane.id}`}
-            label={pane.title}
-            variant={pane.id === state.active ? "primary" : "secondary"}
-            size="compact"
-            onPress={() => (compact ? host.next() : host.activate(pane.id))}
-          />
-          <IconButton
-            icon="close"
-            variant="quiet"
-            size="compact"
-            label={p.closeLabel}
-            onPress={() => host.close(pane.id)}
-          />
+    <CardButtonSize.Provider value="compact">
+      <div
+        data-testid="pane-tabs"
+        className={`flex flex-row items-center border-b border-hair ${gap(1)} ${px(iconOnly ? 0 : 2)} bg-surface ${theme.typography.body}`}
+      >
+        <TabStrip
+          className="flex-1"
+          oneRow
+          testId="pane-tab"
+          label="Panes"
+          selected={state.active ?? ""}
+          // Arrows only show a pane, so the focus stays on the strip; a press or Enter goes into it.
+          onSelect={(id) => host.show(id)}
+          onOpen={(id) => host.activate(id)}
+          items={state.panes.map((pane) => ({
+            id: pane.id,
+            label: pane.title,
+            close: { label: p.closeLabel, run: () => host.close(pane.id) },
+          }))}
+        />
+        <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
+          {iconOnly ? (
+            <IconButton
+              testId="pane-fullscreen"
+              label={fullscreenText}
+              icon="fullscreen"
+              variant="quiet"
+              onPress={() => host.toggleFullscreen()}
+            />
+          ) : (
+            <Button
+              testId="pane-fullscreen"
+              label={fullscreenText}
+              icon="fullscreen"
+              iconOnly={false}
+              variant="quiet"
+              onPress={() => host.toggleFullscreen()}
+            />
+          )}
+          {showChord && (
+            <span className={`shrink-0 ${theme.typography.mono} ${theme.typography.footnote}`}>
+              {fullscreenKey}
+            </span>
+          )}
         </div>
-      ))}
-      <span className="flex-1" />
-      <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
-        {iconOnly ? (
-          <IconButton
-            testId="pane-fullscreen"
-            label={fullscreenText}
-            icon="fullscreen"
-            variant="quiet"
-            size="compact"
-            onPress={() => host.toggleFullscreen()}
-          />
-        ) : (
-          <Button
-            testId="pane-fullscreen"
-            label={fullscreenText}
-            icon="fullscreen"
-            iconOnly={false}
-            variant="quiet"
-            size="compact"
-            onPress={() => host.toggleFullscreen()}
-          />
-        )}
-        {showChord && (
-          <span className={`shrink-0 ${theme.typography.mono} ${theme.typography.footnote}`}>
-            {fullscreenKey}
-          </span>
-        )}
       </div>
-    </div>
+    </CardButtonSize.Provider>
   );
 }
 
@@ -299,10 +294,8 @@ export function PaneArea({
       ? `shrink-0 w-full h-[${rows + CHROME_ROWS}rem]`
       : `shrink min-w-[12ch] min-h-0 w-[${columns + 2}ch]`;
   return (
-    <div
-      className={`flex flex-col ${shape} bg-surface ${fullscreen ? "" : "rounded-card"} border border-border`}
-    >
-      <Tabs host={host} app={app} width={size?.columns} />
+    <FramedCard fill="bg-surface" square={fullscreen} className={shape}>
+      <PaneTabs host={host} app={app} width={size?.columns} />
       <div className="flex-1 min-h-0 min-w-0 overflow-hidden" onLayoutChange={measured}>
         {size !== undefined &&
           state.panes.map((pane) => (
@@ -324,6 +317,6 @@ export function PaneArea({
             </div>
           ))}
       </div>
-    </div>
+    </FramedCard>
   );
 }
