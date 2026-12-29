@@ -338,7 +338,8 @@ export function SettingsView({
             )}
             <div className="flex flex-col flex-1 min-w-0 min-h-0">
               <div
-                className={`flex flex-col flex-1 min-w-0 min-h-0 ${gapY(narrow ? 0 : 1)} ${narrow ? "" : "pt-row-1"}`}
+                // Cells already have the top bar's row of air above the page.
+                className={`flex flex-col flex-1 min-w-0 min-h-0 ${gapY(narrow ? 0 : 1)} ${narrow || !graphics ? "" : "pt-row-1"}`}
                 style={
                   capped
                     ? {

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
-import { useRenderContext, type DirectHandle } from "@synthryn/sytui";
+import { type DirectHandle } from "@synthryn/sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
@@ -34,10 +34,11 @@ export function TopBar({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const { frame, rule } = useBarRule();
-  const headPad = rule === null ? "" : "pb-row-1";
-  const { rows } = useRenderContext().viewport;
-  // Air between the title and the header's row, where the window has a row for it.
-  const headAir = rows < config.responsive.compactBelowRows ? "" : "pt-row-1";
+  // Air above and below the title, so that it sticks neither to the app's header nor to the page,
+  // where the window has rows for it. Pixels always keep the lower row: the rule is drawn in it.
+  const { tight } = useMetrics();
+  const headAir = tight ? "" : "pt-row-1";
+  const headPad = tight && rule === null ? "" : "pb-row-1";
   const ui = config.settingsUi;
   const dirtyCount = useStore(page.state, (s) => Object.keys(s.pending).length);
   const canReset = useStore(page.state, () => page.canReset());

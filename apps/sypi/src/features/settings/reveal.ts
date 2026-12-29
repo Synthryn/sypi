@@ -34,16 +34,18 @@ export function useReveal({
   const body = useRef<DirectHandle>(null);
   const feed = useRef<VirtualFeedHandle>(null);
   const row = useRef<DirectHandle>(null);
-  const pending = useRef(true);
+  const pending = useRef(false);
   const asked = useRef("");
   const shownTab = useRef(tab);
   const armedBy = useRef("");
   useEffect(() => {
     // atTop flipping on its own (the list changed above the row) is not a request to see it.
     if (armedBy.current === `${move}|${form}`) return;
+    const opening = armedBy.current === "";
     armedBy.current = `${move}|${form}`;
-    // A tab opens at its top: its first setting may sit below a long panel and must not pull the list down.
-    pending.current = shownTab.current === tab || !atTop;
+    // The page and a tab open at the top: the first setting may sit below a long panel or be taller
+    // than the room left, and must not pull the list down.
+    pending.current = (shownTab.current === tab && !opening) || !atTop;
     shownTab.current = tab;
   }, [move, form, tab, atTop]);
   const reveal = (): void => {
