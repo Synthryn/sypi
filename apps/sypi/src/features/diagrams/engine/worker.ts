@@ -12,7 +12,8 @@ const send = port?.postMessage.bind(port);
 port?.on("message", (job: Job) => {
   let reply: Reply;
   try {
-    const scene = mermaidScene(job.type, job.source, job.look);
+    const look = { ...job.look, wrapWidth: job.maxWidth / job.scale };
+    const scene = mermaidScene(job.type, job.source, look);
     const fit = fitFactor(
       scene.width * job.scale,
       scene.height * job.scale,
@@ -22,7 +23,7 @@ port?.on("message", (job: Job) => {
     reply =
       fit < MIN_SCALE
         ? { problem: `Mermaid ${job.type} diagram: ${tooLarge(fit)}` }
-        : { png: draw(scene, job.look, job.scale, job.maxWidth, job.maxHeight).png };
+        : { png: draw(scene, look, job.scale, job.maxWidth, job.maxHeight).png };
   } catch (error) {
     reply =
       error instanceof SyntaxProblem || error instanceof TooLarge

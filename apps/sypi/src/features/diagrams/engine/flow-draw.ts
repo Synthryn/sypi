@@ -9,7 +9,7 @@ import type { Flow, FlowEdge, FlowNode } from "./flow-parse.ts";
 import { arrange } from "./arrange.ts";
 import type { LayoutEdge, LayoutNode, Placed } from "./layout.ts";
 import { paintNode, SPREAD, sizeOf, type Size } from "./shapes.ts";
-import type { Look, Scene } from "./scene.ts";
+import { MIN_SCALE, type Look, type Scene } from "./scene.ts";
 
 export class TooLarge extends Error {}
 const MAX_NODES = 300;
@@ -47,11 +47,20 @@ export function flowScene(flow: Flow, look: Look): Scene {
       labelHeight: label ? label.height + 6 * s : 0,
     };
   });
-  const placed = arrange(nodes, edges, flow.direction, {
+  const spacing = {
     node: (grouped ? 18 : 12) * s,
     rank: (grouped ? 22 : 14) * s,
     margin: 8 * s,
-  });
+  };
+  let placed = arrange(nodes, edges, flow.direction, spacing);
+  // shortcut: a flow with groups is never wrapped (a box would span rows); wrap whole groups if needed.
+  const horizontal = flow.direction === "LR" || flow.direction === "RL";
+  const limit = look.wrapWidth;
+  if (limit !== undefined && horizontal && !grouped && placed.width * MIN_SCALE > limit)
+    placed = arrange(nodes, edges, flow.direction, {
+      ...spacing,
+      wrap: limit - 2 * spacing.margin,
+    });
 
   // Group boxes around their members, outermost first.
   const depth = (id: string | undefined): number => {

@@ -25,7 +25,7 @@ import {
   unsendableStrings,
 } from "./catalog-drift.mjs";
 import { writePluginNotices } from "./notices.mjs";
-import { pluginInstall } from "./plugin-deps.mjs";
+import { needsShell, pluginInstall } from "./plugin-deps.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCE_BASE = "https://github.com/Synthryn/sypi/tree";
@@ -276,6 +276,7 @@ function run(command, commandArgs, cwd) {
     const child = spawn(command, commandArgs, {
       cwd,
       stdio: ["ignore", "pipe", "pipe"],
+      shell: needsShell(command),
       env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
     });
     const stdout = [];

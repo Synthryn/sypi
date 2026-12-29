@@ -81,6 +81,7 @@ export async function mount(
   columns = 80,
   /** A sheet drawn beside the dock, as the shell draws one over the page. */
   sheet?: ReactElement,
+  noColor = false,
 ) {
   // Transitions would move a button between finding it and pressing it.
   const config = createStore(
@@ -120,6 +121,7 @@ export async function mount(
   const view = await render(<Harness />, {
     columns,
     rows,
+    ...(noColor ? { styleEnvironment: { noColor } } : {}),
     tailwind: { theme: tailwindThemeCss(theme) },
   });
   let seq = 0;

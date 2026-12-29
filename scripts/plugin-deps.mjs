@@ -17,9 +17,11 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-// `pnpm` is a `.cmd` file on Windows, which only a shell starts. Every argument is this repo's own.
+// `pnpm` is a `.cmd` file on Windows, which only a shell starts. A shell quotes nothing, so every
+// argument is this repo's own and holds no path or space: folders go in `cwd`.
+export const needsShell = (command) => command === "pnpm" && process.platform === "win32";
 export const pnpm = (args, options) =>
-  execFileSync("pnpm", args, { ...options, shell: process.platform === "win32" });
+  execFileSync("pnpm", args, { ...options, shell: needsShell("pnpm") });
 
 export const TYPECHECK_PLUGINS = ["code-intelligence"];
 
