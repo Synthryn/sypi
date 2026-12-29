@@ -10,7 +10,7 @@ import { Button } from "../../ui/button.tsx";
 import { DockCard } from "../../ui/dock-card.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { Kbd } from "../../ui/kbd.tsx";
-import { gap, px, py } from "../../ui/space.ts";
+import { gap, HALF_PAD_Y, px, py } from "../../ui/space.ts";
 import { Chip } from "../../ui/surfaces.tsx";
 import { APPROVAL_ACTIONS, withCount, type Approvals } from "./model.ts";
 import { MoreMenu, type MoreItem } from "./more-menu.tsx";
@@ -39,8 +39,11 @@ export function FullCommandCard({
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
-    <DockCard maxRows={maxRows} flush>
-      <div className={`flex flex-row items-center shrink-0 ${gap(1)} ${px(2)} ${py(0)}`}>
+    // The answers are one row each, like the transcript card's, so every button of this card is.
+    <DockCard maxRows={maxRows} flush oneRow>
+      <div
+        className={`flex flex-row items-center shrink-0 ${gap(1)} ${px(2)} ${py(0)} ${HALF_PAD_Y}`}
+      >
         <Icon name="shield" className="text-subtle" />
         <span className={`min-w-0 truncate shrink ${theme.typography.strong} text-ink`}>
           {title}
@@ -56,7 +59,7 @@ export function FullCommandCard({
       </div>
       <div className={`flex flex-col shrink-0 ${px(2)}`}>{status}</div>
       <div
-        className={`flex flex-row items-center shrink-0 border-t border-hair ${gap(1)} pl-col-2 pr-col-1 ${py(0)}`}
+        className={`flex flex-row items-center shrink-0 border-t border-hair ${gap(1)} pl-col-2 pr-col-1 ${py(0)} ${HALF_PAD_Y}`}
       >
         {answers}
       </div>
@@ -158,7 +161,6 @@ export function FullAnswers({
             }
             variant={choice === "once" ? "primary" : choice === "deny" ? "quiet" : "secondary"}
             {...(choice === "deny" ? { className: "text-danger" } : {})}
-            size="compact"
             iconOnly={false}
             onPress={() => void approvals.decide(approvalId, choice)}
           />
@@ -182,7 +184,6 @@ export function DetailToggle({
         testId="approval-detail-toggle"
         label={open ? config.approvals.collapse : config.approvals.expand}
         variant="quiet"
-        size="compact"
         iconOnly={false}
         onPress={onPress}
       />

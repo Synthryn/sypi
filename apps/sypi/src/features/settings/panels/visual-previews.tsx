@@ -1,10 +1,12 @@
-import { useState, type ComponentType, type ReactElement } from "react";
+import { useEffect, useState, type ComponentType, type ReactElement } from "react";
 import type { DirectLayoutEvent } from "@synthryn/sytui";
 import type { SettingDefinition } from "../../../config/registry.ts";
 import { statuslineConfig, type StatuslineConfig } from "../../../config/domains/statusline.ts";
+import { createClientStore, type ClientStore } from "../../../state/client-store.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
 import type { Theme } from "../../../theme/tokens.ts";
-import { Badge, ToolCardFrame, gap } from "../../../ui/index.ts";
+import { Badge, gap } from "../../../ui/index.ts";
+import { ToolCard } from "../../tool-cards/card.tsx";
 import { ASCII, CONTRAST, DENSITY, THEME } from "./preview.ts";
 import type { PanelContext } from "./types.ts";
 
@@ -86,22 +88,33 @@ export function ThemeStatusPreview({
   );
 }
 
+/** A finished read in a conversation of its own, for the preview to draw the transcript's real card. */
+function sampleCall(): ClientStore {
+  const client = createClientStore();
+  const base = { sessionId: "preview", messageId: "preview", toolCallId: "preview" };
+  client.switchSession(base.sessionId);
+  client.push(
+    { ...base, type: "message.started", seq: 1, role: "assistant" },
+    {
+      ...base,
+      type: "toolcall.started",
+      seq: 2,
+      name: "read",
+      input: JSON.stringify({ path: "src/net/retry.ts" }),
+    },
+    { ...base, type: "toolcall.output", seq: 3, text: "12  const now = clock.now();" },
+    { ...base, type: "toolcall.finished", seq: 4, ok: true },
+  );
+  client.flush();
+  return client;
+}
+
 export function ToolCardPreview(): ReactElement {
-  const { theme } = useEnvironment();
+  const [client] = useState(sampleCall);
+  useEffect(() => () => client.dispose(), [client]);
   return (
-    <ToolCardFrame
-      testId="settings-tool-card-preview"
-      title="Read"
-      arg="src/net/retry.ts"
-      added={4}
-      removed={1}
-      duration="0.2 s"
-      status="success"
-      defaultOpen
-    >
-      <span className={`${theme.typography.mono} text-subtle`}>
-        {"12  const now = clock.now();"}
-      </span>
-    </ToolCardFrame>
+    <div data-testid="settings-tool-card-preview" className="flex flex-col">
+      <ToolCard client={client} toolCallId="preview" kind={undefined} />
+    </div>
   );
 }

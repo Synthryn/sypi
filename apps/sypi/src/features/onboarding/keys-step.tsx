@@ -1,12 +1,11 @@
 import type { ReactElement } from "react";
 import { sendableKeys } from "../../actions/legacy-keys.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Chip } from "../../ui/surfaces.tsx";
-import { gapY } from "../../ui/space.ts";
+import { Card, Chip } from "../../ui/surfaces.tsx";
+import { gap, gapY } from "../../ui/space.ts";
 import { formatChord } from "../../ui/shortcut.ts";
 import { useEnhancedKeys } from "../environment/host.ts";
 import type { OnboardingPage } from "./page.ts";
-import { Panel } from "./parts.tsx";
 
 /** The key basics step: a few titled groups of actions with their current keys, then where the rest live. */
 export function KeyBasics({
@@ -29,7 +28,7 @@ export function KeyBasics({
   );
   const labelWidth = Math.min(longest + 2, Math.max(10, columns - 20));
   return (
-    <Panel>
+    <Card fill="bg-surface" className="shrink-0">
       <div className={`flex flex-col ${gapY(tight ? 0 : 1)}`}>
         {groups.map((group, at) => (
           <div key={at} data-testid={`onboarding-key-group-${at}`} className="flex flex-col">
@@ -42,7 +41,7 @@ export function KeyBasics({
                 <div
                   key={action.id}
                   data-testid={`onboarding-key-${action.id}`}
-                  className="flex flex-row items-center gap-2"
+                  className={`flex flex-row items-center ${gap(1)}`}
                 >
                   <span className="shrink-0 truncate text-ink" style={{ width: `${labelWidth}ch` }}>
                     {action.title}
@@ -61,6 +60,6 @@ export function KeyBasics({
         ))}
         {text["keysMore"] !== "" && <span className="text-subtle">{text["keysMore"]}</span>}
       </div>
-    </Panel>
+    </Card>
   );
 }

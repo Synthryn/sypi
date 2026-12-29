@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fieldLines } from "../../../../../apps/sypi/src/features/extensions/kit.tsx";
+import { fieldLines } from "../../../../../apps/sypi/src/ui/fields.tsx";
 
 describe("a text field", () => {
   it("is one row until its value wraps, then grows to show all of it, up to four", () => {

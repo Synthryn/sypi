@@ -219,7 +219,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `ask.minRows` (integer, default `11`; 6 to 100): Rows the question card keeps on a short screen, so its question, a few options and its buttons stay in reach even when the share of the screen is smaller.
 - `ask.hideComposer` (boolean, default `true`): Hide the message box while a question waits, so the card has the room on a short screen. The draft is kept and the box returns when the question is answered.
 - `ask.settingGuardMillis` (integer, default `1000`; 200 to 5000; not in project files): Milliseconds a settings-change card ignores presses after it appears, so keys typed for the message box approve nothing. The card itself is always required.
-- `ask.compactBelowRows` (integer, default `30`; 4 to 200): Below this many screen rows the answer buttons of a question, permission or settings card are one row tall, so the words keep their room.
+- `ask.compactBelowRows` (integer, default `30`; 4 to 200): Below this many screen rows the buttons of every card docked above the message box (approval, question, permission, settings change) are one row tall, so the words keep their room.
 - `ask.permissionGuardMillis` (integer, default `1000`; 0 to 10000; not in project files): Milliseconds a permission card ignores presses after it appears, so keys typed for the message box answer nothing.
 - `ask.showDescriptions` (boolean, default `true`): Show the one-line description under each option.
 - `ask.showCountdown` (boolean, default `true`): Show the time left on a question that answers itself.
@@ -1902,6 +1902,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `pluginViews.frameStart` (string, default `""`): Extra host label after the view's title in a package's frame; empty shows none.
 - `pluginViews.commandHint` (string, default `"{description}"`): The line under a package's slash command in the palette; {description} is its own text.
+- `pluginViews.commandTaken` (string, default `"{name} is another command · {description}"`): The line under a package's command whose {name} another command already has; {description} is the usual description line.
 
 ### Plugin, MCP and skill text: Plan mode
 

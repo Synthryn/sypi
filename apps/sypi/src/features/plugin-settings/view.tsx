@@ -3,9 +3,13 @@ import type { PluginSettingField } from "../../../../../packages/protocol/src/sc
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Segmented } from "../../ui/list.tsx";
-import { Btn, Card, Field, Row } from "../extensions/kit.tsx";
 import { cardKey, inputKey, type PluginSettings, type SettingsCard } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { Button } from "../../ui/button.tsx";
+import { Card, SectionHeader } from "../../ui/surfaces.tsx";
+import { gapY } from "../../ui/space.ts";
+import { Row } from "../../ui/layout.tsx";
+import { Field } from "../../ui/fields.tsx";
 
 function FieldRow({
   settings,
@@ -100,15 +104,17 @@ export function PluginSettingsSection({
       {state.error !== undefined && <span className="text-danger break-words">{state.error}</span>}
       {state.notice !== undefined && <span className="text-success">{state.notice}</span>}
       {state.cards.map((card) => (
-        <Card key={cardKey(card)} spaced heading={fill(labels.cardTitle, { package: card.name })}>
+        <Card compact key={cardKey(card)} className={gapY(1)}>
+          <SectionHeader title={fill(labels.cardTitle, { package: card.name })} />
           {card.fields.map((field) => (
             <FieldRow key={field.id} settings={settings} card={card} field={field} />
           ))}
-          <Row>
-            <Btn
-              accent={state.cards.length === 1}
+          <Row wrap>
+            <Button
+              size="compact"
+              variant={state.cards.length === 1 ? "primary" : "secondary"}
               label={labels.saveLabel}
-              onClick={() => void settings.save(card)}
+              onPress={() => void settings.save(card)}
             />
           </Row>
         </Card>

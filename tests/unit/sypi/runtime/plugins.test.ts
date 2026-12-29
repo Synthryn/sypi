@@ -91,6 +91,12 @@ describe("goal through the goal package", () => {
     expect(runtime.invoked).toHaveLength(1);
   });
 
+  it("keeps the panel's cost line for the goal card", () => {
+    const panel = goalPanelText("Ship it", "active", 1, { used: 10, budget: 100, elapsed: 1 });
+    const cost = "$0.5000, about $5.00 for the budget";
+    expect(parseGoalPanel(`${panel}\nCost: ${cost}`)?.cost).toBe(cost);
+  });
+
   it("reads status, spend, budget and time back from the panel text", () => {
     expect(
       parseGoalPanel(

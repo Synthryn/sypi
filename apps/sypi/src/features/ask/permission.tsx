@@ -3,7 +3,7 @@ import type { AskEntity } from "../../state/entities.ts";
 import { useStore } from "../../state/store.ts";
 import { useRenderContext } from "@synthryn/sytui";
 import { Button } from "../../ui/button.tsx";
-import { DockActions, DockCard, DockHeader } from "../../ui/dock-card.tsx";
+import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { cardLimit, type Asks } from "./model.ts";
@@ -33,17 +33,21 @@ export function PermissionCard({
   readonly asks: Asks;
 }): ReactElement {
   const { theme, config } = useEnvironment();
-  const { gap } = theme.spacing[config.density];
   const ui = useStore(asks.ui, (state) => state);
   // Like a question card, it never takes more than its share of the screen: the words scroll inside it.
   const { rows } = useRenderContext().viewport;
   const limit = cardLimit(config.ask, rows);
   const more = useMoreBelow();
   const ready = useGuard(config.ask.permissionGuardMillis);
+  const roomy = useRoomy();
   return (
     <DockCard maxRows={limit}>
       <DockHeader icon="warning" tone="warning" title={config.ask.permissionTitle} />
-      <div className={`flex flex-col min-h-[3rem] shrink overflow-y-auto ${gap}`} {...more.track}>
+      {/* Air between the title, who asks and the question where the window has the rows for it. */}
+      <div
+        className={`flex flex-col min-h-[3rem] shrink overflow-y-auto ${roomy ? "mt-row-1 gap-y-row-1" : ""}`}
+        {...more.track}
+      >
         <div className="flex flex-col shrink-0">
           <span className={`${theme.typography.strong} text-ink break-words`}>{origin.id}</span>
           <span className="text-subtle break-words">{origin.origin}</span>
@@ -60,7 +64,6 @@ export function PermissionCard({
             key={option.label}
             label={option.label}
             variant={index === ask.options.length - 1 ? "primary" : "secondary"}
-            size={rows < config.ask.compactBelowRows ? "compact" : undefined}
             iconOnly={false}
             onPress={() => {
               if (ready) void asks.choose(option.label);

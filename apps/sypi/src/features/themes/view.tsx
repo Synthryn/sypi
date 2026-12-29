@@ -14,7 +14,7 @@ import { Button } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { Card } from "../../ui/surfaces.tsx";
-import { gapY } from "../../ui/space.ts";
+import { gap, gapY } from "../../ui/space.ts";
 import { FLAT, GROUPS, failing, pairsOf, warned } from "./model.ts";
 import { Actions, Field, GroupTabs } from "./parts.tsx";
 import { Preview } from "./preview.tsx";
@@ -31,7 +31,7 @@ function Editor({
   readonly studio: Studio;
   readonly hexField: RefObject<DirectHandle | null>;
 }): ReactElement | null {
-  const { theme: chrome, config } = useEnvironment();
+  const { config } = useEnvironment();
   const { columns } = useRenderContext().viewport;
   const split = columns < config.responsive.narrowColumns;
   // The field fits the editor column (the sheet less the preview beside it), less its label and padding.
@@ -84,14 +84,19 @@ function Editor({
             const on = index === selected;
             const set = draft.edits[entry.role] !== undefined;
             return (
-              <div
+              <ListRow
                 key={`${entry.role}:${entry.note ?? ""}`}
-                tabIndex={-1}
-                data-testid={`themes-role-${index}`}
-                onClick={() => studio.select(index)}
-                className={`flex flex-row gap-2 ${on ? "bg-selected" : ""} rounded-row px-1`}
+                plain="inset"
+                title={entry.role}
+                testId={`themes-role-${index}`}
+                selected={on}
+                reveal={false}
+                tabStop={false}
+                onPress={() => {
+                  studio.select(index);
+                  hexField.current?.focus();
+                }}
               >
-                <span className="text-primary">{on ? chrome.icons.prompt : " "}</span>
                 <span className="text-ink" style={{ width: "11ch" }}>
                   {entry.role}
                 </span>
@@ -106,7 +111,7 @@ function Editor({
                 <span className={flagged.has(entry.role) ? "text-warning" : "text-primary"}>
                   {flagged.has(entry.role) ? text.warnMark : set ? text.editedMark : " "}
                 </span>
-              </div>
+              </ListRow>
             );
           })}
         </div>
@@ -279,7 +284,7 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
           {count === 0 ? text.contrastOk : fill(text.contrastCount, { n: count })}
         </span>
       </div>
-      <div className={`flex ${side ? "flex-row" : "flex-col"} gap-2`}>
+      <div className={`flex ${side ? `flex-row ${gap(1)}` : `flex-col ${gapY(1)}`}`}>
         <Editor studio={studio} hexField={hexField} />
         {state.theme !== undefined && (
           <div

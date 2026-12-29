@@ -719,7 +719,7 @@ function processEvent(
     ) {
       protocolError("credential-reflected-in-response");
     }
-    if (!state.projectProgress(partialText(state))) {
+    if (!state.projectProgress(() => partialText(state), false, state.textBytes)) {
       protocolError("credential-reflected-in-response");
     }
   }

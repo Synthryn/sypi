@@ -1,6 +1,7 @@
 import { managedFixture, commandBarrier } from "../../../helpers/plugin-management-fixture.ts";
 import { EventEmitter, once } from "node:events";
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
+import { setPluginSandbox } from "../../../../packages/runtime/src/plugins/sandbox-placement.ts";
 import * as installationPlan from "../../../../packages/runtime/src/plugins/install-plan.ts";
 import { pluginManagementMethods } from "../../../../packages/client/src/plugins.ts";
 import { createHash } from "node:crypto";
@@ -412,6 +413,13 @@ it("a fresh install never carries the upgrade note and is not migrated later", a
     const label = management.list().packages[0]?.label;
     expect(label).toContain("Full user access");
     expect(label).not.toContain("Upgrade");
+    // With plugins.sandbox on, an unofficial package is not described as having full access.
+    setPluginSandbox(true);
+    try {
+      expect(management.list().packages[0]?.label).toContain("operating-system sandbox");
+    } finally {
+      setPluginSandbox(false);
+    }
   });
 });
 

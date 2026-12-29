@@ -76,7 +76,7 @@ describe("slack_read_channel", () => {
     const asked = h.calls("users.info").map((entry) => entry.params["user"]);
     expect(asked.toSorted((a, b) => String(a).localeCompare(String(b)))).toEqual([
       "U01ANA0000",
-      "U01JAROD00",
+      "U01SAM0000",
     ]);
     await table(h, "slack_read_channel", { channel: "general" });
     expect(h.calls("users.info")).toHaveLength(asked.length);
@@ -89,7 +89,7 @@ describe("slack_read_channel", () => {
     );
     const found = await table(h, "slack_read_channel", { channel: "general" });
     expect(found.rows[0]?.[1]).toBe("U01ANA0000");
-    expect(found.rows[0]?.[2]).toContain("@U01JAROD00");
+    expect(found.rows[0]?.[2]).toContain("@U01SAM0000");
     expect(h.calls("users.info")).toHaveLength(1);
   });
 

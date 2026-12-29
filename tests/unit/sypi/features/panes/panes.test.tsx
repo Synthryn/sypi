@@ -292,7 +292,7 @@ describe("panes: nvim", () => {
       expect(unwrapped(t.view.frame())).toContain("app.ts");
       // A new pane keeps asking for focus for a moment; a click after that is not taken back.
       await vi.advanceTimersByTimeAsync(1000);
-      await t.view.user.press(t.view.getByRole("button", { name: "lazygit" }));
+      await t.view.user.press(t.view.getByRole("tab", { name: "lazygit" }));
       await t.settle();
       await drawn(() => t.view.frame(), "MARK-fakegit");
       expect(t.view.frame()).not.toContain("MARK-fakenvim");

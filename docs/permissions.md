@@ -289,6 +289,10 @@ fetches `getPluginApprovalOffers`, and validates `decidePluginApproval` receipts
 Plugin/model connections cannot create consent; installation is not inherited
 profile consent and no package gets a default grant.
 
+A tool marked read-only still asks: read-only says what it does, not that it runs unasked. A grant
+saved for a tool covers that tool with any later arguments, unless the package declares that it asks
+on every call.
+
 Selectors include the authenticated origin/package/digest/capability and exact
 namespace/key, registration/target, or destination/revision/method. All-workspace
 offers require exact selectors and explicit high-risk confirmation. Each execution

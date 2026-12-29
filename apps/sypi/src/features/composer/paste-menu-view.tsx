@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { ListRow } from "../../ui/list.tsx";
+import { FloatingSurface } from "../../ui/menu.tsx";
 import { useNarrow } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { PASTE_OPTIONS, type PasteChoice } from "./paste-menu.ts";
@@ -16,10 +17,10 @@ export function PasteMenu({
   // A phone keyboard has no Alt: the chords are for a desktop.
   const narrow = useNarrow();
   return (
-    <div
+    <FloatingSurface
       data-testid="composer-paste-menu"
       style={{ width: `${config.composer.pasteMenuWidth}ch` }}
-      className="flex flex-col bg-overlay rounded-card py-1 self-start max-w-full mb-1"
+      className="self-start max-w-full"
     >
       {PASTE_OPTIONS.map((option, index) => (
         <ListRow
@@ -35,6 +36,6 @@ export function PasteMenu({
           onPress={() => onPick(option.id)}
         />
       ))}
-    </div>
+    </FloatingSurface>
   );
 }

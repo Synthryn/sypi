@@ -60,7 +60,8 @@ The runtime is started without credential variables (names containing `KEY`, `TO
 `PASSW`, `CREDENTIAL`, `AUTH` or `COOKIE`, and URLs carrying a password) in its process environment,
 so `ps eww` and `/proc/<pid>/environ` do not show them; it receives them privately instead. The
 client you start still has them in its own environment, which a command running without a sandbox
-(or in one on macOS) may be able to read.
+(or in one on macOS) may be able to read. The list of variables a plugin or command is handed is
+hygiene, not a boundary: only a sandboxed process is kept from what else your account can read.
 
 If the sandbox cannot start, `auto` runs commands without it and says so when the runtime starts;
 with the network blocked, commands are refused instead.

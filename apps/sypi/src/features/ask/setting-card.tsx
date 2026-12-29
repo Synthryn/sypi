@@ -4,7 +4,7 @@ import { SETTING_CHANGE_CHOICES } from "../../../../../packages/protocol/src/eve
 import type { AskEntity } from "../../state/entities.ts";
 import { useStore } from "../../state/store.ts";
 import { Button } from "../../ui/button.tsx";
-import { DockActions, DockCard, DockHeader } from "../../ui/dock-card.tsx";
+import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { cardLimit, type Asks } from "./model.ts";
@@ -29,6 +29,7 @@ export function SettingChangeCard({
   const limit = cardLimit(config.ask, rows);
   const more = useMoreBelow();
   const ready = useGuard(config.ask.settingGuardMillis);
+  const roomy = useRoomy();
   const seen = asks.inspect(ask.change);
   const text = config.ask;
   const rowsOf: readonly (readonly [string, string])[] = [
@@ -61,7 +62,10 @@ export function SettingChangeCard({
   return (
     <DockCard maxRows={limit}>
       <DockHeader icon="warning" tone="warning" title={text.settingTitle} />
-      <div className="flex flex-col min-h-[3rem] shrink overflow-y-auto" {...more.track}>
+      <div
+        className={`flex flex-col min-h-[3rem] shrink overflow-y-auto ${roomy ? "mt-row-1" : ""}`}
+        {...more.track}
+      >
         {rowsOf.map(([label, value]) => (
           <div key={label} className={`flex flex-row shrink-0 ${gap}`}>
             <span className="w-[10ch] shrink-0 text-subtle">{label}</span>
@@ -83,7 +87,6 @@ export function SettingChangeCard({
             variant={
               index === choices.length - 1 ? "primary" : index === 0 ? "cancel" : "secondary"
             }
-            size={rows < config.ask.compactBelowRows ? "compact" : undefined}
             iconOnly={false}
             onPress={() => {
               if (ready) void asks.choose(label);

@@ -3,13 +3,15 @@ import { TextArea } from "@synthryn/sytui";
 import { useStore } from "../../state/store.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, Row } from "../extensions/kit.tsx";
 import { Chip } from "../plugin-views/grid.tsx";
 import { SheetPage } from "../sheet-page.tsx";
 import { EmptyState } from "../ui.tsx";
 import type { Credentials, Reference } from "./model.ts";
 import { fill } from "../../text/template.ts";
 import { fieldInk } from "../../ui/text-box.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Card } from "../../ui/surfaces.tsx";
+import { Row } from "../../ui/layout.tsx";
 
 function TokenRow({
   credentials,
@@ -32,8 +34,8 @@ function TokenRow({
     (s) => s.schemes[row.reference] ?? labels.defaultScheme,
   );
   return (
-    <Card>
-      <Row>
+    <Card compact>
+      <Row wrap>
         <span className={`${theme.typography.strong} text-ink`}>{row.reference}</span>
         {row.stored !== undefined && (
           <Chip tone={row.stored ? "success" : "neutral"}>
@@ -56,18 +58,24 @@ function TokenRow({
           onChange={(display) => credentials.edit(row.reference, display.replaceAll("\n", ""))}
         />
       </div>
-      <Row>
-        <Btn
-          accent={primary}
+      <Row wrap>
+        <Button
+          size="compact"
+          variant={primary ? "primary" : "secondary"}
           label={row.stored === true ? labels.replaceLabel : labels.saveLabel}
-          onClick={() => void credentials.save(row.reference)}
+          onPress={() => void credentials.save(row.reference)}
         />
-        <Btn
+        <Button
+          size="compact"
           label={fill(labels.schemeLabel, { scheme })}
-          onClick={() => credentials.toggleScheme(row.reference)}
+          onPress={() => credentials.toggleScheme(row.reference)}
         />
         {row.stored === true && (
-          <Btn label={labels.clearLabel} onClick={() => void credentials.clear(row.reference)} />
+          <Button
+            size="compact"
+            label={labels.clearLabel}
+            onPress={() => void credentials.clear(row.reference)}
+          />
         )}
       </Row>
     </Card>
@@ -94,7 +102,7 @@ export function PluginCredentials({
     <div
       className={`flex flex-col ${theme.spacing[config.density].gap} ${onClose === undefined ? "" : "px-2"}`}
     >
-      <Row>
+      <Row wrap>
         {onClose === undefined && (
           <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
             {labels.title}
@@ -102,9 +110,10 @@ export function PluginCredentials({
         )}
         <div className="flex-1" />
         {!empty && (
-          <Btn
+          <Button
+            size="compact"
             label={labels.refreshLabel}
-            onClick={() => void credentials.refresh(labels.refreshed)}
+            onPress={() => void credentials.refresh(labels.refreshed)}
           />
         )}
       </Row>

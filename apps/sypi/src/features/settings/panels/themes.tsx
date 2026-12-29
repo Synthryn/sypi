@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useContext, type ReactElement } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import type { SypiConfig } from "../../../config/schema.ts";
 import { arrives } from "../../../actions/hint-keys.ts";
@@ -16,7 +16,11 @@ import { THEME_STUDIO_OPEN } from "../../themes/index.tsx";
 import { terminalReports } from "../../theme-scheme/terminal-bridge.tsx";
 import { stepValue } from "../model.ts";
 import { pressed } from "./chords.ts";
-import { PanelFrame, PanelRow } from "./frame.tsx";
+import { ListRow } from "../../../ui/list.tsx";
+import { Refocus } from "../../../ui/page-focus.ts";
+import { gap, px } from "../../../ui/space.ts";
+import { testIdKey } from "../../../ui/test-id.ts";
+import { PanelFrame } from "./frame.tsx";
 import { ASCII, CONTRAST, DENSITY, startPreview, THEME } from "./preview.ts";
 import type { Panel, PanelContext, PanelKey } from "./types.ts";
 import { ThemeSwatches } from "./visual-previews.tsx";
@@ -107,6 +111,7 @@ export function createThemesPanel(ctx: PanelContext): { panel: Panel; dispose: (
 
   function View(): ReactElement {
     const { config, theme } = useEnvironment();
+    const refocus = useContext(Refocus);
     const { rows: height, columns } = useRenderContext().viewport;
     const { headerRows } = useMetrics();
     const chrome =
@@ -159,17 +164,17 @@ export function createThemesPanel(ctx: PanelContext): { panel: Panel; dispose: (
             : "",
         })}
       >
-        <div className="flex flex-row flex-wrap gap-1">
+        <div className={`flex flex-row flex-wrap ${gap(1)}`}>
           <Button size="compact" tabStop={false} label={editors.buttonEditTheme} onPress={edit} />
           <Button size="compact" tabStop={false} label={editors.buttonNewTheme} onPress={fresh} />
         </div>
         {themes.length === 0 && options.length === 0 && (
-          <span className="px-2 text-subtle">{editors.noThemes}</span>
+          <span className={`${px(1)} text-subtle`}>{editors.noThemes}</span>
         )}
         {lines.slice(first, first + fit).map((line) => {
           if (line.kind === "head") {
             return (
-              <span key={line.text} className={`px-2 ${theme.typography.strong} text-primary`}>
+              <span key={line.text} className={`${px(1)} ${theme.typography.strong} text-primary`}>
                 {line.text}
               </span>
             );
@@ -185,15 +190,20 @@ export function createThemesPanel(ctx: PanelContext): { panel: Panel; dispose: (
               ...(entry.id === TERMINAL_THEME_ID && !terminalReports ? [editors.noTerminal] : []),
             ].join("  ");
             return (
-              <PanelRow
+              <ListRow
                 key={entry.id}
+                plain="inset"
+                tabStop={false}
+                reveal={false}
                 selected={index === at}
-                lead={<ThemeSwatches theme={entry} />}
-                text={entry.name}
-                note={note}
-                onClick={() => {
+                testId={`panel-row-${testIdKey(entry.name)}`}
+                title={entry.name}
+                leading={<ThemeSwatches theme={entry} />}
+                accessory={<span className={`shrink-0 ${theme.typography.footnote}`}>{note}</span>}
+                onPress={() => {
                   moveTo(index);
                   choose(index, 1, true);
+                  refocus();
                 }}
               />
             );
@@ -201,14 +211,19 @@ export function createThemesPanel(ctx: PanelContext): { panel: Panel; dispose: (
           const id = options[index - themes.length] ?? "";
           const [label, value] = optionText(id);
           return (
-            <PanelRow
+            <ListRow
               key={id}
+              plain="inset"
+              tabStop={false}
+              reveal={false}
               selected={index === at}
-              text={label}
-              note={value}
-              onClick={() => {
+              testId={`panel-row-${testIdKey(label)}`}
+              title={label}
+              accessory={<span className={`shrink-0 ${theme.typography.footnote}`}>{value}</span>}
+              onPress={() => {
                 moveTo(index);
                 choose(index, 1, true);
+                refocus();
               }}
             />
           );

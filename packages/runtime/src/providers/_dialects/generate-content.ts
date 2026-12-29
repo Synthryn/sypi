@@ -152,6 +152,12 @@ interface MutableCandidate {
   text: string;
   reflectionText: string;
   thoughtText: string;
+  /**
+   * The end of each checked text, long enough to complete a split key. Searching the whole text
+   * again on every chunk costs time in the square of its length.
+   */
+  textTail: string;
+  reflectionTail: string;
   finishReason?: string;
   finishMessage?: string;
 }
@@ -426,12 +432,11 @@ function updateCandidates(state: StreamState, payload: ControlObject): void {
       requiredText(finishMessage, "malformed-finish-message", 4096);
     }
     const texts = candidateTexts(raw);
+    const textSeen = (current?.textTail ?? "") + texts.text;
+    const reflectionSeen = (current?.reflectionTail ?? "") + texts.reflectionText;
     if (
-      reflectsCredential((current?.text ?? "") + texts.text, state.selection.apiKey) ||
-      reflectsCredential(
-        (current?.reflectionText ?? "") + texts.reflectionText,
-        state.selection.apiKey,
-      )
+      reflectsCredential(textSeen, state.selection.apiKey) ||
+      reflectsCredential(reflectionSeen, state.selection.apiKey)
     ) {
       protocolError("credential-reflected-in-response");
     }
@@ -439,12 +444,24 @@ function updateCandidates(state: StreamState, payload: ControlObject): void {
     let candidate = current;
     if (candidate === undefined) {
       if (state.candidates.size >= MAX_CANDIDATES) protocolError("candidate-limit-exceeded");
-      candidate = { index, chunks: [], text: "", reflectionText: "", thoughtText: "" };
+      candidate = {
+        index,
+        chunks: [],
+        text: "",
+        reflectionText: "",
+        thoughtText: "",
+        textTail: "",
+        reflectionTail: "",
+      };
       state.candidates.set(index, candidate);
     }
     candidate.text += texts.text;
     candidate.reflectionText += texts.reflectionText;
     candidate.thoughtText += texts.thoughtText;
+    // The escaped key is never the shorter one.
+    const overlap = JSON.stringify(state.selection.apiKey).length - 3;
+    candidate.textTail = textSeen.slice(Math.max(0, textSeen.length - overlap));
+    candidate.reflectionTail = reflectionSeen.slice(Math.max(0, reflectionSeen.length - overlap));
     if (texts.thoughtText !== "" && state.candidateCount === 1 && index === 0)
       state.onReasoning?.(candidate.thoughtText);
     candidate.chunks.push(raw);

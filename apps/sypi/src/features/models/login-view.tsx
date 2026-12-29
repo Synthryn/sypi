@@ -4,6 +4,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { ReadOnlyBox, TextBox } from "../../ui/text-box.tsx";
+import { px } from "../../ui/space.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { paletteBodyRows } from "../palette/results.ts";
 import { PaletteSheet } from "../palette/sheet.tsx";
@@ -341,7 +342,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                 <span className="text-subtle">{text.codeLabel}</span>
                 <div
                   data-testid="login-user-code"
-                  className={`${theme.typography.title} ${theme.typography.strong} text-primary bg-raised rounded-card px-2 self-start`}
+                  className={`${theme.typography.title} ${theme.typography.strong} text-primary bg-raised rounded-card ${px(1)} self-start`}
                 >
                   {challenge.userCode}
                 </div>
