@@ -51,9 +51,9 @@ const MAX_DISCOVERY_FRAMES = 256;
 const MAX_LISTING_RETRIES = 3;
 const LIST_CHANGED_DELAY_MS = 250;
 const CANCEL_NOTICE_MS = 500;
-const MAX_CALL_TIMEOUT_MS = 10 * 60_000;
+export const MAX_CALL_TIMEOUT_MS = 10 * 60_000;
 /** Progress extends a call's time limit, up to this many times the limit. */
-const PROGRESS_CEILING = 10;
+export const PROGRESS_CEILING = 10;
 const DISCOVERY_YIELD_INTERVAL = 16;
 
 export type CurrentMcpCatalogueFamily = "tools" | "resources" | "resourceTemplates" | "prompts";

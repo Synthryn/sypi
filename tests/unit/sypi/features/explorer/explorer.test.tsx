@@ -66,6 +66,18 @@ describe("the file tree", () => {
     expect(frame).not.toContain("a.ts");
   });
 
+  it("says it is reading, not that nothing is there, until the first read is in", async () => {
+    // A repository: the first read waits for `git`, so the frame before it is there to look at.
+    const m = await mount(project(FILES, true));
+    await m.actions.run(EXPLORER_OPEN);
+    await m.settle();
+    const first = m.view.frame();
+    expect(first).toContain("Reading the folder");
+    expect(first).not.toContain("Nothing to list");
+    await until(m, "src/");
+    expect(m.view.frame()).not.toContain("Reading the folder");
+  });
+
   it("opens and closes a folder on a press and with the arrow keys", async () => {
     const m = await mount(project(FILES));
     await m.actions.run(EXPLORER_OPEN);

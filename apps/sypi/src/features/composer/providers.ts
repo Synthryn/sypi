@@ -3,7 +3,8 @@ import type { SypiConfig } from "../../config/schema.ts";
 import { actionIconId } from "../../actions/action-icons.ts";
 import { fileIconKey } from "../../theme/icons/table.ts";
 import type { ArgumentKind } from "./arguments.ts";
-import { completions, matchRank } from "./model.ts";
+import { completions } from "./model.ts";
+import { matchRank } from "./match-rank.ts";
 import type { SkillInfo } from "./sources.ts";
 
 type ComposerConfig = SypiConfig["composer"];

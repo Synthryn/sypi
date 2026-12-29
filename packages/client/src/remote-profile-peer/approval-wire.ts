@@ -20,11 +20,12 @@ import type { PluginApproval, ProfileGrants } from "../remote-profile-peer.ts";
 import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 export type McpApproval = McpConsentTarget["target"];
+const MCP_OPTIONAL = ["serverName", "toolCallId", "owner"] as const;
 function assertMcpApproval(value: unknown): asserts value is McpApproval {
   if (
     !isRecord(value) ||
-    Object.keys(value).length !== ("serverName" in value ? 7 : 6) ||
-    ("serverName" in value && !text(value["serverName"])) ||
+    Object.keys(value).length !== 6 + MCP_OPTIONAL.filter((key) => key in value).length ||
+    MCP_OPTIONAL.some((key) => key in value && !text(value[key])) ||
     !text(value["approvalId"]) ||
     !text(value["binding"]) ||
     !text(value["tool"]) ||

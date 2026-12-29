@@ -9,6 +9,7 @@ import {
 import {
   createPacer,
   createSafeProgress,
+  type SafeProgress,
   reflectsSelectedCredential,
 } from "../_shared/safe-progress.ts";
 import {
@@ -150,7 +151,7 @@ interface MutableBlock {
 
 interface StreamState {
   readonly selection: PinnedSelection;
-  readonly projectProgress: (text: string, complete?: boolean) => boolean;
+  readonly projectProgress: SafeProgress;
   readonly checkBlock: (length: number) => boolean;
   readonly onReasoning: ((text: string) => void) | undefined;
   readonly onToolInput: ((text: string) => void) | undefined;
@@ -863,6 +864,7 @@ export async function requestMessages(
       phase: "stream",
     });
   } finally {
+    state.projectProgress.flush?.();
     if (!ended) await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }

@@ -23,6 +23,7 @@ import { KeyCatcher } from "../key-catcher.tsx";
 
 interface KeyEvent {
   readonly key: string;
+  readonly shortcutKey?: string;
   readonly modifiers: readonly string[];
   preventDefault(): void;
   stopPropagation(): void;
@@ -35,7 +36,7 @@ const patchOf = (hunk: ShownHunk): string =>
   ].join("\n");
 
 const keyName = (event: KeyEvent): string =>
-  event.key === " " ? "space" : event.key.toLowerCase();
+  event.key === " " ? "space" : (event.shortcutKey ?? event.key).toLowerCase();
 
 const handled = (event: KeyEvent, run: () => void): void => {
   event.preventDefault();
