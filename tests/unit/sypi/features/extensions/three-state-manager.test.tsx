@@ -148,7 +148,7 @@ describe("plugins manager in its three states", () => {
     for (const raw of ["child.delegate", "child.roles", "child.start", "child.await"]) {
       expect(reviewFrame).not.toContain(raw);
     }
-    expect(reviewFrame).toContain("Runs node dist/subagents.js with full access");
+    expect(reviewFrame).toContain("Runs node dist/subagents.js; Trust says what holds it");
     expect(reviewFrame).toContain("Runs locally with your account permissions");
     expect(m.view.getByRole("button", { name: /^Cancel$/u })).toBeTruthy();
     expect(m.view.getByRole("button", { name: /^Install and enable$/u })).toBeTruthy();
