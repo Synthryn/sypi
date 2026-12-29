@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { COMMAND_ALIASES } from "../../../../apps/sypi/src/actions/aliases.ts";
-import {
-  buildCatalog,
-  normalizeChord,
-  parseOverrides,
-} from "../../../../apps/sypi/src/actions/catalog.ts";
+import { buildCatalog, normalizeChord } from "../../../../apps/sypi/src/actions/catalog.ts";
+import { parseOverrides } from "../../../../apps/sypi/src/actions/overrides.ts";
 import {
   defaultCatalog,
   defaultMeta,
