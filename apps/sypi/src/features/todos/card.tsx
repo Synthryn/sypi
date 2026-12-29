@@ -8,6 +8,7 @@ import { ToolCard } from "../tool-cards/card.tsx";
 import { COLOR_CLASS } from "./view.tsx";
 import { changesOf } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { Card } from "../../ui/surfaces.tsx";
 
 /** `tool.card.todo`: what one todo update changed, as a short list of the tasks it touched. */
 export function TodoUpdateCard({
@@ -38,10 +39,10 @@ export function TodoUpdateCard({
   };
   const shown = changes.slice(0, todos.card.maxTasks);
   const hidden = changes.length - shown.length;
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   const failed = call.status === "failed";
   return (
-    <div className={`flex flex-col bg-raised rounded-card ${padCard}`}>
+    <Card compact={config.density === "compact"}>
       <div className={`flex flex-row items-center pb-col-1 ${gap} ${theme.typography.chrome}`}>
         <span className={`${theme.typography.strong} text-ink`}>{todos.title}</span>
         <div className="min-w-0 truncate text-subtle bg-surface rounded-chip px-chip-x">
@@ -67,6 +68,6 @@ export function TodoUpdateCard({
       {hidden > 0 && todos.card.more !== "" && (
         <span className="text-subtle">{fill(todos.card.more, { count: hidden })}</span>
       )}
-    </div>
+    </Card>
   );
 }

@@ -165,9 +165,8 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const { toolDensity } = config.chat;
   const compactDensity =
     toolDensity === "compact" || (toolDensity === "auto" && config.density !== "comfortable");
-  // Pixels need half a row inside the frame; on cells that would be a whole row.
-  const roomy = toolDensity !== "compact";
-  const headerPad = compactDensity ? (roomy ? HALF_PAD_Y : "") : "py-[0.5rem]";
+  // Pixels need half a row inside the frame's line; on cells the line is that row.
+  const headerPad = compactDensity ? HALF_PAD_Y : "py-[0.5rem]";
   const closedGlyph = ascii && t.closedGlyph === "\u25b8" ? ">" : t.closedGlyph;
   const openGlyph = ascii && t.openGlyph === "\u25be" ? "v" : t.openGlyph;
   const { heading, summary, ranBy, batch, labels, tasks, packaged, failedPackage, stats } =
@@ -179,7 +178,8 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const editable =
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
   return (
-    <div {...target} className="flex flex-col w-full">
+    // On cells a row of air follows an open card, so the next one's frame does not run into it.
+    <div {...target} className={`flex flex-col w-full ${open ? "cell:mb-row-1" : ""}`}>
       <FramedCard square={ascii} className="w-full">
         <div
           className={`flex flex-row flex-nowrap items-center w-full ${padX} ${headerPad} ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] data-[hovered]:bg-mist`}
@@ -270,9 +270,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           </div>
         )}
         <Collapse open={open}>
-          <div
-            className={`flex flex-col rounded-b-card border-t border-hair ${roomy ? HALF_PAD_BOTTOM : ""}`}
-          >
+          <div className={`flex flex-col rounded-b-card border-t border-hair ${HALF_PAD_BOTTOM}`}>
             <div className={`flex flex-col ${flat ? "" : padX}`}>
               {waiting && kind === "edit" && (
                 // Nothing to copy or open yet: the change is in the approval panel.

@@ -6,7 +6,7 @@ import type { IconId } from "../theme/tokens.ts";
 import { OnCardProvider, useOnCard } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
-import { gap, px, py } from "./space.ts";
+import { gap, HALF_PAD_Y, px, py } from "./space.ts";
 import { TONE_CHIP, type Tone } from "./tone.ts";
 
 /**
@@ -35,6 +35,25 @@ export const ROW_FOCUS = `data-[focus-visible]:bg-[color-mix(in_srgb,var(--color
 export const INSET_RING =
   "data-[focus-visible]:ring-2 data-[focus-visible]:ring-inset data-[focus-visible]:ring-ring";
 
+/** The colour of a frame's line: the border on cells and the matching ring on pixels. */
+const FRAME_LINE = {
+  "border-hair": "border-hair pixel:ring-hair",
+  "border-border": "border-border pixel:ring-border",
+  "border-primary": "border-primary pixel:ring-primary",
+  "border-warning": "border-warning pixel:ring-warning",
+} as const;
+
+export type FrameColor = keyof typeof FRAME_LINE;
+
+/**
+ * The one frame of the app (cards, the docked card, a boxed list). On cells a border: one row above
+ * and below the content and one column each side, which a ring cannot promise (it is dropped where
+ * the cells around it are taken). On pixels an inset ring, which takes no room, so what is framed
+ * pads itself to keep its text off the line. `square` is for the ASCII appearance.
+ */
+export const frame = (color: FrameColor = "border-hair", square = false): string =>
+  `${square ? "" : "rounded-card"} border pixel:border-0 pixel:ring-1 pixel:ring-inset ${FRAME_LINE[color]}`;
+
 /**
  * A raised surface with the card radius and padding; compact is the dense form. No border of its own.
  * The one card of the app: a card on the page's ground (`fill="bg-surface"`) or one that must stand
@@ -62,23 +81,25 @@ export function Card({
   readonly className?: string;
   readonly fill?: string;
   /** A border colour (`border-warning`). */
-  readonly outline?: string;
+  readonly outline?: FrameColor;
 }): ReactElement {
   const { theme } = useEnvironment();
-  const resolvedOutline = outline ?? (bordered ? "border-hair" : undefined);
+  const line = outline ?? (bordered ? "border-hair" : undefined);
   const hasHeader = title !== undefined || right !== undefined;
-  const pad = flush || hasHeader ? "" : compact ? `${px(1)} ${py(0)}` : `${px(2)} ${py(1)}`;
-  const bodyPad = flush ? "" : compact ? `${px(1)} ${py(0)}` : `${px(2)} ${py(1)}`;
+  // A framed card without a row of padding would have its text on the line on pixels.
+  const edge = line === undefined ? "" : HALF_PAD_Y;
+  const bodyPad = flush ? "" : compact ? `${px(1)} ${py(0)} ${edge}` : `${px(2)} ${py(1)}`;
+  const pad = hasHeader ? "" : bodyPad;
   return (
     <div
       {...box}
-      className={`flex flex-col ${fill} rounded-card ${resolvedOutline === undefined ? "" : `border ${resolvedOutline}`} ${pad} ${hasHeader ? "" : className}`}
+      className={`flex flex-col ${fill} ${line === undefined ? "rounded-card" : frame(line)} ${pad} ${hasHeader ? "" : className}`}
     >
       <OnCardProvider value>
         {hasHeader ? (
           <>
             <div
-              className={`flex flex-row items-center border-b border-hair ${gap(1)} ${px(2)} ${py(0)}`}
+              className={`flex flex-row items-center border-b border-hair ${gap(1)} ${px(2)} ${py(0)} ${edge}`}
             >
               <div
                 className={`min-w-0 flex-1 truncate ${theme.typography.chrome} ${theme.typography.strong} text-subtle`}
@@ -97,11 +118,7 @@ export function Card({
   );
 }
 
-/**
- * The app's framed card. On cells the frame is a border: one row above and below the content and one
- * column each side, which a ring cannot promise (it is dropped where the cells around it are taken).
- * On pixels it is a ring, which takes no room. Content that is measured in columns gets two fewer on cells.
- */
+/** The app's framed card. Content that is measured in columns gets two fewer on cells. */
 export function FramedCard({
   children,
   fill = "bg-canvas",
@@ -116,10 +133,7 @@ export function FramedCard({
   readonly className?: string;
 }): ReactElement {
   return (
-    <div
-      {...box}
-      className={`flex flex-col ${fill} ${square ? "" : "rounded-card"} cell:border cell:border-hair pixel:ring-1 pixel:ring-hair ${className}`}
-    >
+    <div {...box} className={`flex flex-col ${fill} ${frame("border-hair", square)} ${className}`}>
       <OnCardProvider value>{children}</OnCardProvider>
     </div>
   );
@@ -177,10 +191,11 @@ export function Chip({
   // On a card the neutral fill is the card's own: it takes the canvas fill so the chip shows.
   const sunk = useOnCard() && tone === "neutral";
   const [fill, ...inkClasses] = (sunk ? "bg-overlay text-ink" : TONE[tone]).split(" ");
+  const Tag = onPress === undefined ? "div" : "button";
   return (
-    <div
-      {...(onPress === undefined ? {} : { onClick: onPress, tabIndex: -1 })}
-      className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} ${inkClasses.join(" ")} ${theme.typography.chrome} ${fill ?? ""} rounded-chip px-chip-x`}
+    <Tag
+      {...(onPress === undefined ? {} : { onClick: onPress })}
+      className={`flex flex-row items-center shrink min-w-0 max-w-full ${gap(1)} ${inkClasses.join(" ")} ${theme.typography.chrome} ${fill ?? ""} rounded-chip px-chip-x ${onPress === undefined ? "" : `focus-visible:bg-selected ${PRESSED}`}`}
     >
       {icon === undefined ? null : <Icon name={icon} />}
       {tail === undefined || tail === "" ? (
@@ -191,7 +206,7 @@ export function Chip({
           <span className="shrink-0">{tail}</span>
         </div>
       )}
-    </div>
+    </Tag>
   );
 }
 

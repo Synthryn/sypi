@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { useEnvironment } from "../theme/context.tsx";
-import { px } from "./space.ts";
+import { HALF_PAD_Y, px } from "./space.ts";
+import { frame } from "./surfaces.tsx";
 
 interface ListProps {
   readonly box?: boolean;
@@ -24,7 +25,7 @@ export function List({
       role="list"
       {...(label === undefined ? {} : { "aria-label": label })}
       {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={`flex flex-col ${box ? "rounded-card border border-hair overflow-hidden" : ""} ${divided ? "divide-y divide-hair" : ""} ${className}`}
+      className={`flex flex-col ${box ? `${frame()} ${HALF_PAD_Y} overflow-hidden` : ""} ${divided ? "divide-y divide-hair" : ""} ${className}`}
     >
       {children}
     </div>
