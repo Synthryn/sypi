@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import type { SandboxMode } from "../commands/sandbox.ts";
 import { onPath } from "../mcp/project-file.ts";
-import { runBundleHooks, type BundleHookRun } from "./bundle-hooks.ts";
+import type { BundleHookRun } from "./bundle-hooks.ts";
 import {
   scanBundles,
   type Bundle,
@@ -188,8 +188,9 @@ export function createBundleHost(deps: {
     },
     skillRoots: () => enabled().flatMap((b) => b.skillDirectories),
     promptDirectories: () => enabled().flatMap((b) => b.promptDirectories),
+    // Not a static import: only a hook run needs the command runner and the sandbox.
     run: async (event, payload, where) =>
-      runBundleHooks(
+      (await import("./bundle-hooks.ts")).runBundleHooks(
         enabled().flatMap((b) => b.hooks),
         event,
         payload,

@@ -4,10 +4,6 @@ import {
   type BundleMcpSink,
 } from "../../../../../packages/runtime/src/plugins/bundle-host.ts";
 import {
-  setSandbox,
-  setSandboxStateDirectory,
-} from "../../../../../packages/runtime/src/commands/sandbox.ts";
-import {
   commandDeny,
   sandboxGitOverSsh,
   sandboxHiddenFolders,
@@ -61,13 +57,22 @@ export function createAppBundleHost(
   stateDirectory?: string,
 ): BundleHost {
   // Hooks run in this process, so it needs the sandbox the runtime has: network, hidden folders, deny list.
-  setSandbox(settings.get(sandboxMode), undefined, settings.get(sandboxNetwork), {
+  // Read now, applied at the first hook run, which is what loads the sandbox.
+  const mode = settings.get(sandboxMode);
+  const network = settings.get(sandboxNetwork);
+  const rules = {
     deny: commaList(settings.get(commandDeny)),
     gitOverSsh: settings.get(sandboxGitOverSsh),
     hiddenFolders: commaList(settings.get(sandboxHiddenFolders)),
-  });
-  setSandboxStateDirectory(stateDirectory);
-  return createBundleHost({
+  };
+  const applySandbox = async (): Promise<void> => {
+    const { setSandbox, setSandboxStateDirectory } =
+      await import("../../../../../packages/runtime/src/commands/sandbox.ts");
+    setSandbox(mode, undefined, network, rules);
+    setSandboxStateDirectory(stateDirectory);
+  };
+  let sandboxed: Promise<void> | undefined;
+  const host = createBundleHost({
     directories: () => settings.get(pluginBundleDirectories),
     mcp: mcpSink(mcp),
     consent: {
@@ -84,4 +89,11 @@ export function createAppBundleHost(
       },
     },
   });
+  return {
+    ...host,
+    async run(event, payload, where) {
+      await (sandboxed ??= applySandbox());
+      return host.run(event, payload, where);
+    },
+  };
 }
