@@ -16,7 +16,7 @@ import { bundleCoverage, missingPlugins, type BundleOutcome, type Bundles } from
 import { Button } from "../../ui/button.tsx";
 import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
 import { ListRow } from "../../ui/list.tsx";
-import { gap, gapY, px, py } from "../../ui/space.ts";
+import { EDGE_PAD, gap, gapY, px } from "../../ui/space.ts";
 import {
   BundleDescription,
   BundleMarker,
@@ -140,7 +140,7 @@ function BundleCard({
       flush
       fill={chosen ? "bg-selected" : "bg-surface"}
       outline={focused ? "border-ring" : chosen ? "border-primary" : "border-border"}
-      className={`flex-1 min-w-0 ${px(1)} ${compact ? "" : py(1)}`}
+      className={`flex-1 min-w-0 ${px(1)} ${EDGE_PAD}`}
     >
       {compact ? (
         <div className={`flex flex-row items-center ${gap(1)}`}>

@@ -41,6 +41,7 @@ const FRAME_LINE = {
   "border-border": "border-border pixel:ring-border",
   "border-primary": "border-primary pixel:ring-primary",
   "border-warning": "border-warning pixel:ring-warning",
+  "border-ring": "border-ring pixel:ring-ring",
 } as const;
 
 export type FrameColor = keyof typeof FRAME_LINE;
