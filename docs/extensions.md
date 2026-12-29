@@ -41,6 +41,13 @@ What an enabled package may add to the interface is described in [slots](slots.m
 status segments, palette actions, slash commands (such as `/goal` or `/plan <text>`), views and
 sidebar modules.
 
+**Command names.** A package never takes a slash command away from SyPi or from a package listed
+before it, and its own command is not dropped: when the name is taken it is offered as
+`/<package>:<name>`, and the palette says which name is taken. With the `export` package installed,
+`/export` is SyPi's own session export and the package's is `/export:export`. (The `goal` package's
+`/goal` is the one SyPi draws itself, so it is not listed twice.) Headless, RPC and ACP runs have
+no client commands, so there a package's command keeps its plain name.
+
 **Model tools.** Enabling a package offers its model tools to the profile, up to 32 tools; disabling
 it withdraws them. The extension manager lists the tools under **Tools offered to the model**, each
 with an **Offer** or **Withdraw** button, so you can switch one tool off without removing the

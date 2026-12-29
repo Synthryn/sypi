@@ -391,3 +391,7 @@ works over SSH). `/scrollback` writes the whole conversation to the terminal's n
 and returns to SyPi. `/open-in-editor` opens it in `$VISUAL` (else `$EDITOR`) as a temporary file that is deleted when the
 editor ends; changes made there are not kept. Both are refused in a private session, and are listed only when the installed SyTUI
 can hand the terminal over (not on Windows). `/fast [on|off]` exists only while `models.fastCommand` is on (see Providers). `/providers` opens sign-in; `/tools` opens permissions.
+
+A package command whose name SyPi already uses is offered as `/<package>:<name>`: with the `export`
+package installed, `/export` still writes SyPi's page and `/export:export` runs the package's
+(see [extensions](extensions.md)).
