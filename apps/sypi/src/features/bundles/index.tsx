@@ -11,7 +11,9 @@ import { Badge, Notice } from "../../ui/index.ts";
 import type { Feature } from "../feature.ts";
 import { showToast } from "../toasts/hub.ts";
 import { provideBundleSkillRoots } from "../composer/shell.ts";
-import { Btn, Card, Heading, Row } from "../extensions/kit.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Card, SectionHeader } from "../../ui/surfaces.tsx";
+import { Row } from "../../ui/layout.tsx";
 
 interface PanelState {
   /** The bundle being reviewed: nothing it holds has started. */
@@ -35,7 +37,7 @@ function BundlesPanel({
   const { bundles, problems } = host.list();
   return (
     <>
-      <Heading>{text.heading}</Heading>
+      <SectionHeader title={text.heading} />
       {error !== undefined && <Notice tone="danger">{error}</Notice>}
       {problems.map((problem) => (
         <Notice key={problem.path} tone="danger">
@@ -46,24 +48,26 @@ function BundlesPanel({
         <span className="text-subtle">{text.empty}</span>
       )}
       {bundles.map(({ bundle, state: status, changed }) => (
-        <Card key={bundle.id}>
-          <Row>
+        <Card compact key={bundle.id}>
+          <Row wrap>
             <span className="font-bold">{`${bundle.id} ${bundle.version}`}</span>
             <Badge tone={status === "enabled" ? "success" : "muted"}>
               {status === "enabled" ? text.enabledText : text.disabledText}
             </Badge>
             <div className="flex-1" />
             {status === "enabled" ? (
-              <Btn
+              <Button
+                size="compact"
                 testId="bundle-disable"
                 label={text.disableLabel}
-                onClick={() => act(host.disable(bundle.id))}
+                onPress={() => act(host.disable(bundle.id))}
               />
             ) : (
-              <Btn
+              <Button
+                size="compact"
                 testId="bundle-review"
                 label={text.enableLabel}
-                onClick={() => state.set({ reviewing: bundle.id, error: undefined })}
+                onPress={() => state.set({ reviewing: bundle.id, error: undefined })}
               />
             )}
           </Row>
@@ -105,20 +109,22 @@ function BundlesPanel({
               </span>
             ))}
           {reviewing === bundle.id && status !== "enabled" && (
-            <Row>
-              <Btn
+            <Row wrap>
+              <Button
+                size="compact"
                 testId="bundle-enable"
-                accent
+                variant="primary"
                 label={text.confirmLabel}
-                onClick={() => {
+                onPress={() => {
                   state.set({ reviewing: undefined, error: undefined });
                   act(host.enable(bundle.id, bundle.fingerprint));
                 }}
               />
-              <Btn
+              <Button
+                size="compact"
                 testId="bundle-cancel"
                 label={text.cancelLabel}
-                onClick={() => state.set({ reviewing: undefined, error: undefined })}
+                onPress={() => state.set({ reviewing: undefined, error: undefined })}
               />
             </Row>
           )}

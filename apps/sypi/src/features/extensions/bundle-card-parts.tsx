@@ -5,8 +5,8 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import type { Bundles } from "./bundles.ts";
 import { Button } from "../../ui/button.tsx";
-import { Row } from "./kit.tsx";
 import { fill } from "../../text/template.ts";
+import { Row } from "../../ui/layout.tsx";
 
 /**
  * A bundle's description in two lines, the second ending in "…" when there is more; `full` shows
@@ -93,7 +93,7 @@ export function BundleRemoveRow({
   const { config } = useEnvironment();
   const text = config.onboarding.text;
   return (
-    <Row>
+    <Row wrap>
       {confirming ? (
         <>
           <span className="text-warning break-words">

@@ -3,11 +3,14 @@ import { idle } from "../../state/setup-phase.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { Btn, Card, Field } from "../extensions/kit.tsx";
 import { editMasked, maskText } from "../mcp/model.ts";
 import { SheetPage } from "../sheet-page.tsx";
 import { keyOf, type HttpSetup } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { Button } from "../../ui/button.tsx";
+import { Card } from "../../ui/surfaces.tsx";
+import { gapY } from "../../ui/space.ts";
+import { Field } from "../../ui/fields.tsx";
 
 /** Columns of the window the sheet, the form and its card take beside a field. */
 const FIELD_RESERVE = 12;
@@ -41,7 +44,7 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
   const mask = config.pluginCredentials.maskGlyph;
   const target = state.targets.find((t) => keyOf(t) === state.target);
   // Stacked on a phone, each answer is one equal-width tap target.
-  const wide = useMetrics().touch ? "w-full" : undefined;
+  const wide = useMetrics().touch ? "w-full" : "";
   return (
     <div
       className={`flex flex-col ${theme.spacing[config.density].gap} px-2 py-1 ${theme.typography.body}`}
@@ -58,7 +61,7 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
       {state.phase.kind === "done" && (
         <span className="text-success break-words">{state.phase.notice}</span>
       )}
-      <Card roomy spaced>
+      <Card className={gapY(1)}>
         <Labeled label={labels.urlLabel}>
           <Field
             reserve={FIELD_RESERVE}
@@ -99,27 +102,30 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
         <span className="text-subtle break-words">{labels.tokenRisk}</span>
         <Actions>
           {state.targets.length > 1 && (
-            <Btn
+            <Button
+              size="compact"
               className={wide}
               label={
                 target === undefined
                   ? labels.chooseTarget
                   : fill(labels.targetLabel, { name: target.name })
               }
-              onClick={setup.nextTarget}
+              onPress={setup.nextTarget}
             />
           )}
-          <Btn
+          <Button
+            size="compact"
             className={wide}
             label={fill(labels.schemeLabel, { scheme: state.form.scheme })}
-            onClick={setup.nextScheme}
+            onPress={setup.nextScheme}
           />
-          <Btn
-            accent
+          <Button
+            size="compact"
+            variant="primary"
             className={wide}
             disabled={!idle(state.phase)}
             label={labels.connectLabel}
-            onClick={() => void setup.connect()}
+            onPress={() => void setup.connect()}
           />
         </Actions>
       </Card>

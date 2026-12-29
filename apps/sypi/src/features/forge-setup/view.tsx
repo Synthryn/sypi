@@ -4,12 +4,16 @@ import { idle } from "../../state/setup-phase.ts";
 import { useStore } from "../../state/store.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, Field, Row } from "../extensions/kit.tsx";
 import { SheetPage } from "../sheet-page.tsx";
 import { editMasked } from "../mcp/model.ts";
 import { directoryUrl, type ForgeSetup } from "./model.ts";
 import { fill } from "../../text/template.ts";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Card } from "../../ui/surfaces.tsx";
+import { gapY } from "../../ui/space.ts";
+import { Row } from "../../ui/layout.tsx";
+import { Field } from "../../ui/fields.tsx";
 
 function Labeled({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
@@ -41,7 +45,7 @@ function Form({ setup }: { readonly setup: ForgeSetup }): ReactElement {
       {state.phase.kind === "done" && (
         <span className="text-success break-words">{state.phase.notice}</span>
       )}
-      <Card spaced>
+      <Card compact className={gapY(1)}>
         <Labeled label={labels.urlLabel}>
           <Field
             autoFocus
@@ -89,18 +93,20 @@ function Form({ setup }: { readonly setup: ForgeSetup }): ReactElement {
             {fill(labels.directoryNotice, { url: directory })}
           </span>
         )}
-        <Row>
+        <Row wrap>
           {state.offersDirectory && (
-            <Btn
+            <Button
+              size="compact"
               label={state.form.directory ? labels.directoryOn : labels.directoryOff}
-              onClick={() => setup.patchForm({ directory: !state.form.directory })}
+              onPress={() => setup.patchForm({ directory: !state.form.directory })}
             />
           )}
-          <Btn
-            accent
+          <Button
+            size="compact"
+            variant="primary"
             disabled={!idle(state.phase)}
             label={labels.connectLabel}
-            onClick={() => void setup.connect()}
+            onPress={() => void setup.connect()}
           />
         </Row>
       </Card>

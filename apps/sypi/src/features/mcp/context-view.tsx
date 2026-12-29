@@ -4,10 +4,13 @@ import type { McpContextConfig } from "../../config/domains/mcp-context.ts";
 import type { McpGrantDecision } from "../../runtime/mcp-context.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, Field, Heading, Row } from "../extensions/kit.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { offerFor, type ConsentState, type McpContext } from "./context.ts";
 import { fill } from "../../text/template.ts";
+import { Button } from "../../ui/button.tsx";
+import { Card, SectionHeader } from "../../ui/surfaces.tsx";
+import { Row } from "../../ui/layout.tsx";
+import { Field } from "../../ui/fields.tsx";
 
 const DECISIONS: readonly (readonly [McpGrantDecision, keyof McpContextConfig])[] = [
   ["allow-once", "onceLabel"],
@@ -30,8 +33,8 @@ function Consent({
   const offer = offers?.find((candidate) => candidate.id === defaultId);
   const confirmed = confirming === undefined ? undefined : offerFor(consent, confirming);
   return (
-    <Card>
-      <Heading>{labels.consentBanner}</Heading>
+    <Card compact>
+      <SectionHeader title={labels.consentBanner} />
       <span className="text-ink break-words">
         {fill(labels.operationLine, {
           operation: showForApproval(asked.operation),
@@ -47,19 +50,24 @@ function Consent({
           {`${offer.scope}${ascii ? " - " : " \u00b7 "}${offer.risk}`}
         </span>
       )}
-      <Row>
-        <Btn label={labels.denyLabel} onClick={() => void context.answer("deny")} />
+      <Row wrap>
+        <Button
+          size="compact"
+          label={labels.denyLabel}
+          onPress={() => void context.answer("deny")}
+        />
         {DECISIONS.map(([decision, key]) => (
-          <Btn
+          <Button
+            size="compact"
             key={decision}
-            accent={decision === "allow-once"}
+            variant={decision === "allow-once" ? "primary" : "secondary"}
             label={
               confirming === decision && confirmed !== undefined
                 ? fill(labels.confirmRisk, { risk: confirmed.risk })
                 : String(labels[key])
             }
             disabled={offerFor(consent, decision) === undefined}
-            onClick={() => void context.answer(decision)}
+            onPress={() => void context.answer(decision)}
           />
         ))}
       </Row>
@@ -75,26 +83,35 @@ function Browser({ context }: { readonly context: McpContext }): ReactElement {
   return (
     <>
       <span className="text-subtle">{labels.untrustedBanner}</span>
-      <Row>
-        <Btn label={labels.loadLabel} onClick={() => void context.load()} />
+      <Row wrap>
+        <Button size="compact" label={labels.loadLabel} onPress={() => void context.load()} />
         {state.next !== undefined && (
-          <Btn label={labels.nextLabel} onClick={() => void context.load(state.next)} />
+          <Button
+            size="compact"
+            label={labels.nextLabel}
+            onPress={() => void context.load(state.next)}
+          />
         )}
-        <Btn label={labels.storedLabel} onClick={() => void context.readStored()} />
+        <Button
+          size="compact"
+          label={labels.storedLabel}
+          onPress={() => void context.readStored()}
+        />
       </Row>
       {state.items.map((item) => (
         <Row key={item.reference}>
-          <Btn
-            accent={item.reference === state.selected}
+          <Button
+            size="compact"
+            variant={item.reference === state.selected ? "primary" : "secondary"}
             label={fill(item.family === "resource" ? labels.resourceLabel : labels.promptLabel, {
               name: item.name,
             })}
-            onClick={() => context.select(item.reference)}
+            onPress={() => context.select(item.reference)}
           />
         </Row>
       ))}
       {chosen?.family === "prompt" && (
-        <Row>
+        <Row wrap>
           <Field
             placeholder={labels.argumentsPlaceholder}
             value={state.args}
@@ -103,10 +120,11 @@ function Browser({ context }: { readonly context: McpContext }): ReactElement {
         </Row>
       )}
       {chosen !== undefined && (
-        <Btn
-          accent
+        <Button
+          size="compact"
+          variant="primary"
           label={chosen.family === "resource" ? labels.readLabel : labels.getLabel}
-          onClick={() => void context.retrieve()}
+          onPress={() => void context.retrieve()}
         />
       )}
     </>
@@ -126,9 +144,13 @@ function Panel({ context }: { readonly context: McpContext }): ReactElement {
         <Consent context={context} consent={state.consent} />
       )}
       {state.stored !== undefined && (
-        <Card>
+        <Card compact>
           <span className="text-ink break-words">{state.stored.text}</span>
-          <Btn label={labels.nextChunkLabel} onClick={() => void context.nextChunk()} />
+          <Button
+            size="compact"
+            label={labels.nextChunkLabel}
+            onPress={() => void context.nextChunk()}
+          />
         </Card>
       )}
     </div>
@@ -153,9 +175,18 @@ export function McpContextSheet({
       footer={
         <>
           {pending !== undefined && (
-            <Btn label={labels.cancelLabel} onClick={() => void context.cancel()} />
+            <Button
+              size="compact"
+              label={labels.cancelLabel}
+              onPress={() => void context.cancel()}
+            />
           )}
-          <Btn accent label={labels.backLabel} onClick={context.close} />
+          <Button
+            size="compact"
+            variant="primary"
+            label={labels.backLabel}
+            onPress={context.close}
+          />
         </>
       }
     >
