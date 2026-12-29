@@ -43,7 +43,7 @@ account, server or terminal behaves the same way.
 
 ## Plugins
 
-The [catalog](../catalog/packages.json) lists 75 official plugins. Each is installed separately, asks
+The [catalog](../catalog/packages.json) lists 74 official plugins. Each is installed separately, asks
 for its own permissions, and is described in its `plugins/<name>/README.md`. Installed plugins run
 with your user's access; they are not sandboxed. See [installation](plugin-installation.md).
 
