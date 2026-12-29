@@ -1,3 +1,4 @@
+import { PRIVATE_INLINE } from "../../actions/inline-refusals.ts";
 import { uiMode } from "../../config/domains/ui.ts";
 import type { Settings } from "../../config/settings.ts";
 import type { Feature } from "../feature.ts";
@@ -22,7 +23,13 @@ export function uiModeFeature(deps: { readonly settings: Settings }): Feature {
           const named = MODES.find((mode) => mode === argument?.trim().toLowerCase());
           if (argument?.trim() && named === undefined)
             return { ok: false, reason: "Use /ui full, /ui minimal, /ui zen or /ui inline" };
-          const next = named ?? MODES[(MODES.indexOf(current) + 1) % MODES.length] ?? "full";
+          const hidden = config.get().privacy.private;
+          if (named === "inline" && hidden) return { ok: false, reason: PRIVATE_INLINE };
+          // Stepping through the interfaces passes over the one a private session cannot have.
+          const offered: readonly (typeof MODES)[number][] = hidden
+            ? MODES.filter((mode) => mode !== "inline")
+            : MODES;
+          const next = named ?? offered[(offered.indexOf(current) + 1) % offered.length] ?? "full";
           if (!deps.settings.set(uiMode, next, "global").ok)
             deps.settings.set(uiMode, next, "live");
           return {

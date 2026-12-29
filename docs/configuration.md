@@ -326,7 +326,9 @@ and `--offline`, and shown on the status line while on (`privacy.privateLabel`,
   Erasing also removes the session's stored originals and saved views, the checkpoints plugin's
   prompts and file copies, and the change review's kept and reverted marks; a private session's title
   is never written to `home-activity.json`. It leaves usage receipts, permissions that are still
-  active, package permission receipts, and MCP server launch and context records.
+  active, package permission receipts, and MCP server launch and context records. The inline
+  interface writes the conversation into your terminal's scrollback, which outlives SyPi, so a
+  private session starts in Minimal instead and `/ui inline` is refused.
 - **Offline mode** (`privacy.offline`, off). Every network request and background model call a
   plugin makes (prompt suggestions, for one) is refused with "offline mode is on" before any
   approval is asked, and the version check is skipped. The extension manager does not fetch a catalog source either (it says "offline mode is on"). The conversation's own model requests and
