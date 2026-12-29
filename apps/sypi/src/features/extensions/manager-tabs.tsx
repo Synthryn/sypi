@@ -1,8 +1,8 @@
-import type { ReactElement } from "react";
-import { useRenderContext } from "@synthryn/sytui";
+import { useState, type ReactElement } from "react";
+import { useRenderContext, type DirectLayoutEvent } from "@synthryn/sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Segmented } from "../../ui/index.ts";
+import { TabStrip } from "../../ui/tabs.tsx";
 import { BundleActions, BundleOutcomeNote, BundleReviewBody } from "./bundle-views.tsx";
 import { BundleWorkspace } from "./bundle-preview.tsx";
 import type { Bundles } from "./bundles.ts";
@@ -31,15 +31,6 @@ export function ManagerTabs({
   const bundleStatus = useStore(bundles.state, (s) => s.status);
   const offered = bundleCount > 0 || bundleStatus === "idle" || bundleStatus === "loading";
   if (!offered && tab === "extensions") return null;
-  const ids = ["extensions", "bundles"] as const;
-  const onKeyDown = (event: { key: string; preventDefault(): void; stopPropagation(): void }) => {
-    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    const next = ids[ids.indexOf(tab) + step];
-    if (step === 0 || next === undefined) return;
-    event.preventDefault();
-    event.stopPropagation();
-    onTab(next);
-  };
   const labelFor = (id: ManagerTab): string => {
     const base = config.onboarding.text[`${id}Tab`] ?? id;
     if (id === "extensions" && pluginCount !== undefined && pluginCount > 0)
@@ -48,18 +39,14 @@ export function ManagerTabs({
     return base;
   };
   return (
-    <div className="order-first flex flex-row" onKeyDown={onKeyDown}>
-      <Segmented
-        testId="extensions-tab"
-        label={labels.title}
-        value={tab}
-        onChange={(id) => onTab(id as ManagerTab)}
-        segments={ids.map((id) => ({
-          id,
-          label: labelFor(id),
-        }))}
-      />
-    </div>
+    <TabStrip
+      className="order-first"
+      testId="extensions-tab"
+      label={labels.title}
+      selected={tab}
+      onSelect={(id) => onTab(id as ManagerTab)}
+      items={(["extensions", "bundles"] as const).map((id) => ({ id, label: labelFor(id) }))}
+    />
   );
 }
 
@@ -73,6 +60,8 @@ export function BundlesPanel({
   const { config } = useEnvironment();
   const text = config.onboarding.text;
   const { columns } = useRenderContext().viewport;
+  // The sheet or page is narrower than the window: the cards are laid out in the box they get.
+  const [room, setRoom] = useState<number>();
   const { review, outcome } = useStore(bundles.state, (s) => s);
   const actions = inline && <BundleActions bundles={bundles} />;
   if (review !== undefined)
@@ -87,7 +76,12 @@ export function BundlesPanel({
       <span className="text-subtle break-words">{text["bundlesBody"]}</span>
       {outcome !== undefined && <BundleOutcomeNote outcome={outcome} />}
       {actions}
-      <BundleWorkspace bundles={bundles} available={columns - 8} removable />
+      <div
+        className="flex flex-col w-full min-w-0"
+        onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.width)}
+      >
+        <BundleWorkspace bundles={bundles} available={room ?? columns} removable />
+      </div>
     </>
   );
 }
