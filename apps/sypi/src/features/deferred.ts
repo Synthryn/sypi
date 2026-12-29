@@ -5,6 +5,7 @@ import { lazyExplorer } from "./explorer/lazy.ts";
 import { contextMenuFeature } from "./context-menu/index.tsx";
 import type { Feature } from "./feature.ts";
 import { lazyMultiplexers } from "./lazy-features.ts";
+import { linearFeature } from "./linear/index.tsx";
 import { keyPresetsFeature } from "./key-presets/index.ts";
 import { messageActionsFeature } from "./message-actions/index.tsx";
 import { privacyIndicator } from "./private/index.ts";
@@ -43,4 +44,5 @@ export const DEFERRED: readonly Feature[] = [
   sidebarsFeature,
   regionFocusFeature,
   keyPresetsFeature,
+  linearFeature,
 ];

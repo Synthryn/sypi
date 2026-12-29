@@ -18,7 +18,6 @@ import { GraphicsProvider } from "./shell/graphics.tsx";
 import { bindSettings } from "./config/bind.ts";
 import { SETTINGS } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
-import { formatProblem } from "./config/settings.ts";
 import { cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
 import { parseArguments, resolveWorkspace } from "./runtime/launch-args.ts";
 import { openLaunchSettings } from "./cli/launch-settings.ts";
@@ -87,7 +86,7 @@ async function main(): Promise<void> {
   const fixture = args.fixture === undefined ? undefined : await fixtureName(args.fixture);
   const workspace = resolveWorkspace(args, env);
   const home = sypiHome(env);
-  const { settings, config } = await openLaunchSettings(args, home, workspace);
+  const { settings, config, problems } = await openLaunchSettings(args, home, workspace);
   const loadingThemes = loadUserThemes(config.theme.directory); // overlaps the runtime's start; a failure later cancels it
   const state = fixture === undefined ? stateDirectoryFor(args) : undefined;
   if (state !== undefined) {
@@ -98,7 +97,7 @@ async function main(): Promise<void> {
   const initial = buildCatalog(builtinThemes(), user.specs, user.problems);
   const active = initial.get(config.theme.id) ?? initial.themes[0];
   if (active === undefined) throw new Error("no theme loads");
-  const startProblems = [...settings.problems.map(formatProblem), ...keyProblems(config)];
+  const startProblems = [...problems, ...keyProblems(config)];
   const why = initial.problems.join("; ") || "no theme has this name";
   if (initial.get(config.theme.id) === undefined)
     startProblems.push(`theme "${config.theme.id}" did not load: ${why}`);

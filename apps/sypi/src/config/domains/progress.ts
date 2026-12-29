@@ -131,8 +131,16 @@ export interface ProgressConfig {
   readonly smoothStreaming: boolean;
 }
 
-/** Records whether reduced motion was set by the person, whose word then wins over the system's. */
-export function withMotionChoice<C extends { readonly progress: ProgressConfig }>(
+/**
+ * Records whether reduced motion was set by the person, whose word then wins over the system's.
+ * Linear mode is read, not watched: it holds every animation still, whatever either says.
+ */
+export function withMotionChoice<
+  C extends {
+    readonly progress: ProgressConfig;
+    readonly appearance: { readonly linear: boolean };
+  },
+>(
   settings: {
     get<T>(definition: SettingDefinition<T>): T;
     effective(definition: typeof reduceMotion): { readonly source: { readonly layer: string } };
@@ -140,6 +148,11 @@ export function withMotionChoice<C extends { readonly progress: ProgressConfig }
   build: (get: ReadSetting) => C,
 ): C {
   const config = build((definition) => settings.get(definition));
+  if (config.appearance.linear)
+    return {
+      ...config,
+      progress: { ...config.progress, reduceMotion: true, motionChoice: true },
+    };
   if (settings.effective(reduceMotion).source.layer === "default") return config;
   const { progress } = config;
   return { ...config, progress: { ...progress, motionChoice: progress.reduceMotion } };

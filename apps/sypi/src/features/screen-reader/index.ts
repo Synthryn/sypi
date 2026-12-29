@@ -4,6 +4,7 @@
  */
 import type { RuntimeSession } from "../../runtime/connect-shared.ts";
 import type { ClientStore } from "../../state/client-store.ts";
+import { sentences } from "../../text/sentences.ts";
 import { allows, type HeadlessOptions } from "../../headless/args.ts";
 import { headlessReason } from "../../headless/failure-code.ts";
 import { decideMcp, mcpPrompts, type McpPrompt } from "../../headless/mcp-consent.ts";
@@ -42,13 +43,6 @@ async function choose(
       return picked;
   }
 }
-
-/** Text up to the end of its last whole sentence or line, so a word is never read in halves. */
-const sentences = (text: string): number => {
-  let end = 0;
-  for (const match of text.matchAll(/\n|[.!?](?=\s)/gu)) end = match.index + 1;
-  return end;
-};
 
 export async function runScreenReader(
   session: RuntimeSession,
