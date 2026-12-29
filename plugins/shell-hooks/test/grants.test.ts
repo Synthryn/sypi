@@ -52,7 +52,7 @@ it.skipIf(process.platform === "win32")(
     setSandbox("workspace");
     const entry = readBundledPackageCatalog().packages.find(({ id }) => id === "shell-hooks");
     const placement = pluginPlacement(
-      manifest as never,
+      manifest,
       { origin: entry?.origin ?? "", id: "shell-hooks", digest: entry?.artifactSha256 ?? "" },
       join(root, "workspace"),
     );
