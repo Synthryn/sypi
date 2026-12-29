@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import { sidebarsFeature } from "../../../../apps/sypi/src/shell/sidebars.tsx";
-import { mountShell } from "./testing.tsx";
+import { label, mountShell } from "./testing.tsx";
 
 let mounted: { readonly stop: () => Promise<void> } | undefined;
 afterEach(async () => {
@@ -37,6 +37,33 @@ it("never breaks the sidebar's right line at a section rule on cells", async () 
   const edge = rows.findIndex((row) => row.includes("Panels"));
   const column = rows[edge]?.indexOf("│") ?? -1;
   expect(column).toBeGreaterThan(0);
-  // The rule above the panels ends beside the line, not across it.
-  expect(rows[edge - 2]?.[column]).toBe("│");
+  // Every row under the header keeps the line, the section rules' rows among them.
+  const broken = rows.slice(2, -1).filter((row) => row[column] !== "│");
+  expect(broken).toEqual([]);
+});
+
+it("2.320: heads a plugin's page by its name, never its raw owner id", async () => {
+  const t = await mountShell([sidebarsFeature], {}, { columns: 140, rows: 30 });
+  mounted = t;
+  t.slots.register({
+    slot: "transcript",
+    owner: "plugin:stats.stats",
+    op: { kind: "replace" },
+    priority: 1000,
+    render: label("PAGE"),
+  });
+  await t.settle();
+  expect(t.view.frame()).toContain("Stats");
+  expect(t.view.frame()).not.toContain("plugin:");
+});
+
+it("1.147: leaves a blank row between the last notification channel and the next rule", async () => {
+  const t = await mountShell([sidebarsFeature], {}, { columns: 140, rows: 60 });
+  mounted = t;
+  await t.settle();
+  const rows = t.view.frame().split("\n");
+  const last = rows.findLastIndex((row) => /\b(?:on|off)\s*│/u.test(row));
+  expect(last).toBeGreaterThan(0);
+  expect(rows[last + 1]?.trim()).toBe("│");
+  expect(rows[last + 2]).toContain("───");
 });
