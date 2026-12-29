@@ -63,6 +63,7 @@ export function parseGoalPanel(text: string): GoalView | undefined {
   if (status === undefined || objective === undefined) return undefined;
   const [used = "0", budget = "0"] = (fields.get("Tokens") ?? "").split("/");
   const note = fields.get("Progress") ?? "";
+  const cost = fields.get("Cost");
   return {
     objective,
     status,
@@ -71,6 +72,7 @@ export function parseGoalPanel(text: string): GoalView | undefined {
     ...(Number(budget) > 0 ? { tokenBudget: Number(budget) } : {}),
     elapsedSeconds: Number(fields.get("Elapsed") ?? 0) || 0,
     ...(note === "" ? {} : { note }),
+    ...(cost === undefined ? {} : { cost }),
   };
 }
 
