@@ -9,6 +9,7 @@ import type { ProfileEditorSource } from "../runtime/profile-editor.ts";
 import type { RuntimeControl } from "../runtime/control.ts";
 import type { ThemeChoice } from "./onboarding/page.ts";
 import type { Feature } from "./feature.ts";
+import type { usageFeature } from "./usage/index.tsx";
 import { ADDRESS_VIEW } from "./addresses/model.ts";
 import { CHANGES_REVIEW_OPEN } from "./changes-review/ids.ts";
 import { FIND_OPEN } from "./find-bar/shortcut.ts";
@@ -164,6 +165,17 @@ export const lazyInstructions = (deps: {
       { id: INSTRUCTIONS_RELOAD, title: "Reload rule files", palette: false },
     ],
     build: async () => (await import("./instructions/index.tsx")).instructionsFeature(deps),
+  });
+
+export const lazyUsage = (deps: Parameters<typeof usageFeature>[0]): Feature =>
+  lazyFeature({
+    id: "usage",
+    actions: [
+      { id: "usage.receipts.open", title: "Saved requests and receipts", slash: ["receipts"] },
+      { id: "usage.open", title: "Usage and context", slash: ["usage"] },
+      { id: "usage.resetSpend", title: "Spend a saved rate-limit reset" },
+    ],
+    build: async () => (await import("./usage/index.tsx")).usageFeature(deps),
   });
 
 export const lazyFindBar = (): Feature =>

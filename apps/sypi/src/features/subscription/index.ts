@@ -12,7 +12,7 @@ import {
 import { PauseBanner } from "./view.tsx";
 import { followWall } from "./wall.ts";
 import { followAutoResets } from "../usage/auto-resets.ts";
-import { subscriptionAccounts } from "../usage/index.tsx";
+import { subscriptionAccounts } from "../usage/resets-model.ts";
 import type { ModelsSource } from "../../runtime/models.ts";
 
 const segment: SegmentRender = ({ app, now, config }) =>

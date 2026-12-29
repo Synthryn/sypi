@@ -3,7 +3,7 @@ import type { ResetsSource } from "../../runtime/resets.ts";
 import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
 import type { ModelsSource } from "../../runtime/models.ts";
-import { createResets, type ResetAccount } from "./resets-model.ts";
+import { createResets, subscriptionAccounts } from "./resets-model.ts";
 import { createSavedRequests } from "./saved-model.ts";
 import { SavedView } from "./saved-view.tsx";
 import { createUsagePage, type UsageReadout, UsageView } from "./view.tsx";
@@ -45,23 +45,6 @@ async function readTools(
 export const USAGE_OPEN = "usage.open";
 export const RECEIPTS_OPEN = "usage.receipts.open";
 const RESET_SPEND = "usage.resetSpend";
-
-export async function subscriptionAccounts(
-  models: Pick<ModelsSource, "providers"> | undefined,
-): Promise<ResetAccount[]> {
-  const listing = await models?.providers();
-  if (listing === undefined) return [];
-  if (!listing.ok) throw new Error(listing.reason);
-  const seen = new Set<string>();
-  return listing.providers.flatMap((entry) =>
-    entry.accounts
-      .filter((a) => a.billing === "subscription" && !seen.has(a.credentialId))
-      .map((a) => {
-        seen.add(a.credentialId);
-        return { accountId: a.credentialId, label: `${entry.id} ${a.accountId}` };
-      }),
-  );
-}
 
 /**
  * `/usage`: a full-screen view of the session's tokens and cost and of the context window, each

@@ -3,7 +3,7 @@ export const BUDGETS = [
   {
     metric: "startScriptKb",
     label: "JavaScript read before the first frame",
-    limit: 3700,
+    limit: 3300,
     unit: "KB",
   },
   { metric: "coldStartMs", label: "cold start to composer", limit: 600, unit: "ms" },

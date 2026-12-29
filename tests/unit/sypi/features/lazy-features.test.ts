@@ -28,6 +28,7 @@ import {
   lazyOnboarding,
   lazyProfiles,
   lazyTrackerSetup,
+  lazyUsage,
   lazyMultiplexers,
   lazyOriginals,
   lazyReplay,
@@ -121,6 +122,10 @@ async function real(name: string, home: string): Promise<Feature> {
       return (
         await import("../../../../apps/sypi/src/features/instructions/index.tsx")
       ).instructionsFeature({ control, admin: nothing });
+    case "usage":
+      return (await import("../../../../apps/sypi/src/features/usage/index.tsx")).usageFeature({
+        control,
+      });
     case "memory":
       return (await import("../../../../apps/sypi/src/features/memory/index.ts")).memoryFeature({
         source: nothing,
@@ -169,6 +174,7 @@ const lazy: Record<string, () => Feature> = {
   changes: () => lazyChangesReview({ home }),
   find: lazyFindBar,
   instructions: () => lazyInstructions({ control, admin: nothing }),
+  usage: () => lazyUsage({ control }),
   memory: () => lazyMemory({ source: nothing }),
   forge: () => lazyForgeSetup(setup),
   tracker: () => lazyTrackerSetup(setup),

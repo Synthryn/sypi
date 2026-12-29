@@ -1,3 +1,4 @@
+import type { ModelsSource } from "../../runtime/models.ts";
 import type { SavedResetsConfig } from "../../config/domains/saved-resets.ts";
 import type {
   AccountResets,
@@ -12,6 +13,23 @@ export interface ResetAccount {
   readonly accountId: string;
   /** What the person calls it: the provider and the account's name. */
   readonly label: string;
+}
+
+export async function subscriptionAccounts(
+  models: Pick<ModelsSource, "providers"> | undefined,
+): Promise<ResetAccount[]> {
+  const listing = await models?.providers();
+  if (listing === undefined) return [];
+  if (!listing.ok) throw new Error(listing.reason);
+  const seen = new Set<string>();
+  return listing.providers.flatMap((entry) =>
+    entry.accounts
+      .filter((a) => a.billing === "subscription" && !seen.has(a.credentialId))
+      .map((a) => {
+        seen.add(a.credentialId);
+        return { accountId: a.credentialId, label: `${entry.id} ${a.accountId}` };
+      }),
+  );
 }
 
 export interface AccountRow {

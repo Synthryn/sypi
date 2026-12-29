@@ -30,6 +30,7 @@ import {
   lazyProfiles,
   lazyReplay,
   lazyTrackerSetup,
+  lazyUsage,
 } from "./features/lazy-features.ts";
 import { createContextMenuFeature } from "./features/context-menu/index.tsx";
 import { createPaletteFeature } from "./features/palette/index.tsx";
@@ -91,7 +92,6 @@ import { contextWindows, effortDefault, modelTiers } from "./config/domains/mode
 import { draftEditorFeature } from "./features/draft-editor/index.tsx";
 import { keyTogglesFeature } from "./features/key-toggles/index.ts";
 import { lazyTour } from "./features/tour/lazy.ts";
-import { usageFeature } from "./features/usage/index.tsx";
 import { updateFeature } from "./features/update/index.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import type { RuntimeControl } from "./runtime/control.ts";
@@ -313,7 +313,7 @@ export function lateFeatures(deps: {
     addressKindsFeature({ control, extensions: session.extensions }),
     directoriesFeature({ control }),
     promptHistoryFeature({ control }),
-    usageFeature({
+    lazyUsage({
       control,
       resets: () => session.resets,
       models: session.models,
