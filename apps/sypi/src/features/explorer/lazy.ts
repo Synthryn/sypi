@@ -15,7 +15,7 @@ export const lazyExplorer = (): Feature =>
     early({ config, app }, install) {
       const check = (): void => {
         const { enabled, sidebar } = config.get().explorer;
-        if (enabled && (sidebar || app.get().sidebars?.left === true)) install();
+        if (enabled && (sidebar || app.get().sidebars?.left === true)) void install();
       };
       check();
       const stops = [config.subscribe(check), app.subscribe(check)];

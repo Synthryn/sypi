@@ -27,7 +27,7 @@ function anchors(file) {
   return found;
 }
 
-test("every relative link to a Markdown section names a heading that is there", () => {
+void test("every relative link to a Markdown section names a heading that is there", () => {
   const files = execFileSync("git", ["ls-files", "*.md"], { cwd: ROOT, encoding: "utf8" })
     .split("\n")
     .filter((file) => file !== "" && !file.startsWith("tests/") && existsSync(join(ROOT, file)));
@@ -44,7 +44,7 @@ test("every relative link to a Markdown section names a heading that is there", 
   assert.deepEqual(broken, []);
 });
 
-test("docs/cli.md names every flag that --help shows", () => {
+void test("docs/cli.md names every flag that --help shows", () => {
   const page = read("docs/cli.md");
   const missing = FLAGS.filter((spec) => spec.hidden !== true)
     .flatMap((spec) => [spec, ...(spec.mode?.flags ?? [])])

@@ -93,7 +93,10 @@ function listSkipped(withNodeTests) {
           "timing budget; run alone with pnpm run test:perf",
         ])
     : [];
-  const skipped = [...(withNodeTests ? nodeTestsNeedingPreparedInputs : []), ...perf.toSorted()];
+  const skipped = [
+    ...(withNodeTests ? nodeTestsNeedingPreparedInputs : []),
+    ...perf.toSorted(([a], [b]) => (a < b ? -1 : 1)),
+  ];
   if (skipped.length > 0)
     console.error(
       `test-unit: ${skipped.length} test files are not run here:\n` +

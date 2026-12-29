@@ -13,7 +13,7 @@ import {
 
 const next = (...tags) => nextVersion(tags, "20261221");
 
-test("the nightly version sorts after the latest production tag", () => {
+void test("the nightly version sorts after the latest production tag", () => {
   assert.equal(next(), "0.1.0-alpha.0.next.20261221");
   // Old beta and nightly-shaped tags never count.
   assert.equal(next("v0.6.0-beta.20260816.6a00fcae", ""), "0.1.0-alpha.0.next.20261221");
@@ -23,7 +23,7 @@ test("the nightly version sorts after the latest production tag", () => {
   assert.throws(() => nextVersion([], "2026-12-21"), /YYYYMMDD/u);
 });
 
-test("set rewrites every versioned manifest and check reports drift", () => {
+void test("set rewrites every versioned manifest and check reports drift", () => {
   const root = mkdtempSync(join(tmpdir(), "sypi-version-"));
   const write = (file, value) => {
     mkdirSync(dirname(join(root, file)), { recursive: true });
@@ -65,7 +65,7 @@ test("set rewrites every versioned manifest and check reports drift", () => {
   }
 });
 
-test("a release dates the written Unreleased notes and publishes exactly them", () => {
+void test("a release dates the written Unreleased notes and publishes exactly them", () => {
   const written =
     "# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n- A thing.\n\n## [0.1.0]\n\n- Old.\n";
   const cut = cutChangelog(written, "0.2.0", "2026-12-27");
