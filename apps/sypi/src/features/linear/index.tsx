@@ -80,7 +80,7 @@ export const linearFeature: Feature = {
     };
     const bridge = slots.register({
       slot: "palette",
-      owner: "linear",
+      owner: "linear-mode",
       op: { kind: "add" },
       render: () => <WhenLinear client={client} config={config} answered={answered} />,
     });
