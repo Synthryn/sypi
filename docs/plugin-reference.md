@@ -553,7 +553,7 @@ export const statsModule: ClientModule = {
 };
 ```
 
-A package with no program of its own uses `"entry": {"kind": "declarative"}` (see `plugins/stats`); a package that
+A package with no program of its own uses `"entry": {"kind": "declarative"}` (see `plugins/panes`); a package that
 publishes the view its page shows runs its program as for any panel.
 
 ### Interface modes

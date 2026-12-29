@@ -289,3 +289,12 @@ describe("parity", () => {
     await t.stop();
   });
 });
+
+it("applies what was bound for the stats package page to the page usage-insights took over", () => {
+  const { overrides } = parseOverrides({
+    keymap: { "page.stats.stats": { keys: ["alt+i"] } },
+    commands: { "page.stats.stats": { rename: "numbers" } },
+  });
+  expect(overrides.keymap["page.usage-insights.stats"]).toEqual({ keys: ["alt+i"] });
+  expect(overrides.commands["page.usage-insights.stats"]).toEqual({ rename: "numbers" });
+});

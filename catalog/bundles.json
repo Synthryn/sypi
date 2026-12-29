@@ -25,7 +25,7 @@
         "task-runner",
         "auto-format",
         "init",
-        "stats",
+        "usage-insights",
         "panes",
         "reducer"
       ]

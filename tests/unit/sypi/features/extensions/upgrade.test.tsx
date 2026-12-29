@@ -35,7 +35,7 @@ const details = (id: string, name: string): ExtensionDetails => ({
   tools: [],
   surfaces: { statusSegments: [], actions: [] },
 });
-const STATS = details("stats", "Usage stats");
+const STATS = details("usage-insights", "Usage insights");
 const PANES = details("panes", "Panes and split view");
 const offers = [STATS, PANES].map(({ id, version, description }) => ({ id, version, description }));
 
@@ -69,7 +69,7 @@ async function mount({
     },
   } as unknown as Settings;
   const base = inMemoryExtensions(
-    { "catalog:stats": STATS, "catalog:panes": PANES },
+    { "catalog:usage-insights": STATS, "catalog:panes": PANES },
     offers,
     [],
     installed,
@@ -125,7 +125,7 @@ describe("packages that moved out of the client", () => {
       await m.settle();
       expect(m.view.frame()).toContain("Review panes");
     });
-    expect(m.view.frame()).toContain("Review stats");
+    expect(m.view.frame()).toContain("Review usage-insights");
     expect(m.view.frame()).toContain("Dismiss");
     expect(m.written).toEqual([]);
 
@@ -159,6 +159,12 @@ describe("packages that moved out of the client", () => {
     const has = await mount({ installed: [STATS, PANES] });
     await eventually(() => expect(has.written).toEqual(["extensions.upgradeNoticeDone"]));
     expect(has.view.frame()).not.toContain("Review panes");
+  });
+
+  it("counts an installed stats package as the page it now ships in", async () => {
+    const m = await mount({ installed: [details("stats", "Usage stats"), PANES] });
+    await eventually(() => expect(m.written).toEqual(["extensions.upgradeNoticeDone"]));
+    expect(m.view.frame()).not.toContain("Review usage-insights");
   });
 
   it("stays quiet on a new home whose first chat ends before the packages finish loading", async () => {
