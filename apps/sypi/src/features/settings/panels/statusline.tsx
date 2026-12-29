@@ -178,7 +178,7 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
         <div ref={box} className="flex flex-col flex-1 min-h-0 overflow-y-auto">
           {GROUPS.map((group) => (
             <div key={group} className="flex flex-col">
-              <span className={`px-2 ${theme.typography.strong} text-accent`}>
+              <span className={`px-2 ${theme.typography.strong} text-primary`}>
                 {`${heading[group]} (${shown[group].length})`}
               </span>
               {shown[group].map((id) => (

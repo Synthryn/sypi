@@ -93,7 +93,7 @@ export function ProfilesView({
           <span className={`${theme.typography.title} ${theme.typography.strong}`}>
             {text.title}
           </span>
-          <span className="text-accent">{theme.icons.prompt}</span>
+          <span className="text-primary">{theme.icons.prompt}</span>
           <div className="flex-1" style={{ height: "1rem" }}>
             <TextArea
               data-testid={"profiles-name"}
@@ -124,11 +124,11 @@ export function ProfilesView({
               onClick={() => page.state.set((s) => ({ ...s, selected: name, row: 0 }))}
               className={`flex flex-row gap-2 ${name === state.selected ? "bg-selected" : ""} rounded-row px-2`}
             >
-              <span className="text-accent">
+              <span className="text-primary">
                 {name === state.selected && state.focus === "profiles" ? theme.icons.prompt : " "}
               </span>
               <span
-                className={`${theme.typography.strong} ${name === state.selected ? "text-accent" : "text-ink"}`}
+                className={`${theme.typography.strong} ${name === state.selected ? "text-primary" : "text-ink"}`}
               >
                 {label(name)}
               </span>
@@ -148,7 +148,7 @@ export function ProfilesView({
                   onClick={() => page.state.set((s) => ({ ...s, focus: "rows", row: index }))}
                   className={`flex flex-row gap-2 ${selected ? "bg-selected" : ""} rounded-row px-2`}
                 >
-                  <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
+                  <span className="text-primary">{selected ? theme.icons.prompt : " "}</span>
                   <span className="text-ink">{row.id}</span>
                   <span className="text-ink flex-1">{show(row.value)}</span>
                   <span className={row.conflict === undefined ? "text-subtle" : "text-warning"}>

@@ -16,6 +16,7 @@ import { useFound } from "../find-bar/marks.ts";
 import { isNested } from "../tool-cards/nested-model.ts";
 import { FailedCard } from "./failed-card.tsx";
 import { joinBlocks } from "./failure.ts";
+import { showSmuggled } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import { Block, ToolCalls } from "./blocks.tsx";
 import type { MessageProps, ThinkingProps } from "./message.tsx";
 import type { Store } from "../../state/create-store.ts";
@@ -34,7 +35,7 @@ function cliUserMessage(
 ): (props: MessageProps) => ReactElement {
   return function CliUserMessage({ messageId }) {
     const message = useStore(client, (s) => selectMessage(s, messageId));
-    const text = useStore(client, (s) => joinBlocks(s, messageId));
+    const text = showSmuggled(useStore(client, (s) => joinBlocks(s, messageId)));
     const only = message?.blockIds.length === 1 ? message.blockIds[0] : undefined;
     const found = useFound(only ?? "", only === undefined ? undefined : text);
     const request = packageRequest(text);

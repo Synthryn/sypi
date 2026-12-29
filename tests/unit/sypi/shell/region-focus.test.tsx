@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { registerDefaultActions } from "../../../../apps/sypi/src/actions/defaults.ts";
 import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
 import { App } from "../../../../apps/sypi/src/app.tsx";
+import type { SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";
 import type { FeatureContext } from "../../../../apps/sypi/src/features/feature.ts";
 import { createSlotRegistry } from "../../../../apps/sypi/src/slots/registry.ts";
 import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
@@ -24,7 +25,7 @@ import { eventually } from "../../../helpers/eventually.ts";
 const catalog = buildCatalog(builtinThemes());
 
 /** The shell with a focusable button in the header and the transcript; the composer's focus is a recorded action. */
-async function mount(mode: "full" | "minimal" | "zen" = "full") {
+async function mount(mode: SypiConfig["ui"]["mode"] = "full") {
   const base = testConfig();
   const config = { ...base, ui: { ...base.ui, mode } };
   const store = createAppStore({

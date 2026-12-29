@@ -9,7 +9,11 @@ import { render } from "@synthryn/sytui/testing";
 import type { ActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
 import { shippedActionRegistry } from "../../../helpers/shipped-actions.ts";
 import type { SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";
-import { createSlotRegistry, type SlotRegistry } from "../../../../apps/sypi/src/slots/registry.ts";
+import {
+  createSlotRegistry,
+  drawnAs,
+  type SlotRegistry,
+} from "../../../../apps/sypi/src/slots/registry.ts";
 import { Slot, SlotsProvider, UiModeProvider } from "../../../../apps/sypi/src/slots/slot.tsx";
 import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
@@ -84,7 +88,7 @@ export async function mountFeature(
     return (
       <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
         <SlotsProvider value={slots}>
-          <UiModeProvider value={current.ui.mode}>
+          <UiModeProvider value={drawnAs(current.ui.mode)}>
             <EnvironmentProvider value={environment}>
               <div
                 data-route={options.graphics === true ? "pixel" : "cell"}

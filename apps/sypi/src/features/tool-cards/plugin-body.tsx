@@ -18,7 +18,7 @@ export function PluginDetails({ details }: { readonly details: string }): ReactE
     <div className="flex flex-col">
       <button
         data-testid={"tool-plugin-details"}
-        className={`self-start text-accent ${theme.typography.chrome}`}
+        className={`self-start text-primary ${theme.typography.chrome}`}
         onClick={() => setShown(!shown)}
       >
         {shown ? openGlyph : closedGlyph} {config.tools.pluginDetails}
@@ -55,7 +55,7 @@ export function PluginBody({
           variant="quiet"
           size="compact"
           iconOnly={false}
-          className="self-start text-accent"
+          className="self-start text-primary"
           onPress={() => setExpanded((was) => !was)}
         />
       )}

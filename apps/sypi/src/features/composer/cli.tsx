@@ -19,7 +19,7 @@ export function CliFrame(props: FrameProps): ReactElement {
     <div {...props.boxProps} className={`flex flex-col ${theme.typography.body}`}>
       <Slot id="composer.banner" />
       {props.pastes.length > 0 && (
-        <div className="flex flex-row flex-wrap gap-1 text-accent">
+        <div className="flex flex-row flex-wrap gap-1 text-primary">
           {props.pastes.map((paste) => (
             <button
               key={paste.token}
@@ -35,7 +35,7 @@ export function CliFrame(props: FrameProps): ReactElement {
       <Slot id="composer.attachments.har" />
       <Slot id="composer.attachments.annotate" />
       <div className="flex flex-row items-start gap-1">
-        {marker !== "" && <span className="shrink-0 font-bold text-accent">{marker}</span>}
+        {marker !== "" && <span className="shrink-0 font-bold text-primary">{marker}</span>}
         <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
         {config.ui.hints && hint !== "" && props.ready !== true && columns >= 60 && (
           <span className={`shrink truncate whitespace-pre text-subtle ${theme.typography.chrome}`}>

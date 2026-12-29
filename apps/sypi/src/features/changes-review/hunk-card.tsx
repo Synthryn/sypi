@@ -81,7 +81,7 @@ export function HunkCard({
           data-testid={`changes-hunk-${action}`}
           key={action}
           tabIndex={-1}
-          className={`px-1 shrink-0 rounded-row ${action === "keep" && selected ? "bg-selected text-accent font-semibold" : "text-subtle"}`}
+          className={`px-1 shrink-0 rounded-row ${action === "keep" && selected ? "bg-selected text-primary font-semibold" : "text-subtle"}`}
           onClick={() => {
             run(action);
             refocus();
@@ -107,7 +107,7 @@ export function HunkCard({
         {...target}
         compact
         fill="bg-surface"
-        outline={selected ? "border-accent" : "border-border"}
+        outline={selected ? "border-primary" : "border-border"}
         className="w-full"
       >
         <div className={`flex flex-row items-center ${gap} ${compact ? "" : "flex-wrap"}`}>

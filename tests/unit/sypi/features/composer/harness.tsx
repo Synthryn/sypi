@@ -14,6 +14,7 @@ import {
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import {
   createSlotRegistry,
+  drawnAs,
   type SlotRegistry,
 } from "../../../../../apps/sypi/src/slots/registry.ts";
 import { Slot, SlotsProvider, UiModeProvider } from "../../../../../apps/sypi/src/slots/slot.tsx";
@@ -68,7 +69,7 @@ function Root({ configStore, slots, actions, graphics, menus }: RootProps) {
   return (
     <ThemeProvider key={config.ui.mode} theme={themeVariables(theme)} mode={theme.scheme}>
       <SlotsProvider value={slots}>
-        <UiModeProvider value={config.ui.mode}>
+        <UiModeProvider value={drawnAs(config.ui.mode)}>
           <EnvironmentProvider value={{ theme, config, actions, graphics }}>
             <div data-route="cell" className="flex flex-col h-full w-full bg-canvas text-ink">
               <div className="flex-1" />

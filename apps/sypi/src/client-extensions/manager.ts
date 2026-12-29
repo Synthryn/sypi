@@ -69,7 +69,9 @@ export function createClientExtensions(deps: {
     if (declared.module !== undefined && loader === undefined) return;
     const { id } = extension;
     const owner = `plugin:${id}` as const;
-    const mode = context.config.get().ui.mode;
+    const set = context.config.get().ui.mode;
+    // Inline draws as Minimal does.
+    const mode = set === "inline" ? "minimal" : set;
     // A package is drawn where it says it is (default both); a client module needs its own non-Full rendering for Minimal (Zen draws as Full).
     const available =
       (extension.modes ?? ["full", "minimal", "zen"]).includes(mode) &&

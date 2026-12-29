@@ -39,7 +39,7 @@ function Chip({
         variant="quiet"
         size="compact"
         iconOnly={false}
-        className="text-accent"
+        className="text-primary"
         onPress={onRemove}
       />
     </div>

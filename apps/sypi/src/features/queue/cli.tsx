@@ -11,13 +11,13 @@ import {
 } from "./model.ts";
 
 const ROW_TONE = {
-  running: "text-accent",
+  running: "text-primary",
   suspended: "text-warning",
   queued: "text-subtle",
 } as const;
 
 const act = (label: string, run: () => void): ReactElement => (
-  <button key={label} className="shrink-0 text-accent" onClick={run}>{`[${label}]`}</button>
+  <button key={label} className="shrink-0 text-primary" onClick={run}>{`[${label}]`}</button>
 );
 
 /** The queue as flat rows above the composer: a bold title, one line per message, `[Verb]` links. */

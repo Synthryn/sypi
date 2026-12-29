@@ -1608,7 +1608,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Interface: Interface
 
-- `ui.mode` (enum, default `"full"`; one of `"full"`, `"minimal"`, `"zen"`): Full: the windowed app with header, sidebars, panes and palette. Minimal: still a full-screen app, drawn like a classic CLI coding agent with a plain scrolling transcript with a statusline above the prompt and a slash menu below it. Zen: Full without the sidebars, so the conversation and composer take the width. All three have the same commands, keys and plugins.
+- `ui.mode` (enum, default `"full"`; one of `"full"`, `"minimal"`, `"zen"`, `"inline"`): Full: the windowed app with header, sidebars, panes and palette. Minimal: still a full-screen app, drawn like a classic CLI coding agent with a plain scrolling transcript with a statusline above the prompt and a slash menu below it. Zen: Full without the sidebars, so the conversation and composer take the width. Inline: runs under the shell prompt; finished conversation stays in the terminal's own scrollback and only a footer (live reply, approvals, message box, status) is redrawn, so find, outline, tour, sidebars, split view and transcript scrolling are off. All four have the same commands, keys and plugins.
 
 ### Interface: Controls
 

@@ -281,19 +281,29 @@ function write(socket: Socket, frame: Uint8Array): void {
   });
 }
 
-const fits = (socket: Socket, frame: Uint8Array): boolean =>
-  socket.writableLength + frame.byteLength <= MAX_WRITABLE_BYTES;
+/** Bytes of progress still queued on each socket; results do not compete with them for room. */
+const queuedProgress = new WeakMap<Socket, number>();
 
-/** Writes a progress frame if it fits, as a delta where the peer takes them. */
-function writeProgress(socket: Socket, frame: Uint8Array): boolean {
+/** Whether a result may still join what a peer has not read, progress aside. */
+const fits = (socket: Socket, frame: Uint8Array): boolean =>
+  socket.writableLength - (queuedProgress.get(socket) ?? 0) + frame.byteLength <=
+  MAX_WRITABLE_BYTES;
+
+/** Writes a progress frame if it is within `room`, as a delta where the peer takes them. */
+function writeProgress(socket: Socket, frame: Uint8Array, room: number): boolean {
   const envelope = parseRpcEnvelope(frame);
   const delta =
     envelope.kind === "notification" && envelope.params !== undefined
       ? deltaPeers.get(socket)?.encode(envelope.params as ControlObject)
       : undefined;
   const bytes = delta?.frame ?? frame;
-  if (!fits(socket, bytes)) return false;
-  write(socket, bytes);
+  const size = bytes.byteLength;
+  if (size > room) return false;
+  queuedProgress.set(socket, (queuedProgress.get(socket) ?? 0) + size);
+  socket.write(Buffer.from(bytes), (error) => {
+    queuedProgress.set(socket, (queuedProgress.get(socket) ?? 0) - size);
+    if (error) socket.destroy();
+  });
   delta?.commit();
   return true;
 }
@@ -307,7 +317,8 @@ function flushProgress(socket: Socket): void {
   if (held === undefined) return;
   heldProgress.delete(socket);
   for (const frame of held.values())
-    if (!socket.destroyed && socket.writable) writeProgress(socket, frame);
+    if (!socket.destroyed && socket.writable)
+      writeProgress(socket, frame, MAX_WRITABLE_BYTES - socket.writableLength);
 }
 
 /** Sockets whose peer asked for reply progress as deltas. */
@@ -337,8 +348,8 @@ function writeBounded(socket: Socket, frame: Uint8Array): boolean {
         held.set(submission, frame);
         return true;
       }
-      flushProgress(socket);
-      if (writeProgress(socket, frame)) return true;
+      // At most one long reply is ever queued, so it never gets the peer dropped.
+      if (writeProgress(socket, frame, MAX_WRITABLE_BYTES)) return true;
     } else if (envelope.method === "runtime.session.terminal") {
       heldProgress.get(socket)?.delete(submission);
       deltaPeers.get(socket)?.forget(submission);

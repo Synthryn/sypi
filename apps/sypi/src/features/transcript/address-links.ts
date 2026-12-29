@@ -45,8 +45,8 @@ export function addressOfLink(uri: string): string | undefined {
 
 const STYLES: Readonly<Record<AddressesConfig["linkStyle"], string | undefined>> = {
   underline: undefined,
-  accent: "text-accent underline data-[hovered]:text-accent/80 data-[focus-visible]:bg-muted",
-  quiet: "text-ink underline data-[hovered]:text-accent data-[focus-visible]:bg-muted",
+  accent: "text-primary underline data-[hovered]:text-primary/80 data-[focus-visible]:bg-muted",
+  quiet: "text-ink underline data-[hovered]:text-primary data-[focus-visible]:bg-muted",
 };
 
 export const linkClass = (style: AddressesConfig["linkStyle"]): string | undefined => STYLES[style];
