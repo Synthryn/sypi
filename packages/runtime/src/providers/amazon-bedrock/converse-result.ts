@@ -327,10 +327,10 @@ export function applyEvent(
         }
         const textDelta = delta["text"];
         if (typeof textDelta !== "string") protocolError("malformed-text-delta");
-        block.text += textDelta;
         state.textBytes += bytes(textDelta);
         if (state.textBytes > MAX_TEXT_BYTES) protocolError("text-limit-exceeded");
-        if (!state.projectProgress(partialText(state))) {
+        block.text += textDelta;
+        if (!state.projectProgress(() => partialText(state), false, state.textBytes)) {
           state.secretObserved = true;
           protocolError("credential-reflected-in-response");
         }

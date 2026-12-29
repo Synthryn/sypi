@@ -38,3 +38,33 @@ it("flushes the text the pace skipped when a request ends early, still withholdi
     vi.useRealTimers();
   }
 });
+
+it("builds a long reply only when it is going to look at it", () => {
+  vi.useFakeTimers();
+  try {
+    const shown: string[] = [];
+    const project = createSafeProgress("sk-secret-key", (text) => shown.push(text));
+    let built = 0;
+    let reply = "a".repeat(20_000);
+    const push = (piece: string) => {
+      reply += piece;
+      return project(
+        () => {
+          built += 1;
+          return reply;
+        },
+        false,
+        reply.length,
+      );
+    };
+    push("b");
+    push("c");
+    push("d");
+    expect(built).toBe(1);
+    project.flush?.();
+    expect(built).toBe(2);
+    expect(shown.at(-1)).toBe(reply);
+  } finally {
+    vi.useRealTimers();
+  }
+});

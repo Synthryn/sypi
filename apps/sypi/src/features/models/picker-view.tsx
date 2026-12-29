@@ -6,6 +6,8 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { EffortRow } from "./effort-row.tsx";
 import { ErrorState, Loading, Skeleton } from "../../ui/feedback.tsx";
+import { formatChord } from "../../ui/shortcut.ts";
+import { gapY } from "../../ui/space.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { paletteBodyRows } from "../palette/results.ts";
 import { PaletteSheet } from "../palette/sheet.tsx";
@@ -118,6 +120,10 @@ export function PickerView({
   const catalogs = catalogHintShown(text);
   const onlyDefault = listing === undefined ? [] : defaultOnlyProviders(listing.models);
   const effort = state.role === undefined;
+  // One spelling of a key on screen (`Alt+L`), whatever the setting writes.
+  const shownKeys = parseHints(text.catalogHintKeys)
+    .map(([key, meaning]) => `${formatChord(key)} ${meaning}`)
+    .join("  ");
   const footer =
     effort || catalogs || onlyDefault.length > 0 ? (
       <div className="flex flex-col -mx-col-2" data-testid="models-footer">
@@ -156,7 +162,7 @@ export function PickerView({
               >
                 {text.catalogHint}
               </span>
-              <KeyHints hints={text.catalogHintKeys} inset={8} />
+              <KeyHints hints={shownKeys} inset={8} />
             </>
           )}
         </div>
@@ -204,7 +210,7 @@ export function PickerView({
         width={text.pickerWidth}
         height={bodyRows}
       >
-        <div className="flex flex-col gap-1" data-testid="models-loading">
+        <div className={`flex flex-col ${gapY(1)}`} data-testid="models-loading">
           <Loading label={text.loadingLabel} testId="models-loading-indicator" />
           <Skeleton rows={5} testId="models-loading-skeleton" />
         </div>

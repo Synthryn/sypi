@@ -5,6 +5,8 @@ import type { Starter, StarterOffer } from "../../runtime/grants.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
+import { ListRow } from "../../ui/list.tsx";
+import { gap, px } from "../../ui/space.ts";
 import { describeSelector } from "../grants/describe.ts";
 import type { EditorPage } from "./editor-page.ts";
 
@@ -29,21 +31,24 @@ export function StarterChoices({
   const { config, theme } = useEnvironment();
   const text = config.profileEditor;
   return (
-    <div className="flex flex-col pt-1">
+    <div className="flex flex-col pt-row-1">
       <span className="text-subtle">{text.startHeading}</span>
       {page.starters().map((starter, at) => (
-        <div
+        <ListRow
           key={starter}
-          data-testid={`profile-starter-${testIdKey(starter)}`}
-          onClick={() => {
+          plain="inset"
+          title={String(text[LINE[starter]])}
+          testId={`profile-starter-${testIdKey(starter)}`}
+          selected={at === chosen}
+          tabStop={false}
+          onPress={() => {
             page.chooseStarter(at);
             onPick();
           }}
-          className={`flex flex-row gap-2 ${at === chosen ? "bg-selected" : ""} rounded-row px-2`}
         >
           <span className="text-primary">{at === chosen ? theme.icons.prompt : " "}</span>
           <span className="text-ink flex-1 min-w-0 break-words">{String(text[LINE[starter]])}</span>
-        </div>
+        </ListRow>
       ))}
       <span className="text-subtle">{text.startHint}</span>
     </div>
@@ -61,7 +66,7 @@ export function StarterOfferPanel({
   const { config, theme } = useEnvironment();
   const text = config.profileEditor;
   return (
-    <div className="flex flex-col flex-1 min-h-0 px-2 overflow-y-auto">
+    <div className={`flex flex-col flex-1 min-h-0 ${px(1)} overflow-y-auto`}>
       <span className={`${theme.typography.strong} text-primary`}>
         {fill(text.starterGrantHeading, { starter: offer.starter })}
       </span>
@@ -72,7 +77,7 @@ export function StarterOfferPanel({
         </span>
       ))}
       <span className="text-warning break-words">{offer.risk}</span>
-      <div className="flex flex-row gap-2">
+      <div className={`flex flex-row ${gap(1)}`}>
         <Button
           testId="profile-starter-grant"
           variant="primary"
