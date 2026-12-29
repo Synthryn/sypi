@@ -9,6 +9,7 @@ import type {
   MutableToolCall,
   PinnedSelection,
 } from "./chat-completions.ts";
+import type { SafeProgress } from "../_shared/safe-progress.ts";
 import { text } from "../_shared/wire-values.ts";
 
 /** A frame per token at the largest output limits (128k tokens) must fit, with room to spare. */
@@ -34,8 +35,8 @@ export function protocolError(reason: string): never {
 export interface StreamState {
   readonly selection: PinnedSelection;
   readonly options: CapturedChatCompletionsOptions;
-  readonly projectProgress: (value: string, complete?: boolean) => boolean;
-  readonly onReasoning: ((text: string) => void) | undefined;
+  readonly projectProgress: SafeProgress;
+  readonly projectReasoning: SafeProgress;
   readonly onToolInput: ((text: string) => void) | undefined;
   readonly events: ChatCompletionsRawEvent[];
   readonly textParts: string[];

@@ -70,7 +70,7 @@ describe("layout.density", () => {
 
   it("keeps tall targets on a touch window whatever the density", async () => {
     expect(await blockRows("compact", 45)).toBe(3);
-    // Those rows hold the focus ring, so the one-row fill stays off.
+    // A tall block takes the same focus fill as a one-row one.
     const t = await mountKit(
       <div className="flex flex-col">
         <ChromeButton
@@ -91,7 +91,7 @@ describe("layout.density", () => {
         await t.view.user.keyboard("{Tab}");
         columns.add(/(?:^|\n)(.*)New session/u.exec(t.view.frame())?.[1]?.length ?? -1);
       }
-      expect(columns.size).toBe(1);
+      expect(columns.size).toBe(2);
     } finally {
       await t.view.unmount();
     }

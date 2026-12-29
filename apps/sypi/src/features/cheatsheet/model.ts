@@ -1,4 +1,5 @@
-import { buildCatalog, type ActionOverrides, type ResolvedAction } from "../../actions/catalog.ts";
+import { buildCatalog, type ResolvedAction } from "../../actions/catalog.ts";
+import type { ActionOverrides } from "../../actions/overrides.ts";
 import type { ActionSpec } from "../../actions/registry.ts";
 import type { CheatsheetConfig } from "../../config/domains/cheatsheet.ts";
 import { rank } from "../palette/scopes.ts";

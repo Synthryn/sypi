@@ -138,15 +138,19 @@ function modelGrid(
   };
 }
 
-function Tables({ report, ui }: { readonly report: StatsReport; readonly ui: StatsConfig }) {
+function Tables({
+  report,
+  ui,
+  pane,
+}: {
+  readonly report: StatsReport;
+  readonly ui: StatsConfig;
+  readonly pane: number;
+}) {
   const { columns } = useRenderContext().viewport;
-  const { page } = useMetrics();
   const wide = columns >= ui.sideBySide;
-  // The pane is narrower than the window beside a docked sidebar: its own box is measured.
-  const [room, setRoom] = useState<number>();
-  // Cells inside a card: its border and padding take 4, the gap between two cards 1, the page 2 a side.
-  const inner = room ?? columns - 2 * page;
-  const width = Math.max(10, (wide ? Math.floor((inner - 1) / 2) : inner) - 4 - 2);
+  // Cells inside a card: its border and padding take 6, the gap between two cards 1.
+  const width = Math.max(10, (wide ? Math.floor((pane - 1) / 2) : pane) - 6);
   const models = report.models.slice(0, ui.topModels).map((row) => ({
     model: row.model ?? ui.unknownModel,
     provider: row.provider,
@@ -164,10 +168,7 @@ function Tables({ report, ui }: { readonly report: StatsReport; readonly ui: Sta
     .slice(0, ui.topTools)
     .map((row) => [row.name, formatTokens(row.calls, ui), formatTokens(row.failures, ui)]);
   return (
-    <div
-      onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.width)}
-      className={`flex w-full min-w-0 ${wide ? "flex-row" : "flex-col"} gap-1`}
-    >
+    <div className={`flex w-full min-w-0 ${wide ? "flex-row" : "flex-col"} gap-1`}>
       <div className={wide ? "flex-1 min-w-0" : ""}>
         <Card heading={ui.modelsHeading}>
           <Grid
@@ -200,13 +201,13 @@ function Plot({
   report,
   ui,
   metric,
+  pane,
 }: {
   report: StatsReport;
   ui: StatsConfig;
   metric: StatsMetric;
+  pane: number;
 }) {
-  const { columns } = useRenderContext().viewport;
-  const { page } = useMetrics();
   const chart = chartOf(ui, metric);
   const empty = report.days.every((day) => chart.value(day) === 0);
   return (
@@ -217,7 +218,7 @@ function Plot({
         <Chart
           label={chart.heading}
           mode={ui.chartMode}
-          width={Math.max(20, columns - 6 - 2 * page)}
+          width={Math.max(20, pane - 6)}
           height={ui.chartHeight}
           points={report.days.map((day) => ({
             id: day.day,
@@ -246,6 +247,9 @@ export function StatsView({
   const { config } = useEnvironment();
   const { page: pad } = useMetrics();
   const { columns } = useRenderContext().viewport;
+  // The pane is narrower than the window beside a docked sidebar: the body's own box is measured.
+  const [room, setRoom] = useState<number>();
+  const pane = room ?? columns - 2 * pad;
   const ui = config.stats;
   const rangeLabel = columns < config.responsive.narrowColumns ? ui.rangeLabelShort : ui.rangeLabel;
   const state = useStore(page, (s) => s);
@@ -343,27 +347,38 @@ export function StatsView({
             {status}
           </span>
         )}
-        {state.tab === "overview" ? (
-          <>
-            <Summary report={report} ui={ui} />
-            <Plot report={report} ui={ui} metric={state.metric} />
-            <Tables report={report} ui={ui} />
-          </>
-        ) : data === undefined ? (
-          <span className="text-subtle">
-            {tabs.failure === undefined
-              ? ui.noTraces
-              : fill(ui.noRollups, { reason: tabs.failure })}
-          </span>
-        ) : state.tab === "speed" ? (
-          <SpeedTab data={data} ui={ui} />
-        ) : state.tab === "cache" ? (
-          <CacheTab data={data} ui={ui} />
-        ) : state.tab === "errors" ? (
-          <ErrorsTab data={data} ui={ui} />
-        ) : (
-          <TracesTab data={data} ui={ui} selected={state.trace} detail={state.detail} />
-        )}
+        <div
+          className="flex flex-col shrink-0 w-full min-w-0 gap-1"
+          onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.width)}
+        >
+          {state.tab === "overview" ? (
+            <>
+              <Summary report={report} ui={ui} />
+              <Plot report={report} ui={ui} metric={state.metric} pane={pane} />
+              <Tables report={report} ui={ui} pane={pane} />
+            </>
+          ) : data === undefined ? (
+            <span className="text-subtle">
+              {tabs.failure === undefined
+                ? ui.noTraces
+                : fill(ui.noRollups, { reason: tabs.failure })}
+            </span>
+          ) : state.tab === "speed" ? (
+            <SpeedTab data={data} ui={ui} pane={pane} />
+          ) : state.tab === "cache" ? (
+            <CacheTab data={data} ui={ui} pane={pane} />
+          ) : state.tab === "errors" ? (
+            <ErrorsTab data={data} ui={ui} pane={pane} />
+          ) : (
+            <TracesTab
+              data={data}
+              ui={ui}
+              selected={state.trace}
+              detail={state.detail}
+              pane={pane}
+            />
+          )}
+        </div>
       </div>
     </PageShell>
   );

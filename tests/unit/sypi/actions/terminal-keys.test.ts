@@ -7,6 +7,7 @@ import { matchesChord } from "../../../../apps/sypi/src/features/composer/model.
 import { composerKey } from "../../../../apps/sypi/src/features/composer/preset-keys.ts";
 import type { FeatureContext } from "../../../../apps/sypi/src/features/feature.ts";
 import { legacySends } from "../../../../apps/sypi/src/actions/legacy-keys.ts";
+import { fieldEdit } from "../../../../apps/sypi/src/ui/field-keys.ts";
 import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
 import { actionLabel } from "../../../../apps/sypi/src/features/tour/model.ts";
 
@@ -89,6 +90,12 @@ describe("scroll keys reach the conversation from the composer", () => {
   it("PageUp and PageDown scroll a page with no modifier", () => {
     expect(composerKey(key("PageUp"), view)).toBe("transcript.pageUp");
     expect(composerKey(key("PageDown"), view)).toBe("transcript.pageDown");
+  });
+
+  it("Ctrl+K opens the palette on a layout that types another letter there", () => {
+    const cyrillic = { key: "л", shortcutKey: "k", modifiers: ["control"] };
+    expect(composerKey(cyrillic, view)).toBe("palette.open");
+    expect(fieldEdit({ key: "ф", shortcutKey: "a", modifiers: ["ctrl"] })).toBe(true);
   });
 
   it("Ctrl+K opens the palette instead of cutting to the end of the line", () => {

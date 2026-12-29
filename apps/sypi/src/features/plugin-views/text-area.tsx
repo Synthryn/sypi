@@ -13,11 +13,15 @@ const sendKeys = (submitKey: string): readonly string[] =>
 /** Whether this key press sends the field: the key the setting names, with exactly its modifier. */
 const sendsText = (
   submitKey: string,
-  event: { readonly key: string; readonly modifiers: readonly string[] },
+  event: {
+    readonly key: string;
+    readonly shortcutKey?: string;
+    readonly modifiers: readonly string[];
+  },
 ): boolean => {
   const [modifier, key] = submitKey.split("+");
   return (
-    event.key.toLowerCase() === key &&
+    (event.shortcutKey ?? event.key).toLowerCase() === key &&
     event.modifiers.length === 1 &&
     event.modifiers[0] === modifier
   );

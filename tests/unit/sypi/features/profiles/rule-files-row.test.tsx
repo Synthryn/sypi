@@ -9,16 +9,16 @@ describe("rule files rows", () => {
     await row(m, 15);
     expect(m.frame()).toMatch(/Read AGENTS\.md\s+on/u);
     expect(m.frame()).toMatch(/Read CLAUDE\.md\s+off/u);
-    await m.keys("{ArrowDown}{Enter}");
-    await m.keys("{ArrowDown}".repeat(3));
+    await m.keys("{ArrowDown}".repeat(2) + "{Enter}");
+    await m.keys("{ArrowDown}".repeat(5));
     await m.keys("{Enter}");
     await m.keys("s");
     expect(m.admin.editor.saved("main")?.context.ruleFiles).toBe(
       "AGENTS.md,CLAUDE.md,.cursorrules",
     );
-    await m.keys("{ArrowUp}".repeat(4));
+    await m.keys("{ArrowUp}".repeat(7));
     await m.keys("{Enter}");
-    await m.keys("{ArrowDown}".repeat(4));
+    await m.keys("{ArrowDown}".repeat(7));
     await m.keys("{Enter}");
     await m.keys("s");
     expect(m.admin.editor.saved("main")?.context.ruleFiles).toBe("CLAUDE.md");

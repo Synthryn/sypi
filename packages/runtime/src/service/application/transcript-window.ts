@@ -150,6 +150,8 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
   const assistantText = new Map<string, string>();
   const userText = new Map<string, string>();
   const toolResults = new Map<string, PrivateRuntimeSnapshot["transcript"]>();
+  const partialReplies = new Map<string, string>();
+  ctx.partialReplies = partialReplies;
   const userShell = new UserShellLog();
   ctx.userShell = userShell;
   /** Per shown session: a newer refresh of the same session makes an older one's reads stale. */
@@ -460,10 +462,48 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       .map((entry) => ({ ...entry, content: ctx.redactor.text("transcript", entry.content) }));
   }
   const startupRecovery = new Map<string, JournalDiscoveryBatch>();
+  /** A reply the runtime died in the middle of keeps the text that had arrived. */
+  async function closeDrafts(found: JournalDiscoveryBatch): Promise<void> {
+    for (const { scope } of found.submissions) {
+      const draft = ctx.views.readDraft(scope);
+      if (draft === undefined) continue;
+      if (
+        ctx.views.readSessionView(scope.identity, scope.clientId, scope.submissionId) !== undefined
+      ) {
+        ctx.views.dropDraft(scope);
+        continue;
+      }
+      const journal = await ctx.journal.readSubmission(scope);
+      if (journal === undefined) continue;
+      // A runtime that died after the reply was recorded, before its view was saved: every effect
+      // ended and the reply is the last thing written. (Opening the journal closes dead turns too,
+      // so its completed mark alone does not say the reply finished.)
+      const conversation = { ...scope, profileId: draft.profileId };
+      const finished =
+        journal.recovery === "completed" &&
+        (await ctx.journal.conversation.readSegments(conversation)).at(-1)?.kind ===
+          "assistant-message";
+      const recorded = finished
+        ? await ctx.journal.conversation.readLatestAssistantText(conversation)
+        : undefined;
+      ctx.views.saveSessionView({
+        identity: scope.identity,
+        clientId: scope.clientId,
+        submissionId: scope.submissionId,
+        profileId: draft.profileId,
+        sequence: journal.admissionSequence,
+        ...(recorded === undefined
+          ? { status: "reconciliation-required", failure: "interrupted", text: draft.text }
+          : { status: "completed", text: ctx.redactor.text("transcript", recorded) }),
+        journal,
+      });
+    }
+  }
   try {
     for (const profile of ctx.profileCatalog.listProfiles()) {
       const identity = sessionIdentity(ctx.stateDirectory, profile.id);
       const discovery = await ctx.journal.discoverSubmissions(identity, null);
+      await closeDrafts(discovery);
       startupRecovery.set(profile.id, {
         submissions: discovery.submissions,
         truncated: discovery.truncated,
@@ -476,6 +516,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
   ctx.loadSessionRecovery = async (identity) => {
     if (startupRecovery.has(identity.sessionId)) return;
     const discovery = await ctx.journal.discoverSubmissions(identity, null);
+    await closeDrafts(discovery);
     startupRecovery.set(identity.sessionId, {
       submissions: discovery.submissions,
       truncated: discovery.truncated,
@@ -557,6 +598,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     return runningScopes(current).flatMap((scope) => {
       const key = assistantDisplayKey(scope);
       const user = userText.get(key);
+      const partial = partialReplies.get(key);
       return [
         ...(user === undefined
           ? []
@@ -574,6 +616,18 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         ...(toolResults.get(key) ?? []).map((entry) =>
           entry.status === "unknown" ? { ...entry, status: "running" as const } : entry,
         ),
+        ...(partial === undefined
+          ? []
+          : [
+              {
+                id: `assistant-${scope.submissionId}`,
+                canonicalMessage: true as const,
+                kind: "assistant" as const,
+                status: "running" as const,
+                title: "assistant",
+                content: ctx.redactor.text("transcript", partial).slice(0, MAX_HISTORY_TEXT),
+              },
+            ]),
       ];
     });
   }

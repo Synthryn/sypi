@@ -4493,6 +4493,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `explorer.title` (default `"Files"`): Title
 - `explorer.placeholder` (default `"Filter files"`): Filter placeholder
 - `explorer.summary` (default `"{root}/"`): Summary
+- `explorer.loading` (default `"Reading the folder…"`): Loading
 - `explorer.match` (default `"1 file matches"`): One match
 - `explorer.matches` (default `"{n} files match"`): Match count
 - `explorer.changed` (default `"{n} changed"`): Changed count

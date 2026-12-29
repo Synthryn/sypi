@@ -35,7 +35,8 @@ const LONG_TEXT_INTERVAL_MS = 50;
 
 /**
  * Says whether a text of this length is looked at now: always while short, then at a fixed rate.
- * shortcut: the last words of a long reply wait for the next frame or the end; a timer if that shows.
+ * shortcut: the last words of a long reply wait for the next frame or the end of the request; a
+ * timer if that shows.
  */
 export function createPacer(): (length: number) => boolean {
   let last = 0;
@@ -48,18 +49,49 @@ export function createPacer(): (length: number) => boolean {
   };
 }
 
+export interface SafeProgress {
+  /** A text given as a function is built only when the pace looks at it, so it needs its length. */
+  (text: string | (() => string), complete?: boolean, length?: number): boolean;
+  /** Publishes the text the pace skipped; a request that ends early calls it, or that text is lost. */
+  flush?: () => void;
+}
+
+function read(text: string | (() => string)): string {
+  return typeof text === "string" ? text : text();
+}
+
+/** Publishes at the pace; `publish` checks what it is given, so a skipped text is never shown. */
+export function createPacedProgress(
+  publish: (text: string, complete: boolean) => boolean,
+): SafeProgress {
+  const due = createPacer();
+  let skipped: string | (() => string) | undefined;
+
+  const project: SafeProgress = (text, complete = false, length) => {
+    // Nothing is shown unchecked: a skipped frame publishes nothing, and the end checks everything.
+    if (!complete && !due(length ?? (typeof text === "string" ? text.length : 0))) {
+      skipped = text;
+      return true;
+    }
+    skipped = undefined;
+    return publish(read(text), complete);
+  };
+  project.flush = () => {
+    if (skipped !== undefined) publish(read(skipped), false);
+    skipped = undefined;
+  };
+  return project;
+}
+
 /** Projects only visible text, withholding enough trailing characters to catch split keys. */
 export function createSafeProgress(
   apiKey: string,
   onProgress?: (text: string) => void,
-): (text: string, complete?: boolean) => boolean {
+): SafeProgress {
   const escapedKey = JSON.stringify(apiKey).slice(1, -1);
   let published = "";
-  const due = createPacer();
 
-  return (text, complete = false) => {
-    // Nothing is shown unchecked: a skipped frame publishes nothing, and the end checks everything.
-    if (!complete && !due(text.length)) return true;
+  return createPacedProgress((text, complete) => {
     if (reflectsSelectedCredential(text, apiKey)) return false;
     let withheld = 0;
     if (!complete) {
@@ -82,5 +114,5 @@ export function createSafeProgress(
       // Presentation failure does not change the provider outcome.
     }
     return true;
-  };
+  });
 }

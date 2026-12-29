@@ -10,6 +10,7 @@ const LINE_EDITS: readonly string[] = ["a", "e", "k", "u", "w"];
  */
 export function fieldEdit(event: {
   readonly key: string;
+  readonly shortcutKey?: string;
   readonly modifiers: readonly string[];
 }): boolean {
   const { modifiers } = event;
@@ -17,9 +18,10 @@ export function fieldEdit(event: {
   // SyTUI names Ctrl `ctrl` on key events and `control` on semantic ones.
   const control = modifiers.includes("ctrl") || modifiers.includes("control");
   const alt = modifiers.includes("alt");
-  const key = event.key.toLowerCase();
+  const typed = event.shortcutKey ?? event.key;
+  const key = typed.toLowerCase();
   // A capital letter is a Shift chord: terminals send Alt+Shift+B as Alt with a capital B.
-  const shift = modifiers.includes("shift") || (event.key.length === 1 && event.key !== key);
+  const shift = modifiers.includes("shift") || (typed.length === 1 && typed !== key);
   if (key === "backspace" || key === "delete") return control || alt;
   if (shift) return false;
   if (control && !alt) return LINE_EDITS.includes(key);

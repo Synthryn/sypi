@@ -3,7 +3,7 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
-import { reflectsSelectedCredential } from "../_shared/safe-progress.ts";
+import { reflectsSelectedCredential, type SafeProgress } from "../_shared/safe-progress.ts";
 import {
   freezeTree,
   isObject,
@@ -110,11 +110,11 @@ function sameIdentity(left: ItemIdentity, right: ItemIdentity): boolean {
 
 export interface StreamState {
   readonly selection: PinnedSelection;
-  readonly projectProgress: (text: string, complete?: boolean) => boolean;
+  readonly projectProgress: SafeProgress;
   readonly onReasoning: ((text: string) => void) | undefined;
   readonly onToolInput: ((text: string) => void) | undefined;
   /** Reasoning text so far per output item and summary or content part. */
-  readonly reasoning: Map<string, string>;
+  readonly reasoning: Map<string, { readonly text: string; readonly bytes: number }>;
   readonly events: ResponsesRawEvent[];
   readonly items: Map<number, ItemIdentity>;
   readonly doneItems: Set<number>;
@@ -474,7 +474,7 @@ export function processEvent(
       protocolError("output-text-identity-mismatch");
     }
     appendText(state, contentKey(index, contentIndex), delta);
-    if (!state.projectProgress(partialText(state))) {
+    if (!state.projectProgress(() => partialText(state), false, state.textBytes)) {
       refuseCredential(state);
     }
   } else if (type === "response.output_text.done") {
@@ -505,9 +505,12 @@ export function processEvent(
         value["summary_index"],
         value["content_index"],
       ]);
-      const text = (state.reasoning.get(key) ?? "") + delta;
-      if (bytes(text) <= MAX_TEXT_BYTES) {
-        state.reasoning.set(key, text);
+      const held = state.reasoning.get(key);
+      // Counted by the delta: measuring the whole text each time grows with its square.
+      const size = (held?.bytes ?? 0) + bytes(delta);
+      if (size <= MAX_TEXT_BYTES) {
+        const text = (held?.text ?? "") + delta;
+        state.reasoning.set(key, { text, bytes: size });
         state.onReasoning(text);
       }
     }
