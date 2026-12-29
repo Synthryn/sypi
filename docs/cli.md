@@ -51,11 +51,12 @@ for this run only; nothing is written to a file.
 
 ### Model and effort
 
-| Flag                           | Value           | Setting               | Does                                                                                                                                                                       |
-| ------------------------------ | --------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--model <model>`              | model           |                       | A model's key, id or name, a role (`fast`, `slow`, `plan`, `vision`, `task`, `memory`, `commit`), or search words. Several matches are refused with the candidates listed. |
-| `--effort <level>`             | `none` to `max` |                       | Reasoning effort of the model in use (or of `--model`): any level that model lists. Refused for a model without an effort control.                                         |
-| `--append-instructions <text>` | text            | `instructions.append` | Adds text after the agent's base instructions, which stay. Default: empty.                                                                                                 |
+| Flag                            | Value           | Setting               | Does                                                                                                                                                                       |
+| ------------------------------- | --------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--model <model>`               | model           |                       | A model's key, id or name, a role (`fast`, `slow`, `plan`, `vision`, `task`, `memory`, `commit`), or search words. Several matches are refused with the candidates listed. |
+| `--effort <level>`              | `none` to `max` |                       | Reasoning effort of the model in use (or of `--model`): any level that model lists. Refused for a model without an effort control.                                         |
+| `--system-prompt <text\|@file>` | text or file    | `context.basePrompt`  | Replaces the agent's base instructions with this text or file.                                                                                                             |
+| `--append-instructions <text>`  | text            | `instructions.append` | Adds text after the agent's base instructions, which stay. Default: empty.                                                                                                 |
 
 ### Safety and approvals
 
