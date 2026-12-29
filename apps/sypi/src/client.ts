@@ -10,6 +10,7 @@ import { compiles, keysKey, mountKey, terminalOptions } from "./bindings-key.ts"
 import { NO_OVERRIDES } from "./actions/catalog.ts";
 import { buildKeymap, keyProblems } from "./actions/keymap.ts";
 import { createActionRegistry } from "./actions/registry.ts";
+import { inlineRefusal } from "./actions/inline-refusals.ts";
 import { App } from "./app.tsx";
 import { createSlotRegistry } from "./slots/registry.ts";
 import { GraphicsProvider } from "./shell/graphics.tsx";
@@ -228,6 +229,7 @@ async function main(): Promise<void> {
         running: runControl.run.busy(),
       }),
       (id) => configStore.get().actions.commands[id]?.title,
+      (id) => (configStore.get().ui.mode === "inline" ? inlineRefusal(id) : undefined),
     );
     const profileStore = new ProfileStore(home, SETTINGS);
     let handle!: SytuiHandle;

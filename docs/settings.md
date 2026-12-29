@@ -862,7 +862,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `extensions.enableScope` (enum, default `"project"`; one of `"project"`, `"global"`, `"profile"`): Where turning a plugin on or off applies: this project, every project, or this profile.
 - `extensions.settleMode` (enum, default `"drain"`; one of `"drain"`, `"cancel"`): What happens to work still running under an old version or a removed plugin: wait for it to finish, or cancel it.
 - `extensions.purgeOnRemove` (boolean, default `false`): Delete the data a plugin stored when it is removed.
-- `extensions.upgradeNoticeDone` (boolean, default `false`; not in project files): The one-time offer to install the stats and panes packages (they were part of the client before) was answered or dismissed. It is not shown again once true.
+- `extensions.upgradeNoticeDone` (boolean, default `false`; not in project files): The one-time offer to install the usage-insights and panes packages (they were part of the client before) was answered or dismissed. It is not shown again once true.
 
 ### Plugins: Catalog sources
 
@@ -1608,7 +1608,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Interface: Interface
 
-- `ui.mode` (enum, default `"full"`; one of `"full"`, `"minimal"`, `"zen"`): Full: the windowed app with header, sidebars, panes and palette. Minimal: still a full-screen app, drawn like a classic CLI coding agent with a plain scrolling transcript with a statusline above the prompt and a slash menu below it. Zen: Full without the sidebars, so the conversation and composer take the width. All three have the same commands, keys and plugins.
+- `ui.mode` (enum, default `"full"`; one of `"full"`, `"minimal"`, `"zen"`, `"inline"`): Full: the windowed app with header, sidebars, panes and palette. Minimal: still a full-screen app, drawn like a classic CLI coding agent with a plain scrolling transcript with a statusline above the prompt and a slash menu below it. Zen: Full without the sidebars, so the conversation and composer take the width. Inline: runs under the shell prompt; finished conversation stays in the terminal's own scrollback and only a footer (live reply, approvals, message box, status) is redrawn, so find, outline, tour, sidebars, split view and transcript scrolling are off. All four have the same commands, keys and plugins.
 
 ### Interface: Controls
 

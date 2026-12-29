@@ -57,7 +57,7 @@ export function EmptyState({
           className={`flex flex-row items-center gap-2 ${touch ? "flex-1 min-w-0" : "grow shrink min-w-[24ch]"}`}
         >
           <div
-            className={`text-accent ${theme.typography.headline} bg-selected rounded-pill px-2 shrink-0`}
+            className={`text-primary ${theme.typography.headline} bg-selected rounded-pill px-2 shrink-0`}
           >
             {theme.icons.info}
           </div>

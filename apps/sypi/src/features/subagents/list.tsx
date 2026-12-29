@@ -46,7 +46,7 @@ export function AgentList({ source, subagents }: Props): ReactElement | null {
         style={{ maxHeight: `${Math.max(4, rows - 12)}rem` }}
       >
         {unread > 0 && (
-          <span className="shrink-0 text-accent">{fill(hub.inboxLabel, { count: unread })}</span>
+          <span className="shrink-0 text-primary">{fill(hub.inboxLabel, { count: unread })}</span>
         )}
         {hub.filter && agents.length > 1 && (
           <TextBox

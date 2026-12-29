@@ -173,7 +173,7 @@ function CompactPanel({ commands, actions }: Props): ReactElement | null {
         </div>
       );
     case "running":
-      return <span className={`${theme.typography.chrome} text-accent`}>{labels.running}</span>;
+      return <span className={`${theme.typography.chrome} text-primary`}>{labels.running}</span>;
     case "awaiting":
       return (
         <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
@@ -225,7 +225,7 @@ function SidePanel({ commands, actions }: Props): ReactElement | null {
   return (
     <Card fill="bg-surface" outline="border-border" className={theme.typography.chrome}>
       <div className="flex flex-row">
-        <span className={`${theme.typography.strong} text-accent flex-1`}>{settings.title}</span>
+        <span className={`${theme.typography.strong} text-primary flex-1`}>{settings.title}</span>
         <span className="text-subtle">{settings.note}</span>
       </div>
       <span className="text-subtle">{side.question}</span>

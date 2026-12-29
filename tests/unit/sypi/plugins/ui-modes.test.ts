@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { checkManifest } from "../../../../plugins/manifest-contract.ts";
 import { clientModules } from "../../../../apps/sypi/src/client-extensions/modules.ts";
-import stats from "../../../../plugins/stats/sypi-plugin.json" with { type: "json" };
+import stats from "../../../../plugins/usage-insights/sypi-plugin.json" with { type: "json" };
 import review from "../../../../plugins/review/sypi-plugin.json" with { type: "json" };
 
 const withUi = (manifest: { ui: object }, ui: object): never =>

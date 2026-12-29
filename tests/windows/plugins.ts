@@ -41,7 +41,6 @@ export const SHOULD_WORK = [
   "secrets",
   "security-scan",
   "slack",
-  "stats",
   "stream-rules",
   "usage-insights",
   "vault",

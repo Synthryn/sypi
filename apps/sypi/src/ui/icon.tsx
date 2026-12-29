@@ -8,9 +8,10 @@ import { ICON_STROKE, iconCommands } from "./icon-paths.ts";
 /** An icon is a square: one cell row tall, two columns wide (8 canvas pixels per column, 16 per row). */
 const ICON_COLUMNS = 2;
 
-/** The colour role of a `text-*` class (`text-on-accent` is `onAccent`); `ink` without one. */
+/** The colour role of a `text-*` class (`text-on-accent` is `onAccent`, `text-primary` is `accent`); `ink` without one. */
 function roleOf(className: string): ColorRole {
   const token = /(?:^|\s)text-([a-z-]+)(?=\s|$)/u.exec(className)?.[1] ?? "ink";
+  if (token === "primary") return "accent";
   return token.replace(/-(\w)/gu, (_, letter: string) => letter.toUpperCase()) as ColorRole;
 }
 

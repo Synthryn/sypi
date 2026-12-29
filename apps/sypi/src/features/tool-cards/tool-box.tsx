@@ -22,7 +22,7 @@ export function ToolBox({
   const body = <div className="flex flex-col flex-1 min-w-0">{children}</div>;
   if (box === "none") return indent ? <div className="flex flex-row pl-col-2">{body}</div> : body;
   if (box === "bar") {
-    return <div className="flex flex-row border-l-2 border-accent pl-col-1">{body}</div>;
+    return <div className="flex flex-row border-l-2 border-primary pl-col-1">{body}</div>;
   }
   if (box === "rounded" || box === "square") {
     return (

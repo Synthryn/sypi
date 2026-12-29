@@ -37,7 +37,7 @@ import {
 const COLOR_CLASS: Readonly<Record<TodoColor, string>> = {
   ink: "text-ink",
   subtle: "text-subtle",
-  accent: "text-accent",
+  accent: "text-primary",
   success: "text-success",
   warning: "text-warning",
   danger: "text-danger",

@@ -82,7 +82,7 @@ function Pending({
   const { gap } = theme.spacing[config.density];
   return (
     <Card compact={config.density === "compact"}>
-      <span className={`text-accent ${theme.typography.headline}`}>{labels.pendingLabel}</span>
+      <span className={`text-primary ${theme.typography.headline}`}>{labels.pendingLabel}</span>
       <p className="text-ink break-words">{pending.text}</p>
       {pending.sources.length > 0 && (
         <span className="text-subtle">

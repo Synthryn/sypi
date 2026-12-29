@@ -132,11 +132,11 @@ function ThemeRow({
         refocus();
       }}
     >
-      <span className={`shrink-0 ${chosen ? "text-accent" : "text-subtle"}`}>
+      <span className={`shrink-0 ${chosen ? "text-primary" : "text-subtle"}`}>
         {chosen ? text["optionOn"] : text["optionOff"]}
       </span>
       <span
-        className={`flex-1 min-w-0 truncate ${chosen ? `${look.typography.strong} text-accent` : "text-ink"}`}
+        className={`flex-1 min-w-0 truncate ${chosen ? `${look.typography.strong} text-primary` : "text-ink"}`}
       >
         {theme.name}
       </span>
@@ -171,9 +171,9 @@ function ThemeCard({
         refocus();
       }}
     >
-      <Card compact fill="bg-raised" outline={chosen ? "border-accent" : "border-hair"}>
+      <Card compact fill="bg-raised" outline={chosen ? "border-primary" : "border-hair"}>
         <div className={`flex flex-row items-center ${gap(1)}`}>
-          <span className={`shrink-0 ${chosen ? "text-accent" : "text-subtle"}`}>
+          <span className={`shrink-0 ${chosen ? "text-primary" : "text-subtle"}`}>
             {chosen ? text["optionOn"] : text["optionOff"]}
           </span>
           <div className="flex flex-col flex-1 min-w-0">

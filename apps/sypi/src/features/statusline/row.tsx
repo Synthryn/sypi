@@ -23,7 +23,7 @@ const look = (part: Part): { className: string; style: { color?: string } } => (
 function Body({ part }: { readonly part: Part }): ReactElement {
   if (part.pill === true)
     return (
-      <span className="bg-accent text-on-accent font-bold whitespace-pre">{` ${part.text} `}</span>
+      <span className="bg-primary text-on-accent font-bold whitespace-pre">{` ${part.text} `}</span>
     );
   if (part.meter === undefined) return <>{part.text}</>;
   const tone = contextGaugeTone(part.meter);

@@ -30,7 +30,7 @@ export function Arguments({
       {folded && (
         <button
           data-testid={"tool-arguments-toggle"}
-          className={`self-start text-accent ${PRESSED_ON_CARD} ${theme.typography.chrome}`}
+          className={`self-start text-primary ${PRESSED_ON_CARD} ${theme.typography.chrome}`}
           onClick={() => setShown(!shown)}
         >
           {open ? t.openGlyph : t.closedGlyph} {open ? t.argumentsHide : t.argumentsShow}

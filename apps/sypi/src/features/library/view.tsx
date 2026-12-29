@@ -222,8 +222,8 @@ export function LibraryView({
               {library.savedHeading()}
             </span>
           )}
-          {renaming && <span className="text-accent">{ui.renaming}</span>}
-          {importing && <span className="text-accent">{ui.importPrompt}</span>}
+          {renaming && <span className="text-primary">{ui.renaming}</span>}
+          {importing && <span className="text-primary">{ui.importPrompt}</span>}
           <div className="flex-1" />
           <Button
             testId="library-close"

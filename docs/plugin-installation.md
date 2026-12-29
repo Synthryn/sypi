@@ -123,7 +123,7 @@ the profile. Skipping this selection installs nothing; already approved packages
 are not removed by leaving onboarding.
 
 `catalog/packages.json` is the versioned local index, copied into the packed
-core as metadata only. It lists all 75 official plugins. No optional package code is bundled or loaded
+core as metadata only. It lists all 74 official plugins. No optional package code is bundled or loaded
 by browsing. No SyPi account, package download or lifecycle script is involved, and
 opening Browse makes no network request. Source URLs are displayed as provenance;
 SyPi never fetches them.

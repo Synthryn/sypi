@@ -298,11 +298,11 @@ function AskCard({
                   } ${tall ? "min-h-[2rem]" : ""}`}
                   onClick={press(() => asks.pick(index))}
                 >
-                  <span className={chosen ? "text-accent" : "text-subtle"}>{marker}</span>
+                  <span className={chosen ? "text-primary" : "text-subtle"}>{marker}</span>
                   <div className="flex flex-col flex-1 min-w-0">
                     <div className={`flex flex-row items-center ${gap}`}>
                       <span
-                        className={`${theme.typography.strong} ${chosen ? "text-accent" : "text-ink"}`}
+                        className={`${theme.typography.strong} ${chosen ? "text-primary" : "text-ink"}`}
                       >
                         {option.label}
                       </span>

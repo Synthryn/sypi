@@ -165,7 +165,7 @@ function Receipt({
         : undefined;
   return (
     <div className={`flex flex-col ${gapY(1)} ${px(2)}`}>
-      <span className="text-accent truncate">{fill(ui.receiptHeading, { id })}</span>
+      <span className="text-primary truncate">{fill(ui.receiptHeading, { id })}</span>
       <span className="text-subtle">{ui.scope}</span>
       {state.receipt === "loading" && <Loading label={ui.receiptReading} />}
       {errorText !== undefined && receipt === undefined && (
