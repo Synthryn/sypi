@@ -205,7 +205,7 @@ const initialized = (async () => {
   const data = process.env["SYPI_PLUGIN_DATA_DIR"];
   if (!data) throw new Error("Missing plugin data folder");
   mkdirSync(data, { recursive: true });
-  const grants = new Grants(join(data, "grants.json"));
+  const grants = new Grants(host, join(data, "grants.json"));
   const panel = new Panel(
     host,
     registration("hooks-view"),

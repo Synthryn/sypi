@@ -36,7 +36,7 @@
   "ui": { "portable": true, "surfaces": ["session-panel", "running-work"], "layouts": [] },
   "state": { "schema": 0, "concurrentGenerationWrites": false },
   "hostValues": ["dataDirectory"],
-  "requestedCapabilities": ["presentation.publish"],
+  "requestedCapabilities": ["presentation.publish", "state.read", "state.write"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [
