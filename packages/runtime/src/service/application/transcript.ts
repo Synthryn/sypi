@@ -42,6 +42,8 @@ const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
     "A plugin stopped this request, so nothing was sent. You can send the next message.",
   "internal-error":
     "SyPi hit an internal error, so this turn ended early. Nothing was replayed; check the workspace, then send the message again to retry.",
+  interrupted:
+    "SyPi stopped while this reply was arriving. What it did is not certain and nothing was replayed; check the workspace, then send the message again to retry.",
 };
 
 /** What a run that did not complete says for itself, in place of its raw status name. */
@@ -150,13 +152,15 @@ export function visibleTranscriptEntries(
           ? "assistant"
           : view.failure === "context-unavailable"
             ? BLOCKED_SESSION_TITLE
-            : view.failure === "request-refused"
-              ? REQUEST_REFUSED_TITLE
-              : view.status === "continuation-required"
-                ? TURN_LIMIT_TITLE
-                : view.effectStatus === "outcome-unknown"
-                  ? OUTCOME_UNKNOWN_TITLE
-                  : "saved run status",
+            : view.failure === "interrupted"
+              ? INTERRUPTED_TURN_TITLE
+              : view.failure === "request-refused"
+                ? REQUEST_REFUSED_TITLE
+                : view.status === "continuation-required"
+                  ? TURN_LIMIT_TITLE
+                  : view.effectStatus === "outcome-unknown"
+                    ? OUTCOME_UNKNOWN_TITLE
+                    : "saved run status",
       ...shown(view, assistantText?.get(assistantDisplayKey(view))),
     },
   }));

@@ -24,7 +24,7 @@ import {
   useMetrics,
   useShortcut,
 } from "../../ui/index.ts";
-import { CardButtonSize } from "../../ui/button.tsx";
+import { ControlHeight } from "../../ui/control-size.ts";
 import { TabStrip } from "../../ui/tabs.tsx";
 import { PANES_FULLSCREEN, PANE_ESCAPE, type PaneHost, type PaneInstance } from "./model.ts";
 import { fill } from "../../text/template.ts";
@@ -128,7 +128,7 @@ export function PaneTerminal({
         }}
       />
       {pane.exit !== undefined && (
-        <CardButtonSize.Provider value="compact">
+        <ControlHeight value="compact">
           <div className={`flex flex-row items-center ${gap(2)} ${px(2)} bg-surface`}>
             <span className="text-subtle flex-1">
               {fill(config.panes.exited, {
@@ -148,7 +148,7 @@ export function PaneTerminal({
               onPress={() => host.close(pane.id)}
             />
           </div>
-        </CardButtonSize.Provider>
+        </ControlHeight>
       )}
     </div>
   );
@@ -191,7 +191,7 @@ function PaneTabs({
     columns >= config.responsive.narrowColumns &&
     tabCells + labelled + cells(fullscreenKey) + BUTTON_CELLS <= room;
   return (
-    <CardButtonSize.Provider value="compact">
+    <ControlHeight value="compact">
       <div
         data-testid="pane-tabs"
         className={`flex flex-row items-center border-b border-hair ${gap(1)} ${px(iconOnly ? 0 : 2)} bg-surface ${theme.typography.body}`}
@@ -237,7 +237,7 @@ function PaneTabs({
           )}
         </div>
       </div>
-    </CardButtonSize.Provider>
+    </ControlHeight>
   );
 }
 

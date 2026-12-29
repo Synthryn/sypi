@@ -1,10 +1,5 @@
-import {
-  buildCatalog,
-  normalizeChord,
-  type ActionOverrides,
-  parseOverrides,
-  type ActionCatalog,
-} from "../../../actions/catalog.ts";
+import { buildCatalog, normalizeChord, type ActionCatalog } from "../../../actions/catalog.ts";
+import { parseOverrides, type ActionOverrides } from "../../../actions/overrides.ts";
 import { presetKeys, withPreset } from "../../../actions/presets.ts";
 import type { ActionMeta } from "../../../actions/registry.ts";
 import type { KeyPreset } from "../../../config/domains/key-presets.ts";

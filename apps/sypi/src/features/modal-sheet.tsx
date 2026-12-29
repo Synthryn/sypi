@@ -10,6 +10,7 @@ import {
 } from "@synthryn/sytui";
 import { SheetFrame } from "../ui/sheet.tsx";
 import { Contained } from "../ui/contained.tsx";
+import { FramedCard } from "../ui/surfaces.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { paletteOpen, aboveSheets, sheetRefocus, useModalOpen } from "../ui/modals-open.ts";
 import { useStore } from "../state/store.ts";
@@ -125,7 +126,6 @@ export function ModalSheet({
     <SheetFrame
       title={title}
       onClose={onClose}
-      fill={fullscreen ? "bg-canvas" : "bg-overlay"}
       fullscreen={fullscreen}
       quiet={quiet}
       onScroll={scrolled}
@@ -182,9 +182,13 @@ export function ModalSheet({
           {fullscreen ? (
             keyed
           ) : (
-            <div className="flex flex-col min-h-0 shrink max-h-full rounded-dialog border border-hair bg-overlay">
+            <FramedCard
+              square
+              fill="bg-overlay"
+              className="rounded-dialog pixel:ring-inset min-h-0 shrink max-h-full"
+            >
               {keyed}
-            </div>
+            </FramedCard>
           )}
         </Dialog>
       </Modal>

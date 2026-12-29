@@ -19,6 +19,7 @@ import { CONNECTING_SESSION, liveSessionId } from "../../runtime/pending.ts";
 
 interface KeyEvent {
   readonly key: string;
+  readonly shortcutKey?: string;
   readonly modifiers: readonly string[];
 }
 
@@ -115,7 +116,7 @@ export function usePasteMenu(view: {
       (option) =>
         event.modifiers.length === 1 &&
         event.modifiers[0] === "alt" &&
-        event.key.toLowerCase() === option.key,
+        (event.shortcutKey ?? event.key).toLowerCase() === option.key,
     );
     if (chord === undefined) return false;
     void pick(chord.id);

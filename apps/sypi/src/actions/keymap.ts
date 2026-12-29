@@ -1,6 +1,6 @@
 import { compileKeymap, type SytuiCompiledKeymap } from "@synthryn/sytui";
 import type { SypiConfig } from "../config/schema.ts";
-import type { ActionOverrides } from "./catalog.ts";
+import type { ActionOverrides } from "./overrides.ts";
 import { keyBindings, shippedCatalog } from "./defaults.ts";
 
 export function buildKeymap(config: SypiConfig, overrides?: ActionOverrides): SytuiCompiledKeymap {

@@ -41,6 +41,13 @@ What an enabled package may add to the interface is described in [slots](slots.m
 status segments, palette actions, slash commands (such as `/goal` or `/plan <text>`), views and
 sidebar modules.
 
+**Command names.** A package never takes a slash command away from SyPi or from a package listed
+before it, and its own command is not dropped: when the name is taken it is offered as
+`/<package>:<name>`, and the palette says which name is taken. With the `export` package installed,
+`/export` is SyPi's own session export and the package's is `/export:export`. (The `goal` package's
+`/goal` is the one SyPi draws itself, so it is not listed twice.) Headless, RPC and ACP runs have
+no client commands, so there a package's command keeps its plain name.
+
 **Model tools.** Enabling a package offers its model tools to the profile, up to 32 tools; disabling
 it withdraws them. The extension manager lists the tools under **Tools offered to the model**, each
 with an **Offer** or **Withdraw** button, so you can switch one tool off without removing the
@@ -89,6 +96,10 @@ it disappears on its own when the asker stops waiting. The card's wording and co
   client id you configure), runs the PKCE code flow on a loopback redirect or, when no browser can
   reach the machine (SSH), asks you to paste the address the browser ended on, and keeps the tokens
   in its private credential store per profile and server. Sign out revokes them.
+  If the authorization server accepts a Client ID Metadata Document, set
+  `transport.oauth.clientMetadataUrl` to the https address of one and it is used as the client id;
+  unset (the default) registers a client. The document names `http://127.0.0.1/callback`; the port
+  differs per sign-in, which the server must allow for a loopback address (RFC 8252).
 - A remote server may also carry **extra request headers** (`transport.headers`, for example a team
   or API-key header). Settings hold only the names; the values live in the runtime's private
   credential store, bound to the server's origin (pointing the server elsewhere drops them), and
@@ -96,6 +107,13 @@ it disappears on its own when the asker stops waiting. The card's wording and co
   shown only as `value stored`. A name the transport owns (`Authorization`, `Host`, `Cookie`,
   `Content-*`, `Mcp-*` and similar) cannot be declared, and a reply that echoes a stored value is
   refused.
+- **Protocol revision** (stdio). A server starts with `initialize`. One marked
+  `transport.protocolVersion: "2026-07-28"`, or an unmarked one that refuses `initialize` with a
+  protocol or method error and keeps running, is asked `server/discover` instead, on the same
+  process: a server is launched and approved once. A server that exits or stays silent fails to
+  connect; SyPi never probes before `initialize`. A `2026-07-28` server's changed tool, prompt or
+  resource list is not read again by itself: the changed entries are withdrawn until you refresh the
+  connection. A call that asks for input SyPi cannot give ends as a failed result that says why.
 - **Timeout per server** (`timeoutSeconds`, 1 to 600) replaces `mcp.connectTimeoutSeconds` for that
   server from its next connection.
 - **Tool filter per server** (`tools.include`, `tools.exclude`): only the included tools are offered

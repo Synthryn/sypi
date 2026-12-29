@@ -4,7 +4,6 @@ import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
-import { useRevealSelf } from "../../ui/reveal-on-select.ts";
 import { keyActions } from "./editor-keys.ts";
 import type { EditorPage } from "./editor-page.ts";
 import { packTools, profileTools } from "./editor-tools.ts";
@@ -12,6 +11,7 @@ import { linkText, type Row, type Target } from "./editor-rows.ts";
 import { HintLine } from "../hint-line.tsx";
 import { Refocus } from "../../ui/page-focus.ts";
 import { Button, IconButton } from "../../ui/button.tsx";
+import { ListRow } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { gap, px } from "../../ui/space.ts";
 import { Card, Chip } from "../../ui/surfaces.tsx";
@@ -58,43 +58,47 @@ function RowLine({
   row,
   index,
   selected,
+  refocus,
 }: {
   readonly page: EditorPage;
   readonly row: Row;
   readonly index: number;
   readonly selected: boolean;
+  /** Keys and typing go on in the page's field after a press on the row. */
+  readonly refocus: () => void;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.profileEditor;
   const { columns } = useRenderContext().viewport;
-  const narrow = columns < config.responsive.narrowColumns;
-  const self = useRevealSelf(selected);
+  const width = `${Math.min(text.labelWidth, Math.floor(columns * 0.55))}ch`;
   return (
-    <div
-      ref={self}
-      data-testid={`profile-editor-row-${testIdKey(row.id)}`}
-      className={`flex flex-row gap-2 ${narrow ? "" : "rounded-row px-2"} ${selected ? "bg-selected" : ""}`}
-      // A pointer handler, not `onClick`: a press that is no click target never takes focus off the page's field.
-      // The grants row only opens another view, so a tap opens it: a phone has no Enter to follow the tap with.
-      onPointerDown={() => {
+    <ListRow
+      plain="inset"
+      tight={columns < config.responsive.narrowColumns}
+      title={row.label}
+      testId={`profile-editor-row-${testIdKey(row.id)}`}
+      selected={selected}
+      tabStop={false}
+      // At press start, not release: a key typed while the pointer is down already belongs to this row.
+      onPressStart={() => {
         page.selectRow(index);
+        refocus();
+      }}
+      // The grants row only opens another view, so a tap opens it: a phone has no Enter to follow the tap with.
+      onPress={() => {
+        refocus();
         if (row.kind === "grants") void page.enter();
       }}
     >
       <span className="text-primary">{selected ? theme.icons.prompt : " "}</span>
-      <span
-        className="text-subtle shrink-0 truncate"
-        style={{
-          width: `${Math.min(text.labelWidth, Math.floor(columns * 0.55))}ch`,
-        }}
-      >
+      <span className="text-subtle shrink-0 truncate" style={{ width }}>
         {row.label}
       </span>
       <span className="text-ink flex-1 min-w-0 truncate">{row.value}</span>
       {row.link !== undefined && row.kind !== "link" && (
         <span className="text-subtle">{linkText(row.link, text)}</span>
       )}
-    </div>
+    </ListRow>
   );
 }
 
@@ -265,11 +269,19 @@ export function RuntimeProfilesView({
             const selected = profile.id === state.selected;
             const dirty = state.drafts[profile.id]?.dirty === true;
             return (
-              <div
+              <ListRow
                 key={profile.id}
-                data-testid={`profile-row-${testIdKey(profile.name)}`}
-                className={`flex flex-row items-center gap-2 rounded-row px-2 ${selected ? "bg-selected" : ""}`}
-                onPointerDown={() => void page.select(profile.id)}
+                plain="inset"
+                title={state.drafts[profile.id]?.name ?? profile.name}
+                testId={`profile-row-${testIdKey(profile.name)}`}
+                selected={selected}
+                reveal={false}
+                tabStop={false}
+                onPressStart={() => {
+                  void page.select(profile.id);
+                  refocus();
+                }}
+                onPress={refocus}
               >
                 <span className="text-primary">
                   {selected && state.focus === "profiles" ? theme.icons.prompt : " "}
@@ -282,7 +294,7 @@ export function RuntimeProfilesView({
                 )}
                 {dirty && <Chip tone="warning" text={text.dirtyMark} />}
                 {profile.id === state.active && <Chip tone="success" text={text.activeMark} />}
-              </div>
+              </ListRow>
             );
           })}
         </div>
@@ -310,6 +322,7 @@ export function RuntimeProfilesView({
                     row={row}
                     index={at}
                     selected={state.focus === "rows" && at === state.row}
+                    refocus={refocus}
                   />
                 ))}
               </div>

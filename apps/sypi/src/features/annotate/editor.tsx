@@ -3,9 +3,9 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
 import { Button } from "../../ui/button.tsx";
-import { Field } from "../extensions/kit.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { parseRange, sourceOf, type Annotations } from "./notes.ts";
+import { Field } from "../../ui/fields.tsx";
 
 /** The note editor: the target's numbered lines, a line range and the note. Enter in the note adds it. */
 export function EditorView({

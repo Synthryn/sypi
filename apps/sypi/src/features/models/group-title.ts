@@ -64,6 +64,6 @@ export const failureSource = (
     group: fill(config.groupFailed, { provider: failure.provider }),
     icon: "warning" as const,
     description: failure.reason,
-    shortcut: config.retryLabel,
+    alternate: config.retryLabel,
   })),
 });

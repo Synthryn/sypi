@@ -6,6 +6,8 @@ import { clip } from "../../text/graphemes.ts";
 import { fill } from "../../text/template.ts";
 import { EmptyState } from "../../ui/card.tsx";
 import { Icon } from "../../ui/icon.tsx";
+import { Kbd } from "../../ui/kbd.tsx";
+import { gap, gapY, px } from "../../ui/space.ts";
 import { useSearchRows } from "../../ui/search-rows.ts";
 import { fieldChromeRows, SearchSheet } from "../../ui/search-sheet.tsx";
 import { useMetrics, useRowHeights } from "../../ui/metrics.ts";
@@ -213,7 +215,7 @@ export function PaletteSheet({
       onHoverStart={() => typeAhead.release()}
       {...(item.isDisabled === true ? { isDisabled: true } : {})}
       className={() =>
-        `flex flex-row ${aside || item.description === undefined ? "items-center" : "items-start"} gap-2 ${spaced ? `px-2 ${item.description === undefined ? "" : "mb-row-1"}` : `px-2 ${item.description === undefined || aside ? "" : TWO_LINE_PAD}`} ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`
+        `flex flex-row ${aside || item.description === undefined ? "items-center" : "items-start"} ${gap(1)} ${px(1)} ${item.description === undefined ? "" : spaced ? "mb-row-1" : aside ? "" : TWO_LINE_PAD} ${tall} rounded-row text-ink data-[focus-visible]:bg-selected data-[disabled]:text-subtle`
       }
     >
       {spotlight === undefined && icons ? (
@@ -243,12 +245,13 @@ export function PaletteSheet({
       {item.owner === undefined || metrics.touch ? null : (
         <span className={`shrink-0 text-right ${theme.typography.footnote}`}>{item.owner}</span>
       )}
-      {item.alternate === undefined || narrow ? null : (
-        <span className={`shrink-0 text-right ${theme.typography.footnote}`}>{item.alternate}</span>
+      {/* The command, then the key, in every row; a narrow window keeps the key when there is one. */}
+      {item.alternate === undefined || (narrow && item.shortcut !== undefined) ? null : (
+        <span className={`shrink-0 text-right ${px(1)} ${theme.typography.footnote}`}>
+          {item.alternate}
+        </span>
       )}
-      {item.shortcut === undefined ? null : (
-        <span className={`shrink-0 text-right ${theme.typography.footnote}`}>{item.shortcut}</span>
-      )}
+      {item.shortcut === undefined ? null : <Kbd keys={item.shortcut} literal flat />}
     </ListBoxItem>
   );
   return (
@@ -278,7 +281,7 @@ export function PaletteSheet({
         runFirst();
       }}
     >
-      <div className="flex flex-col gap-1">
+      <div className={`flex flex-col ${gapY(1)}`}>
         {headerBar}
         <ListBox
           aria-label={title}
@@ -306,7 +309,7 @@ export function PaletteSheet({
               <ListBoxSection key={group.title} id={group.title}>
                 <Header
                   className={() =>
-                    `px-2 ${spotlight === undefined ? "pt-row-1" : ""} ${spaced || airy ? "pb-row-1" : ""} ${theme.typography.footnote}`
+                    `${px(1)} ${spotlight === undefined ? "pt-row-1" : ""} ${spaced || airy ? "pb-row-1" : ""} ${theme.typography.footnote}`
                   }
                 >
                   {group.title}
@@ -324,7 +327,7 @@ export function PaletteSheet({
               data-testid="palette-load-more"
               onHoverStart={() => typeAhead.release()}
               className={() =>
-                `flex flex-row items-center gap-2 px-2 ${tall} rounded-row text-ink data-[focus-visible]:bg-selected`
+                `flex flex-row items-center ${gap(1)} ${px(1)} ${tall} rounded-row text-ink data-[focus-visible]:bg-selected`
               }
             >
               <div className="flex flex-row w-[2ch] shrink-0 justify-center text-subtle">

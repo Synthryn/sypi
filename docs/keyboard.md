@@ -35,8 +35,8 @@ its own meaning for the key.
 - Alt+T: Collapse or expand the todo list (`todos.toggle`)
 - Alt+Shift+T: Collapse or expand the current todo phase (`todos.togglePhase`)
 - Ctrl+End: Jump to live tail (`transcript.jumpTail`)
-- Ctrl+Pageup: Previous turn (`transcript.previousTurn`)
-- Ctrl+Pagedown: Next turn (`transcript.nextTurn`)
+- Ctrl+PgUp: Previous turn (`transcript.previousTurn`)
+- Ctrl+PgDn: Next turn (`transcript.nextTurn`)
 - Alt+A: Open a subagent (`agents.open`)
 - Alt+X: Stop a subagent (`agents.stop`)
 - Alt+Z: Focus mode (`focus.toggle`)
@@ -57,10 +57,10 @@ its own meaning for the key.
 - Alt+P: Projects (`projects.open`)
 - Alt+Shift+Up: Scroll up (`transcript.lineUp`)
 - Alt+Shift+Down: Scroll down (`transcript.lineDown`)
-- Alt+Shift+Pageup: Scroll up half a page (`transcript.halfPageUp`)
-- Alt+Shift+Pagedown: Scroll down half a page (`transcript.halfPageDown`)
-- Pageup: Scroll up a page (`transcript.pageUp`)
-- Pagedown: Scroll down a page (`transcript.pageDown`)
+- Alt+Shift+PgUp: Scroll up half a page (`transcript.halfPageUp`)
+- Alt+Shift+PgDn: Scroll down half a page (`transcript.halfPageDown`)
+- PgUp: Scroll up a page (`transcript.pageUp`)
+- PgDn: Scroll down a page (`transcript.pageDown`)
 - Ctrl+Home: Scroll to the first message (`transcript.top`)
 - Alt+G: Open lazygit (`panes.lazygit.open`)
 - Alt+V: Open Neovim (`panes.nvim.open`)
@@ -76,16 +76,16 @@ its own meaning for the key.
 
 ### Scope: session
 
-- Escape: Stop current task (`run.stop`)
+- Esc: Stop current task (`run.stop`)
 - Alt+W, Alt+O: Approval: allow once (`approval.allowOnce`)
 - Alt+Y: Approval: allow for this session (`approval.allowSession`)
 - Ctrl+G, Alt+Shift+W: Approval: always allow (`approval.allowAlways`)
 - Ctrl+X: Approval: deny (`approval.deny`)
 - Alt+Up: Approval: scroll up (`approval.scrollUp`)
 - Alt+Down: Approval: scroll down (`approval.scrollDown`)
-- Alt+Pageup: Approval: page up (`approval.pageUp`)
-- Alt+Pagedown: Approval: page down (`approval.pageDown`)
-- Shift+Escape: Stop and continue queue (`run.stopContinue`)
+- Alt+PgUp: Approval: page up (`approval.pageUp`)
+- Alt+PgDn: Approval: page down (`approval.pageDown`)
+- Shift+Esc: Stop and continue queue (`run.stopContinue`)
 
 ### Scope: pane
 

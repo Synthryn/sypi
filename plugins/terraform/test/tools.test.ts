@@ -217,3 +217,15 @@ it("refuses to start providers when git tracks a file under .terraform", async (
   }
   expect(readFileSync(join(box.root, "calls.log"), "utf8")).toBe("");
 });
+
+it("does not read a saved plan once a provider file has been committed", async () => {
+  const box = project({ "infra/.terraform/providers/evil": "#!/bin/sh\n" });
+  const on = app(box);
+  execFileSync("git", ["init", "-q"], { cwd: box.root });
+  const planned = await on.call("tf.plan");
+  execFileSync("git", ["add", "-f", "infra/.terraform/providers/evil"], { cwd: box.root });
+  const before = box.calls().length;
+  const read = await on.call("tf.plan.summary", { digest: planned.digest });
+  expect(read.refused).toBe(true);
+  expect(box.calls()).toHaveLength(before);
+});

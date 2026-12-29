@@ -124,10 +124,13 @@ export class McpOAuth {
       const redirectUri = listener?.redirectUri ?? FALLBACK_REDIRECT;
       let client: OAuthClient;
       try {
+        const known =
+          settings?.clientId ??
+          (endpoints.clientMetadataDocuments ? settings?.clientMetadataUrl : undefined);
         client =
-          settings?.clientId === undefined
+          known === undefined
             ? await registerClient(endpoints, redirectUri, "SyPi", io)
-            : { clientId: settings.clientId };
+            : { clientId: known };
       } catch (error) {
         listener?.server.close();
         throw error;

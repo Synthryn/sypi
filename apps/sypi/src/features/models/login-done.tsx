@@ -5,6 +5,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { ListRow, SearchField } from "../../ui/list.tsx";
+import { gapY, px } from "../../ui/space.ts";
 import { fill } from "../../text/template.ts";
 import type { ModelEntry } from "../../runtime/models.ts";
 import { searchItems } from "./search.ts";
@@ -67,7 +68,7 @@ function ListedModels({
     }
   };
   return (
-    <div className="flex flex-col flex-1 min-h-0 gap-1">
+    <div className={`flex flex-col flex-1 min-h-0 ${gapY(1)}`}>
       <SearchField
         label={text.startModelLabel}
         placeholder={text.modelListPlaceholder}
@@ -81,7 +82,7 @@ function ListedModels({
         onKeyDown={onKeyDown}
       />
       <div data-testid="login-listed" className="flex flex-col flex-1 min-h-0 overflow-y-auto">
-        {found.length === 0 && <span className="px-2 text-subtle">{text.emptyLabel}</span>}
+        {found.length === 0 && <span className={`${px(1)} text-subtle`}>{text.emptyLabel}</span>}
         {Array.from({ length: count }, (_, index) => {
           const model = shown[index];
           if (model === undefined)

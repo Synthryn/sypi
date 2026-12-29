@@ -33,7 +33,7 @@ export function Field({
   const [editing, setEditing] = useState(false);
   const cut = fit !== undefined && !editing && value.length > fit;
   return (
-    <div className="flex flex-row items-center gap-2">
+    <div className={`flex flex-row items-center ${gap(1)}`}>
       <span className="shrink-0 text-subtle" style={{ width: "7ch" }}>
         {label}
       </span>

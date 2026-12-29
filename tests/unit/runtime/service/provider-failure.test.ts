@@ -237,6 +237,42 @@ describe("a failed provider turn", () => {
     );
   });
 
+  it("keeps a reply past the text limit and takes the next message", async () => {
+    const item = { id: "long", type: "message", status: "in_progress", role: "assistant" };
+    // Numbered words, so the repeated-output guard does not take it for a loop.
+    const delta = (_: unknown, part: number) =>
+      frame("response.output_text.delta", {
+        response_id: "long",
+        output_index: 0,
+        content_index: 0,
+        item_id: "long",
+        delta: Array.from({ length: 8_192 }, (__, i) => `w${part}-${i} `).join(""),
+      });
+    const long = () =>
+      sse(
+        frame("response.output_item.added", {
+          response_id: "long",
+          output_index: 0,
+          item: { ...item, content: [] },
+        }) + Array.from({ length: 20 }, delta).join(""),
+      );
+    const replies = [long, answer];
+    await launch(
+      directories(),
+      async () => (replies.shift() ?? answer)(),
+      async (peer, profileId, say) => {
+        await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
+        await peer.loadDraft(profileId);
+        expect(await say()).toMatch(/^w0-0 w0-1 /u);
+        const failed = (await peer.openWorkspace()).runtime.transcript.at(-1);
+        expect(failed?.reason).toContain("text-limit-exceeded");
+        // The reopened session keeps as much of it as any reply's history row holds.
+        expect(failed?.content).toHaveLength(262_144);
+        expect(await say()).toBe("Recovered.");
+      },
+    );
+  });
+
   it("tells the model that the stopped message got no reply", async () => {
     const bodies: string[] = [];
     let asked: () => void;

@@ -1,7 +1,9 @@
 import type { ReactElement, ReactNode } from "react";
-import { Button, Menu, MenuItem, MenuTrigger, Popover } from "@synthryn/sytui";
+import { Button, Menu, MenuItem, MenuTrigger } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { Appear } from "./appear.tsx";
+import { MENU_ITEM, MenuPopover } from "./menu.tsx";
+import { gap } from "./space.ts";
 import { testIdKey } from "./test-id.ts";
 
 export interface Choice {
@@ -48,48 +50,43 @@ export function ChoiceMenu({
       <Button className={() => "flex flex-col shrink-0"} aria-label={label} data-testid={testId}>
         {children}
       </Button>
-      <Popover
+      <MenuPopover
         placement="bottom end"
         offset={0}
-        className={() => "flex flex-col rounded-card"}
         style={{ width: width ?? `${widest + 8}ch`, maxWidth: "100%" }}
       >
-        <div className="flex flex-col bg-overlay rounded-card border border-hair px-1 w-full">
-          <Appear size="micro" rise={1}>
-            <Menu
-              aria-label={label}
-              className={() => "flex flex-col w-full"}
-              autoFocus
-              selectionMode="single"
-              disallowEmptySelection
-              selectedKeys={[value]}
-              onSelectionChange={(keys) => {
-                const [key] = keys === "all" ? [] : keys;
-                if (key !== undefined && String(key) !== value) onChange(String(key));
-              }}
-            >
-              {options.map((option) => (
-                <MenuItem
-                  key={option.id}
-                  id={option.id}
-                  textValue={option.label}
-                  data-testid={`choice-${testIdKey(option.id)}`}
-                  className={() =>
-                    `flex flex-row items-center w-full px-2 gap-2 text-ink rounded-control data-[hovered]:bg-selected data-[focus-visible]:bg-selected`
-                  }
-                >
-                  <>
-                    <span className="flex-1 truncate">{option.label}</span>
-                    {option.id === value && (
-                      <span className="text-subtle">{theme.icons.success}</span>
-                    )}
-                  </>
-                </MenuItem>
-              ))}
-            </Menu>
-          </Appear>
-        </div>
-      </Popover>
+        <Appear size="micro" rise={1}>
+          <Menu
+            aria-label={label}
+            className={() => "flex flex-col w-full"}
+            autoFocus
+            selectionMode="single"
+            disallowEmptySelection
+            selectedKeys={[value]}
+            onSelectionChange={(keys) => {
+              const [key] = keys === "all" ? [] : keys;
+              if (key !== undefined && String(key) !== value) onChange(String(key));
+            }}
+          >
+            {options.map((option) => (
+              <MenuItem
+                key={option.id}
+                id={option.id}
+                textValue={option.label}
+                data-testid={`choice-${testIdKey(option.id)}`}
+                className={() => `${MENU_ITEM} flex-row items-center ${gap(1)} text-ink`}
+              >
+                <>
+                  <span className="flex-1 truncate">{option.label}</span>
+                  {option.id === value && (
+                    <span className="text-subtle">{theme.icons.success}</span>
+                  )}
+                </>
+              </MenuItem>
+            ))}
+          </Menu>
+        </Appear>
+      </MenuPopover>
     </MenuTrigger>
   );
 }
