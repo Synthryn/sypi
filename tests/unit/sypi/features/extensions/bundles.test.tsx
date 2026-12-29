@@ -7,7 +7,7 @@ import {
   type ExtensionDetails,
   type ExtensionsSource,
 } from "../../../../../apps/sypi/src/runtime/extensions.ts";
-import { mountFeature } from "../testing.tsx";
+import { mountFeature, cellAt } from "../testing.tsx";
 import { createBundles } from "../../../../../apps/sypi/src/features/extensions/bundles.ts";
 import {
   EXTENSIONS_OPEN,
@@ -94,7 +94,7 @@ const drawnAt = (frame: string, word: string, nth: number) => {
     );
   const spot = spots[nth];
   if (spot === undefined) throw new Error(`no ${word} #${nth} in\n${frame}`);
-  return { nodeId: null, role: null, name: null, text: word, ...spot };
+  return cellAt(spot.column, spot.row, word);
 };
 
 describe("extension manager bundles tab", () => {

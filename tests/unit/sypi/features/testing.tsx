@@ -27,6 +27,20 @@ import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts
 import type { UiEvent } from "../../../../apps/sypi/src/state/events.ts";
 import type { Feature } from "../../../../apps/sypi/src/features/feature.ts";
 
+/** A loading spinner's glyph: a quarter arc on the published SyTUI, braille on the newer one. */
+export const SPINNER = /[\u25DC\u2800-\u28FF]/u;
+
+/** One cell as a press or wheel target, for a spot no query names. */
+export const cellAt = (column: number, row: number, text = "") => ({
+  nodeId: null,
+  role: null,
+  name: null,
+  text,
+  column,
+  row,
+  bounds: { column, row, width: 1, height: 1 },
+});
+
 type Values = Record<string, Record<string, unknown>>;
 
 const catalog = buildCatalog(builtinThemes());
