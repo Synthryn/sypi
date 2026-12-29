@@ -12,6 +12,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import { Icon, MoreBelow, Muted, gap, px, py, useMoreBelow, type TabItem } from "../ui/index.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 import { SMALL_CONTROL } from "../ui/control-size.ts";
+import { HALF_PAD_Y } from "../ui/space.ts";
 
 export interface RightRailProps {
   readonly app: AppStore;
@@ -136,7 +137,7 @@ export function RightRail({
       aria-label="Panels"
       className="flex flex-col flex-1 min-h-0 w-full bg-surface text-ink"
     >
-      <div className="flex flex-row items-center shrink-0 border-b border-hair">
+      <div className="flex flex-row items-start shrink-0 border-b border-hair">
         <div className="flex-1 min-w-0">
           <SytuiTabs
             selectedKey={activeTab}
@@ -147,7 +148,8 @@ export function RightRail({
             <TabList
               aria-label="Panels"
               className={({ defaultClassName }) =>
-                `${defaultClassName ?? ""} flex flex-row items-center overflow-x-auto ${gap(1)}`
+                // Wrapped, not scrolled: the selected tab is always whole.
+                `${defaultClassName ?? ""} flex flex-row flex-wrap items-center`
               }
             >
               {tabItems.map((item) => (
@@ -156,7 +158,7 @@ export function RightRail({
                   id={item.id}
                   textValue={item.label}
                   className={({ isSelected, isHovered }) =>
-                    `flex flex-row items-center shrink-0 rounded-control px-1 ${theme.typography.chrome} ${graphics ? INSET_RING : ROW_FOCUS} ${
+                    `flex flex-row items-center shrink-0 rounded-control ${px(1)} ${theme.typography.chrome} ${graphics ? INSET_RING : ROW_FOCUS} ${
                       isSelected
                         ? "bg-selected text-ink font-semibold"
                         : isHovered
@@ -165,7 +167,7 @@ export function RightRail({
                     }`
                   }
                 >
-                  <div className="flex flex-row items-center gap-1">
+                  <div className={`flex flex-row items-center ${gap(1)}`}>
                     <span>{item.label}</span>
                     {item.count === undefined ? null : (
                       <span className={theme.typography.caption}>{String(item.count)}</span>
@@ -184,7 +186,7 @@ export function RightRail({
           data-testid="right-rail-close"
           onPress={handleClose}
           className={({ isHovered }) =>
-            `flex flex-row items-center justify-center shrink-0 rounded-control px-1 ${
+            `flex flex-row items-center justify-center shrink-0 rounded-control ${px(1)} ${
               isHovered ? "bg-danger text-on-accent" : "text-subtle"
             }`
           }
@@ -196,7 +198,7 @@ export function RightRail({
       <div
         {...more.track}
         data-testid={`right-rail-panel-${activeTab}`}
-        className="flex flex-col flex-1 min-h-0 overflow-y-auto"
+        className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${HALF_PAD_Y}`}
       >
         {activeItems.map((item) => (
           <SlotContribution key={`${item.owner}:${item.kind}`} item={item} />

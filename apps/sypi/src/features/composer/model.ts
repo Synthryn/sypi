@@ -1,10 +1,12 @@
-import { buildCatalog, type ActionCatalog, type ActionOverrides } from "../../actions/catalog.ts";
+import { buildCatalog, type ActionCatalog } from "../../actions/catalog.ts";
+import type { ActionOverrides } from "../../actions/overrides.ts";
 import type { ActionMeta, ActionRegistry } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { cells } from "../../text/graphemes.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import { pressed } from "../settings/panels/chords.ts";
 import type { PanelKey } from "../settings/panels/types.ts";
+import { matchRank } from "./match-rank.ts";
 import { slashDescription, slashPosition } from "./slash-menu.ts";
 import { fitsField } from "./field-limit.ts";
 import { formatCount } from "../ledger/format.ts";
@@ -197,29 +199,6 @@ export interface Completion {
   readonly title: string;
   /** The action's semantic icon id, if it names one. */
   readonly icon: string | undefined;
-}
-
-/** Lower is better; `undefined` when `query` does not match `name`. */
-export function matchRank(
-  name: string,
-  query: string,
-  mode: ComposerConfig["completionMatch"],
-): number | undefined {
-  const lower = name.toLowerCase();
-  if (lower === query) return 0;
-  if (query === "" || lower.startsWith(query)) return 1;
-  if (mode === "prefix") return undefined;
-  const at = lower.indexOf(query);
-  if (at >= 0) return 2 + at;
-  let cursor = -1;
-  let span = 0;
-  for (const letter of query) {
-    const next = lower.indexOf(letter, cursor + 1);
-    if (next < 0) return undefined;
-    span += cursor < 0 ? 0 : next - cursor - 1;
-    cursor = next;
-  }
-  return 100 + span;
 }
 
 /** Slash commands matching the typed `/query`, best first, otherwise in the slash menu's order. */

@@ -29,6 +29,7 @@ export class ModernContextCatalogue {
   readonly #generation: ModernHttpGeneration;
   readonly #scope: ModernMcpContextScope;
   readonly #timeoutMs: number;
+  readonly #callTimeoutMs: number;
   readonly #states: Record<CurrentMcpContextFamily, ContextCatalogueState> = {
     resources: { revision: 0 },
     prompts: { revision: 0 },
@@ -43,6 +44,7 @@ export class ModernContextCatalogue {
     this.#generation = generation;
     this.#scope = Object.freeze({ ...scope });
     this.#timeoutMs = timeout;
+    this.#callTimeoutMs = scope.callTimeoutMs ?? timeout;
   }
   #current(): boolean {
     if (!this.#scope.enabled || this.#scope.signal.aborted) return false;
@@ -208,7 +210,7 @@ export class ModernContextCatalogue {
         request,
         ownerSignal: this.#scope.signal,
         ...(input.signal === undefined ? {} : { signal: input.signal }),
-        timeoutMs: this.#timeoutMs,
+        timeoutMs: this.#callTimeoutMs,
         current,
         authorize: () => input.authorizeInvocation?.() === true,
         validate: (value) => contextCallResult(family, value),

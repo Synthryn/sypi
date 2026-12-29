@@ -3,7 +3,7 @@ import { useRenderContext } from "@synthryn/sytui";
 import { useUiMode } from "../slots/slot.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
-import { CardButtonSize } from "./button.tsx";
+import { ControlHeight } from "./control-size.ts";
 import { Column } from "./column.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { Icon } from "./icon.tsx";
@@ -121,7 +121,7 @@ export function DockActions({ children }: { readonly children: ReactNode }): Rea
     <div
       className={`flex flex-row flex-wrap items-center justify-end shrink-0 gap-col-1 ${touch || roomy ? "pt-row-1" : ""}`}
     >
-      <CardButtonSize value={short ? "compact" : undefined}>{children}</CardButtonSize>
+      <ControlHeight value={short ? "compact" : undefined}>{children}</ControlHeight>
     </div>
   );
 }

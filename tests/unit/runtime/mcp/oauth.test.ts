@@ -73,6 +73,19 @@ const bearer = (h: Harness): string | undefined =>
 const until = (check: () => boolean) => eventually(() => expect(check()).toBe(true));
 
 describe("MCP OAuth", () => {
+  it.each([true, false])(
+    "uses the configured client metadata document only where the server takes one: %s",
+    async (metadataDocuments) => {
+      const address = "https://example.com/sypi/client.json";
+      const h = await setup({ metadataDocuments }, { clientMetadataUrl: address });
+      const challenge = await h.service.begin("p", h.server, new AbortController().signal);
+      expect(new URL(challenge.url).searchParams.get("client_id")).toBe(
+        metadataDocuments ? address : "client-1",
+      );
+      expect(h.fake.registrations).toHaveLength(metadataDocuments ? 0 : 1);
+    },
+  );
+
   it("discovers from the 401 challenge, registers, and finishes through the loopback redirect", async () => {
     const h = await setup();
     const challenge = await h.service.begin("p", h.server, new AbortController().signal);

@@ -10,6 +10,8 @@ export interface OAuthEndpoints {
   readonly authorizationEndpoint: string;
   readonly tokenEndpoint: string;
   readonly registrationEndpoint?: string;
+  /** The server accepts an https address of a metadata document as the client id. */
+  readonly clientMetadataDocuments: boolean;
   readonly revocationEndpoint?: string;
   /** RFC 8707 resource indicator: the canonical URL of the MCP server. */
   readonly resource: string;
@@ -191,6 +193,7 @@ export async function discoverOAuth(
     responseIssuerRequired: meta["authorization_response_iss_parameter_supported"] === true,
     authorizationEndpoint: checkedUrl(meta["authorization_endpoint"], "authorization endpoint"),
     tokenEndpoint: checkedUrl(meta["token_endpoint"], "token endpoint"),
+    clientMetadataDocuments: meta["client_id_metadata_document_supported"] === true,
     ...(registration === undefined
       ? {}
       : { registrationEndpoint: checkedUrl(registration, "registration endpoint") }),

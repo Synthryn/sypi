@@ -7,7 +7,7 @@ import { registerDefaultActions, shippedCatalog } from "./actions/defaults.ts";
 import { redraw } from "./redraw.ts";
 import { CLOSE_GRACE_MS, closeOnSignals, endProcess, terminalReleased } from "./close-signals.ts";
 import { compiles, keysKey, mountKey, terminalOptions } from "./bindings-key.ts";
-import { NO_OVERRIDES } from "./actions/catalog.ts";
+import { NO_OVERRIDES } from "./actions/overrides.ts";
 import { buildKeymap, keyProblems } from "./actions/keymap.ts";
 import { createActionRegistry } from "./actions/registry.ts";
 import { inlineRefusal } from "./actions/inline-refusals.ts";

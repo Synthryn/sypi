@@ -6,7 +6,7 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
-import { createSafeProgress } from "../_shared/safe-progress.ts";
+import { createSafeProgress, type SafeProgress } from "../_shared/safe-progress.ts";
 import {
   freezeTree,
   hasControl,
@@ -159,7 +159,7 @@ interface MutableCandidate {
 interface StreamState {
   readonly selection: PinnedSelection;
   readonly candidateCount: number;
-  readonly projectProgress: (text: string, complete?: boolean) => boolean;
+  readonly projectProgress: SafeProgress;
   readonly onReasoning: ((text: string) => void) | undefined;
   readonly onToolInput: ((text: string) => void) | undefined;
   readonly events: GenerateContentRawEvent[];
@@ -805,6 +805,7 @@ export async function requestGenerateContent(
       phase: "stream",
     });
   } finally {
+    state.projectProgress.flush?.();
     if (!ended) await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }

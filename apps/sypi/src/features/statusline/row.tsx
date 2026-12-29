@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Gap } from "./gap.tsx";
+import { gap } from "../../ui/space.ts";
 import type { Part, StatusParts } from "./parts.ts";
 import { contextGaugeTone } from "../../ui/chat.tsx";
 import { ProgressBar } from "../../ui/spinner.tsx";
@@ -55,7 +56,7 @@ function Group({
   if (parts.length === 0) return null;
   if (chips)
     return (
-      <div className="flex flex-row items-center gap-1 min-w-0">
+      <div className={`flex flex-row items-center ${gap(1)} min-w-0`}>
         {parts.map((part) => (
           <div
             key={part.id}
