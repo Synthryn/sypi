@@ -9,6 +9,9 @@ describe("settings value chip", () => {
     await m.view.user.press(m.view.getByText("relative"));
     expect(m.frame()).toContain("absolute");
     expect(m.frame()).not.toContain("unsaved");
+    // The pointer arrives first, as a mouse does: the newer SyTUI may move the page a row when it does.
+    await m.view.user.hover(m.view.getByRole("menuitemradio", { name: "absolute" }));
+    await m.settle();
     await m.view.user.press(m.view.getByRole("menuitemradio", { name: "absolute" }));
     await m.settle();
     expect(m.frame()).toContain("unsaved");
