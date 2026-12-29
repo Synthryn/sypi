@@ -34,7 +34,8 @@ describe("long diff lines", () => {
 
   it("wraps instead when diff.longLines is wrap", async () => {
     const m = await mount([edit("a.ts")], { diff: { longLines: "wrap" } }, false, 24, 50);
-    expect(m.view.frame()).toContain("argumentThree);2");
+    // Without the card's side borders and the breaks between rows, the whole added line is there.
+    expect(m.view.frame().replace(/\s*\u2502\s*/gu, "")).toContain("argumentThree);2");
     expect(m.view.frame()).not.toContain("…");
   });
 
