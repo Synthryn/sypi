@@ -74,4 +74,4 @@ it("stopping a run closes its secret-file question", async () => {
     await application.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 60_000);
+});

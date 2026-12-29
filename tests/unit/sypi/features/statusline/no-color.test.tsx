@@ -32,9 +32,9 @@ it("counts the brackets NO_COLOR puts round a pressable segment, on one row", as
     t.actions.provide({ id, title: id, run: () => {} });
   }
   t.config.set(t.config.get());
-  await new Promise((resolve) => setTimeout(resolve, 200));
   await t.settle();
   const lines = t.view.frame().trim().split("\n");
   expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain("[");
   expect(lines[0]?.split("[").length).toBe(lines[0]?.split("]").length);
 });
