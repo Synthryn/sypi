@@ -1,7 +1,7 @@
 import { createContext, useContext, type ReactElement, type ReactNode } from "react";
 import { ChoiceControl, iconOf } from "./controls.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
-import { Segmented } from "../../ui/list.tsx";
+import { Segmented } from "../../ui/segmented.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Reveal } from "../../ui/page-focus.ts";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
