@@ -17,7 +17,6 @@ import { promptsFeature } from "./prompts/index.tsx";
 import { terminalStatusFeature } from "./terminal-status/index.ts";
 import { toastsFeature } from "./toasts/index.tsx";
 import { regionFocusFeature } from "../shell/region-focus.ts";
-import { sidebarsFeature } from "../shell/sidebars.tsx";
 import { focusFeature } from "../shell/focus.ts";
 
 /**
@@ -41,7 +40,6 @@ export const DEFERRED: readonly Feature[] = [
   toastsFeature,
   notificationCenter,
   focusFeature,
-  sidebarsFeature,
   regionFocusFeature,
   keyPresetsFeature,
   linearFeature,

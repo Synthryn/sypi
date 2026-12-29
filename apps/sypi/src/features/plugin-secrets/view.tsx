@@ -46,7 +46,7 @@ function SecretCard({
       </Row>
       {row.keyed &&
         stored.map((saved) => (
-          <Row key={saved}>
+          <Row key={saved} wrap>
             <span className="text-ink">{saved}</span>
             <Chip tone="success">{labels.storedChip}</Chip>
             <Button

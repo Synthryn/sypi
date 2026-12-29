@@ -8,6 +8,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Dialog, Menu, MenuItem, Modal, ModalOverlay, useRenderContext } from "@synthryn/sytui";
 import type { OutlineConfig } from "../../config/domains/outline.ts";
 import { useModalOpen } from "../../ui/modals-open.ts";
+import { FloatingSurface, MENU_ITEM } from "../../ui/menu.tsx";
 import { List } from "../../ui/list-item.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { gap, px } from "../../ui/space.ts";
@@ -54,7 +55,7 @@ function rowsOf(turns: readonly Turn[], ui: OutlineConfig): readonly Row[] {
 // Two cells per level under the request's number; text layout drops leading spaces, so padding.
 const INDENT = ["", "pl-col-1", "pl-col-2", "pl-col-3"] as const;
 
-const ROW = `flex flex-row items-center w-full ${gap(1)} ${px(1)} rounded-row data-[hovered]:bg-mist data-[pressed]:bg-surface data-[focus-visible]:bg-selected`;
+const ROW = `${MENU_ITEM} flex-row items-center ${gap(1)}`;
 
 function Picker({ client, open, reveal }: PickerProps): ReactElement {
   const { config, theme, actions } = useEnvironment();
@@ -80,9 +81,7 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
           className={() => `flex flex-col max-h-full rounded-card ${theme.typography.chrome}`}
           style={{ width: `${Math.min(config.palette.width, columns - 2)}ch` }}
         >
-          <div
-            className={`flex flex-col min-h-0 bg-overlay rounded-card ${px(1)} w-full max-h-full`}
-          >
+          <FloatingSurface className="w-full min-h-0 max-h-full">
             <span className={`${px(1)} ${theme.typography.strong} text-ink`}>{ui.title}</span>
             <Menu
               aria-label={ui.title}
@@ -116,7 +115,7 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
                 </MenuItem>
               ))}
             </Menu>
-          </div>
+          </FloatingSurface>
         </Dialog>
       </Modal>
     </ModalOverlay>

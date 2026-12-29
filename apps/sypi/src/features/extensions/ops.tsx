@@ -206,7 +206,7 @@ export function PluginProfilePanel({
         </span>
       )}
       {(state.working ?? []).map((entry, at) => (
-        <Row key={orderLabel(entry)}>
+        <Row key={orderLabel(entry)} wrap>
           <span className="text-ink">{orderLabel(entry)}</span>
           <Button size="compact" label={ops.orderEarlier} onPress={() => profile.move(at, -1)} />
           <Button size="compact" label={ops.orderLater} onPress={() => profile.move(at, 1)} />

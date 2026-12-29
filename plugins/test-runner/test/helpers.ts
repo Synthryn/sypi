@@ -115,7 +115,10 @@ export function harness(
       if (effect?.kind !== "command.prepare")
         return { status: "completed", value: { revision: `v${++views}` } };
       // The host's own backend: the person's command rules and sandbox, as in a session.
-      const context = { assertCurrent() {} } as Parameters<typeof command.prepare>[1];
+      const context = {
+        assertCurrent() {},
+        occurrence: { instance },
+      } as unknown as Parameters<typeof command.prepare>[1];
       const prepared = await command.prepare(effect, context);
       return { status: "completed", value: await prepared.dispatch() };
     }

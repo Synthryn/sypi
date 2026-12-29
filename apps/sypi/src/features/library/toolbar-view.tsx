@@ -89,13 +89,13 @@ export function LibraryToolbar({
           variant="quiet"
           tabStop={false}
           label={fill(ui.sortLabel, { order })}
-          trailing={minimal ? undefined : <Kbd keys={ui.keySort} flat />}
+          trailing={minimal ? undefined : <Kbd keys={ui.keySort} />}
           onPress={() => {
             library.toggleOrder();
             refocus();
           }}
         />
-        {minimal && <Kbd keys={ui.keySort} flat />}
+        {minimal && <Kbd keys={ui.keySort} />}
         <div className="flex shrink-0">
           <Chip
             icon="user"

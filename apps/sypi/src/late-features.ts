@@ -51,16 +51,14 @@ import type { Feature } from "./features/feature.ts";
 import { goalFeature } from "./features/goal/index.tsx";
 import { grantsFeature } from "./features/grants/index.tsx";
 import { createToolSwitches } from "./features/grants/tool-switches.ts";
-import { homeFeature } from "./features/home/index.tsx";
-import { recapFeature } from "./features/session-commands/recap.ts";
-import { libraryFeature } from "./features/library/index.tsx";
 import { setCheckpointLoader, setRecentLoader } from "./shell/shell-client.ts";
 import { savedCheckpoints } from "./shell/workspace-checkpoints.ts";
+import { recapFeature } from "./features/session-commands/recap.ts";
+import { libraryFeature } from "./features/library/index.tsx";
 import { forkFeature } from "./features/fork/index.tsx";
 import { projectsFeature } from "./features/projects/index.tsx";
 import { promptHistoryFeature } from "./features/prompt-history/index.tsx";
 import { mcpFeature } from "./features/mcp/index.tsx";
-import { launchFeature } from "./features/launch/index.tsx";
 import { leftoversFeature } from "./features/leftovers/index.ts";
 import { effortFeature } from "./features/effort/index.ts";
 import type { EffortOnce } from "./features/effort/once.ts";
@@ -91,7 +89,6 @@ import { modelPresets } from "./config/domains/model-presets.ts";
 import { contextWindows, effortDefault, modelTiers } from "./config/domains/model-tuning.ts";
 import { draftEditorFeature } from "./features/draft-editor/index.tsx";
 import { keyTogglesFeature } from "./features/key-toggles/index.ts";
-import { lazyTour } from "./features/tour/lazy.ts";
 import { updateFeature } from "./features/update/index.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import type { RuntimeControl } from "./runtime/control.ts";
@@ -108,7 +105,7 @@ export const firstRun = async (done: boolean): Promise<{ firstRun?: typeof onboa
 
 /**
  * The features that are not on the first screen: settings, profiles, the session library, models,
- * extensions and the rest. They load after the shell is drawn, so the composer is up sooner.
+ * extensions and the rest. They load once the first frame is written (`lazyArrivals`).
  */
 export function lateFeatures(deps: {
   readonly settings: Settings;
@@ -174,7 +171,6 @@ export function lateFeatures(deps: {
         return createNotificationsFeature({ outside: session.queue.outside });
       return feature;
     }),
-    launchFeature({ settings }),
     homeFolderFeature({
       settings,
       workspace: realPath(session.status.workspace),
@@ -215,7 +211,6 @@ export function lateFeatures(deps: {
     lazyTrackerSetup(setup),
     lazyHttpSetup(setup),
     deps.firstRun?.({ ...onboarding, auto: true }) ?? lazyOnboarding(onboarding),
-    lazyTour({ settings }),
     lazyMemory({ source: session.memory }),
     extensionsFeature({
       source: session.extensions,
@@ -319,7 +314,6 @@ export function lateFeatures(deps: {
       models: session.models,
       mcp: () => session.mcp,
     }),
-    homeFeature({ control, home }),
     recapFeature({ home }),
     projectsFeature({ home }),
     lazyOriginals({ control }),

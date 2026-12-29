@@ -1,6 +1,8 @@
 import type { ReactElement } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
+import { Kbd } from "../ui/kbd.tsx";
+import { formatChord } from "../ui/shortcut.ts";
 
 export type Hint = readonly [key: string, meaning: string];
 
@@ -61,6 +63,13 @@ export function hintRows(hints: string, width: number, oneRow: boolean): number 
   return rows;
 }
 
+/** A hint's key in the app's spelling; a bare character stays as typed (`n` and `N` differ). */
+const capOf = (key: string): string =>
+  key
+    .split("/")
+    .map((part) => (part.length > 1 ? formatChord(part) : part))
+    .join("/");
+
 /**
  * Key hints as small keycap chips followed by what they do. Kept to one row (the least important
  * left out) or wrapped onto more, as `layout.hintsOneRow` says; `inset` is the cells the line
@@ -87,7 +96,7 @@ export function KeyHints({
     <div className={`flex flex-row flex-wrap gap-x-3 ${align} ${theme.typography.chrome}`}>
       {shown.map(([key, meaning]) => (
         <div key={`${key} ${meaning}`} className="flex flex-row gap-1 shrink-0">
-          <div className="text-ink bg-mist rounded-chip px-chip-x shrink-0">{key}</div>
+          <Kbd keys={capOf(key)} literal />
           {meaning !== "" && <span className="text-subtle shrink-0">{meaning}</span>}
         </div>
       ))}

@@ -99,7 +99,7 @@ function Browser({ context }: { readonly context: McpContext }): ReactElement {
         />
       </Row>
       {state.items.map((item) => (
-        <Row key={item.reference}>
+        <Row key={item.reference} wrap>
           <Button
             size="compact"
             variant={item.reference === state.selected ? "primary" : "secondary"}

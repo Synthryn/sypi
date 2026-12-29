@@ -13,7 +13,7 @@ import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { revealIn } from "../extensions/reveal.ts";
 import { KeyHints } from "../key-hints.tsx";
-import { PermissionCard } from "./permission.tsx";
+import { PermissionCard, useGuard } from "./permission.tsx";
 import { SettingChangeCard } from "./setting-card.tsx";
 import { fill } from "../../text/template.ts";
 import { useNarrow } from "../../shell/responsive.ts";
@@ -134,13 +134,18 @@ function AskCard({
   };
   useEffect(reveal, [ui.cursor]);
 
-  // The card takes the keys when it appears and hands them back to the composer when it goes.
+  // Until the guard passes the message box keeps the keys, and nothing here picks, sends or skips.
+  const ready = useGuard(config.ask.permissionGuardMillis);
+  // The card then takes the keys, and hands them back to the composer when it goes.
   useEffect(() => {
-    (text ? field : keys).current?.focus();
-    return () => {
+    if (ready) (text ? field : keys).current?.focus();
+  }, [ready, text]);
+  useEffect(
+    () => () => {
       if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
-    };
-  }, [actions, text]);
+    },
+    [actions],
+  );
   const refocus = (): void => (text ? field : keys).current?.focus();
 
   const onKeyDown = (event: KeyEvent): void => {
@@ -148,7 +153,7 @@ function AskCard({
     const handled = (run: () => void): void => {
       event.preventDefault();
       event.stopPropagation();
-      run();
+      if (ready) run();
     };
     if (event.key === "Escape") {
       handled(() => void asks.skip());
@@ -174,7 +179,7 @@ function AskCard({
     if (run === undefined) return onKeyDown(event);
     event.preventDefault();
     event.stopPropagation();
-    run();
+    if (ready) run();
   };
   const mentions = useAskMentions({
     app,
@@ -206,6 +211,7 @@ function AskCard({
         : settings.hintsDialogSingle;
   const asksAgain = ask.timeoutAnswersNothing === true;
   const press = (run: () => void) => () => {
+    if (!ready) return;
     run();
     refocus();
   };
@@ -222,6 +228,7 @@ function AskCard({
         asks={asks}
         keys={keys}
         field={field}
+        ready={ready}
         typing={typing}
         multiple={multiple}
         onChoiceKey={onChoiceKey}
@@ -335,7 +342,10 @@ function AskCard({
             className={() => `h-full w-full ${fieldInk(ui.text)}`}
             placeholder={text ? settings.textPlaceholder : settings.otherPlaceholder}
             value={ui.text}
-            onChange={(value) => asks.setText(value)}
+            // What lands here during the guard was typed for something else: it joins no answer.
+            onChange={(value) => {
+              if (ready) asks.setText(value);
+            }}
             onKeyDown={onFieldKey}
           />
         </FieldFrame>

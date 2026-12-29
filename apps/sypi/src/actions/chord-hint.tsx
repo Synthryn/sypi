@@ -13,6 +13,12 @@ export function noteKey(event: Pick<SytuiInputKeyEvent, "key" | "modifiers" | "e
   return false;
 }
 
+/** Hears each pressed (and repeated) key as a chord, wherever the focus is; returns the way to stop. */
+export function hearKeys(listener: (chord: string) => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
 /** The keys of a sequence that waits for its next one. SyTUI says whether one waits (newer SyTUI only). */
 export function ChordHint({ pending }: { readonly pending?: () => boolean }): ReactElement | null {
   const app = useApp();

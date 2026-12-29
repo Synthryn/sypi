@@ -78,6 +78,13 @@ export interface Approvals {
   reveal(approvalId: string): void;
   /** The approval whose card the view currently cuts short, set by the view while it is drawn. */
   readonly held: { current: string | undefined };
+  /**
+   * Set by the view while a press guard is configured: the one approval that may be allowed, "" while
+   * its card is too new; undefined with no guard.
+   */
+  readonly armed: { current: string | undefined };
+  /** The approval whose command has not all been in sight, set by the view while it is drawn. */
+  readonly unread: { current: string | undefined };
   /** Denies the approval whose note is open, with the typed words as the reason the model reads. */
   sendNote(): ReturnType<ActionHandler>;
   /** One action per answer: each answers the approval the dock shows now. */
@@ -105,6 +112,8 @@ export function createApprovals(deps: {
     revealed: undefined,
   });
   const held: { current: string | undefined } = { current: undefined };
+  const armed: { current: string | undefined } = { current: undefined };
+  const unread: { current: string | undefined } = { current: undefined };
   const reveal = (approvalId: string): void =>
     ui.set({ ...ui.get(), revealed: approvalId, failure: undefined });
   const whole = createStore<string | undefined>(undefined);
@@ -128,6 +137,9 @@ export function createApprovals(deps: {
       (choice === "always" && approval.detail?.everyCall === true)
     )
       return { ok: false, reason: "this request can only be allowed once" } as const;
+    // A press meant for what was there before (a double click, a held key) allows nothing.
+    if (choice !== "deny" && armed.current !== undefined && armed.current !== approvalId)
+      return { ok: false, reason: "this request has just appeared; answer again" } as const;
     // Nothing is allowed unseen: the first try at a masked or cut request only opens it.
     if (
       choice !== "deny" &&
@@ -139,6 +151,12 @@ export function createApprovals(deps: {
       ui.set({ ...ui.get(), failure: { approvalId, reason } });
       return { ok: false, reason } as const;
     }
+    // Opening the card does not show what its height cuts off: only scrolling there does.
+    if (choice !== "deny" && unread.current === approvalId)
+      return {
+        ok: false,
+        reason: "part of the command is out of sight; scroll to its end, then answer again",
+      } as const;
     const selection = choice === "deny" ? undefined : review.selection(approvalId);
     const refusal =
       selection === undefined
@@ -197,6 +215,8 @@ export function createApprovals(deps: {
     ui,
     reveal,
     held,
+    armed,
+    unread,
     startNote: (approvalId) => ui.set({ ...ui.get(), note: { approvalId, text: "" } }),
     setNote: (text) => {
       const open = ui.get().note;

@@ -257,7 +257,7 @@ const sideBySide = intSetting({
   default: 160,
   min: 20,
   max: 400,
-  description: "Terminal width from which the two tables sit side by side.",
+  description: "Width of the page from which the two tables sit side by side.",
   ui: { ...VIEW, label: "Tables side by side from (cells)" },
 });
 const autoRead = boolSetting({
