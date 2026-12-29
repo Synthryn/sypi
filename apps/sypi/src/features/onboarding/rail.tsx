@@ -173,7 +173,7 @@ export function FullHeader({
           variant="quiet"
           size="compact"
           label={skip.label}
-          trailing={skip.key ? <Kbd keys="Esc" literal flat /> : undefined}
+          trailing={skip.key ? <Kbd keys="Esc" literal /> : undefined}
           onPress={skip.onPress}
         />
       )}

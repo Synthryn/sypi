@@ -1,5 +1,5 @@
 export { useBarRule } from "./bar-rule.tsx";
-export { TONE_RING, TONE_FILL, TONE_SOFT, TONE_TEXT, type Tone } from "./tone.ts";
+export { TONE_FILL, TONE_SOFT, TONE_TEXT, type Tone } from "./tone.ts";
 export { Muted } from "./text.tsx";
 export { Row } from "./layout.tsx";
 export { Kbd } from "./kbd.tsx";
@@ -9,7 +9,7 @@ export { ErrorState, Loading, Skeleton } from "./feedback.tsx";
 export { Card, Divider, EmptyState, Notice } from "./card.tsx";
 export { Sheet } from "./dialog.tsx";
 export { SearchField, Segmented } from "./fields.tsx";
-export { Disclosure, List, ListHeading, type TabItem } from "./nav.tsx";
+export { Disclosure, List, ListHeading } from "./nav.tsx";
 export { KeyValue, Stats } from "./key-value.tsx";
 export { ContextGauge, Output, contextGaugeTone } from "./chat.tsx";
 

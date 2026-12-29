@@ -27,7 +27,7 @@ function Group({ section }: { readonly section: Section }): ReactElement {
               ) : (
                 <div className={`flex flex-row shrink-0 ${gap(1)}`}>
                   {entry.keys.map((key) => (
-                    <Kbd key={key} keys={key} literal flat />
+                    <Kbd key={key} keys={key} literal />
                   ))}
                 </div>
               )

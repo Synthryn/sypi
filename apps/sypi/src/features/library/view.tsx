@@ -230,7 +230,7 @@ export function LibraryView({
             size="compact"
             tabStop={false}
             label={ui.close}
-            trailing={<Kbd keys="Esc" literal flat />}
+            trailing={<Kbd keys="Esc" literal />}
             onPress={() => library.close()}
           />
         </div>
