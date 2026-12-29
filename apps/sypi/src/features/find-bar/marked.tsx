@@ -17,7 +17,7 @@ const CURRENT: Readonly<Record<FindTone, string>> = {
   info: "bg-info text-canvas",
   success: "bg-success text-canvas",
   danger: "bg-danger text-canvas",
-  accent: "bg-accent text-on-accent",
+  accent: "bg-primary text-on-accent",
 };
 
 /** A stretch of one line; `mark` is the index of the match it belongs to. */

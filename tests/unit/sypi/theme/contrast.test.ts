@@ -1,7 +1,9 @@
+import { COMPONENT_TOKENS } from "@synthryn/sytui";
 import { describe, expect, it } from "vitest";
 import { CHOICES } from "../../../../apps/sypi/src/features/approvals/model.ts";
 import { DIFF_CLASSES } from "../../../../apps/sypi/src/features/tool-cards/diff-body.tsx";
 import { contrast, flatten } from "../../../../apps/sypi/src/theme/color.ts";
+import { themeVariables } from "../../../../apps/sypi/src/theme/css.ts";
 import {
   auditContrast,
   CELL_COLOR_ROLES,
@@ -14,8 +16,11 @@ import { BASE_DESIGN, type ThemeSpec } from "../../../../apps/sypi/src/theme/tok
 
 const AA = 4.5;
 const catalog = buildCatalog(builtinThemes());
+// `primary` is the utility name of the `accent` role.
 const role = (token: string) =>
-  token.replace(/-(\w)/gu, (_all, letter: string) => letter.toUpperCase());
+  token === "primary"
+    ? "accent"
+    : token.replace(/-(\w)/gu, (_all, letter: string) => letter.toUpperCase());
 
 describe("theme token derivation", () => {
   it("resolves all shipped themes without problems: 38 dark, 31 light, distinct ids", () => {
@@ -103,6 +108,51 @@ describe("theme token derivation", () => {
       // Graphics (the focus ring) need 3:1 on every layer (WCAG 1.4.11).
       for (const ground of [c.canvas, c.surface, c.raised]) {
         expect(contrast(c.focus, ground)).toBeGreaterThanOrEqual(3);
+      }
+    },
+  );
+
+  it.each(catalog.themes.map((theme) => [theme.id, theme] as const))(
+    "%s: every SyTUI component token has a SyPi value that reads on its surface",
+    (_id, theme) => {
+      const variables = themeVariables(theme);
+      for (const token of COMPONENT_TOKENS) {
+        expect(variables[`--color-${token}`], token).toBeDefined();
+      }
+      const canvas = variables["--color-background"] ?? "";
+      const flat = (token: string, ground = canvas) =>
+        flatten(variables[`--color-${token}`] ?? "", ground);
+      // Each fill with the text the library puts on it; a token this SyTUI lacks is still SyPi's.
+      for (const [fill, ink] of [
+        ["background", "foreground"],
+        ["card", "card-foreground"],
+        ["popover", "popover-foreground"],
+        ["primary", "primary-foreground"],
+        ["accent", "accent-foreground"],
+        ["selection", "selection-foreground"],
+        ["secondary", "secondary-foreground"],
+        ["muted", "muted-foreground"],
+        ["destructive", "destructive-foreground"],
+        ["sidebar", "sidebar-foreground"],
+        ["sidebar-primary", "sidebar-primary-foreground"],
+        ["sidebar-accent", "sidebar-accent-foreground"],
+        ["ring", "ring-foreground"],
+      ] as const) {
+        const ground = flat(fill);
+        expect(contrast(flat(ink, ground), ground), `${ink} on ${fill}`).toBeGreaterThanOrEqual(AA);
+      }
+      for (const [edge, surfaces] of [
+        ["ring", ["background", "card", "popover"]],
+        ["input", ["background", "card", "popover"]],
+        ["sidebar-ring", ["sidebar"]],
+      ] as const) {
+        for (const surface of surfaces) {
+          const ground = flat(surface);
+          expect(
+            contrast(flat(edge, ground), ground),
+            `${edge} on ${surface}`,
+          ).toBeGreaterThanOrEqual(3);
+        }
       }
     },
   );

@@ -81,7 +81,7 @@ function RowLine({
         if (row.kind === "grants") void page.enter();
       }}
     >
-      <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
+      <span className="text-primary">{selected ? theme.icons.prompt : " "}</span>
       <span
         className="text-subtle shrink-0 truncate"
         style={{
@@ -271,7 +271,7 @@ export function RuntimeProfilesView({
                 className={`flex flex-row items-center gap-2 rounded-row px-2 ${selected ? "bg-selected" : ""}`}
                 onPointerDown={() => void page.select(profile.id)}
               >
-                <span className="text-accent">
+                <span className="text-primary">
                   {selected && state.focus === "profiles" ? theme.icons.prompt : " "}
                 </span>
                 <span className={`${theme.typography.strong} text-ink flex-1 truncate`}>

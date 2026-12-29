@@ -53,7 +53,7 @@ export interface FrameProps {
 const OUTLINE = {
   none: undefined,
   line: "border-hair",
-  accent: "border-accent",
+  accent: "border-primary",
 } as const;
 
 export function ComposerFrame(props: FrameProps): ReactElement {

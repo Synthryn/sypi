@@ -60,7 +60,7 @@ export function PageField({
   const content = (
     <>
       {glyph ? (
-        <span className="shrink-0 text-accent">{theme.icons[icon]}</span>
+        <span className="shrink-0 text-primary">{theme.icons[icon]}</span>
       ) : (
         <Icon name={icon} className="shrink-0 text-subtle" />
       )}

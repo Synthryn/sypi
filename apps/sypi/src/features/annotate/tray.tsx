@@ -41,7 +41,7 @@ export function NoteTray({
             variant="quiet"
             size="compact"
             iconOnly={false}
-            className="text-accent shrink-0"
+            className="text-primary shrink-0"
             onPress={() => annotations.remove(sessionId, n.id)}
           />
         </div>

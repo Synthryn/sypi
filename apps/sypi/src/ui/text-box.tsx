@@ -111,7 +111,7 @@ export function ReadOnlyBox({
       <div className="flex flex-row items-start gap-2">
         <div
           {...(testId === undefined ? {} : { "data-testid": testId })}
-          className="text-accent break-all bg-canvas rounded-control px-2 flex-1 min-w-0"
+          className="text-primary break-all bg-canvas rounded-control px-2 flex-1 min-w-0"
         >
           {value}
         </div>

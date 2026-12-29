@@ -52,7 +52,7 @@ export const CliFrame = ({
         {t.roleLabels && t.userLabel !== "" && (
           <span className={`${theme.typography.chrome} text-subtle pl-col-2`}>{t.userLabel}</span>
         )}
-        <div className="flex flex-row w-full bg-raised border-l border-accent py-row-1">
+        <div className="flex flex-row w-full bg-raised border-l border-primary py-row-1">
           <div className="flex flex-row flex-1 min-w-0 gap-1 px-col-1">
             <div className="flex flex-col flex-1 min-w-0">{children}</div>
             <UserTime metas={turn.metas} id={turn.id} />
@@ -65,7 +65,7 @@ export const CliFrame = ({
     <div className="flex flex-col w-full">
       {!continued && (
         <div className={`flex flex-row gap-1 ${theme.typography.chrome} text-subtle`}>
-          <span className="text-accent">{asciiSafe(ascii, "\u25c6", "*")}</span>
+          <span className="text-primary">{asciiSafe(ascii, "\u25c6", "*")}</span>
           <TurnHeader
             metas={turn.metas}
             id={turn.id}

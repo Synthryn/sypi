@@ -51,7 +51,7 @@ export function CliWelcome({
             <span className="text-subtle">v{version()}</span>
           </>
         ) : (
-          <span className="font-bold text-accent">
+          <span className="font-bold text-primary">
             {config.transcript.assistantLabel} v{version()}
           </span>
         )}
@@ -60,7 +60,7 @@ export function CliWelcome({
             {tipRows.map((row, index) => (
               <div key={index} className="flex flex-row justify-center gap-1">
                 {index === 0 && tipLabel !== "" && (
-                  <span className="font-bold text-accent">{tipLabel}:</span>
+                  <span className="font-bold text-primary">{tipLabel}:</span>
                 )}
                 <span>{row}</span>
               </div>

@@ -43,7 +43,7 @@ export function StopLine({
       ? "text-danger"
       : view.phase === "running"
         ? "text-subtle"
-        : "text-accent";
+        : "text-primary";
   const { pad } = theme.spacing[config.density];
   return (
     <div className={`flex flex-row ${pad}`}>

@@ -22,7 +22,7 @@ export function TipLine({
   const label = text["tipLabel"] ?? "";
   return (
     <div className={`flex flex-row flex-wrap justify-center gap-x-1 ${theme.typography.chrome}`}>
-      {label !== "" && <span className="text-accent shrink-0">{label}</span>}
+      {label !== "" && <span className="text-primary shrink-0">{label}</span>}
       <span className="text-subtle break-words text-center">{fillActions(tip, actionText)}</span>
     </div>
   );

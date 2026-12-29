@@ -34,7 +34,7 @@ export function List({
   if (items.length === 0) return null;
   return (
     <div className="flex flex-col">
-      <span className="text-accent">{heading}</span>
+      <span className="text-primary">{heading}</span>
       {items.slice(0, limit).map((item) => (
         <span key={item} className={`${tone} break-words`}>
           {item}
@@ -61,7 +61,7 @@ export function PreviewPanel({
   const warnings = preview.view.warnings.map((warning) => warningText(warning, text));
   return (
     <div className="flex flex-col flex-1 min-h-0 px-2 overflow-y-auto">
-      <span className={`${theme.typography.strong} text-accent`}>
+      <span className={`${theme.typography.strong} text-primary`}>
         {preview.kind === "export" ? text.exportTitle : text.importTitle}
       </span>
       {preview.kind === "import" && <span className="text-success">{text.nothingCommitted}</span>}

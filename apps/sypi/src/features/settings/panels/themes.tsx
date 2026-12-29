@@ -169,7 +169,7 @@ export function createThemesPanel(ctx: PanelContext): { panel: Panel; dispose: (
         {lines.slice(first, first + fit).map((line) => {
           if (line.kind === "head") {
             return (
-              <span key={line.text} className={`px-2 ${theme.typography.strong} text-accent`}>
+              <span key={line.text} className={`px-2 ${theme.typography.strong} text-primary`}>
                 {line.text}
               </span>
             );

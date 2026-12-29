@@ -51,7 +51,7 @@ export function IconTile({
   return (
     <div
       style={{ height: "3rem" }}
-      className={`flex flex-row items-center justify-center ${chosen ? "bg-accent text-on-accent" : "bg-raised text-accent"} rounded-control w-[7ch] shrink-0`}
+      className={`flex flex-row items-center justify-center ${chosen ? "bg-primary text-on-accent" : "bg-raised text-primary"} rounded-control w-[7ch] shrink-0`}
     >
       <span className={theme.typography.strong}>{glyph}</span>
     </div>
@@ -74,7 +74,7 @@ export function BundleMarker({
   if (done > 0)
     return <Chip tone="warning" text={fill(text["bundlePartial"] ?? "", { done, total })} />;
   return (
-    <span className={`shrink-0 ${chosen ? "text-accent" : "text-subtle"}`}>
+    <span className={`shrink-0 ${chosen ? "text-primary" : "text-subtle"}`}>
       {chosen ? text["optionOn"] : text["optionOff"]}
     </span>
   );

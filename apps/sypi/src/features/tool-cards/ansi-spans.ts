@@ -12,9 +12,9 @@ const COLOURS = [
   "text-danger",
   "text-success",
   "text-warning",
-  "text-accent",
-  "text-accent",
-  "text-accent",
+  "text-primary",
+  "text-primary",
+  "text-primary",
   "text-ink",
 ] as const;
 
