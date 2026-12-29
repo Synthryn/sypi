@@ -286,6 +286,7 @@ async function main(): Promise<void> {
       const current = configStore.get();
       const theme = catalog.get(store.get().themeId) ?? active;
       return runAttached(
+        store,
         createElement(
           GraphicsProvider,
           null,
