@@ -260,14 +260,15 @@ export function SearchField({
   readonly fieldKey?: string;
   readonly icon?: IconId;
 }): ReactElement {
-  const rows = useSearchRows();
-  const height = useSearchHeight();
-  const line = useOnCard() ? "border-input pixel:border-hair" : "border-hair";
-  // Only a bare one-row field fills: in a box, a fill would be a second box inside its card.
+  const [rows, height] = [useSearchRows(), useSearchHeight()];
+  // A boxed field takes the ground it sits on: no second box inside a card.
+  const [ground, line] = useOnCard()
+    ? ["bg-overlay", "border-input pixel:border-hair"]
+    : ["bg-canvas", "border-hair"];
   const box =
     rows === 1
       ? "h-[1rem] bg-canvas"
-      : `${height} rounded-field border ${line} focus-within:border-focus`;
+      : `${height} rounded-field border ${line} focus-within:border-focus ${ground}`;
   return (
     <Field
       key={fieldKey}

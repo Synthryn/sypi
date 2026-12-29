@@ -91,7 +91,8 @@ export function SheetFrame({
   return (
     <OnCardProvider value>
       <div
-        className={`flex flex-col min-h-0 ${fullscreen ? "flex-1 w-full bg-canvas" : "max-h-full rounded-dialog bg-overlay"}`}
+        // A card's fill and frame are its holder's: a fill here would paint over the frame's inset ring.
+        className={`flex flex-col min-h-0 ${fullscreen ? "flex-1 w-full bg-canvas" : "max-h-full"}`}
       >
         {pinned === undefined ? null : (
           <div
