@@ -148,8 +148,7 @@ function Tables({
   readonly ui: StatsConfig;
   readonly pane: number;
 }) {
-  const { columns } = useRenderContext().viewport;
-  const wide = columns >= ui.sideBySide;
+  const wide = pane >= ui.sideBySide;
   // Cells inside a card: its border and padding take 6, the gap between two cards 1.
   const width = Math.max(10, (wide ? Math.floor((pane - 1) / 2) : pane) - 6);
   const models = report.models.slice(0, ui.topModels).map((row) => ({

@@ -21,7 +21,8 @@ const OPTIONS = Array.from({ length: 14 }, (_, at) => ({
 
 async function mount(settings: Record<string, Record<string, unknown>> = {}) {
   const m = await mountFeature(askFeature({ control }), ["ask", "composer"], {
-    settings,
+    // No press guard: these are about the card once it may be answered.
+    settings: { ...settings, ask: { permissionGuardMillis: 0, ...settings["ask"] } },
     columns: 80,
     rows: 24,
     before: ({ slots }) => slots.declare("composer", () => <span>COMPOSER-BOX</span>),
@@ -64,7 +65,7 @@ describe("composer while a question waits", () => {
     const m = await mount({ ask: { hideComposer: false } });
     try {
       expect(m.view.frame()).toContain("COMPOSER-BOX");
-      m.config.set(configWith({ ask: { hideComposer: true } }));
+      m.config.set(configWith({ ask: { hideComposer: true, permissionGuardMillis: 0 } }));
       await m.settle();
       expect(m.view.frame()).not.toContain("COMPOSER-BOX");
     } finally {

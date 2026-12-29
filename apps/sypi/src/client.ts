@@ -10,7 +10,7 @@ import { compiles, keysKey, mountKey, terminalOptions } from "./bindings-key.ts"
 import { NO_OVERRIDES } from "./actions/overrides.ts";
 import { buildKeymap, keyProblems } from "./actions/keymap.ts";
 import { createActionRegistry } from "./actions/registry.ts";
-import { inlineRefusal } from "./actions/inline-refusals.ts";
+import { inlineRefusal, privateInlineProblems } from "./actions/inline-refusals.ts";
 import { App } from "./app.tsx";
 import { createSlotRegistry } from "./slots/registry.ts";
 import { GraphicsProvider } from "./shell/graphics.tsx";
@@ -28,7 +28,7 @@ import { withWorkspaceSwitch } from "./runtime/workspace-switch.ts";
 import { pendingSession, showStandIn, type PendingSession } from "./runtime/pending.ts";
 import { exitFatal } from "./describe-fatal.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
-import { openLaunchSession } from "./features/session-commands/launch.ts";
+import { followAttach } from "./follow-attach.ts";
 import { exitResumeHint } from "./features/quit/resume-hint.ts";
 import { relaunch, restartAction, type RestartRequest } from "./features/quit/restart.ts";
 import { signal } from "./runtime/signal.ts";
@@ -36,7 +36,8 @@ import { finishQuit } from "./features/terminal-status/index.ts";
 import { privateSessions } from "./features/private/session.ts";
 import { forgettingMarks } from "./features/changes-review/review.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
-import { FIRST_SCREEN, installFeatures } from "./features/index.ts";
+import { FIRST_SCREEN, installFeatures, welcomeFeatures } from "./features/index.ts";
+import { lazyArrivals } from "./features/lazy-features.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
 import { selectApprovalQueue } from "./features/approvals/model.ts";
 import { settingChanges } from "./features/ask/setting-change.ts";
@@ -72,13 +73,7 @@ import { builtinThemes } from "./theme/themes/builtin.ts";
 import { diagnostics } from "./diagnostics.ts";
 import { inspectWriter } from "./inspect.ts";
 import { installSubagentsLater } from "./runtime/fixture-scenario.ts";
-import {
-  beginRuntime,
-  connectRuntimeFor,
-  fixtureName,
-  showRuntime,
-  stateDirectoryFor,
-} from "./runtime/open.ts";
+import { beginRuntime, connectRuntimeFor, fixtureName, stateDirectoryFor } from "./runtime/open.ts";
 
 async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
@@ -98,6 +93,7 @@ async function main(): Promise<void> {
   const active = initial.get(config.theme.id) ?? initial.themes[0];
   if (active === undefined) throw new Error("no theme loads");
   const startProblems = [...settings.problems.map(formatProblem), ...keyProblems(config)];
+  startProblems.push(...privateInlineProblems(settings));
   const why = initial.problems.join("; ") || "no theme has this name";
   if (initial.get(config.theme.id) === undefined)
     startProblems.push(`theme "${config.theme.id}" did not load: ${why}`);
@@ -236,8 +232,6 @@ async function main(): Promise<void> {
     // SyTUI reports a commit before the frame is written, and `whenIdle` cannot be awaited from
     // inside that callback, so the wait starts from this promise's continuation.
     const painted = committed.then(() => handle.whenIdle()).catch(() => undefined); // a closed app has nothing left to wait for
-    void painted.then(() => setImmediate(startConnecting));
-    void painted.then(() => setTimeout(loadStately, 50).unref()); // before any approval
     // Defaults first: features then give declared actions their handlers with `provide`.
     registerDefaultActions(actions, {
       store,
@@ -266,12 +260,12 @@ async function main(): Promise<void> {
       subagents.feature,
       queueFeature({ source: session.queue }).feature,
       quitFeature({ source: session.exit, exit: () => handle.exit() }).feature,
+      ...welcomeFeatures({ settings, home, control }),
     ]);
-    // Late features (settings, library, models, extensions...) install before the first draw: later, a click is lost.
-    const { lateFeatures, firstRun } = await import("./late-features.ts");
-    const uninstallLate = installFeatures(
-      context,
-      lateFeatures({
+    // Settings, library, models, extensions... arrive once the first frame is written.
+    const late = lazyArrivals(context, painted, async () => {
+      const { lateFeatures, firstRun } = await import("./late-features.ts");
+      return lateFeatures({
         settings,
         catalog,
         home,
@@ -284,8 +278,10 @@ async function main(): Promise<void> {
         settled: () => stopPolicy.settled(),
         ...(ready === undefined ? {} : { connected: ready }),
         ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),
-      }),
-    );
+      });
+    });
+    // A first run draws onboarding in its first frame.
+    if (fixture === undefined && !config.onboarding.done) await late.now();
     const inspect = inspectWriter(process.env);
     const mount = (): SytuiHandle => {
       const current = configStore.get();
@@ -331,33 +327,36 @@ async function main(): Promise<void> {
     diagnostics.hold();
     closeOnSignals(() => handle.exit()); // before the mount: a signal in between would leave raw mode
     handle = mount();
-    // The stand-in session is replaced once the runtime attached; a failed attach ends the run.
     let attachFailure: { readonly error: unknown } | undefined;
-    const followAttach = async (pending: Promise<RuntimeSession>): Promise<void> => {
-      let real: RuntimeSession;
-      try {
-        real = await pending;
-      } catch (error) {
-        attachFailure = { error };
-        handle.exit();
-        return;
-      }
-      await showRuntime(client, session, store, real);
-      await early?.settled(); // a prompt sent before the attach clears its own draft first
-      await openLaunchSession({
-        real,
-        control,
-        carry: [intake, hars],
-        args,
-        where: { home, workspace },
-        config: configStore,
-        client,
-        actions,
-        diagnostics,
-        startProblems,
-      });
+    const failed = (error: unknown): void => {
+      attachFailure = { error };
+      handle.exit();
     };
-    if (ready !== undefined) void followAttach(ready);
+    // Attached after the late features are in: none misses what the runtime sends.
+    const connect = (): void => {
+      setImmediate(startConnecting);
+      setTimeout(loadStately, 50).unref(); // before any approval
+    };
+    void late.done.then(connect, failed);
+    if (ready !== undefined)
+      void followAttach(ready, {
+        session,
+        store,
+        early,
+        arrived: late.done,
+        failed,
+        launch: {
+          control,
+          carry: [intake, hars],
+          args,
+          where: { home, workspace },
+          config: configStore,
+          client,
+          actions,
+          diagnostics,
+          startProblems,
+        },
+      });
     let receipt = await handle.waitUntilExit();
     while (rebinding) {
       rebinding = false;
@@ -370,7 +369,7 @@ async function main(): Promise<void> {
     stopRebinding();
     stopPolicy();
     themes.stop();
-    uninstallLate();
+    late.stop();
     uninstall();
     const printed = exitResumeHint({ client, config: configStore, workspace, fixture });
     client.dispose();

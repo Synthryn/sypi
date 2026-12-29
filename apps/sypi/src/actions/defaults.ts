@@ -291,6 +291,11 @@ const unavailable = (title: string): ActionResult => ({
   reason: `${title} is not available yet`,
 });
 
+const placeholders = new WeakSet<ActionHandler>();
+
+/** A declared action no feature has given a handler to yet. */
+export const unprovided = (action: ActionSpec): boolean => placeholders.has(action.run);
+
 export function registerDefaultActions(registry: ActionRegistry, deps: ActionDeps): void {
   const { store, catalog } = deps;
   const select = (id: string): void => {
@@ -318,7 +323,9 @@ export function registerDefaultActions(registry: ActionRegistry, deps: ActionDep
       registry.register({ ...meta, run: handler });
       continue;
     }
-    registry.register({ ...meta, run: () => unavailable(registry.title(meta)) });
+    const run = (): ActionResult => unavailable(registry.title(meta));
+    placeholders.add(run);
+    registry.register({ ...meta, run });
   }
 }
 

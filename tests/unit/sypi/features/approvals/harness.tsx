@@ -83,9 +83,13 @@ export async function mount(
   sheet?: ReactElement,
   noColor = false,
 ) {
-  // Transitions would move a button between finding it and pressing it.
+  // Transitions would move a button between finding it and pressing it. No press guard unless a test sets one.
   const config = createStore(
-    testConfig({ ...settings, progress: { reduceMotion: true, ...settings["progress"] } }),
+    testConfig({
+      ...settings,
+      ask: { permissionGuardMillis: 0, ...settings["ask"] },
+      progress: { reduceMotion: true, ...settings["progress"] },
+    }),
   );
   const client = createClientStore({ schedule: () => () => undefined });
   const control = new FakeControl();

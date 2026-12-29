@@ -94,7 +94,7 @@ export function SourcesPanel({ sources }: { readonly sources: Sources }): ReactE
       )}
       {text.list.length === 0 && <span className="text-subtle">{text.empty}</span>}
       {text.list.map((url) => (
-        <Row key={url}>
+        <Row key={url} wrap>
           <Chip text={url} />
           <div className="flex-1" />
           <Button

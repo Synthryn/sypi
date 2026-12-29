@@ -133,7 +133,7 @@ export function ListRow({
         </>
       )}
       {accessory}
-      {shortcut === undefined ? null : <Kbd keys={shortcut} literal flat />}
+      {shortcut === undefined ? null : <Kbd keys={shortcut} literal />}
     </div>
   );
   const id = testId ?? (title === undefined ? undefined : `row-${testIdKey(title)}`);
@@ -178,7 +178,10 @@ export function ListRow({
       {...(onPressStart === undefined ? {} : { onPressStart })}
       {...(onHover === undefined ? {} : { onHoverStart: onHover })}
       className={({ defaultClassName }) => {
-        const kit = withoutFocusColors(defaultClassName);
+        // On cells a focused row shows the tint only: a ring is a box painted over its neighbours.
+        const kit = graphics
+          ? withoutFocusColors(defaultClassName)
+          : withoutFocusColors(defaultClassName).replace(/data-\[focus-visible\]:ring-\S+/gu, "");
         const focus = graphics ? INSET_RING : ROW_FOCUS;
         // The library's focus marks stay; a plain row's sizes and fills are its own.
         if (look !== undefined) {

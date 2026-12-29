@@ -14,6 +14,7 @@ export function CliAsk({
   asks,
   keys,
   field,
+  ready,
   typing,
   multiple,
   onChoiceKey,
@@ -24,6 +25,8 @@ export function CliAsk({
   readonly asks: Asks;
   readonly keys: RefObject<DirectHandle | null>;
   readonly field: RefObject<DirectHandle | null>;
+  /** False while the card is too new to be answered. */
+  readonly ready: boolean;
   readonly typing: boolean;
   readonly multiple: boolean;
   readonly onChoiceKey: (event: KeyEvent) => void;
@@ -40,6 +43,7 @@ export function CliAsk({
       return onChoiceKey(event);
     event.preventDefault();
     event.stopPropagation();
+    if (!ready) return;
     asks.pick(digit);
     if (!multiple) void asks.submit();
   };
@@ -75,7 +79,9 @@ export function CliAsk({
             className={() => `h-full w-full ${fieldInk(ui.text)}`}
             placeholder={settings.otherPlaceholder}
             value={ui.text}
-            onChange={(value) => asks.setText(value)}
+            onChange={(value) => {
+              if (ready) asks.setText(value);
+            }}
             onKeyDown={onFieldKey}
           />
         </FieldFrame>

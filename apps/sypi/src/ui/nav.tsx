@@ -8,13 +8,6 @@ import { INSET_RING, ROW_FOCUS } from "./surfaces.tsx";
 
 export { List, ListHeading } from "./list-item.tsx";
 
-export interface TabItem {
-  readonly id: string;
-  readonly label: string;
-  readonly count?: number;
-  readonly disabled?: boolean;
-}
-
 interface DisclosureProps {
   readonly title: string;
   readonly badge?: ReactNode;

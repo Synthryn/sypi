@@ -113,7 +113,7 @@ export function TopBar({
             label={ui.close}
             size="compact"
             className="ring-1 ring-border"
-            trailing={narrow ? undefined : <Kbd keys="Esc" literal flat />}
+            trailing={narrow ? undefined : <Kbd keys="Esc" literal />}
             onPress={() => page.close()}
           />
         </div>

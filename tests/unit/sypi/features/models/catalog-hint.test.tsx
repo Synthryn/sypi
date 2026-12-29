@@ -56,6 +56,17 @@ describe("catalog hint in the model picker", () => {
     for (const line of lines) expect(line.length).toBeLessThanOrEqual(40);
   });
 
+  it("keeps the footer rules inside the side borders of the sheet", async () => {
+    const { m } = await open();
+    // Every straight rule inside the card; its own top and bottom edges have corners.
+    const rules = m
+      .frame()
+      .split("\n")
+      .filter((line) => line.includes("──────────") && !/[╭╮╰╯]/u.test(line));
+    expect(rules.length).toBeGreaterThan(1);
+    for (const line of rules) expect(line.trim()).toMatch(/^│.*│$/u);
+  });
+
   it("is absent once a catalog is on", async () => {
     const { m } = await open({ models: { sources: "provider,models.dev" } });
     expect(m.frame()).not.toContain("Turn on catalogs");

@@ -11,8 +11,6 @@ interface KbdProps {
   readonly action?: string;
   /** True when rendered on an accent fill (switches ink to `text-on-accent`). */
   readonly on?: boolean;
-  /** No hairline box on pixels: a key cap inside a button, one text row tall. */
-  readonly flat?: boolean;
   /** Draw `keys` as written (`ctrl+k`), not capitalised by `formatChord`. */
   readonly literal?: boolean;
   readonly className?: string;
@@ -22,15 +20,14 @@ interface KbdProps {
 
 /**
  * Quiet monospace key chip.
- * On the pixel route it draws a hairline `rounded-sm` key cap; on cell and ASCII routes it stays
- * single-row dim text without a box or fill. Inside a button (`flat`) the pixel cap is a faint fill: a
- * one-row ring draws only its two sides; on an accent fill (`on`) it is a faint on-accent tint.
+ * On the pixel route it draws a faint `rounded-sm` key cap (one row tall: a one-row ring would draw
+ * only its two sides), on an accent fill (`on`) a faint on-accent tint; on cell and ASCII routes it
+ * stays single-row dim text without a box or fill.
  */
 export function Kbd({
   keys,
   action,
   on = false,
-  flat = false,
   literal = false,
   className = "",
   testId,
@@ -54,7 +51,7 @@ export function Kbd({
   // Cells have no room for a cap: the chord is dim text.
   const surface = on
     ? "text-on-accent pixel:rounded-sm pixel:bg-on-accent/15"
-    : `text-subtle pixel:rounded-sm ${flat ? "pixel:bg-ink/10" : "pixel:border pixel:border-hair"}`;
+    : "text-subtle pixel:rounded-sm pixel:bg-ink/10";
   return (
     <span
       {...(testId === undefined ? {} : { "data-testid": testId })}

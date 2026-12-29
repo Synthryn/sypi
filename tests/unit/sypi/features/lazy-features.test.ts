@@ -2,6 +2,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { resolveSlash } from "../../../../apps/sypi/src/features/composer/model.ts";
+import { defaultMeta, registerDefaultActions } from "../../../../apps/sypi/src/actions/defaults.ts";
+import { buildCatalog as buildActions } from "../../../../apps/sypi/src/actions/catalog.ts";
 import {
   createActionRegistry,
   type ActionRegistry,
@@ -17,6 +20,7 @@ import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import type { Feature, FeatureContext } from "../../../../apps/sypi/src/features/feature.ts";
 import {
+  lazyArrivals,
   lazyAddresses,
   lazyChangesReview,
   lazyFindBar,
@@ -220,6 +224,49 @@ describe("lazy features", () => {
       uninstall();
     });
   }
+
+  it("keeps a key press and a slash command that come before the late features", async () => {
+    const parts = context();
+    const { actions, app, config } = parts;
+    const catalog = buildCatalog(builtinThemes());
+    registerDefaultActions(actions, { store: app, catalog, exit: () => undefined });
+    const ran: string[] = [];
+    // One action the client declares (it has a key) and one only the late feature knows.
+    const late: Feature = {
+      id: "late",
+      install({ actions: into }) {
+        const undo = [
+          into.provide({ id: "settings.open", run: () => void ran.push("key") }),
+          into.provide({
+            id: "late.only",
+            title: "Late only",
+            slash: ["late-only"],
+            run: () => void ran.push("slash"),
+          }),
+        ];
+        return () => undo.forEach((step) => step());
+      },
+    };
+    let painted!: () => void;
+    const arrivals = lazyArrivals(
+      parts,
+      new Promise<void>((resolve) => (painted = resolve)),
+      async () => [late],
+    );
+
+    const typed = resolveSlash(
+      "late-only",
+      buildActions(defaultMeta(config.get().keys)),
+      actions,
+      config.get().actions,
+    ).then((found) => found && actions.run(found.id));
+    expect(ran).toEqual([]);
+    const pressed = actions.run("settings.open");
+    painted();
+    await Promise.all([typed, pressed]);
+    expect(ran.toSorted()).toEqual(["key", "slash"]);
+    arrivals.stop();
+  });
 
   it("runs the action that loaded it", async () => {
     const actions = createActionRegistry();

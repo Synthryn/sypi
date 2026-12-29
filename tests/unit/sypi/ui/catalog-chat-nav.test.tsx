@@ -7,7 +7,6 @@ import {
   Output,
   Spinner,
   StatusDot,
-  TONE_RING,
   TONE_FILL,
   TONE_SOFT,
   TONE_TEXT,
@@ -88,10 +87,8 @@ describe("ListRow and Tone mapping", () => {
     expect(TONE_TEXT.error).toBe(TONE_TEXT.danger);
     expect(TONE_FILL.error).toBe(TONE_FILL.danger);
     expect(TONE_SOFT.error).toBe(TONE_SOFT.danger);
-    expect(TONE_RING.error).toBe(TONE_RING.danger);
     expect(TONE_TEXT.muted).toBe(TONE_TEXT.neutral);
     expect(TONE_FILL.muted).toBe(TONE_FILL.neutral);
-    expect(TONE_RING.muted).toBe(TONE_RING.neutral);
   });
 
   it("presses a plain row and lets a read-only row stand", async () => {
@@ -141,6 +138,23 @@ describe("Kbd, Spinner, and StatusDot", () => {
       expect(frame).toContain("Ctrl+K");
       expect(frame).toContain("|");
       expect(frame).toContain("*");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
+describe("a focused ListRow on cells", () => {
+  it("shows the tint only, with no ring box over its neighbours", async () => {
+    const t = await mountKit(
+      <div className="flex flex-col py-row-2 px-col-4">
+        <ListRow title="Only row" onPress={() => undefined} />
+      </div>,
+    );
+    try {
+      await t.view.user.keyboard("{Tab}");
+      expect(t.view.frame()).toContain("Only row");
+      expect(t.view.frame()).not.toMatch(/[╭╮╰╯┌┐└┘│─]/u);
     } finally {
       await t.view.unmount();
     }
