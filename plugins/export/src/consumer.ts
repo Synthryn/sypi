@@ -150,7 +150,11 @@ export class ExportConsumer {
       );
       const items = readSession(this.environment.journal, scope);
       if (items.length === 0) throw new Error("This session has no messages to export yet");
-      const { content, redactions } = render(request.format, items, {
+      const {
+        content,
+        items: masked,
+        redactions,
+      } = render(request.format, items, {
         title: `SyPi session · ${basename(this.environment.workspace)}`,
         exportedAt: now,
         sessionId: scope.sessionId,
@@ -158,7 +162,7 @@ export class ExportConsumer {
       const shown = relative(this.environment.workspace, request.path);
       context.pending = { ...request, content };
       context.status = `Ready to write ${shown} (${request.format.toUpperCase()}, ${Buffer.byteLength(content).toLocaleString("en-US")} bytes, ${items.length} entries, ${redactions} secret-bearing strings masked). Nothing is written until you choose Write file.`;
-      context.preview = outline(items);
+      context.preview = outline(masked);
     } catch (error) {
       context.status = error instanceof Error ? error.message : String(error);
     }

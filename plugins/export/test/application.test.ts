@@ -191,11 +191,14 @@ it("installs, previews and, only after approval, writes redacted Markdown and HT
       return JSON.stringify((await peer.contributionSnapshot("export-panel")).snapshot);
     };
 
+    // As it stands inside the JSON the helpers return.
+    const shown = JSON.stringify(join("notes", "chat.md")).slice(1, -1);
     const preview = await command("notes/chat.md");
-    expect(preview).toContain("Ready to write notes/chat.md");
+    expect(preview).toContain(`Ready to write ${shown}`);
     expect(preview).toContain("You: Write a helper.");
+    expect(preview).not.toContain(SECRET);
     expect(existsSync(join(workspaceDirectory, "notes/chat.md"))).toBe(false);
-    expect(await press("write")).toContain("Wrote notes/chat.md");
+    expect(await press("write")).toContain(`Wrote ${shown}`);
     const markdown = readFileSync(join(workspaceDirectory, "notes/chat.md"), "utf8");
     expect(markdown).toContain("## Assistant");
     expect(markdown).toContain("const answer: number = 42;");

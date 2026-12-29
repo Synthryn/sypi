@@ -15,6 +15,8 @@ export interface Meta {
 
 export interface Rendered {
   readonly content: string;
+  /** The items as written, with secrets masked: what a preview must show. */
+  readonly items: readonly Item[];
   /** How many strings the redaction changed. */
   readonly redactions: number;
 }
@@ -126,6 +128,7 @@ export const render = (format: Format, items: readonly Item[], meta: Meta): Rend
       format === "html"
         ? renderHtml(redacted.items, redactedMeta)
         : renderMarkdown(redacted.items, redactedMeta),
+    items: redacted.items,
     redactions: redacted.redactions,
   };
 };
