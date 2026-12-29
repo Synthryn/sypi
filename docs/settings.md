@@ -1069,7 +1069,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Panels and menus: Quit dialog
 
-- `quit.dialogWidth` (integer, default `64`; 30 to 200): Columns the quit dialog takes (less on a narrower window).
+- `quit.dialogWidth` (integer, default `68`; 30 to 200): Columns the quit dialog takes (less on a narrower window).
 
 ### Dashboards and review: Home dashboard
 

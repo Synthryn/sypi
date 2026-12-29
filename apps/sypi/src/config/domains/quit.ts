@@ -16,7 +16,7 @@ const text = (key: string, value: string, label: string, description: string) =>
 
 const quitDialogWidth = intSetting({
   id: "quit.dialogWidth",
-  default: 64,
+  default: 68,
   min: 30,
   max: 200,
   description: "Columns the quit dialog takes (less on a narrower window).",

@@ -173,18 +173,18 @@ describe("quitting", () => {
   it("is as wide in columns as the setting says, and never wider than the window", async () => {
     const t = await mount();
     await t.run("app.quit");
-    // The title row spans the sheet less its padding: two columns at each side, and the close icon button (glyph plus its own padding).
+    // The title row spans the sheet less its padding: the border and two columns at each side, and the close button's own two.
     const width = () => {
       const row =
         t.view
           .frame()
           .split("\n")
           .find((line) => line.includes("Quit with work running?")) ?? "";
-      return row.lastIndexOf("\u2715") - row.indexOf("Quit with work running?") + 1 + 6;
+      return row.lastIndexOf("\u2715") - row.indexOf("Quit with work running?") + 1 + 8;
     };
     // The ask is drawn at the smallest standard modal that holds it, so never narrower than asked.
     const asked = width();
-    expect(asked).toBeGreaterThanOrEqual(64);
+    expect(asked).toBeGreaterThanOrEqual(68);
     t.config.set(configWith({ quit: { dialogWidth: 40 } }));
     await t.settle();
     expect(width()).toBeGreaterThanOrEqual(40);
