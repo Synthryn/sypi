@@ -17,7 +17,7 @@ export interface LazyParts {
    * What must work before the feature is first used (a tip on the welcome card, an automatic
    * open): `install` brings the real feature in when that part needs it.
    */
-  readonly early?: (context: FeatureContext, install: () => void) => () => void;
+  readonly early?: (context: FeatureContext, install: () => void | Promise<void>) => () => void;
 }
 
 /**
@@ -56,14 +56,18 @@ export function lazyFeature(parts: LazyParts): Feature {
           actions.provide({
             ...meta,
             run(argument) {
-              const again = () => (closed ? undefined : actions.run(meta.id, argument));
+              // A stand-in for an action a package turned out not to add runs nothing.
+              const again = () =>
+                closed || actions.get(meta.id) === undefined
+                  ? undefined
+                  : actions.run(meta.id, argument);
               const wait = install();
               return wait === undefined ? again() : wait.then(again);
             },
           }),
         );
       }
-      const early = parts.early?.(context, () => void install());
+      const early = parts.early?.(context, install);
       return () => {
         closed = true;
         if (real !== undefined) real();

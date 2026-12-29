@@ -1,4 +1,6 @@
 import { detectEnvironment } from "@synthryn/sytui";
+import { unprovided } from "../actions/defaults.ts";
+import { bundledActions } from "../client-extensions/modules.ts";
 import type { Settings } from "../config/settings.ts";
 import type { DestinationsSource } from "../runtime/destinations.ts";
 import type { ExtensionsSource } from "../runtime/extensions.ts";
@@ -8,7 +10,7 @@ import type { ProfileAdmin } from "../runtime/profile-admin.ts";
 import type { ProfileEditorSource } from "../runtime/profile-editor.ts";
 import type { RuntimeControl } from "../runtime/control.ts";
 import type { ThemeChoice } from "./onboarding/page.ts";
-import type { Feature } from "./feature.ts";
+import type { Feature, FeatureContext } from "./feature.ts";
 import type { usageFeature } from "./usage/index.tsx";
 import { ADDRESS_VIEW } from "./addresses/model.ts";
 import { CHANGES_REVIEW_OPEN } from "./changes-review/ids.ts";
@@ -16,11 +18,49 @@ import { FIND_OPEN } from "./find-bar/shortcut.ts";
 import { INSTRUCTIONS_PREVIEW, INSTRUCTIONS_RELOAD } from "./instructions/ids.ts";
 import { followProfiles, type FollowedProfiles } from "./profiles/follow.ts";
 import { SESSION_HANDOFF } from "./handoff/model.ts";
+import { installFeatures } from "./index.ts";
 import { lazyFeature } from "./lazy.ts";
 
 // Rarely used features are imported and installed the first time one of their actions runs (see `lazy.ts`). The action
 // entries below are what the palette, the slash menu and the key bindings see until then; each
 // must match what the real feature registers (`lazy-features.test.ts` checks they do).
+
+/**
+ * Every feature the first frame does not draw, loaded once `painted` resolves (`now` loads them at
+ * once). Their keys and slash names are the declared actions nothing handles yet and the bundled
+ * packages' ones: a press or command that comes first loads them and then runs.
+ */
+export function lazyArrivals(
+  context: FeatureContext,
+  painted: Promise<unknown>,
+  load: () => Promise<readonly Feature[]>,
+): {
+  readonly done: Promise<void>;
+  readonly now: () => Promise<void>;
+  readonly stop: () => void;
+} {
+  let install!: () => void | Promise<void>;
+  const stop = lazyFeature({
+    id: "arrivals",
+    actions: ({ actions, config }) => [
+      ...actions.list().filter(unprovided),
+      ...bundledActions(config.get().keys).filter((meta) => actions.get(meta.id) === undefined),
+    ],
+    build: async () => {
+      const features = await load();
+      return { id: "arrivals", install: (into) => installFeatures(into, features) };
+    },
+    early(_context, put) {
+      install = put;
+      return () => undefined;
+    },
+  }).install(context);
+  const now = async (): Promise<void> => await install();
+  const done = painted.then(now);
+  // A slash name only a late feature knows is looked up again once they are in.
+  context.actions.hold(done);
+  return { done, now, stop };
+}
 
 /** tmux, zellij and the rest: it installs at once inside one, because the title follows the session. */
 export const lazyMultiplexers = (): Feature =>
@@ -37,7 +77,7 @@ export const lazyMultiplexers = (): Feature =>
     build: async () => (await import("./multiplexers/index.ts")).multiplexersFeature(),
     early(_context, install) {
       if (detectEnvironment({ environment: process.env }).multiplexer.value !== undefined)
-        install();
+        void install();
       return () => undefined;
     },
   });
