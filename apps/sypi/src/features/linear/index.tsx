@@ -73,7 +73,7 @@ function WhenLinear(props: {
 
 /** What linear mode says beyond the focused control: see {@link createNarrator}. */
 export const linearFeature: Feature = {
-  id: "linear",
+  id: "linear-mode",
   install({ slots, client, config, actions }) {
     const answered = (): void => {
       if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
