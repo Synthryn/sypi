@@ -24,7 +24,7 @@ it("a preview that fails, is oversized or is late leaves the plain card", async 
   vi.useFakeTimers();
   try {
     const late = run(() => new Promise(() => undefined));
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(3000);
     const { said, cancel } = await late;
     expect(said).toBeUndefined();
     expect(cancel).toHaveBeenCalledOnce();
