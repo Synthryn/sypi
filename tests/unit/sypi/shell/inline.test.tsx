@@ -6,6 +6,7 @@ import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry
 import { App } from "../../../../apps/sypi/src/app.tsx";
 import { approvalsFeature } from "../../../../apps/sypi/src/features/approvals/index.ts";
 import { FEATURES } from "../../../../apps/sypi/src/features/all.ts";
+import type { Feature } from "../../../../apps/sypi/src/features/feature.ts";
 import { installFeatures } from "../../../../apps/sypi/src/features/index.ts";
 import { createSlotRegistry } from "../../../../apps/sypi/src/slots/registry.ts";
 import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
@@ -17,6 +18,7 @@ import { tailwindThemeCss } from "../../../../apps/sypi/src/theme/css.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
 import { eventually } from "../../../helpers/eventually.ts";
+import { lines } from "./testing.tsx";
 
 const catalog = buildCatalog(builtinThemes());
 const cleanups: (() => Promise<void>)[] = [];
@@ -46,7 +48,11 @@ function session() {
   return { client, send, say };
 }
 
-async function mount({ client }: ReturnType<typeof session>) {
+async function mount(
+  { client }: ReturnType<typeof session>,
+  extra: readonly Feature[] = [],
+  rows = 30,
+) {
   const config = testConfig({ ui: { mode: "inline" } });
   const store = createAppStore({ themeId: config.theme.id, runtime: undefined });
   const actions = createActionRegistry(
@@ -62,7 +68,7 @@ async function mount({ client }: ReturnType<typeof session>) {
   });
   const undo = installFeatures(
     { slots, client, app: store, config: createStore(config), actions },
-    [...FEATURES, approvals.feature],
+    [...FEATURES, approvals.feature, ...extra],
   );
   const theme = catalog.get(config.theme.id);
   if (theme === undefined) throw new Error("theme missing");
@@ -76,7 +82,7 @@ async function mount({ client }: ReturnType<typeof session>) {
     />,
     {
       columns: 80,
-      rows: 30,
+      rows,
       tailwind: { theme: tailwindThemeCss(theme) },
       screenMode: "split-footer",
       footerHeight: "auto",
@@ -154,6 +160,29 @@ describe("inline mode", () => {
     );
   });
 
+  it("writes nothing twice on a return to a session, and names each change of session", async () => {
+    const s = session();
+    s.say("one", "u1", "user", "ALPHA");
+    s.say("two", "u2", "user", "BRAVO");
+    s.client.switchSession("one");
+    const t = await mount(s);
+    const marks = [...WORDS, "-- New session --"];
+    await eventually(() => expect(written(t.view.scrollback(), marks)).toEqual(["ALPHA"]));
+    s.client.switchSession("two");
+    await eventually(() => expect(written(t.view.scrollback(), marks)).toContain("BRAVO"));
+    s.client.switchSession("one");
+    s.say("one", "u3", "user", "CHARLIE");
+    await eventually(() =>
+      expect(written(t.view.scrollback(), marks)).toEqual([
+        "ALPHA",
+        "-- New session --",
+        "BRAVO",
+        "-- New session --",
+        "CHARLIE",
+      ]),
+    );
+  });
+
   it("writes masked and hostile text as the full view would show it", async () => {
     const s = session();
     // An escape sequence, a bidi override and an invisible tag character.
@@ -195,10 +224,35 @@ describe("inline mode", () => {
     await eventually(() => expect(written(second.view.scrollback(), WORDS)).toEqual(["BRAVO"]));
   });
 
+  it("keeps the message box on a short terminal under a tall dock", async () => {
+    const dock: Feature = {
+      id: "tall-dock",
+      install: ({ slots }) => {
+        const added = slots.register({
+          slot: "session.dock",
+          owner: "tall-dock",
+          op: { kind: "add" },
+          render: lines("DOCK", 30),
+        });
+        return () => {
+          if (added.ok) added.registration.dispose();
+        };
+      },
+    };
+    const s = session();
+    s.say("one", "u1", "user", "ALPHA");
+    s.client.switchSession("one");
+    const t = await mount(s, [dock], 16);
+    await eventually(() => expect(t.view.frame()).toContain("DOCK0"));
+    await eventually(() => expect(t.view.frame()).toContain("Message SyPi"));
+  });
+
   it("refuses full-screen actions with the way back", async () => {
     const s = session();
     const t = await mount(s);
     expect(await t.actions.run("find.open")).toMatchObject({ ok: false });
+    // No second pane is drawn: opening one would hold a session nobody can see.
+    expect(inlineRefusal("split.toggle")).toContain("/ui full switches back");
     expect(inlineRefusal("composer.focus")).toBeUndefined();
   });
 });

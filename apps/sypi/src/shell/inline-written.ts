@@ -1,4 +1,5 @@
-import type { ClientState } from "../state/client-store.ts";
+import type { ClientState, ClientStore } from "../state/client-store.ts";
+import { createStore, type Store } from "../state/create-store.ts";
 import { selectWaiting } from "../state/selectors.ts";
 
 /**
@@ -29,4 +30,49 @@ export function finishedCount(s: ClientState, sessionId: string): number {
         return at;
   }
   return ids.length;
+}
+
+/** One row block of scrollback: a message, or the line naming the session the following ones are of. */
+export type Entry =
+  | { readonly kind: "message"; readonly id: string; readonly previous: string | undefined }
+  | { readonly kind: "session"; readonly title: string };
+
+/** Everything this run wrote to the terminal's scrollback, in order; it only grows. */
+export interface Written {
+  readonly entries: readonly Entry[];
+  readonly seen: ReadonlySet<string>;
+  /** The session of the last message written. */
+  readonly session: string | undefined;
+}
+
+const ledgers = new WeakMap<ClientStore, Store<Written>>();
+
+/** The ledger of this terminal; it outlives a remount of the app. */
+export function writtenStore(client: ClientStore): Store<Written> {
+  let ledger = ledgers.get(client);
+  if (ledger === undefined) {
+    ledger = createStore<Written>({ entries: [], seen: new Set(), session: undefined });
+    ledgers.set(client, ledger);
+  }
+  return ledger;
+}
+
+/** `written` with the session's newly finished messages added; the same object when there are none. */
+export function withFinished(written: Written, s: ClientState, sessionId: string): Written {
+  const session = s.entities.sessions[sessionId];
+  if (session === undefined) return written;
+  const fresh = session.messageIds
+    .slice(0, finishedCount(s, sessionId))
+    .filter((id) => !written.seen.has(id));
+  if (fresh.length === 0) return written;
+  const entries = [...written.entries];
+  if (written.session !== undefined && written.session !== sessionId)
+    entries.push({ kind: "session", title: session.title.trim() || "New session" });
+  const seen = new Set(written.seen);
+  for (const id of fresh) {
+    const last = entries.at(-1);
+    entries.push({ kind: "message", id, previous: last?.kind === "message" ? last.id : undefined });
+    seen.add(id);
+  }
+  return { entries, seen, session: sessionId };
 }

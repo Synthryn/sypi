@@ -6,7 +6,10 @@ export function inlineRefusal(id: string): string | undefined {
       ? "the conversation is in your terminal's scrollback; scroll and search it there"
       : id === "tool.expandLast"
         ? "what is already in scrollback cannot be redrawn"
-        : id === "tour.run" || id === "sidebar.left.toggle" || id === "sidebar.right.toggle"
+        : id === "tour.run" ||
+            id === "sidebar.left.toggle" ||
+            id === "sidebar.right.toggle" ||
+            id.startsWith("split.")
           ? "there is no full screen"
           : undefined;
   return reason === undefined
