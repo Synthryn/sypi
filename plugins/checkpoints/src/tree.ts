@@ -18,6 +18,7 @@ const git = (
   args: string[],
   env: NodeJS.ProcessEnv = {},
   maxBuffer = 1 << 24,
+  input?: string,
 ) => {
   // Snapshots hold the files' own bytes: no filter of the repository rewrites them.
   const safe = safeGitSync(workspace, args, { env: { ...process.env, ...env }, raw: true });
@@ -26,7 +27,8 @@ const git = (
     env: safe.env,
     timeout: LIMIT_MS,
     maxBuffer,
-    stdio: ["ignore", "pipe", "ignore"],
+    input,
+    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
   });
 };
 
@@ -100,19 +102,56 @@ export function treeDiff(
   }
 }
 
-/** The bytes `path` has in `tree`: null when absent there, "too-large" past `maxBytes`, undefined when git failed. */
-export function treeBlob(
+/** A file in a tree: its bytes, null when absent, undefined when git could not read it. */
+export type TreeBlob = Buffer | "too-large" | null | undefined;
+
+/** About how much one `cat-file` run holds in memory. */
+const BATCH_BYTES = 1 << 25;
+
+/**
+ * What each of `paths` holds in `tree`, "too-large" past `maxBytes`. A few git runs however many
+ * paths there are: a command can change hundreds, and each run costs tens of milliseconds.
+ */
+export function treeBlobs(
   workspace: string,
   tree: string,
-  path: string,
+  paths: readonly string[],
   maxBytes: number,
   objects: string,
-): Buffer | null | "too-large" | undefined {
+): Map<string, TreeBlob> {
+  const blobs = new Map<string, TreeBlob>(paths.map((path) => [path, null]));
+  if (paths.length === 0) return blobs;
   try {
     const env = store(workspace, objects);
-    if (git(workspace, ["ls-tree", "-z", tree, "--", path], env).length === 0) return null;
-    return git(workspace, ["cat-file", "blob", `${tree}:./${path}`], env, maxBytes + 1);
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOBUFS" ? "too-large" : undefined;
+    const wanted: { path: string; id: string; size: number }[] = [];
+    const listed = git(workspace, ["ls-tree", "-z", "-l", tree, "--", ...paths], env);
+    for (const line of listed.toString().split("\0")) {
+      if (line === "") continue;
+      const tab = line.indexOf("\t");
+      const [, type, id = "", size] = line.slice(0, tab).split(/ +/u);
+      const path = line.slice(tab + 1);
+      if (type !== "blob") blobs.set(path, undefined);
+      else if (Number(size) > maxBytes) blobs.set(path, "too-large");
+      else wanted.push({ path, id, size: Number(size) });
+    }
+    for (let from = 0; from < wanted.length;) {
+      let to = from;
+      let room = 0;
+      // Each answer is "<id> blob <size>\n<bytes>\n"; 128 covers all but the bytes.
+      while (to < wanted.length && room < BATCH_BYTES) room += (wanted[to++]?.size ?? 0) + 128;
+      const batch = wanted.slice(from, to);
+      const ids = batch.map(({ id }) => `${id}\n`).join("");
+      const out = git(workspace, ["cat-file", "--batch"], env, room, ids);
+      let at = 0;
+      for (const { path, size } of batch) {
+        const start = out.indexOf("\n", at) + 1;
+        blobs.set(path, out.subarray(start, start + size));
+        at = start + size + 1;
+      }
+      from = to;
+    }
+  } catch {
+    for (const path of paths) blobs.set(path, undefined);
   }
+  return blobs;
 }

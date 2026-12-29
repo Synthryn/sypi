@@ -91,5 +91,5 @@ describe("a command that changed more files than are kept", () => {
     for (const name of names) box.put(name, "new\n");
     box.checkpoints.settle("session", config);
     expect(turnAt(box, 0)).toMatchObject({ unkept: 4 });
-  }, 300_000);
+  });
 });
