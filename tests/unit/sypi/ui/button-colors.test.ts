@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recolor } from "../../../../apps/sypi/src/ui/button.tsx";
+import { iconInk, recolor } from "../../../../apps/sypi/src/ui/button.tsx";
 
 // What SyTUI's secondary and quiet buttons pass in, before and after it renamed its hover fills.
 const LIBRARY = {
@@ -38,6 +38,22 @@ describe("keyboard focus on a button whose library fills it", () => {
       expect(names.filter((name) => /focus-visible\]:(?:bg|text)-/u.test(name))).toEqual([]);
       expect(names).toContain("h-4");
       expect(names).toContain("data-[focus-visible]:underline");
+    },
+  );
+});
+
+describe("a button's icon", () => {
+  it.each(["cancel", "close"] as const)("on a hovered %s reads on the red fill", (variant) => {
+    expect(iconInk(variant, false, true)).toBe("text-on-accent");
+  });
+
+  it.each(["primary", "secondary", "destructive", "cancel"] as const)(
+    "rests in the colour of the %s button's words",
+    (variant) => {
+      const words = recolor("h-8 text-foreground", variant).split(/\s+/u);
+      expect(words.filter((name) => name.startsWith("text-"))).toEqual([
+        iconInk(variant, false, false),
+      ]);
     },
   );
 });

@@ -6,7 +6,7 @@ import type { IconId } from "../theme/tokens.ts";
 import { Kbd } from "./kbd.tsx";
 import { gap, px } from "./space.ts";
 import { useMetrics, useRowHeights } from "./metrics.ts";
-import { ROW_FOCUS } from "./surfaces.tsx";
+import { INSET_RING, ROW_FOCUS } from "./surfaces.tsx";
 import { SMALL_CONTROL, contentSized, withoutFocusColors } from "./control-size.ts";
 
 interface ChromeButtonProps {
@@ -25,12 +25,16 @@ interface ChromeButtonProps {
 
 /** The chrome's secondary button (header Commands, sidebar New session). */
 export function ChromeButton(props: ChromeButtonProps): ReactElement {
-  const { theme, config } = useEnvironment();
+  const { theme, config, graphics } = useEnvironment();
   const { controlRows } = useRowHeights();
   const { touch } = useMetrics();
   // Only a taller button has room for a focus ring; one row fills instead.
   const tall = props.block === true && (touch || config.density === "comfortable");
-  const focus = tall ? "data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring" : ROW_FOCUS;
+  const focus = graphics
+    ? INSET_RING
+    : tall
+      ? "data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring"
+      : ROW_FOCUS;
   const size = props.block === true ? `w-full justify-center ${controlRows}` : "shrink-0";
   return (
     <Pressable

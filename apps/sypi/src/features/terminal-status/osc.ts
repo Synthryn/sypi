@@ -138,3 +138,10 @@ export function ttyWriter(platform: NodeJS.Platform = process.platform): (text: 
     }
   };
 }
+
+/**
+ * The writer for everything sent while the app runs (OSC 9;4, 7501, 7577, the bell): the one place
+ * to switch to SyTUI's queued `writeSequence` once it has it, so a sequence cannot land in a frame.
+ * Records sent while quitting stay on {@link ttyWriter}, which writes at once.
+ */
+export const liveWriter = (): ((sequence: string) => void) => ttyWriter();

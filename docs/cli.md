@@ -79,12 +79,14 @@ for this run only; nothing is written to a file.
 
 ### Output and headless
 
-Using a screen reader: SyPi has no linear (line by line) mode yet. Until it does, use
-`sypi --print`, which writes plain text without drawing the screen.
+Using a screen reader: `sypi --screen-reader` talks in plain lines without drawing the screen. New
+text is written once, a sentence at a time; approvals and questions are numbered choices; `/quit`
+leaves. Slash commands are not available in it. For a single answer, use `sypi --print`.
 
 | Flag                               | Value    | Does                                                                                                                   |
 | ---------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `-p`, `--print`                    |          | Runs once without the screen. The prompt words, then piped input, are the prompt.                                      |
+| `--screen-reader`                  |          | Talks in plain lines without the screen, for a screen reader.                                                          |
 | `--mode ndjson`                    | `ndjson` | The machine protocol on stdin and stdout.                                                                              |
 | `--stream`                         |          |                                                                                                                        | With `--print`: writes each event as a JSON line, then the result. |
 | `--fail-on-error`                  |          |                                                                                                                        | With `--mode ndjson`: exits 1 when the last run failed.            |

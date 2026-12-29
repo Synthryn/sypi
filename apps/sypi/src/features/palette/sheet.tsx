@@ -168,9 +168,15 @@ export function PaletteSheet({
     (headerBar === undefined ? 0 : headerBarRows + 1) +
     (scopeRows > 0 ? scopeRows + 1 : 0) +
     (footerRows > 0 ? footerRows + 1 : 0);
-  const listRows = fullscreen
-    ? Math.max(4, viewportRows - 6 - chromeRows)
-    : Math.max(4, bodyRows - chromeRows);
+  // A two-line entry ends in small print, which must not sit on the quiet footer's rule: keep a row between.
+  const clearOfRule =
+    spotlight !== undefined &&
+    hints !== "" &&
+    !aside &&
+    results.some((result) => result.item.description !== undefined);
+  const listRows =
+    (fullscreen ? Math.max(4, viewportRows - 6 - chromeRows) : Math.max(4, bodyRows - chromeRows)) -
+    (clearOfRule ? 1 : 0);
   const run = (result: Result | undefined): void => {
     if (result === undefined || result.item.isDisabled === true) return;
     onAction(result.item, result.source);
@@ -348,6 +354,7 @@ export function PaletteSheet({
             hints={hints}
             scopes={scopeWordsList}
             quiet={spotlight !== undefined}
+            apart={clearOfRule}
             fullscreen={fullscreen}
           />
         )}

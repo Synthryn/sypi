@@ -4,7 +4,7 @@ import { settingOverride, type Arguments } from "../runtime/launch-args.ts";
 import { loadOutputSchema, type OutputSchema } from "./output-schema.ts";
 
 export interface HeadlessOptions {
-  readonly mode: "print" | "ndjson";
+  readonly mode: "print" | "ndjson" | "linear";
   /** The prompt words; the piped stdin follows them. */
   readonly prompt: string;
   readonly json: boolean;
@@ -79,6 +79,7 @@ const OVERRIDE_FLAGS = [
 /** The flags beside the headless ones that mean something without the UI. */
 const SHARED = new Set([
   "--print",
+  "--screen-reader",
   "--mode",
   "--max-cost",
   "--model",
@@ -99,7 +100,10 @@ const SHARED = new Set([
 export function isHeadless(argv: readonly string[]): boolean {
   try {
     const parsed = parse(argv);
-    return parsed.mode === undefined && (has(parsed, "--print") || has(parsed, "--mode"));
+    return (
+      parsed.mode === undefined &&
+      ["--print", "--screen-reader", "--mode"].some((flag) => has(parsed, flag))
+    );
   } catch {
     return false;
   }
@@ -123,6 +127,23 @@ export function parseHeadless(
   const mode = textOf(parsed, "--mode");
   if (mode !== undefined && print) throw new UsageError("--print and --mode cannot be combined");
   const prompt = parsed.prompt ?? "";
+  const linear = has(parsed, "--screen-reader");
+  if (linear) {
+    const clash = [
+      "--print",
+      "--mode",
+      "--json",
+      "--stream",
+      "--color",
+      "--output-schema",
+      "--print-thoughts",
+      "--wait-async",
+      "--fail-on-error",
+      ...LIMIT_FLAGS,
+    ].find((flag) => has(parsed, flag));
+    if (clash !== undefined)
+      throw new UsageError(`--screen-reader cannot be combined with ${clash}`);
+  }
   if (mode !== undefined && prompt !== "") {
     throw new UsageError("--mode ndjson reads its input from stdin and takes no prompt words");
   }
@@ -169,7 +190,7 @@ export function parseHeadless(
     throw new UsageError("--fixture-scenario needs --fixture-provider");
   }
   return {
-    mode: mode === undefined ? "print" : "ndjson",
+    mode: linear ? "linear" : mode === undefined ? "print" : "ndjson",
     prompt,
     json: has(parsed, "--json") || has(parsed, "--stream"),
     color: has(parsed, "--color"),
