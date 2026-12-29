@@ -78,7 +78,8 @@ export async function mount(
 ) {
   const control = new FakeControl();
   const m = await mountFeature(askFeature({ control }), ["ask"], {
-    settings,
+    // No press guard unless a test sets one.
+    settings: { ...settings, ask: { permissionGuardMillis: 0, ...settings["ask"] } },
     ...size,
   });
   let seq = 0;

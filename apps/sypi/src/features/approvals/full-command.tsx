@@ -7,13 +7,14 @@ import { useEnvironment } from "../../theme/context.tsx";
 import type { ApprovalChoice } from "../../runtime/control.ts";
 import type { ApprovalDetail } from "../../state/entities.ts";
 import { Button } from "../../ui/button.tsx";
-import { DockCard } from "../../ui/dock-card.tsx";
+import { DockActions, DockCard } from "../../ui/dock-card.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { Kbd } from "../../ui/kbd.tsx";
 import { gap, HALF_PAD_Y, px, py } from "../../ui/space.ts";
 import { Chip } from "../../ui/surfaces.tsx";
 import { APPROVAL_ACTIONS, withCount, type Approvals } from "./model.ts";
 import { MoreMenu, type MoreItem } from "./more-menu.tsx";
+import type { ScrollTrack } from "./press-hold.tsx";
 
 /**
  * The Full interface's command approval, as the transcript's card: a title row with a status pill,
@@ -25,6 +26,8 @@ export function FullCommandCard({
   maxRows,
   scrollBox,
   body,
+  track,
+  moreBelow,
   status,
   answers,
 }: {
@@ -33,33 +36,44 @@ export function FullCommandCard({
   readonly maxRows: number;
   readonly scrollBox: Approvals["scrollBox"];
   readonly body: ReactNode;
+  /** Measures the body, so the card knows when its end has been in sight. */
+  readonly track: ScrollTrack;
+  /** The line saying the body goes on. */
+  readonly moreBelow: ReactNode;
   /** Stays in sight below the scrolling body. */
   readonly status: ReactNode;
   readonly answers: ReactNode;
 }): ReactElement {
   const { theme } = useEnvironment();
+  // A short window keeps its rows for the command: first the hairlines go, then the title row.
+  const bare = maxRows < 8;
+  const rule = maxRows < 10 ? "" : "border-t border-hair";
   return (
     // The answers are one row each, like the transcript card's, so every button of this card is.
     <DockCard maxRows={maxRows} flush oneRow>
-      <div
-        className={`flex flex-row items-center shrink-0 ${gap(1)} ${px(2)} ${py(0)} ${HALF_PAD_Y}`}
-      >
-        <Icon name="shield" className="text-subtle" />
-        <span className={`min-w-0 truncate shrink ${theme.typography.strong} text-ink`}>
-          {title}
-        </span>
-        <div className="flex-1" />
-        <Chip text={waiting} tone="warning" />
-      </div>
+      {!bare && (
+        <div
+          className={`flex flex-row items-center shrink-0 ${gap(1)} ${px(2)} ${py(0)} ${HALF_PAD_Y}`}
+        >
+          <Icon name="shield" className="text-subtle" />
+          <span className={`min-w-0 truncate shrink ${theme.typography.strong} text-ink`}>
+            {title}
+          </span>
+          <div className="flex-1" />
+          <Chip text={waiting} tone="warning" />
+        </div>
+      )}
       <div
         ref={scrollBox}
-        className={`flex flex-col min-h-0 shrink overflow-y-auto border-t border-hair ${px(2)} ${py(0)}`}
+        className={`flex flex-col min-h-[1rem] shrink overflow-y-auto ${rule} ${px(2)} ${py(0)}`}
+        {...track}
       >
         {body}
       </div>
+      {moreBelow}
       <div className={`flex flex-col shrink-0 ${px(2)}`}>{status}</div>
       <div
-        className={`flex flex-row items-center shrink-0 border-t border-hair ${gap(1)} pl-col-2 pr-col-1 ${py(0)} ${HALF_PAD_Y}`}
+        className={`flex flex-row items-center shrink-0 ${rule} ${gap(1)} pl-col-2 pr-col-1 ${py(0)} ${HALF_PAD_Y}`}
       >
         {answers}
       </div>
@@ -156,7 +170,7 @@ export function FullAnswers({
             label={settings[choice]}
             trailing={
               settings.showKeys && !narrow && chord !== undefined ? (
-                <Kbd keys={chord} on={choice === "once"} flat />
+                <Kbd keys={chord} on={choice === "once"} />
               ) : undefined
             }
             variant={choice === "once" ? "primary" : choice === "deny" ? "quiet" : "secondary"}
@@ -167,6 +181,71 @@ export function FullAnswers({
         );
       })}
     </>
+  );
+}
+
+/** The docked card's answers: buttons, or Minimal's line of keys. */
+export function DockAnswers({
+  minimal,
+  loading,
+  choices,
+  inline,
+  chords,
+  label,
+  more,
+  approvals,
+  approvalId,
+}: {
+  readonly minimal: boolean;
+  /** The details have not arrived: allowing then takes the menu. */
+  readonly loading: boolean;
+  readonly choices: readonly ApprovalChoice[];
+  /** Those with a place on the card; the rest are in the menu. */
+  readonly inline: readonly ApprovalChoice[];
+  readonly chords: ReadonlyMap<string, readonly string[]>;
+  readonly label: (choice: ApprovalChoice) => string;
+  readonly more: readonly MoreItem[];
+  readonly approvals: Approvals;
+  readonly approvalId: string;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const settings = config.approvals;
+  const loadingNote = loading && <span className="shrink-0 text-subtle">{settings.loading}</span>;
+  if (minimal)
+    return (
+      <div className="flex flex-row items-center shrink-0 gap-col-1 pl-col-2">
+        {loadingNote}
+        <span className="min-w-0 text-warning break-words">
+          {(loading ? inline : choices)
+            .map((choice) => {
+              const chord = hintKey(chords.get(APPROVAL_ACTIONS[choice]) ?? []);
+              return chord === undefined ? choice : `${chord.toLowerCase()} ${choice}`;
+            })
+            .join(" \u00b7 ")}
+        </span>
+        {loading && <MoreMenu items={more} approvals={approvals} />}
+      </div>
+    );
+  return (
+    <DockActions>
+      {loadingNote}
+      <MoreMenu items={more} approvals={approvals} />
+      {inline.toReversed().map((choice) => (
+        <Button
+          key={choice}
+          testId={`approval-${choice}`}
+          label={label(choice)}
+          {...(choice === "once"
+            ? { icon: "success" as const }
+            : choice === "deny"
+              ? { icon: "danger" as const }
+              : {})}
+          variant={choice === "once" ? "primary" : choice === "deny" ? "cancel" : "secondary"}
+          iconOnly={false}
+          onPress={() => void approvals.decide(approvalId, choice)}
+        />
+      ))}
+    </DockActions>
   );
 }
 
@@ -207,7 +286,8 @@ export function ArgumentLines({
   if (lines.length === 0) return null;
   return (
     <div
-      className={`flex flex-col overflow-y-auto ${clipped ? `max-h-[${config.approvals.codeRows}rem]` : ""}`}
+      // A command's lines never shrink: the card's own scroll is what measures them.
+      className={`flex flex-col overflow-y-auto ${command ? "shrink-0" : ""} ${clipped ? `max-h-[${config.approvals.codeRows}rem]` : ""}`}
     >
       {lines.map((line, index) => (
         <span

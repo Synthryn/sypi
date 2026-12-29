@@ -358,7 +358,7 @@ export function OnboardingView({
                 variant="primary"
                 label={nextLabel}
                 pending={busy}
-                trailing={wide ? <Kbd keys="Enter" literal on flat /> : undefined}
+                trailing={wide ? <Kbd keys="Enter" literal on /> : undefined}
                 onPress={() => void (previewing ? page.previewImport() : page.next())}
               />
             )}

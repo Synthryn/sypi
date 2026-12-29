@@ -251,7 +251,7 @@ export function PaletteSheet({
           {item.alternate}
         </span>
       )}
-      {item.shortcut === undefined ? null : <Kbd keys={item.shortcut} literal flat />}
+      {item.shortcut === undefined ? null : <Kbd keys={item.shortcut} literal />}
     </ListBoxItem>
   );
   return (

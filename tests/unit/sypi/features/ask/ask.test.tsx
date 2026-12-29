@@ -225,7 +225,7 @@ describe("question card settings", () => {
 
   it("shows a host request as a permission card whose package comes from the origin, not the words", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const t = await mount();
+    const t = await mount({ ask: { permissionGuardMillis: 1000 } });
     try {
       await t.ask("q1", {
         mode: "single",

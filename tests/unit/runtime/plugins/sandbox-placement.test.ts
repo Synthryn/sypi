@@ -136,8 +136,10 @@ async function attempts(placement: HostPlacement) {
     string,
     string
   > & { childPid?: number };
-  // Inside the Linux sandbox the number belongs to its own namespace, so it names another process here.
-  if (childPid !== undefined && placement === processPlacement) strays.push(childPid);
+  // A detached child outlives its plugin, except in a Linux sandbox, where it ends with the namespace
+  // and its number names another process here.
+  if (childPid !== undefined && (placement === processPlacement || process.platform === "darwin"))
+    strays.push(childPid);
   return result;
 }
 

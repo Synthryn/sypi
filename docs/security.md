@@ -82,6 +82,9 @@ folders, and open only the declared kind: the network for `network` or `listen`,
 `runtime.sandboxNetwork` can only narrow this. Its data migrations get the tight sandbox whatever
 it declares. If the sandbox cannot start, the plugin does not start either.
 
+A child a plugin starts with `detached: true` is not tracked and keeps running after the plugin and
+SyPi stop, except in the Linux sandbox, where it ends with the plugin.
+
 Official plugins run with your user's access. With `runtime.sandbox` on, one that declares
 `programs` runs in the command sandbox, process and all, so what it starts is held like the `command`
 tool: the shell-hooks plugin's hooks, the loop's check command, migrations, dependency updates,

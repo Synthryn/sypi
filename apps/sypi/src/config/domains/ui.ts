@@ -5,6 +5,7 @@ import {
   textSetting,
   type ReadSetting,
 } from "../registry.ts";
+import { sessionPrivate } from "./privacy.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Controls", label });
 const launchUi = (label: string) => ({
@@ -258,8 +259,10 @@ export interface LaunchConfig {
 }
 
 export function uiConfig(get: ReadSetting): UiConfig {
+  // Inline writes into the terminal's scrollback, so a private session is drawn as Minimal there.
+  const shown = get(mode) === "inline" && get(sessionPrivate) ? "minimal" : get(mode);
   return {
-    mode: get(mode),
+    mode: shown,
     buttonSize: get(buttonSize),
     iconSize: get(iconSize),
     headerSize: get(headerSize),

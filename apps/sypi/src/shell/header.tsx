@@ -4,7 +4,6 @@ import {
   Menu,
   MenuItem,
   MenuTrigger,
-  Popover,
   useRenderContext,
 } from "@synthryn/sytui";
 import { modelParts } from "../features/effort/status.ts";
@@ -39,6 +38,7 @@ import {
   withoutFocusColors,
 } from "../ui/control-size.ts";
 import { INSET_RING, ROW_FOCUS } from "../ui/surfaces.tsx";
+import { MENU_ITEM, MenuPopover } from "../ui/menu.tsx";
 
 /**
  * The header is 2.44 rows around a line of text. Pixels keep the fraction with the text centred;
@@ -272,10 +272,10 @@ export function Header({
               testId="header-overflow"
               onPress={() => undefined}
             />
-            <Popover placement="bottom end" className={() => "flex flex-col rounded-card"}>
+            <MenuPopover placement="bottom end">
               <Menu
                 aria-label={config.responsive.overflowLabel}
-                className={() => `flex flex-col bg-overlay ${px(1)}`}
+                className={() => "flex flex-col"}
                 onAction={(key) => void actions.run(String(key))}
               >
                 {overflowItems.map((item) => (
@@ -284,15 +284,13 @@ export function Header({
                     id={item.action}
                     data-testid={`header-overflow-${item.action}`}
                     textValue={item.label}
-                    className={() =>
-                      `flex flex-row items-center rounded-row ${px(1)} text-ink data-[hovered]:bg-mist ${graphics ? INSET_RING : ROW_FOCUS}`
-                    }
+                    className={() => `${MENU_ITEM} flex-row items-center text-ink`}
                   >
                     {item.label}
                   </MenuItem>
                 ))}
               </Menu>
-            </Popover>
+            </MenuPopover>
           </MenuTrigger>
         )}
         <PanelsButton app={app} />

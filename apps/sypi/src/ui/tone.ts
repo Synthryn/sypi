@@ -42,17 +42,6 @@ export const TONE_SOFT: Readonly<Record<Tone, string>> = {
   neutral: "bg-raised",
 };
 
-export const TONE_RING: Readonly<Record<Tone, string>> = {
-  accent: "ring-primary",
-  success: "ring-success",
-  warning: "ring-warning",
-  error: "ring-danger",
-  danger: "ring-danger",
-  info: "ring-info",
-  muted: "ring-hair",
-  neutral: "ring-hair",
-};
-
 export const TONE_CHIP: Readonly<Record<Tone, string>> = {
   neutral: "bg-raised text-subtle",
   muted: "bg-mist text-subtle",

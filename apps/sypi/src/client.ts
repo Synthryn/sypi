@@ -10,7 +10,7 @@ import { compiles, keysKey, mountKey, terminalOptions } from "./bindings-key.ts"
 import { NO_OVERRIDES } from "./actions/overrides.ts";
 import { buildKeymap, keyProblems } from "./actions/keymap.ts";
 import { createActionRegistry } from "./actions/registry.ts";
-import { inlineRefusal } from "./actions/inline-refusals.ts";
+import { inlineRefusal, privateInlineProblems } from "./actions/inline-refusals.ts";
 import { App } from "./app.tsx";
 import { createSlotRegistry } from "./slots/registry.ts";
 import { GraphicsProvider } from "./shell/graphics.tsx";
@@ -93,6 +93,7 @@ async function main(): Promise<void> {
   const active = initial.get(config.theme.id) ?? initial.themes[0];
   if (active === undefined) throw new Error("no theme loads");
   const startProblems = [...settings.problems.map(formatProblem), ...keyProblems(config)];
+  startProblems.push(...privateInlineProblems(settings));
   const why = initial.problems.join("; ") || "no theme has this name";
   if (initial.get(config.theme.id) === undefined)
     startProblems.push(`theme "${config.theme.id}" did not load: ${why}`);

@@ -91,7 +91,10 @@ export function app(root: string, config: unknown = null, refuseJobs = false) {
     if (method === "host.effect.execute") {
       if (admitted.kind === "command.prepare") {
         // The host's own backend: the person's command rules and sandbox, as in a session.
-        const context = { assertCurrent() {} } as Parameters<typeof command.prepare>[1];
+        const context = {
+          assertCurrent() {},
+          occurrence: { instance },
+        } as unknown as Parameters<typeof command.prepare>[1];
         const prepared = await command.prepare(admitted as PluginHostEffectSpec, context);
         return { status: "completed", value: await prepared.dispatch() };
       }

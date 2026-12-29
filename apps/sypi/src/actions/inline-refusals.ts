@@ -1,3 +1,16 @@
+import { sessionPrivate } from "../config/domains/privacy.ts";
+import { uiMode } from "../config/domains/ui.ts";
+import type { Settings } from "../config/settings.ts";
+
+/** Why a private session is never drawn inline. */
+export const PRIVATE_INLINE =
+  "A private session is not written outside SyPi, so it is not shown inline.";
+
+/** What a start says when the person asked for inline and a private session got Minimal instead. */
+export function privateInlineProblems(settings: Settings): string[] {
+  return settings.get(uiMode) === "inline" && settings.get(sessionPrivate) ? [PRIVATE_INLINE] : [];
+}
+
 /** Why an action does nothing in the inline presentation, or undefined when it works there. */
 export function inlineRefusal(id: string): string | undefined {
   const scrolls = id.startsWith("transcript.");
