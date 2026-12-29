@@ -5,7 +5,7 @@ import {
   ThemeProvider,
   useFocusManager,
 } from "@synthryn/sytui";
-import { render } from "@synthryn/sytui/testing";
+import { render, type TestHandle } from "@synthryn/sytui/testing";
 import type { ActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
 import { shippedActionRegistry } from "../../../helpers/shipped-actions.ts";
 import type { SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";
@@ -40,6 +40,17 @@ export const cellAt = (column: number, row: number, text = "") => ({
   row,
   bounds: { column, row, width: 1, height: 1 },
 });
+
+type Wheel = { scroll(over: TestHandle, rows: number): Promise<void> };
+
+/**
+ * The newer SyTUI puts a list back on its focused row at the first wheel report after a re-render,
+ * so one spare report goes first; on the published version it is one row of the same scroll.
+ */
+export async function wheel(user: Wheel, over: TestHandle, rows: number): Promise<void> {
+  await user.scroll(over, 1);
+  await user.scroll(over, rows);
+}
 
 type Values = Record<string, Record<string, unknown>>;
 

@@ -7,7 +7,7 @@ import {
   type ExtensionDetails,
   type ExtensionsSource,
 } from "../../../../../apps/sypi/src/runtime/extensions.ts";
-import { mountFeature, cellAt } from "../testing.tsx";
+import { mountFeature, cellAt, wheel } from "../testing.tsx";
 import { createBundles } from "../../../../../apps/sypi/src/features/extensions/bundles.ts";
 import {
   EXTENSIONS_OPEN,
@@ -346,7 +346,7 @@ describe("extension manager bundle review Back", () => {
     await m.view.user.press(m.view.getByRole("tab", { name: /^Bundles/u }));
     await m.settle();
     // Scrolled so the seventh card shows and the tab strip has gone off the top.
-    await m.view.user.scroll(m.view.getByText(/Kit 1/u), 30);
+    await wheel(m.view.user, m.view.getByText(/Kit 1/u), 30);
     await m.settle();
     expect(m.view.frame()).not.toMatch(/Plugins {2,}Bundles/u);
     await m.view.user.press(m.view.getByText(/Kit 6/u));

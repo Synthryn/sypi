@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { wheel } from "../testing.tsx";
 import { mountMenu, toolCall, unmountMenu } from "./harness.tsx";
 
 afterEach(unmountMenu);
@@ -59,19 +60,6 @@ const ITEMS = [
   "Attach src/two.ts",
 ];
 
-/**
- * The newer SyTUI puts a menu back on its focused row at the first wheel report after a re-render,
- * so one spare report goes first; it is one row of the same scroll on the published version.
- */
-const wheel = async (
-  m: Menu,
-  over: Parameters<Menu["view"]["user"]["scroll"]>[0],
-  rows: number,
-) => {
-  await m.view.user.scroll(over, 1);
-  await m.view.user.scroll(over, rows);
-};
-
 describe("touch", () => {
   it("leaves a wide window without the tool card button or a standing message bar", async () => {
     const m = await conversation({});
@@ -109,7 +97,7 @@ describe("touch", () => {
         under ??= item;
       }
       if (under === null) break;
-      await wheel(m, under, 6);
+      await wheel(m.view.user, under, 6);
       await m.settle();
     }
     expect([...reached].toSorted()).toEqual(ITEMS.toSorted());
@@ -137,7 +125,7 @@ describe("touch", () => {
   it("runs the item under the finger after the menu was scrolled at 40x20", async () => {
     const m = await conversation({ columns: 40, rows: 20 });
     await tap(m, onSecondCard(m, MORE_MARK));
-    await wheel(m, m.view.getByRole("menuitem", { name: "Copy output" }), 40);
+    await wheel(m.view.user, m.view.getByRole("menuitem", { name: "Copy output" }), 40);
     await m.settle();
     const lines = m.view.frame().split("\n");
     const row = lines.findIndex((line) => line.includes("Copy path"));
