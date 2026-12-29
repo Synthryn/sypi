@@ -34,6 +34,8 @@ export async function mountShell(
   size: { columns: number; rows: number } = { columns: 120, rows: 36 },
   /** Which sidebars were asked for; the right one is closed until it is. */
   sidebars?: AppState["sidebars"],
+  /** What the entry point mounts round the app. */
+  wrap: (app: ReactElement) => ReactElement = (app) => app,
 ) {
   const config = testConfig(settings);
   const configStore = createStore<SypiConfig>(config);
@@ -57,8 +59,8 @@ export async function mountShell(
   );
   const first = catalog.get(config.theme.id);
   if (first === undefined) throw new Error("theme missing");
-  const element = (
-    <App store={app} catalog={catalog} config={configStore} actions={actions} slots={slots} />
+  const element = wrap(
+    <App store={app} catalog={catalog} config={configStore} actions={actions} slots={slots} />,
   );
   const view = await render(element, { ...size, tailwind: { theme: tailwindThemeCss(first) } });
   /** Lets pending store and registry updates reach the frame. */

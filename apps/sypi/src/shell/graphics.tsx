@@ -4,7 +4,7 @@ import { useEnvironment } from "@synthryn/sytui";
 const GraphicsContext = createContext(false);
 const ProvenContext = createContext(false);
 
-/** Whether the terminal draws images (the engine paints on the Kitty route). False outside a provider. */
+/** Whether the engine draws pixels: what the layout is for. False outside a provider. */
 export function useGraphics(): boolean {
   return useContext(GraphicsContext);
 }
@@ -19,18 +19,19 @@ export function useGraphicsProven(): boolean {
 }
 
 /**
- * Reads the route the engine paints on, the same one that draws the gem; `useEnvironment`
- * re-renders when probe evidence changes it. Requiring probe proof instead would show cards where
- * the engine does draw pixels. Mounted by the entry point, absent in tests with no terminal.
+ * Follows what the engine draws; `useEnvironment` re-renders when probe evidence changes it.
+ * A route named "kitty" only from the terminal's name ("inferred") is drawn on cells until the probe
+ * answers, so it lays out for cells, and a terminal that never answers stays there. Over SSH SyTUI
+ * draws pixels but never records the proof, so there "inferred" says nothing and pixels are assumed.
+ * Mounted by the entry point, absent in tests with no terminal.
  */
 export function GraphicsProvider({ children }: { children: ReactNode }): ReactElement {
-  const { renderer } = useEnvironment().graphics;
-  const graphics = renderer.value === "kitty";
+  const { renderer, route } = useEnvironment().graphics;
+  const proven = renderer.confidence !== "inferred";
+  const graphics = renderer.value === "kitty" && (proven || route.value === "ssh");
   return (
     <GraphicsContext.Provider value={graphics}>
-      <ProvenContext.Provider value={graphics && renderer.confidence !== "inferred"}>
-        {children}
-      </ProvenContext.Provider>
+      <ProvenContext.Provider value={graphics && proven}>{children}</ProvenContext.Provider>
     </GraphicsContext.Provider>
   );
 }
