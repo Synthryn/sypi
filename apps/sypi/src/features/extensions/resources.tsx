@@ -3,7 +3,7 @@ import type { ExtensionResources } from "../../runtime/extensions.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
-import { Row } from "./kit.tsx";
+import { Row } from "../../ui/layout.tsx";
 
 /** A package's reading: `undefined` when it is not running, `null` when nothing is being read at all. */
 export type Usage = ExtensionResources | undefined | null;
@@ -24,7 +24,7 @@ export function ResourceLine({ usage }: { readonly usage: Usage }): ReactElement
     usage.memoryBytes > labels.heavyMemoryMb * 1_048_576 ||
     (cpu !== undefined && cpu > labels.heavyCpuPercent);
   return (
-    <Row>
+    <Row wrap>
       <Chip
         text={fill(usage.memoryScope === "js" ? labels.memoryJsLabel : labels.memoryLabel, {
           value: memoryText(usage.memoryBytes),

@@ -4,9 +4,9 @@ import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Badge, Button, Loading, Notice, Row } from "../../ui/index.ts";
-import { Field } from "../extensions/kit.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import type { Mcp } from "./model.ts";
+import { Field } from "../../ui/fields.tsx";
 
 /** Who is signed in to a remote server, or that the sign-in lapsed; nothing when there is none. */
 export function SignInStatus({ server }: { readonly server: McpServerView }): ReactElement | null {

@@ -2,11 +2,13 @@ import { useEffect, type ReactElement } from "react";
 import type { SkillEntry } from "../../runtime/skill-settings.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, Row } from "../extensions/kit.tsx";
 import { EmptyState } from "../ui.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import { listingTokens, type Skills } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { Button } from "../../ui/button.tsx";
+import { Card } from "../../ui/surfaces.tsx";
+import { Row } from "../../ui/layout.tsx";
 
 function Skill({
   skills,
@@ -28,8 +30,8 @@ function Skill({
   const lines = (text ?? "").split("\n");
   const shown = lines.slice(0, labels.previewLines);
   return (
-    <Card>
-      <Row>
+    <Card compact>
+      <Row wrap>
         <span className="text-ink">{skill.name}</span>
         <span className={skill.enabled ? "text-success" : "text-subtle"}>
           {skill.enabled ? labels.enabledLabel : labels.disabledLabel}
@@ -55,31 +57,35 @@ function Skill({
           {fill(labels.sourceLabel, { path: skill.path })}
         </span>
       )}
-      <Row>
-        <Btn
+      <Row wrap>
+        <Button
+          size="compact"
           testId={`skill-toggle-${skill.id}`}
           label={skill.enabled ? labels.disableLabel : labels.enableLabel}
-          onClick={() => void skills.setEnabled(skill.id, !skill.enabled)}
+          onPress={() => void skills.setEnabled(skill.id, !skill.enabled)}
         />
         {skill.path !== undefined && (
-          <Btn
+          <Button
+            size="compact"
             testId={`skill-view-${skill.id}`}
             label={viewing ? labels.hideLabel : labels.viewLabel}
-            onClick={() => void skills.toggleFile(skill.id)}
+            onPress={() => void skills.toggleFile(skill.id)}
           />
         )}
         {skill.path !== undefined && (
-          <Btn
+          <Button
+            size="compact"
             testId={`skill-edit-${skill.id}`}
             label={labels.editLabel}
-            onClick={() => skills.edit(skill.id)}
+            onPress={() => skills.edit(skill.id)}
           />
         )}
         {skill.path !== undefined && !confirming && (
-          <Btn
+          <Button
+            size="compact"
             testId={`skill-delete-${skill.id}`}
             label={labels.deleteLabel}
-            onClick={() => skills.requestDelete(skill.id)}
+            onPress={() => skills.requestDelete(skill.id)}
           />
         )}
       </Row>
@@ -88,16 +94,18 @@ function Skill({
           <span className="text-danger break-words">
             {fill(labels.confirmDeleteLabel, { name: skill.name })}
           </span>
-          <Row>
-            <Btn
+          <Row wrap>
+            <Button
+              size="compact"
               testId={`skill-delete-confirm-${skill.id}`}
               label={labels.confirmLabel}
-              onClick={() => void skills.confirmDelete()}
+              onPress={() => void skills.confirmDelete()}
             />
-            <Btn
+            <Button
+              size="compact"
               testId={`skill-delete-cancel-${skill.id}`}
               label={labels.cancelLabel}
-              onClick={skills.cancelDelete}
+              onPress={skills.cancelDelete}
             />
           </Row>
         </>

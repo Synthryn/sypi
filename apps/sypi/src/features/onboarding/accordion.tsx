@@ -1,7 +1,7 @@
 import { useContext, type ReactElement, type ReactNode } from "react";
 import { useGraphics } from "../../shell/graphics.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Icon, OnCardProvider, Refocus, gap, gapY, px } from "../../ui/index.ts";
+import { Card, Icon, ListRow, Refocus, gapY, px } from "../../ui/index.ts";
 
 /** The height of a closed row: name over its line (3.5 rows with pixels). */
 const ROW_HEIGHT = "3rem";
@@ -30,37 +30,41 @@ export function Accordion({
   const graphics = useGraphics();
   return (
     <div data-testid={testId} className="shrink-0">
-      <div className={`flex flex-col bg-raised rounded-card ring-1 ring-hair ${px(1)}`}>
-        <OnCardProvider value>
-          <div
-            aria-expanded={open}
-            className={`flex flex-row items-center ${gap(1)}`}
-            style={{ minHeight: graphics ? ROW_HEIGHT_PIXELS : ROW_HEIGHT }}
-            // A pointer handler, not `onClick`: a clickable row takes focus, and the arrows already choose rows.
-            onPointerDown={() => {
+      <Card flush className={px(1)}>
+        <div aria-expanded={open} className="flex flex-col">
+          <ListRow
+            testId={`${testId}-toggle`}
+            title={title}
+            plain="inset"
+            onPress={() => {
               onToggle();
               refocus();
             }}
           >
-            <Icon
-              name={open ? "chevronDown" : "chevronRight"}
-              className={`text-subtle ${graphics ? "self-start mt-[0.75rem]" : ""}`}
-            />
-            <div className="flex flex-col flex-1 min-w-0">
-              <span className={`truncate text-ink ${theme.typography.strong}`}>{title}</span>
-              {sub !== undefined && (
-                <span className={`truncate ${theme.typography.footnote}`}>{sub}</span>
-              )}
+            <div
+              className="flex flex-row flex-1 min-w-0 items-center"
+              style={{ minHeight: graphics ? ROW_HEIGHT_PIXELS : ROW_HEIGHT }}
+            >
+              <Icon
+                name={open ? "chevronDown" : "chevronRight"}
+                className={`text-subtle ${graphics ? "self-start mt-[0.75rem]" : ""}`}
+              />
+              <div className="flex flex-col flex-1 min-w-0">
+                <span className={`truncate text-ink ${theme.typography.strong}`}>{title}</span>
+                {sub !== undefined && (
+                  <span className={`truncate ${theme.typography.footnote}`}>{sub}</span>
+                )}
+              </div>
+              {right}
             </div>
-            {right}
+          </ListRow>
+        </div>
+        {open && (
+          <div className={`flex flex-col items-start border-t border-hair ${px(1)} ${gapY(0)}`}>
+            {children}
           </div>
-          {open && (
-            <div className={`flex flex-col items-start border-t border-hair ${px(1)} ${gapY(0)}`}>
-              {children}
-            </div>
-          )}
-        </OnCardProvider>
-      </div>
+        )}
+      </Card>
     </div>
   );
 }

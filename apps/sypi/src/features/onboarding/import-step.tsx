@@ -1,10 +1,10 @@
-import { useContext, useEffect, useRef, type ReactElement } from "react";
-import type { DirectHandle } from "@synthryn/sytui";
+import { useContext, type ReactElement } from "react";
 import type { ExternalItem } from "../../runtime/profile-transfer.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button } from "../../ui/button.tsx";
-import { Refocus, Reveal } from "../../ui/page-focus.ts";
+import { ListRow } from "../../ui/list.tsx";
+import { Card } from "../../ui/surfaces.tsx";
+import { Refocus } from "../../ui/page-focus.ts";
 import { rowsOf, type Flow } from "./flow.ts";
 import { itemsUnder, PROJECT_FOLDER, type ImportRow } from "./import-tree.ts";
 import type { OnboardingPage } from "./page.ts";
@@ -74,13 +74,8 @@ function TreeRow({
   readonly text: TreeText;
   readonly actions: TreeActions;
 }): ReactElement {
-  const reveal = useContext(Reveal);
   // A click must hand the keys back to the page, or Enter would press the clicked row again.
   const refocus = useContext(Refocus);
-  const node = useRef<DirectHandle>(null);
-  useEffect(() => {
-    if (here && node.current !== null) reveal(node.current);
-  }, [here, reveal]);
   const indent = row.kind === "all" ? 0 : row.depth * 2;
   const cells =
     row.kind === "all"
@@ -105,34 +100,37 @@ function TreeRow({
               row.item.blocked !== undefined,
             )
           : [
-              <Button
-                key="more"
-                testId={`${actions.testId}-more-${at}`}
-                size="compact"
-                variant="secondary"
-                label={fill(text.loadMore, { count: row.left })}
-                onPress={() => {
-                  actions.more(at);
-                  refocus();
-                }}
-              />,
+              <span key="more" className="shrink-0 text-ink">
+                {fill(text.loadMore, { count: row.left })}
+              </span>,
             ];
+  const label =
+    row.kind === "all"
+      ? text.everything
+      : row.kind === "folder"
+        ? row.folder.key === PROJECT_FOLDER
+          ? text.project
+          : row.folder.label
+        : row.kind === "item"
+          ? row.item.label
+          : fill(text.loadMore, { count: row.left });
   return (
-    <div
-      ref={node}
-      data-testid={`${actions.testId}-row-${at}`}
-      className={`flex flex-row gap-1 px-1 rounded-row ${here ? "bg-selected" : "hover:bg-raised"}`}
-      // A pointer handler, not `onClick`: a clickable row takes focus, so Tab would stop on rows that
-      // show no ring, and the arrows already move through them from the key field.
-      onPointerDown={() => {
+    <ListRow
+      testId={`${actions.testId}-row-${at}`}
+      title={label}
+      plain="inset"
+      selected={here}
+      tabStop={false}
+      onPress={() => {
         if (row.kind === "folder") actions.open(at);
-        else if (row.kind !== "more") actions.pick(at);
+        else if (row.kind === "more") actions.more(at);
+        else actions.pick(at);
         refocus();
       }}
     >
       {indent > 0 && <span className="shrink-0" style={{ width: `${indent}ch` }} />}
       {cells}
-    </div>
+    </ListRow>
   );
 }
 
@@ -156,7 +154,7 @@ export function TreeList({
   readonly actions: TreeActions;
 }): ReactElement {
   return (
-    <div className="flex flex-col shrink-0 py-row-1 bg-surface rounded-card">
+    <Card flush fill="bg-surface" className="shrink-0 py-row-1">
       {rows.map((row, n) => (
         <TreeRow
           key={
@@ -172,7 +170,7 @@ export function TreeList({
           actions={actions}
         />
       ))}
-    </div>
+    </Card>
   );
 }
 

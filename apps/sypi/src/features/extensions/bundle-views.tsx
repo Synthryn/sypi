@@ -1,21 +1,34 @@
-import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
-import type { DirectHandle } from "@synthryn/sytui";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import { useFocusManagerRef, type DirectHandle } from "@synthryn/sytui";
 import type { ExtensionBundle } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Refocus, Reveal } from "../../ui/page-focus.ts";
 import { bundleCoverage, missingPlugins, type BundleOutcome, type Bundles } from "./bundles.ts";
 import { Button } from "../../ui/button.tsx";
-import { Chip } from "../../ui/surfaces.tsx";
+import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
+import { ListRow } from "../../ui/list.tsx";
+import { gap, gapY, px, py } from "../../ui/space.ts";
 import {
   BundleDescription,
   BundleMarker,
   BundleRemoveRow,
   IconTile,
 } from "./bundle-card-parts.tsx";
-import { Heading, Row } from "./kit.tsx";
 import { ReviewBody } from "./review.tsx";
 import { fill } from "../../text/template.ts";
+import { Row } from "../../ui/layout.tsx";
+
+/** Told when a card's head takes or leaves the focus: a press moves it there before the release. */
+export const PickFocus = createContext<(on: boolean) => void>(() => undefined);
 
 /** The glyph a bundle's icon name maps to, from the text settings an icon pack restyles. */
 function bundleGlyph(text: Readonly<Record<string, string>>, icon: string): string {
@@ -51,7 +64,9 @@ function BundleCard({
   const text = config.onboarding.text;
   const refocus = useContext(Refocus);
   const reveal = useContext(Reveal);
+  const onPickFocus = useContext(PickFocus);
   const node = useRef<DirectHandle>(null);
+  const focus = useFocusManagerRef(node);
   const [open, setOpen] = useState(false);
   const back = useStore(bundles.state, (s) => s.back === bundle.id);
   useEffect(() => {
@@ -67,8 +82,8 @@ function BundleCard({
     // A key field keeps the focus and its cursor card is revealed already.
     if (keyed) return refocus();
     returning.current = true;
-    node.current?.focus();
-  }, [back, bundles, keyed, refocus]);
+    focus.focusFirst();
+  }, [back, bundles, focus, keyed, refocus]);
   const placed = (): void => {
     if (!returning.current || node.current === null) return;
     returning.current = false;
@@ -93,50 +108,77 @@ function BundleCard({
       {bundle.title}
     </span>
   );
-  return (
+  const toggle = (): void => {
+    bundles.toggle(bundle.id);
+    // A key field moves the cursor and keeps the focus; without one the card holds it.
+    if (keyed) refocus();
+  };
+  // The card's head picks the bundle; its own buttons sit beside and under it.
+  const pick = (children: ReactNode): ReactElement => (
     <div
+      className="flex flex-col flex-1 min-w-0 -mx-col-1"
+      onFocusWithin={() => onPickFocus(true)}
+      onBlurWithin={() => onPickFocus(false)}
+    >
+      <ListRow
+        testId={`bundle-pick-${bundle.id}`}
+        title={bundle.title}
+        plain="inset"
+        tabStop={!keyed}
+        reveal={false}
+        onPress={toggle}
+      >
+        {children}
+      </ListRow>
+    </div>
+  );
+  return (
+    <Card
       ref={node}
       data-testid={`bundle-card-${bundle.id}`}
       onLayoutChange={placed}
-      {...(keyed
-        ? { onPointerDown: () => bundles.toggle(bundle.id) }
-        : {
-            onClick: () => {
-              bundles.toggle(bundle.id);
-              refocus();
-            },
-          })}
-      className={`flex flex-col flex-1 min-w-0 gap-1 ${chosen ? "bg-selected" : "bg-surface"} rounded-card border ${focused ? "border-ring" : chosen ? "border-primary" : "border-border"} ${compact ? "px-2" : "px-2 py-row-1"}`}
+      flush
+      fill={chosen ? "bg-selected" : "bg-surface"}
+      outline={focused ? "border-ring" : chosen ? "border-primary" : "border-border"}
+      className={`flex-1 min-w-0 ${px(1)} ${compact ? "" : py(1)}`}
     >
       {compact ? (
-        <div className="flex flex-row items-center gap-2">
-          <span className={`w-[2ch] shrink-0 text-primary ${theme.typography.strong}`}>
-            {glyph}
-          </span>
-          {title}
-          <span className="text-subtle shrink-0">{count}</span>
+        <div className={`flex flex-row items-center ${gap(1)}`}>
+          {pick(
+            <div className={`flex flex-row flex-1 min-w-0 items-center ${gap(1)}`}>
+              <span className={`w-[2ch] shrink-0 text-primary ${theme.typography.strong}`}>
+                {glyph}
+              </span>
+              {title}
+              <span className="text-subtle shrink-0">{count}</span>
+              <BundleMarker done={done} total={total} chosen={chosen} />
+            </div>,
+          )}
           {review}
-          <BundleMarker done={done} total={total} chosen={chosen} />
         </div>
       ) : (
-        <div className="flex flex-row items-center gap-2">
-          <IconTile glyph={glyph} chosen={chosen} />
-          <div className="flex flex-col flex-1 min-w-0">
-            <div className="flex flex-row items-center gap-2">
-              {title}
-              <BundleMarker done={done} total={total} chosen={chosen} />
-            </div>
-            <BundleDescription text={bundle.description} full={focused} />
-            <div className="flex flex-row items-center gap-2">
-              <span className="flex-1 min-w-0 text-ink truncate">{count}</span>
-              {review}
-            </div>
+        <>
+          {pick(
+            <div className={`flex flex-row flex-1 min-w-0 items-center ${gap(1)}`}>
+              <IconTile glyph={glyph} chosen={chosen} />
+              <div className="flex flex-col flex-1 min-w-0">
+                <div className={`flex flex-row items-center ${gap(1)}`}>
+                  {title}
+                  <BundleMarker done={done} total={total} chosen={chosen} />
+                </div>
+                <BundleDescription text={bundle.description} full={focused} />
+              </div>
+            </div>,
+          )}
+          <div className={`flex flex-row items-center ${gap(1)}`}>
+            <span className="flex-1 min-w-0 text-ink truncate">{count}</span>
+            {review}
           </div>
-        </div>
+        </>
       )}
       {open && <span className="text-subtle break-words">{bundle.plugins.join(", ")}</span>}
       {removable && <BundleRemoveRow bundle={bundle} bundles={bundles} confirming={confirming} />}
-    </div>
+    </Card>
   );
 }
 
@@ -156,7 +198,7 @@ export function BundleOutcomeNote({ outcome }: { readonly outcome: BundleOutcome
           counts,
         )}
       </span>
-      {failing && <Heading>{text["bundleFailedHeading"] ?? ""}</Heading>}
+      {failing && <SectionHeader title={text["bundleFailedHeading"] ?? ""} />}
       {outcome.failed.map(({ id, reason }) => (
         <span key={id} className="text-warning break-words">
           {fill(text["bundleFailedLine"] ?? "", { id, reason })}
@@ -246,7 +288,7 @@ export function BundleReviewBody({ bundles }: { readonly bundles: Bundles }): Re
       <span className="text-subtle break-words">{text["bundleReviewNote"]}</span>
       {review.failures.length > 0 && (
         <div className="flex flex-col">
-          <Heading>{text["bundleFailedHeading"] ?? ""}</Heading>
+          <SectionHeader title={text["bundleFailedHeading"] ?? ""} />
           {review.failures.map(({ id, reason }) => (
             <span key={id} className="text-warning break-words">
               {fill(text["bundleFailedLine"] ?? "", { id, reason })}
@@ -255,8 +297,8 @@ export function BundleReviewBody({ bundles }: { readonly bundles: Bundles }): Re
         </div>
       )}
       {review.reviews.map((item) => (
-        <div key={item.token} className="flex flex-col gap-1 bg-raised rounded-card px-2 py-row-1">
-          <Row>
+        <Card key={item.token} className={gapY(1)}>
+          <Row wrap>
             <span className={`${theme.typography.strong} text-ink`}>{item.details.name}</span>
             <Chip
               tone="accent"
@@ -264,7 +306,7 @@ export function BundleReviewBody({ bundles }: { readonly bundles: Bundles }): Re
             />
           </Row>
           <ReviewBody details={item.details} review={item} />
-        </div>
+        </Card>
       ))}
     </div>
   );
@@ -288,7 +330,7 @@ export function BundleActions({ bundles }: { readonly bundles: Bundles }): React
     );
   if (state.chosen.length === 0 && state.custom.length === 0) return null;
   return (
-    <Row>
+    <Row wrap>
       <Button
         testId="bundles-review"
         variant="primary"
@@ -315,7 +357,7 @@ export function BundleReviewButtons({
   const { config } = useEnvironment();
   const text = config.onboarding.text;
   return (
-    <Row>
+    <Row wrap>
       <Button
         testId="bundles-review-back"
         variant="cancel"

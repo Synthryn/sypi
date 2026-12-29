@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useContext, useEffect, useRef, type ReactElement } from "react";
 import type { DirectHandle } from "@synthryn/sytui";
 import type { SettingDefinition } from "../../../config/registry.ts";
 import { createStore } from "../../../state/create-store.ts";
@@ -6,7 +6,12 @@ import { useStore } from "../../../state/store.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { revealIn } from "../../extensions/reveal.ts";
 import { pressed } from "./chords.ts";
-import { PanelButton, PanelFrame, PanelRow } from "./frame.tsx";
+import { Button } from "../../../ui/button.tsx";
+import { ListRow as Row } from "../../../ui/list.tsx";
+import { Refocus } from "../../../ui/page-focus.ts";
+import { gap, px } from "../../../ui/space.ts";
+import { testIdKey } from "../../../ui/test-id.ts";
+import { PanelFrame } from "./frame.tsx";
 import {
   limitRows,
   listRows,
@@ -84,7 +89,8 @@ export function createListPanel(ctx: PanelContext): {
   };
 
   function View(): ReactElement {
-    const { config } = useEnvironment();
+    const { config, theme } = useEnvironment();
+    const refocus = useContext(Refocus);
     const editors = config.editors;
     useStore(page.state, (state) => state);
     useStore(cursor, (n) => n);
@@ -103,39 +109,67 @@ export function createListPanel(ctx: PanelContext): {
         title={definition?.ui.label ?? ""}
         hint={ordered ? editors.hintList : editors.hintLimits}
       >
-        <span className="px-2 text-subtle">{definition?.description ?? ""}</span>
+        <span className={`${px(1)} text-subtle`}>{definition?.description ?? ""}</span>
         <div ref={box} className="flex flex-col flex-1 min-h-0 overflow-y-auto">
           {rows.map((item, index) => (
             <div key={item.id} ref={index === selected ? row : null}>
-              <PanelRow
+              <Row
+                plain="inset"
+                tabStop={false}
+                reveal={false}
                 selected={index === selected}
                 testId={`settings-list-${item.id}`}
-                text={item.id}
-                note={
-                  "on" in item
-                    ? item.on
-                      ? `${index + 1} ${editors.wordOn}`
-                      : editors.wordOff
-                    : item.cap === undefined
-                      ? editors.noCap
-                      : String(item.cap)
+                title={item.id}
+                accessory={
+                  <span className={`shrink-0 ${theme.typography.footnote}`}>
+                    {"on" in item
+                      ? item.on
+                        ? `${index + 1} ${editors.wordOn}`
+                        : editors.wordOff
+                      : item.cap === undefined
+                        ? editors.noCap
+                        : String(item.cap)}
+                  </span>
                 }
-                onClick={() => cursor.set(index)}
+                onPress={() => {
+                  cursor.set(index);
+                  refocus();
+                }}
               />
             </div>
           ))}
         </div>
-        <div className="flex flex-row flex-wrap gap-2 px-2">
+        <div className={`flex flex-row flex-wrap ${gap(1)} ${px(1)}`}>
           {ordered ? (
             <>
-              <PanelButton label={editors.buttonToggle} onClick={() => act("toggle")} />
-              <PanelButton label={editors.buttonUp} onClick={() => reorder(-1)} />
-              <PanelButton label={editors.buttonDown} onClick={() => reorder(1)} />
+              <Button
+                testId={`panel-button-${testIdKey(editors.buttonToggle)}`}
+                label={editors.buttonToggle}
+                onPress={() => act("toggle")}
+              />
+              <Button
+                testId={`panel-button-${testIdKey(editors.buttonUp)}`}
+                label={editors.buttonUp}
+                onPress={() => reorder(-1)}
+              />
+              <Button
+                testId={`panel-button-${testIdKey(editors.buttonDown)}`}
+                label={editors.buttonDown}
+                onPress={() => reorder(1)}
+              />
             </>
           ) : (
             <>
-              <PanelButton label={editors.buttonFewer} onClick={() => act("fewer")} />
-              <PanelButton label={editors.buttonMore} onClick={() => act("more")} />
+              <Button
+                testId={`panel-button-${testIdKey(editors.buttonFewer)}`}
+                label={editors.buttonFewer}
+                onPress={() => act("fewer")}
+              />
+              <Button
+                testId={`panel-button-${testIdKey(editors.buttonMore)}`}
+                label={editors.buttonMore}
+                onPress={() => act("more")}
+              />
             </>
           )}
         </div>

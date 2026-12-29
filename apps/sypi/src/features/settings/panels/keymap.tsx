@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useContext, type ReactElement } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import { useMetrics } from "../../../ui/metrics.ts";
 import { buildKeymap } from "../../../actions/keymap.ts";
@@ -8,7 +8,11 @@ import { useStore } from "../../../state/store.ts";
 import { createStore } from "../../../state/create-store.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { chordOf, pressed } from "./chords.ts";
-import { PanelFrame, PanelRow } from "./frame.tsx";
+import { ListRow } from "../../../ui/list.tsx";
+import { Refocus } from "../../../ui/page-focus.ts";
+import { px } from "../../../ui/space.ts";
+import { testIdKey } from "../../../ui/test-id.ts";
+import { PanelFrame } from "./frame.tsx";
 import {
   catalogFor,
   layered,
@@ -83,7 +87,8 @@ export function createKeymapPanel(ctx: PanelContext): Panel {
   };
 
   function View(): ReactElement {
-    const { config } = useEnvironment();
+    const { config, theme } = useEnvironment();
+    const refocus = useContext(Refocus);
     const editors = config.editors;
     const { rows: height } = useRenderContext().viewport;
     const { headerRows } = useMetrics();
@@ -110,18 +115,30 @@ export function createKeymapPanel(ctx: PanelContext): Panel {
               : action.keys.length === 0
                 ? editors.unbound
                 : action.keys.join(" / ");
+          const text = `${action.title}  ${action.id}${source === "" ? "" : `  ${source}`}`;
           return (
-            <PanelRow
+            <ListRow
               key={action.id}
+              plain="inset"
+              tabStop={false}
+              reveal={false}
               selected={index === at}
-              text={`${action.title}  ${action.id}${source === "" ? "" : `  ${source}`}`}
-              note={lost === "" ? keys : `${keys}  ${editors.lostKeys.replace("{keys}", lost)}`}
-              onClick={() => patch({ cursor: index, capturing: false, conflict: undefined })}
+              testId={`panel-row-${testIdKey(text)}`}
+              title={text}
+              accessory={
+                <span className={`shrink-0 ${theme.typography.footnote}`}>
+                  {lost === "" ? keys : `${keys}  ${editors.lostKeys.replace("{keys}", lost)}`}
+                </span>
+              }
+              onPress={() => {
+                patch({ cursor: index, capturing: false, conflict: undefined });
+                refocus();
+              }}
             />
           );
         })}
         {current.notice !== undefined && (
-          <span className="px-2 text-warning">{current.notice}</span>
+          <span className={`${px(1)} text-warning`}>{current.notice}</span>
         )}
       </PanelFrame>
     );
