@@ -1,5 +1,5 @@
 import type { KeyPreset } from "../config/domains/key-presets.ts";
-import type { ActionOverrides, KeymapOverride } from "./catalog.ts";
+import type { ActionOverrides, KeymapOverride } from "./overrides.ts";
 import { SCROLL_ACTIONS } from "./preset-meta.ts";
 
 type Table = Readonly<Record<string, readonly string[]>>;

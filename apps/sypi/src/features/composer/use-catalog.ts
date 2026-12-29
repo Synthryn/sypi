@@ -1,5 +1,6 @@
 import { useRef } from "react";
-import { buildCatalog, type ActionCatalog, type ActionOverrides } from "../../actions/catalog.ts";
+import { buildCatalog, type ActionCatalog } from "../../actions/catalog.ts";
+import type { ActionOverrides } from "../../actions/overrides.ts";
 import type { ActionRegistry, ActionSpec } from "../../actions/registry.ts";
 
 /**

@@ -3,6 +3,7 @@ import type { McpCredential } from "./credentials.ts";
 import type { McpContextEntry } from "../../../protocol/src/mcp-context.ts";
 import type { McpBudget, McpConnectionStatus } from "./connection-runtime.ts";
 import type { ModernHttpGeneration } from "./modern-http-generation.ts";
+import type { SharedMcpStdio } from "./modern-stdio.ts";
 import type { ModernContextCatalogue } from "./modern-context-catalogue.ts";
 import type { ModernToolCatalogue } from "./modern-tool-catalogue.ts";
 import type {
@@ -35,7 +36,7 @@ export interface Connection {
   readonly profileId: string;
   readonly serverId: string;
   readonly transportBinding: string;
-  readonly protocolVersion: McpServerProtocolVersion;
+  protocolVersion: McpServerProtocolVersion;
   readonly identity: string;
   readonly controller: AbortController;
   readonly transport: McpServerSetting["transport"];
@@ -43,6 +44,8 @@ export interface Connection {
   fetch?: (input: string, init: RequestInit) => Promise<Response>;
   catalogue: CurrentMcpCatalogue<"tools"> | ModernToolCatalogue | undefined;
   modernGeneration?: ModernHttpGeneration;
+  /** The one process of a current-era stdio server. */
+  stdio?: SharedMcpStdio;
   contextCatalogue?: ModernContextCatalogue;
   contexts?: ContextSnapshot;
   stopListening?: () => void;

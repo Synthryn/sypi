@@ -1,5 +1,4 @@
 import type { ReactElement } from "react";
-import { useRenderContext } from "@synthryn/sytui";
 import type { StatsConfig } from "../../config/domains/stats.ts";
 import { Card } from "../../features/ui.tsx";
 import { formatCost, formatShare, formatTokens } from "../../features/ledger/format.ts";
@@ -13,8 +12,10 @@ import type {
 import { fill } from "../../text/template.ts";
 import { clockText } from "../../text/clock.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
 import { Grid, type GridColumn } from "./grid.tsx";
+
+/** A card's border and padding take 6 of the pane's cells. */
+const cardWidth = (pane: number): number => Math.max(10, pane - 6);
 
 export interface TabData {
   readonly speed: SpeedReport;
@@ -22,13 +23,6 @@ export interface TabData {
   readonly errors: readonly ErrorGroup[];
   readonly failed: readonly TraceRow[];
   readonly traces: readonly TraceRow[];
-}
-
-/** Cells that fit a card on this window: its border and padding take 6, the page 2 a side. */
-function useWidth(): number {
-  const { columns } = useRenderContext().viewport;
-  const { page } = useMetrics();
-  return Math.max(10, columns - 2 * page - 6);
 }
 
 const formatMs = (ms: number | null, missing: string): string =>
@@ -60,8 +54,16 @@ function percentileRows(
   ];
 }
 
-export function SpeedTab({ data, ui }: { readonly data: TabData; readonly ui: StatsConfig }) {
-  const width = useWidth();
+export function SpeedTab({
+  data,
+  ui,
+  pane,
+}: {
+  readonly data: TabData;
+  readonly ui: StatsConfig;
+  readonly pane: number;
+}) {
+  const width = cardWidth(pane);
   const narrow = width < 40;
   const columns: readonly GridColumn[] = narrow
     ? [
@@ -109,8 +111,16 @@ export function SpeedTab({ data, ui }: { readonly data: TabData; readonly ui: St
   );
 }
 
-export function CacheTab({ data, ui }: { readonly data: TabData; readonly ui: StatsConfig }) {
-  const width = useWidth();
+export function CacheTab({
+  data,
+  ui,
+  pane,
+}: {
+  readonly data: TabData;
+  readonly ui: StatsConfig;
+  readonly pane: number;
+}) {
+  const width = cardWidth(pane);
   const narrow = width < 44;
   const saved = (row: CacheRow): string =>
     row.saved === null ? ui.missing : formatCost(row.saved, ui);
@@ -161,9 +171,17 @@ export function CacheTab({ data, ui }: { readonly data: TabData; readonly ui: St
   );
 }
 
-export function ErrorsTab({ data, ui }: { readonly data: TabData; readonly ui: StatsConfig }) {
+export function ErrorsTab({
+  data,
+  ui,
+  pane,
+}: {
+  readonly data: TabData;
+  readonly ui: StatsConfig;
+  readonly pane: number;
+}) {
   const when = useWhen(ui.utc);
-  const width = useWidth();
+  const width = cardWidth(pane);
   const narrow = width < 44;
   const groups = data.errors.map((group) =>
     narrow
@@ -216,14 +234,16 @@ export function TracesTab({
   ui,
   selected,
   detail,
+  pane,
 }: {
   readonly data: TabData;
   readonly ui: StatsConfig;
   readonly selected: number;
   readonly detail: boolean;
+  readonly pane: number;
 }): ReactElement {
   const when = useWhen(ui.utc);
-  const width = useWidth();
+  const width = cardWidth(pane);
   const narrow = width < 50;
   const rows = data.traces.map((row, at) => {
     const mark = at === selected ? "> " : "  ";

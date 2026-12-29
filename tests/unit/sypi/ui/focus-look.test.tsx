@@ -13,9 +13,10 @@ import { ChromeButton } from "../../../../apps/sypi/src/ui/chrome-button.tsx";
 import { press } from "../../../../apps/sypi/src/features/statusline/press.tsx";
 
 // The frame holds text, not colour: the pixel ring is probed with an indent, the cell fill is not.
+// The pseudo-class form: published SyTUI lays nothing out from a `data-[focus-visible]:` variant.
 vi.mock(import("../../../../apps/sypi/src/ui/surfaces.tsx"), async (original) => ({
   ...(await original()),
-  INSET_RING: "data-[focus-visible]:pl-8" as never,
+  INSET_RING: "focus-visible:pl-32" as never,
 }));
 
 const config = testConfig({});
