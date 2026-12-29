@@ -5,7 +5,11 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
-import { reflectsSelectedCredential } from "../_shared/safe-progress.ts";
+import {
+  createPacedProgress,
+  reflectsSelectedCredential,
+  type SafeProgress,
+} from "../_shared/safe-progress.ts";
 import {
   reasoningFieldsFor,
   MAX_TOOL_CALLS,
@@ -134,13 +138,20 @@ export function appendReasoningDelta(state: StreamState, value: unknown): void {
   if (state.reasoningBytes > MAX_TEXT_BYTES) protocolError("reasoning-content-limit-exceeded");
   state.reasoningParts.push(value);
   state.hasReasoning = true;
-  if (
-    state.selection.apiKey !== "" &&
-    reflectsSelectedCredential(state.reasoningParts.join(""), state.selection.apiKey)
-  ) {
+  if (!state.projectReasoning(() => state.reasoningParts.join(""), false, state.reasoningBytes))
     protocolError("credential-reflected-in-response");
-  }
-  state.onReasoning?.(state.reasoningParts.join(""));
+}
+
+/** Reasoning is shown as it comes, checked first; the end of the reply checks all of it again. */
+export function reasoningProgress(
+  apiKey: string,
+  onReasoning?: (text: string) => void,
+): SafeProgress {
+  return createPacedProgress((text) => {
+    if (apiKey !== "" && reflectsSelectedCredential(text, apiKey)) return false;
+    onReasoning?.(text);
+    return true;
+  });
 }
 
 function validateStepFunUsage(
@@ -533,8 +544,10 @@ export function processEvent(
     if (typeof content !== "string") protocolError("unsupported-message-content");
     state.textBytes += bytes(content);
     if (state.textBytes > MAX_TEXT_BYTES) protocolError("text-limit-exceeded");
+    // The thinking is over: its last words must not wait for the end of the reply.
+    state.projectReasoning.flush?.();
     state.textParts.push(content);
-    if (!state.projectProgress(partialText(state)))
+    if (!state.projectProgress(() => partialText(state), false, state.textBytes))
       protocolError("credential-reflected-in-response");
   }
   if (state.options.service === "moonshot" && content === null) {
@@ -703,11 +716,9 @@ export function failureBase(
   return failure(selection, state, status, error);
 }
 
-export function localStreamProgress(
-  onProgress?: (text: string) => void,
-): (text: string) => boolean {
+export function localStreamProgress(onProgress?: (text: string) => void): SafeProgress {
   let published = "";
-  return (progressText) => {
+  return createPacedProgress((progressText) => {
     if (progressText.length <= published.length) return true;
     published = progressText;
     try {
@@ -716,5 +727,5 @@ export function localStreamProgress(
       // A presentation failure does not change the local provider outcome.
     }
     return true;
-  };
+  });
 }

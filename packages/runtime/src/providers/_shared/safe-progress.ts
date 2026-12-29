@@ -50,9 +50,37 @@ export function createPacer(): (length: number) => boolean {
 }
 
 export interface SafeProgress {
-  (text: string, complete?: boolean): boolean;
+  /** A text given as a function is built only when the pace looks at it, so it needs its length. */
+  (text: string | (() => string), complete?: boolean, length?: number): boolean;
   /** Publishes the text the pace skipped; a request that ends early calls it, or that text is lost. */
   flush?: () => void;
+}
+
+function read(text: string | (() => string)): string {
+  return typeof text === "string" ? text : text();
+}
+
+/** Publishes at the pace; `publish` checks what it is given, so a skipped text is never shown. */
+export function createPacedProgress(
+  publish: (text: string, complete: boolean) => boolean,
+): SafeProgress {
+  const due = createPacer();
+  let skipped: string | (() => string) | undefined;
+
+  const project: SafeProgress = (text, complete = false, length) => {
+    // Nothing is shown unchecked: a skipped frame publishes nothing, and the end checks everything.
+    if (!complete && !due(length ?? (typeof text === "string" ? text.length : 0))) {
+      skipped = text;
+      return true;
+    }
+    skipped = undefined;
+    return publish(read(text), complete);
+  };
+  project.flush = () => {
+    if (skipped !== undefined) publish(read(skipped), false);
+    skipped = undefined;
+  };
+  return project;
 }
 
 /** Projects only visible text, withholding enough trailing characters to catch split keys. */
@@ -62,10 +90,8 @@ export function createSafeProgress(
 ): SafeProgress {
   const escapedKey = JSON.stringify(apiKey).slice(1, -1);
   let published = "";
-  const due = createPacer();
-  let skipped: string | undefined;
 
-  const publish = (text: string, complete: boolean): boolean => {
+  return createPacedProgress((text, complete) => {
     if (reflectsSelectedCredential(text, apiKey)) return false;
     let withheld = 0;
     if (!complete) {
@@ -88,20 +114,5 @@ export function createSafeProgress(
       // Presentation failure does not change the provider outcome.
     }
     return true;
-  };
-
-  const project: SafeProgress = (text, complete = false) => {
-    // Nothing is shown unchecked: a skipped frame publishes nothing, and the end checks everything.
-    if (!complete && !due(text.length)) {
-      skipped = text;
-      return true;
-    }
-    skipped = undefined;
-    return publish(text, complete);
-  };
-  project.flush = () => {
-    if (skipped !== undefined) publish(skipped, false);
-    skipped = undefined;
-  };
-  return project;
+  });
 }
