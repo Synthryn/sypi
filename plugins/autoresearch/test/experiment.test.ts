@@ -190,6 +190,26 @@ it("stops at the iteration cap", async () => {
   expect(cap.meta.ended).toMatch(/2 iterations/);
 });
 
+it("stops once its agent steps have used the token budget", async () => {
+  const t = fixture();
+  let steps = 0;
+  const spending: Agent = async (context, cwd) => {
+    steps++;
+    writeFileSync(join(cwd, "score.txt"), `${9 - context.iteration}\n`);
+    return { usage: { tokens: 600 } };
+  };
+  const { meta } = await runExperiment(
+    { git: t.git, store: t.store, bench: scoreBench, agent: spending },
+    "spend",
+    "g",
+    settings({ budget: { usageBudget: 1000, maxCostUsd: 0 }, maxIterations: 5 }),
+    new AbortController().signal,
+  );
+  expect(steps).toBe(2);
+  expect(meta.ended).toBe("reached the budget of 1000 tokens");
+  expect(meta.spend?.tokens).toBe(1200);
+});
+
 it("stops at the wall-time cap", async () => {
   const t = fixture();
   let now = 0;

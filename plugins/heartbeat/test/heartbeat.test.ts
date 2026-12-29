@@ -285,3 +285,20 @@ it("pauses after check-ins that never got to finish", async () => {
   expect(t.store.read().paused).toBe(true);
   expect(t.wake()).toBeUndefined();
 });
+
+it("pauses once its check-ins have used the token budget, says why, and asks no more", async () => {
+  const t = app(NOW, { settings: { usageBudget: 1000 }, usage: { tokens: 600 } });
+  await t.run("start");
+  t.at(NOW + 30 * MIN);
+  await t.run("beat");
+  expect(t.wake()).toBe(NOW + 60 * MIN);
+  t.at(NOW + 60 * MIN);
+  await t.run("beat");
+  expect(t.notices).toEqual([
+    "Heartbeat: Heartbeat paused: check-ins reached the budget of 1000 tokens. Used 1200 tokens, $0.0000. /heartbeat resume starts it again.",
+  ]);
+  expect(t.wake()).toBeUndefined();
+  t.at(NOW + 90 * MIN);
+  await t.run("beat");
+  expect(t.prompts).toHaveLength(2);
+});

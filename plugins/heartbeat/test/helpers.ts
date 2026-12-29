@@ -49,6 +49,8 @@ interface Behaviour {
   settings?: Record<string, unknown>;
   /** The model's answers, in order; an Error refuses the submission. */
   answers?: (string | Error)[];
+  /** What the host says each answered call used. */
+  usage?: { tokens?: number; costUsd?: number; unpriced?: boolean };
   /** The checklist file's text; null writes no file. */
   checklist?: string | null;
   /** Leave the workspace checklist waiting for the person's approval. */
@@ -100,7 +102,7 @@ export function app(start: number, behaviour: Behaviour = {}) {
       const answer = answers.shift() ?? "HEARTBEAT_OK";
       return answer instanceof Error
         ? { status: "failed", effects: "none", reason: answer.message }
-        : { status: "completed", value: { text: answer } };
+        : { status: "completed", value: { text: answer, usage: behaviour.usage } };
     }
     if (kind === "desktop.submit") {
       desktop.push(last["body"] as string);
