@@ -34,6 +34,20 @@ describe("settings sidebar categories", () => {
 });
 
 describe("settings toolbar and search", () => {
+  it("stands the title off the top, stacks its tabs under their heading and ends a row early", async () => {
+    const m = await mountSettings({}, [], { columns: 120, rows: 36 });
+    await m.open();
+    const rows = m.frame().split("\n");
+    const title = rows.findIndex((row) => row.includes("Settings"));
+    expect(rows[title - 1]?.trim()).toBe("");
+    const nav = rows.map((row) => row.slice(0, 26).trim());
+    const at = (name: string): number => nav.findIndex((row) => row.includes(name));
+    expect(at("General") - at("Behaviour")).toBe(1);
+    expect(at("Model") - at("General")).toBe(1);
+    // The status line sits below the page: neither list runs into the row above it.
+    expect(m.frame().trimEnd().split("\n").length).toBeLessThan(36);
+  });
+
   it("offers Revert and Save (N) only while changes are staged, and Save writes them", async () => {
     const m = await mountSettings({}, [], { columns: 120, rows: 40 });
     await m.open("palette.sessions");

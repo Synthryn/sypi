@@ -326,7 +326,10 @@ export function SettingsView({
             browsingSections={showSectionList}
             onBack={() => setBrowsingSections(false)}
           />
-          <div className="flex flex-row flex-1 min-h-0">
+          {/* The page ends a row above the status line, so neither list runs into it. */}
+          <div
+            className={`flex flex-row flex-1 min-h-0 ${rows < config.responsive.compactBelowRows ? "" : "pb-row-1"}`}
+          >
             {!narrow && Active === undefined && (
               <>
                 <Sidebar page={page} {...(counts === undefined ? {} : { counts })} />

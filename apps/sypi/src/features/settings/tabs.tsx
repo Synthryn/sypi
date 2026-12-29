@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
-import type { DirectHandle } from "@synthryn/sytui";
+import { useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
@@ -35,12 +35,18 @@ export function TopBar({
   const { config, theme } = useEnvironment();
   const { frame, rule } = useBarRule();
   const headPad = rule === null ? "" : "pb-row-1";
+  const { rows } = useRenderContext().viewport;
+  // Air between the title and the header's row, where the window has a row for it.
+  const headAir = rows < config.responsive.compactBelowRows ? "" : "pt-row-1";
   const ui = config.settingsUi;
   const dirtyCount = useStore(page.state, (s) => Object.keys(s.pending).length);
   const canReset = useStore(page.state, () => page.canReset());
   const refocus = useContext(Refocus);
   return (
-    <div data-testid="settings-topbar" className={`flex flex-col shrink-0 ${frame} ${headPad}`}>
+    <div
+      data-testid="settings-topbar"
+      className={`flex flex-col shrink-0 ${frame} ${headAir} ${headPad}`}
+    >
       <div className={`flex flex-row items-center ${gapOf(1)} pl-col-2 pr-col-1`}>
         {narrow && browsingSections && (
           <Button
@@ -188,7 +194,7 @@ export function Sidebar({
   const refocus = useContext(Refocus);
   const { theme, config } = useEnvironment();
   const minimal = config.ui.mode === "minimal";
-  // The side list is two rows a tab: with graphics the row itself is two rows and its pill spans it, on cells a blank row separates one-row pills.
+  // With graphics a side-list row is two rows and its pill spans it; on cells the rows stack, as under their heading.
   const cells = useCellCorners();
   const padded = !fullWidth && !cells;
   const activeRef = useRef<DirectHandle>(null);
@@ -228,7 +234,7 @@ export function Sidebar({
               {group.category}
             </div>
           )}
-          <div className={`flex flex-col ${gapY(roomy || (!fullWidth && cells) ? 1 : 0)}`}>
+          <div className={`flex flex-col ${gapY(roomy && fullWidth ? 1 : 0)}`}>
             {group.tabs.map((name) => {
               const hits = counts?.[name];
               const selected = name === tab;
