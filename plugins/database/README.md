@@ -20,7 +20,20 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 | `db.execute` | ONE statement that changes data or structure. **Every call asks you first and shows the exact statement**; no session or saved grant covers a later call. Refused on a connection with `readOnly: true`. Reports rows affected. |
 | `/db`        | A panel: the connections, the tables (click one for its columns, keys and a preview), a query box (Enter runs it, **Next rows** / **Previous rows** page). `/db <connection>` switches, `/db <SELECT ...>` runs a query.        |
 
-## Read-only is enforced, not requested
+## Read-only is checked twice; a read-only role is the real protection
+
+Connect with a role that can only read, because no list of dangerous functions is complete. For
+PostgreSQL:
+
+```sql
+CREATE ROLE reader LOGIN PASSWORD 'choose one';
+GRANT CONNECT ON DATABASE app TO reader;
+GRANT USAGE ON SCHEMA public TO reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO reader;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO reader;
+```
+
+A `readOnly` connection that logs in as a superuser refuses `db.query`.
 
 `db.query` refuses anything that is not a single read statement: a second statement, `INSERT`/`DELETE`/DDL/`SET`/`BEGIN`/`COPY`, a data-changing `WITH`, `SELECT ... INTO`, MySQL `INTO OUTFILE` and `/*! */` comments, a backslash outside a string (so no `psql`/`mysql` client command can ride along), and a few server-side functions that act outside a transaction (`pg_terminate_backend`, `set_config`, `dblink_exec`, ...). Strings, quoted names and comments are blanked before the check, so words inside them do not count.
 
@@ -30,7 +43,7 @@ That check is the first guard. The second is the database's own read-only mode, 
 - Postgres: the session runs with `default_transaction_read_only=on` and the statement runs inside `BEGIN READ ONLY ... ROLLBACK`.
 - MySQL: the session starts with `SET SESSION TRANSACTION READ ONLY`.
 
-The statement goes to `psql`/`mysql` as a command-line argument (never a script on stdin), so a `\` meta-command cannot be smuggled in. Functions that change the server without a transaction cannot all be listed: for a database you care about, connect with a **read-only role** as well.
+The statement goes to `psql`/`mysql` as a command-line argument (never a script on stdin), so a `\` meta-command cannot be smuggled in.
 
 `db.execute` also takes exactly one statement, so what you approve is all that runs. SQLite creates no file: a path that does not exist is an error.
 

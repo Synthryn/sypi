@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { cliEnv, display, findProgram, Refusal } from "./cli.ts";
 import { blank } from "./result.ts";
 import { isDigest } from "./store.ts";
-import { argumentsOf, guard, place } from "./target.ts";
+import { argumentsOf, assertProvidersUntracked, guard, place } from "./target.ts";
 import type { Tool } from "./tools.ts";
 import { clip } from "@synthryn/sypi/sdk/host";
 
@@ -38,6 +38,7 @@ export const apply: Tool = async (input, ctx) => {
     protected: place(config, saved.dir, saved.workspace).protected,
     program,
   };
+  await assertProvidersUntracked(target.cwd);
   const asked = Date.now();
   await guard(config, target, ctx.confirm);
   // The plan file could have been replaced while the question was open.
