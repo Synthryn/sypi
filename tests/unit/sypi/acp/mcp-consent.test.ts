@@ -181,6 +181,18 @@ describe("sypi acp MCP consent", () => {
     await e.close();
   });
 
+  it.each([
+    ["an error answer", { text: "hi", rpcError: true }],
+    ["a dropped connection", { text: "hi", crash: true }],
+  ] as const)("a call that ends in %s shows as failed in the editor", async (_, given) => {
+    const { e } = await open(choose("once"), given);
+    // A dropped connection leaves the outcome unknown, so the turn itself is answered with an error.
+    await go(e, await session(e)).catch(() => undefined);
+    const card = e.updates.filter((update) => String(update["toolCallId"]).endsWith("call_echo"));
+    expect(card.at(-1)).toMatchObject({ status: "failed" });
+    await e.close();
+  });
+
   it("asks about a command server's launch, then about its tool, and runs the call", async () => {
     const calls = join(root, "calls.jsonl");
     const { e } = await open(choose("once"));

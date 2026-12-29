@@ -246,6 +246,16 @@ describe("sypi --print MCP consent", () => {
     );
   });
 
+  it("names the server by its configured name, not the connection's digest", async () => {
+    const rig = withPrompts(await start());
+    const streams = io();
+    const finished = run(rig.runtime, ["--print", "hang forever"], streams);
+    await started(rig);
+    rig.raise("p1", { serverName: "docs" });
+    expect(await finished).toBe(4);
+    expect(streams.err).toContain('MCP tool "search" on server "docs" needs approval');
+  });
+
   it("leaves alone a prompt for a run the continued session already had", async () => {
     const rig = withPrompts(await start());
     expect(await run(rig.runtime, ["--print", "first question"], io())).toBe(0);

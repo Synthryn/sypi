@@ -193,6 +193,7 @@ export interface GoalView {
   readonly tokenBudget?: number;
   /** Seconds the goal has been active, as of the package's last update. */
   readonly elapsedSeconds: number;
+  readonly cost?: string; // The package's words on the spend, for a priced model.
 }
 
 export interface GoalControl {

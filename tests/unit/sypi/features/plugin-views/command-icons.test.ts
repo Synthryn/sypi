@@ -46,3 +46,20 @@ it("a command with no icon is drawn with the generic command glyph", () => {
   expect(icon).toBeUndefined();
   expect(actionIconId(actionIconOf(id, icon))).toBe("command");
 });
+
+it("a package command whose name is taken is offered as package:name and says why", () => {
+  const actions = setup(["theme"]);
+  expect(actions.get("core.theme")?.slash).toEqual(["theme"]);
+  const own = actions.get("plugin.command.pkg.theme");
+  expect(own?.slash).toEqual(["pkg:theme"]);
+  expect(own?.subtitle).toContain("theme is another command");
+});
+
+it("the goal package's own command adds nothing beside the client's /goal", () => {
+  const fake = fakeViews();
+  fake.set({ records: [commandRecord("goal", "goal")] });
+  const actions = createActionRegistry();
+  actions.register({ id: "goal.run", title: "Goal", slash: ["goal"], run: () => undefined });
+  syncCommands(fake.views, actions, () => config.pluginViews);
+  expect(actions.list().map((action) => action.id)).toEqual(["goal.run"]);
+});

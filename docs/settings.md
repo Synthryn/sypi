@@ -1902,6 +1902,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `pluginViews.frameStart` (string, default `""`): Extra host label after the view's title in a package's frame; empty shows none.
 - `pluginViews.commandHint` (string, default `"{description}"`): The line under a package's slash command in the palette; {description} is its own text.
+- `pluginViews.commandTaken` (string, default `"{name} is another command · {description}"`): The line under a package's command whose {name} another command already has; {description} is the usual description line.
 
 ### Plugin, MCP and skill text: Plan mode
 
@@ -4492,6 +4493,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `explorer.title` (default `"Files"`): Title
 - `explorer.placeholder` (default `"Filter files"`): Filter placeholder
 - `explorer.summary` (default `"{root}/"`): Summary
+- `explorer.loading` (default `"Reading the folder…"`): Loading
 - `explorer.match` (default `"1 file matches"`): One match
 - `explorer.matches` (default `"{n} files match"`): Match count
 - `explorer.changed` (default `"{n} changed"`): Changed count

@@ -33,6 +33,7 @@ import {
   failureBase,
   localStreamProgress,
   processEvent,
+  reasoningProgress,
 } from "./chat-completions-stream.ts";
 import { readCompletionJson } from "./chat-completions-completion.ts";
 import { text, cancelBody } from "../_shared/wire-values.ts";
@@ -324,7 +325,7 @@ export async function requestChatCompletions(
           ? localStreamProgress(request.onProgress)
           : () => true
         : createSafeProgress(selection.apiKey, request.onProgress),
-    onReasoning: request.onReasoning,
+    projectReasoning: reasoningProgress(selection.apiKey, request.onReasoning),
     onToolInput: request.onToolInput,
     events: [],
     textParts: [],
@@ -462,6 +463,8 @@ export async function requestChatCompletions(
       phase: "stream",
     });
   } finally {
+    state.projectReasoning.flush?.();
+    state.projectProgress.flush?.();
     if (!ended) await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }

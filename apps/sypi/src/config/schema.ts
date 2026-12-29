@@ -66,7 +66,7 @@ import { actionOverrides } from "./domains/runtime.ts";
 import { commandReviewer, runtimeTuning } from "./domains/runtime-limits.ts";
 import { backgroundModelTuning } from "./domains/background-model.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
-import type { ActionOverrides } from "../actions/catalog.ts";
+import type { ActionOverrides } from "../actions/overrides.ts";
 import type { ReadSetting } from "./registry.ts";
 import { Settings } from "./settings.ts";
 import { domainConfigFrom, type DomainConfig } from "./domain-config.ts";

@@ -7,6 +7,7 @@ export interface FakeOAuthOptions {
   /** Lifetime in seconds of issued access tokens. */
   readonly expiresIn?: number;
   readonly registration?: boolean;
+  readonly metadataDocuments?: boolean;
   readonly pkce?: readonly string[];
   readonly refreshing?: "rotate" | "reject";
 }
@@ -98,6 +99,7 @@ export async function startFakeOAuth(options: FakeOAuthOptions = {}): Promise<Fa
           ...(options.registration === false
             ? {}
             : { registration_endpoint: `${origin}/as/register` }),
+          ...(options.metadataDocuments ? { client_id_metadata_document_supported: true } : {}),
           code_challenge_methods_supported: options.pkce ?? ["S256"],
         });
       if (url.pathname === "/as/register") {

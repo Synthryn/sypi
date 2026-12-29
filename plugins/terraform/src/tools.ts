@@ -174,6 +174,8 @@ export const planSummary: Tool = async (input, ctx) => {
   if (!Number.isSafeInteger(page) || page < 1) throw new Refusal("page is a whole number from 1");
   const saved = ctx.plans.load(digest, config.planMaxAgeMinutes * 60_000);
   const target = targetOf(ctx, { dir: saved.dir, workspace: saved.workspace });
+  // `show -json` starts the providers, which may have been committed since the plan was made.
+  await assertProvidersUntracked(target.cwd);
   const base = where(target);
   const read = await readPlan(ctx, target, ctx.plans.file(digest), base, "show");
   if ("failed" in read) return read.failed;

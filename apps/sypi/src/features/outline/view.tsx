@@ -8,6 +8,9 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Dialog, Menu, MenuItem, Modal, ModalOverlay, useRenderContext } from "@synthryn/sytui";
 import type { OutlineConfig } from "../../config/domains/outline.ts";
 import { useModalOpen } from "../../ui/modals-open.ts";
+import { List } from "../../ui/list-item.tsx";
+import { ListRow } from "../../ui/list.tsx";
+import { gap, px } from "../../ui/space.ts";
 import { Card } from "../ui.tsx";
 import { sameTurns, selectTurns, toolsText, type Turn } from "./model.ts";
 import { fill } from "../../text/template.ts";
@@ -49,11 +52,9 @@ function rowsOf(turns: readonly Turn[], ui: OutlineConfig): readonly Row[] {
 }
 
 // Two cells per level under the request's number; text layout drops leading spaces, so padding.
-const INDENT = ["", "pl-2", "pl-4", "pl-6"] as const;
+const INDENT = ["", "pl-col-1", "pl-col-2", "pl-col-3"] as const;
 
-// Held down, a row sinks a layer below its hover (the page's layer), so the press shows under the pointer.
-const ROW =
-  "flex flex-row items-center w-full gap-2 px-2 data-[hovered]:bg-surface data-[pressed]:bg-canvas data-[focus-visible]:bg-selected";
+const ROW = `flex flex-row items-center w-full ${gap(1)} ${px(1)} rounded-row data-[hovered]:bg-mist data-[pressed]:bg-surface data-[focus-visible]:bg-selected`;
 
 function Picker({ client, open, reveal }: PickerProps): ReactElement {
   const { config, theme, actions } = useEnvironment();
@@ -70,7 +71,7 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
       isDismissable
       {...(invokerId === undefined ? {} : { invokerId })}
       onOpenChange={(next) => !next && close()}
-      className={() => "w-full h-full flex flex-col items-center justify-center px-2 py-row-1"}
+      className={() => "w-full h-full flex flex-col items-center justify-center px-col-1 py-row-1"}
     >
       <Modal className={() => "max-h-full"}>
         <Dialog
@@ -79,8 +80,10 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
           className={() => `flex flex-col max-h-full rounded-card ${theme.typography.chrome}`}
           style={{ width: `${Math.min(config.palette.width, columns - 2)}ch` }}
         >
-          <div className="flex flex-col min-h-0 bg-raised rounded-card px-1 w-full max-h-full">
-            <span className={`px-2 ${theme.typography.strong} text-ink`}>{ui.title}</span>
+          <div
+            className={`flex flex-col min-h-0 bg-overlay rounded-card ${px(1)} w-full max-h-full`}
+          >
+            <span className={`${px(1)} ${theme.typography.strong} text-ink`}>{ui.title}</span>
             <Menu
               aria-label={ui.title}
               autoFocus="first"
@@ -90,7 +93,7 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
                 if (chosen !== undefined) reveal(chosen);
               }}
               className={() => "flex flex-col w-full min-h-0 overflow-y-auto"}
-              renderEmptyState={() => <span className="px-2 text-subtle">{ui.empty}</span>}
+              renderEmptyState={() => <span className={`${px(1)} text-subtle`}>{ui.empty}</span>}
             >
               {rows.map((entry) => (
                 <MenuItem
@@ -98,7 +101,7 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
                   id={entry.key}
                   data-testid={`outline-row-${entry.key}`}
                   textValue={entry.label}
-                  className={() => `${ROW} rounded-control`}
+                  className={() => ROW}
                 >
                   <>
                     <span
@@ -143,7 +146,7 @@ export function OutlineList({
   if (turns.length < ui.minTurns && !asked) return null;
   if (turns.length === 0)
     return (
-      <div className={`flex flex-col px-1 ${theme.typography.chrome}`}>
+      <div className={`flex flex-col ${px(1)} ${theme.typography.chrome}`}>
         <Card>
           <Prose text={ui.title} className={`${theme.typography.strong} text-ink`} />
           <Prose text={ui.empty} className="text-subtle" />
@@ -153,27 +156,33 @@ export function OutlineList({
   // Every entry is an accessible control, so the list is bounded however long the session is.
   const skipped = Math.max(0, turns.length - ui.sidebarMax);
   return (
-    <div className={`flex flex-col px-1 ${theme.typography.chrome}`}>
+    <div className={`flex flex-col ${px(1)} ${theme.typography.chrome}`}>
       <Card>
         <Prose text={ui.title} className={`${theme.typography.strong} text-ink`} />
         {skipped > 0 && (
           <Prose text={fill(ui.earlierLabel, { n: skipped })} className="text-subtle" />
         )}
-        {turns.slice(skipped).map((turn, at) => {
-          const index = skipped + at;
-          return (
-            <div key={turn.id} className="flex flex-col">
-              <button
-                data-testid={`outline-turn-${turn.id}`}
-                className="text-left"
-                onClick={() => reveal(turn)}
+        <List>
+          {turns.slice(skipped).map((turn, at) => {
+            const title = `${skipped + at + 1}. ${turn.title}`;
+            return (
+              <ListRow
+                key={turn.id}
+                plain="flush"
+                title={title}
+                testId={`outline-turn-${turn.id}`}
+                onPress={() => reveal(turn)}
               >
-                <Prose text={`${index + 1}. ${turn.title}`} className="text-ink" />
-              </button>
-              {turn.tools > 0 && <Prose text={toolsText(turn, ui)} className="text-subtle pl-2" />}
-            </div>
-          );
-        })}
+                <div className="flex flex-col flex-1 min-w-0">
+                  <Prose text={title} className="text-ink" />
+                  {turn.tools > 0 && (
+                    <Prose text={toolsText(turn, ui)} className="text-subtle pl-col-1" />
+                  )}
+                </div>
+              </ListRow>
+            );
+          })}
+        </List>
       </Card>
     </div>
   );

@@ -115,6 +115,36 @@ it("keeps a peer that stopped reading, and hands it the newest progress and the 
   expect(socket.destroyed).toBe(false);
 });
 
+it("keeps a slow peer whose queued progress leaves no room for the end of a long reply", async () => {
+  const sent: boolean[] = [];
+  const service = await start(async (frame, _principal, sendFrame) => {
+    const call = parseRpcEnvelope(frame);
+    if (call.kind !== "request") return undefined;
+    // A short frame still queued, then a reply near the frame limit, then its large end.
+    for (const [method, length] of [
+      ["runtime.session.progress", 60_000],
+      ["runtime.session.progress", 1_000_000],
+      ["runtime.session.usage", 1],
+      ["runtime.session.terminal", 300_000],
+    ] as const) {
+      const params = { submissionId: "turn", text: "x".repeat(length) };
+      sent.push(sendFrame(encodeRpcNotification(method, params)));
+    }
+    return encodeRpcResponse(call.id, { result: { done: true } });
+  });
+  const { socket, received } = await peer(service.socketPath);
+  await signIn(socket, service.credentialPaths.user);
+  await until(() => received.length === 1);
+  socket.pause();
+  socket.write(encodeRpcRequest("client.turn", "turn-1", {}));
+  await until(() => sent.length === 4);
+  socket.resume();
+  await until(() => received.some((frame) => frame.kind === "response" && frame.id === "turn-1"));
+
+  expect(sent).toEqual([true, true, true, true]);
+  expect(received).toContainEqual(expect.objectContaining({ method: "runtime.session.terminal" }));
+});
+
 it.each([
   ["not json\n", -32700],
   ['{"hello":1}\n', -32600],

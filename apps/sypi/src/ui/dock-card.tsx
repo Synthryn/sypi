@@ -3,7 +3,7 @@ import { useRenderContext } from "@synthryn/sytui";
 import { useUiMode } from "../slots/slot.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
-import { CardButtonSize } from "./button.tsx";
+import { ControlHeight } from "./control-size.ts";
 import { Column } from "./column.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { Icon } from "./icon.tsx";
@@ -43,7 +43,7 @@ export function DockCard({
   const mode = useUiMode();
   const { rows } = useRenderContext().viewport;
   const short = oneRow || rows < config.ask.compactBelowRows;
-  const content = <CardButtonSize value={short ? "compact" : undefined}>{children}</CardButtonSize>;
+  const content = <ControlHeight value={short ? "compact" : undefined}>{children}</ControlHeight>;
   if (mode === "minimal") {
     // Minimal's card is a plain raised band at the left edge, like its transcript cards.
     return (

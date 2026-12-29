@@ -22,6 +22,8 @@ export function isMcpServerProtocolVersion(value: unknown): value is McpServerPr
 export type McpSettingsScope = "global" | "project" | "profile";
 interface McpOAuthSetting {
   readonly clientId?: string;
+  /** https address of a published Client ID Metadata Document, used where the server takes one. */
+  readonly clientMetadataUrl?: string;
   readonly scopes?: readonly string[];
 }
 export interface McpToolFilter {
@@ -195,13 +197,27 @@ export function filterMcpTools(
 }
 function oauthSetting(value: unknown): McpOAuthSetting {
   const input = object(value);
-  keys(input, ["clientId", "scopes"]);
+  keys(input, ["clientId", "clientMetadataUrl", "scopes"]);
   const clientId = input["clientId"] === undefined ? undefined : text(input["clientId"]);
+  const clientMetadataUrl =
+    input["clientMetadataUrl"] === undefined ? undefined : text(input["clientMetadataUrl"]);
+  if (clientMetadataUrl !== undefined) {
+    const url = URL.parse(clientMetadataUrl);
+    if (
+      url?.protocol !== "https:" ||
+      url.pathname === "/" ||
+      url.hash ||
+      url.username ||
+      url.password
+    )
+      throw new TypeError("invalid MCP OAuth client metadata URL");
+  }
   const scopes = input["scopes"];
   if (scopes !== undefined && (!Array.isArray(scopes) || scopes.length > 32))
     throw new TypeError("invalid MCP OAuth scopes");
   return Object.freeze({
     ...(clientId === undefined ? {} : { clientId }),
+    ...(clientMetadataUrl === undefined ? {} : { clientMetadataUrl }),
     ...(scopes === undefined
       ? {}
       : { scopes: Object.freeze(scopes.map((scope: unknown) => text(scope))) }),

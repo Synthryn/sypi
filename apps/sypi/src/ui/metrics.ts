@@ -54,6 +54,22 @@ export function metricsFor(config: SypiConfig, columns: number, rows: number): M
   };
 }
 
+/**
+ * What a header or a toolbar line gives its controls: two rows on pixels where the window has room,
+ * else one. Cells never get a second row here.
+ */
+export function useBarHeight(): "double" | "compact" {
+  const { config, graphics } = useEnvironment();
+  const { rows } = useRenderContext().viewport;
+  const { ui, responsive } = config;
+  return graphics &&
+    rows >= responsive.compactBelowRows &&
+    ui.buttonSize === "regular" &&
+    ui.headerSize !== "compact"
+    ? "double"
+    : "compact";
+}
+
 /** The row-height tokens of the density. A touch window keeps the tall ones: targets never shrink. */
 export function useRowHeights(): Theme["spacing"]["comfortable"] {
   const { config, theme } = useEnvironment();

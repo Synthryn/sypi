@@ -1,7 +1,8 @@
 import { defaultConfig, type SypiConfig } from "../config/schema.ts";
 import type { AppStore } from "../state/app-state.ts";
 import type { ThemeCatalog } from "../theme/registry.ts";
-import { buildCatalog, type ActionCatalog, type ActionOverrides } from "./catalog.ts";
+import { buildCatalog, type ActionCatalog } from "./catalog.ts";
+import type { ActionOverrides } from "./overrides.ts";
 import { bundledActions } from "../client-extensions/modules.ts";
 import { presetMeta } from "./preset-meta.ts";
 import { APP_SUSPEND } from "../suspend-key.tsx";
