@@ -146,3 +146,49 @@ describe("text a running turn wrote before a tool call", () => {
     expect(textOf("assistant-sub")).toBe("A later round already streaming.");
   });
 });
+
+const reply = (status: "running" | "completed" | "failed", content: string) =>
+  ({ id: "assistant-sub", kind: "assistant", status, title: "assistant", content }) as const;
+
+describe("a reply joined while it streams", () => {
+  const user = {
+    id: "user-sub",
+    kind: "user",
+    status: "completed",
+    title: "you",
+    content: "tidy up",
+  } as const;
+  it("follows later progress and ends as the saved reply, in one row", () => {
+    const { client, textOf, saved, live } = setup();
+    saved([user, reply("running", "First I")]);
+    live({ assistant: "First I look around." });
+    expect(textOf("assistant-sub")).toBe("First I look around.");
+    saved([user, reply("completed", "Done.")]);
+    expect(textOf("assistant-sub")).toBe("Done.");
+    expect(client.get().entities.sessions["s"]?.messageIds).toEqual(["user-sub", "assistant-sub"]);
+  });
+
+  it("gives up the half round it was joined in once that round is saved", () => {
+    const { client, textOf, saved, live } = setup();
+    saved([user, reply("running", "First I")]);
+    saved([user, round(2, "First I look around."), tool("tool-1")]);
+    expect(textOf("assistant-sub")).toBe("");
+    live({ assistant: "Now the todo list." });
+    expect(textOf("assistant-sub")).toBe("Now the todo list.");
+    expect(client.get().entities.sessions["s"]?.messageIds).toEqual([
+      "user-sub",
+      "segment-sub-2",
+      "tool-1",
+      "assistant-sub",
+    ]);
+  });
+
+  it("is replaced by what an interrupted draft kept", () => {
+    const { client, textOf, saved, live } = setup();
+    saved([user, reply("running", "Half of")]);
+    live({ assistant: "Half of an answer, and more" });
+    saved([user, reply("failed", "Half of an answer")]);
+    expect(textOf("assistant-sub")).toBe("Half of an answer");
+    expect(client.get().entities.sessions["s"]?.messageIds).toEqual(["user-sub", "assistant-sub"]);
+  });
+});
