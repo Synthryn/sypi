@@ -72,6 +72,27 @@ describe("staging by hunk and line", () => {
     );
   });
 
+  it("keeps a CRLF file's line ends when staging and discarding under autocrlf", async () => {
+    sh(repo.root, "config", "core.autocrlf", "true");
+    const crlf = (lines: readonly string[]) => text(lines).replaceAll("\n", "\r\n");
+    write(repo.root, "n.txt", crlf(EDITED));
+    await operate(
+      repo.root,
+      await readFileDiff(repo.root, entry, "unstaged"),
+      "stage",
+      0,
+      parseSelection("3", 5),
+    );
+    expect(content()).toBe(crlf(EDITED));
+    const rest = await readFileDiff(repo.root, entry, "unstaged");
+    await operate(repo.root, rest, "discard", 0, undefined);
+    // The first hunk is `l2`; the second, `L9`, stays.
+    expect(content()).toBe(
+      crlf(["l1", "l2", "l3", "l4", "l5", "new5", "l6", "l7", "l8", "L9", "l10"]),
+    );
+    expect(sh(repo.root, "show", ":n.txt")).not.toContain("\r");
+  });
+
   it("refuses a selection outside the hunk and an empty one", async () => {
     expect(() => parseSelection("6", 5)).toThrow(/not a changed line/u);
     expect(() => parseSelection("3-2", 5)).toThrow(/not a changed line/u);

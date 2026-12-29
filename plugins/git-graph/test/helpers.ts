@@ -68,6 +68,8 @@ export function fixture() {
   // variables; a repository identity keeps them from depending on the machine having one.
   git(workspace, ["config", "user.name", "dana"]);
   git(workspace, ["config", "user.email", "dana@example.test"]);
+  // Likewise the system's autocrlf, which Git for Windows turns on.
+  git(workspace, ["config", "core.autocrlf", "false"]);
   const sha: Record<string, string> = {};
   sha["A"] = at(0, "alice", "Add a", { "a.txt": "one\ntwo\nthree\n" });
   git(workspace, ["branch", "clash"], "alice", 0);

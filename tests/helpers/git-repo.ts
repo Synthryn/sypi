@@ -34,6 +34,8 @@ export function makeRepo(): TestRepo {
   sh(root, "config", "user.name", "Ada");
   sh(root, "config", "user.email", "ada@example.test");
   sh(root, "config", "commit.gpgsign", "false");
+  // Git for Windows turns autocrlf on system-wide, which `sh` does not read and the plugin's git does.
+  sh(root, "config", "core.autocrlf", "false");
   write(root, "a.txt", "one\ntwo\nthree\n");
   write(root, "src/b.txt", "alpha\n");
   sh(root, "add", ".");
