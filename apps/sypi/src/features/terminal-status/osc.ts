@@ -148,7 +148,8 @@ let queued: WriteSequence | undefined;
 
 /** Hands {@link liveWriter} the running app; none once it has left the terminal. */
 export function queueThrough(app: object | undefined): void {
-  queued = (app as { readonly writeSequence?: WriteSequence } | undefined)?.writeSequence;
+  const live: { readonly writeSequence?: WriteSequence } | undefined = app;
+  queued = live?.writeSequence;
 }
 
 /**

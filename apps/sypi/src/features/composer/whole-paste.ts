@@ -21,10 +21,8 @@ const fields = new WeakMap<ClientStore, RefObject<DirectHandle | null>>();
 
 /** Selects all of the message box's text; undefined where the field cannot (the published SyTUI). */
 export function selectAllIn(client: ClientStore): (() => void) | undefined {
-  const field = fields.get(client)?.current as
-    | (DirectHandle & { select?(): void })
-    | null
-    | undefined;
+  const field: (DirectHandle & { select?(): void }) | null | undefined =
+    fields.get(client)?.current;
   return typeof field?.select === "function" ? () => field.select?.() : undefined;
 }
 

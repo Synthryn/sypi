@@ -20,7 +20,10 @@ describe("status sequences while the app runs", () => {
   it("go through the app's writer in order, and not past it to the terminal", async () => {
     const { direct, queued, write } = rig();
     queueThrough({
-      writeSequence: (s: string) => (queued.push(s), Promise.resolve({ written: true })),
+      writeSequence: (s: string) => {
+        queued.push(s);
+        return Promise.resolve({ written: true });
+      },
     });
     write(PROGRESS_ACTIVE);
     write(PROGRESS_CLEAR);
