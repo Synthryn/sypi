@@ -279,7 +279,7 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Run the project's tests (vitest, jest, node:test, pytest, cargo, go) with a result tree, /tests panel and reruns",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/test-runner",
+      "source": "https://github.com/Synthryn/sypi/tree/bb6d307414b811a465dfa75111d2b02d5f987361/plugins/test-runner",
       "manifestSha256": "sha256:1951f1ef878634740731ba156964edaac309010b5d61c39b29c723857c408cb8",
       "artifactSha256": "sha256:c233278f9e6a34579e8686959396022277cf6566b05590d83c7ca1b15811c499"
     },
@@ -289,7 +289,7 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Find and run project tasks (package.json, Make, just, Taskfile, cargo, pyproject, mise) from /tasks or the model",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/task-runner",
+      "source": "https://github.com/Synthryn/sypi/tree/bb6d307414b811a465dfa75111d2b02d5f987361/plugins/task-runner",
       "manifestSha256": "sha256:15deae80ea800b6200a77725436ae36d5fd4b8ad269e3f925302b281fe14afce",
       "artifactSha256": "sha256:3b1393269adf1083d196251bc676da5843229c0528a99e991e7d65d7dd1397c9"
     },
