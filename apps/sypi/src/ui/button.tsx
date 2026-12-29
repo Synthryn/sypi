@@ -15,8 +15,15 @@ import { Refocus, Reveal } from "./page-focus.ts";
 import { px } from "./space.ts";
 import { useMetrics } from "./metrics.ts";
 import { testIdKey } from "./test-id.ts";
-import { FOCUS_INK, INSET_RING } from "./surfaces.tsx";
-import { REGULAR_CONTROL, SMALL_CONTROL, withoutFocusColors } from "./control-size.ts";
+import { INSET_RING, ROW_FOCUS } from "./surfaces.tsx";
+import {
+  ControlHeight,
+  DOUBLE_HEIGHT,
+  REGULAR_CONTROL,
+  SMALL_CONTROL,
+  contentSized,
+  withoutFocusColors,
+} from "./control-size.ts";
 
 /**
  * `cancel` is the soft red of a Cancel/Deny; `close` is a quiet round control that turns red on hover
@@ -63,7 +70,7 @@ const LIBRARY_COLOR = /^(?:data-\[(?:hovered|pressed)\]:)?(?:bg|text)-/u;
  * renames its fills between releases, and a missed name would leave Cancel without its red.
  */
 export function recolor(classes: string, variant: ButtonVariant): string {
-  // `FOCUS` colours every variant's focus.
+  // The kit paints its own focus.
   classes = withoutFocusColors(classes);
   // A quiet button has no surface: disabled, its words dim but no muted pill appears out of nowhere.
   if (BASE[variant] === "quiet") classes = classes.replace(/\bdata-\[disabled\]:bg-\S+/u, "");
@@ -83,26 +90,10 @@ export function iconInk(variant: ButtonVariant, disabled: boolean, hovered: bool
   return BASE[variant] === "quiet" && !hovered ? "text-subtle" : INK[variant];
 }
 
-// On pixels every button shows SyTUI's ring. A solid one keeps it outside: the ring's colour would
-// vanish inside the accent fill.
+// The focus ring inside an accent fill takes the on-accent colour: the theme's ring would vanish.
 const SOLID: ReadonlySet<ButtonVariant> = new Set(["primary", "destructive"]);
-const OUTER_RING = "data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring";
-
-/**
- * The fill of a focused button on cells, on top of its variant's. SyTUI's focus ring draws only on
- * pixels, so the focus shows as a tint: a deeper shade of a solid button, the selection tint
- * under a quiet or neutral one (text colours stay readable on it), red for a Cancel.
- */
-const FOCUS: Readonly<Record<ButtonVariant, string>> = {
-  primary:
-    "data-[focus-visible]:bg-[color-mix(in_srgb,var(--color-primary)_70%,var(--color-surface))]",
-  secondary: `data-[focus-visible]:bg-selected ${FOCUS_INK}`,
-  destructive:
-    "data-[focus-visible]:bg-[color-mix(in_srgb,var(--color-destructive)_70%,var(--color-surface))]",
-  quiet: `data-[focus-visible]:bg-selected ${FOCUS_INK}`,
-  cancel: "data-[focus-visible]:bg-danger data-[focus-visible]:text-on-accent",
-  close: `data-[focus-visible]:bg-selected ${FOCUS_INK}`,
-};
+const SOLID_RING =
+  "data-[focus-visible]:ring-2 data-[focus-visible]:ring-inset data-[focus-visible]:ring-on-accent";
 
 const DISABLED: Readonly<Partial<Record<ButtonVariant, string>>> = {
   primary: "data-[disabled]:opacity-60",
@@ -119,7 +110,7 @@ export interface ButtonProps {
   /** Drawn after the words inside the button (a key cap), part of what a press hits. */
   readonly trailing?: ReactNode;
   readonly variant?: ButtonVariant;
-  /** Regular is three rows, compact one; the default follows `ui.buttonSize` and the window. */
+  /** Only for a button that stands alone: a container gives the height through `ControlHeight`. */
   readonly size?: "regular" | "compact" | undefined;
   /** Draw the icon alone. By default `ui.labels` decides which buttons carry words. */
   readonly iconOnly?: boolean;
@@ -140,14 +131,8 @@ export interface ButtonProps {
   readonly onBlur?: ComponentProps<typeof Pressable>["onBlur"];
 }
 
-const rounded = (classes: string): string =>
-  classes.replace(/\brounded(?:-\w+)?(?=\s|$)/u, "rounded-button");
-
 /** True inside a page whose own field keeps the focus (Settings): nothing mounted there grabs it. */
 export const FocusHeld = createContext(false);
-
-/** The height a card gives its buttons that name none of their own. */
-export const CardButtonSize = createContext<ButtonProps["size"]>(undefined);
 
 const iconPadding = { compact: px(1), regular: "px-button-x", large: px(3) } as const;
 
@@ -157,13 +142,6 @@ export const ICON_INSET = {
   regular: "-ml-col-2",
   large: "-ml-col-3",
 } as const;
-
-const padded = (classes: string, side: string): string =>
-  classes.replace(/\bpx-\d+\b/u, side).replace("py-[16px]", "py-button-y");
-
-/** A secondary button on a card keeps its hover and pressed shades but takes the lifted overlay fill, so it shows without turning black. */
-const fill = (classes: string, sunk: boolean): string =>
-  sunk ? classes.replaceAll("bg-secondary", "bg-overlay") : classes;
 
 /**
  * The kit's button: an icon and/or words on a filled or quiet surface, three rows tall by default
@@ -180,7 +158,8 @@ export function Button(props: ButtonProps): ReactElement {
   const reveal = useContext(Reveal);
   const refocus = useContext(Refocus);
   const variant = props.variant ?? "secondary";
-  const focus = !graphics ? FOCUS[variant] : SOLID.has(variant) ? OUTER_RING : INSET_RING;
+  // One focus look: an inset ring on pixels, the shared row tint on cells.
+  const focus = !graphics ? ROW_FOCUS : SOLID.has(variant) ? SOLID_RING : INSET_RING;
   const words = config.ui.labels;
   // A `lead` mark with `iconOnly` is a glyph button whose glyph is a setting (the toast dismiss).
   const iconOnly =
@@ -188,8 +167,8 @@ export function Button(props: ButtonProps): ReactElement {
     (icon !== undefined &&
       (props.iconOnly ?? (words === "none" || (words === "primary" && variant !== "primary"))));
   const large = iconOnly && config.ui.iconSize === "large";
-  const cardSize = useContext(CardButtonSize);
-  const asked = props.size ?? cardSize;
+  const height = useContext(ControlHeight);
+  const asked = props.size ?? height;
   const size =
     asked === undefined ? metrics.button : asked === "regular" ? REGULAR_CONTROL : SMALL_CONTROL;
   const drawn = metrics.touch || large ? REGULAR_CONTROL : size;
@@ -199,18 +178,22 @@ export function Button(props: ButtonProps): ReactElement {
     : drawn === REGULAR_CONTROL
       ? "px-button-x"
       : "px-button-compact-x";
-  const squeeze = (classes: string): string => padded(classes, side);
   // A `text-*` class of the caller replaces the variant's own ink.
   const ink = /(?:^|\s)text-[a-z-]+(?=\s|$)/u.test(className);
-  const colored = (defaultClassName: string): string => {
-    const own = recolor(squeeze(defaultClassName), variant);
-    return ink ? own.replace(/(?<=^|\s)text-\S+/gu, "") : own;
+  const classes = (library = ""): string => {
+    // The library's paddings and radius give way to the kit's; its ring colour to `focus`.
+    let names = recolor(library, variant)
+      .replace(/\bpx-\d+\b/u, side)
+      .replace("py-[16px]", "py-button-y")
+      .replace(/\brounded(?:-\w+)?(?=\s|$)/u, "rounded-button")
+      .replace("data-[focus-visible]:ring-ring", "");
+    if (ink) names = names.replace(/(?<=^|\s)text-\S+/gu, "");
+    // A secondary button on a card takes the lifted overlay fill, so it shows without turning black.
+    if (sunk && variant === "secondary") names = names.replaceAll("bg-secondary", "bg-overlay");
+    // A one-row library class would hold a double control at one row.
+    if (asked === "double") names = `${contentSized(names)} ${DOUBLE_HEIGHT}`;
+    return `${names} ${focus} ${DISABLED[variant] ?? ""}`;
   };
-  const classes = (defaultClassName: string | undefined): string =>
-    fill(
-      rounded(`${colored(defaultClassName ?? "")} ${focus} ${DISABLED[variant] ?? ""}`),
-      sunk && variant === "secondary",
-    );
   const content = ({ isHovered }: { readonly isHovered: boolean }): ReactElement => (
     <div className="flex flex-row items-center justify-center gap-2 min-w-0">
       {icon === undefined ? null : (

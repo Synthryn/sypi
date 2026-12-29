@@ -14,10 +14,10 @@ import type { ClientStore } from "../state/client-store.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import {
+  Button,
   ChromeButton,
   Icon,
   IconButton,
-  IconSlot,
   formatChord,
   gap,
   px,
@@ -25,12 +25,19 @@ import {
   useMetrics,
   useShortcut,
 } from "../ui/index.ts";
+import { useBarHeight } from "../ui/metrics.ts";
 import { GemMark } from "./gem-mark.tsx";
 import { regionsFor } from "./regions.ts";
 import { barBox } from "./responsive.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 import { PanelsButton, SIDEBAR_TOGGLE, useDrawn } from "./sidebars.tsx";
-import { SMALL_CONTROL, withoutFocusColors } from "../ui/control-size.ts";
+import {
+  ControlHeight,
+  DOUBLE_HEIGHT,
+  SMALL_CONTROL,
+  contentSized,
+  withoutFocusColors,
+} from "../ui/control-size.ts";
 import { INSET_RING, ROW_FOCUS } from "../ui/surfaces.tsx";
 
 /**
@@ -46,11 +53,12 @@ function headerBox(
   rows: number,
   touch: boolean,
   pixels: boolean,
+  controlRows: 1 | 2,
 ): { minHeight: string; paddingTop: string; paddingBottom: string } {
   if (touch || rows !== 2) return barBox(rows, touch);
   if (!pixels) return { minHeight: "1rem", paddingTop: "1rem", paddingBottom: "0rem" };
-  const pad = `${(HEADER_ROWS - 1) / 2}rem`;
-  return { minHeight: "1rem", paddingTop: pad, paddingBottom: pad };
+  const pad = `${(HEADER_ROWS - controlRows) / 2}rem`;
+  return { minHeight: `${controlRows}rem`, paddingTop: pad, paddingBottom: pad };
 }
 
 // Indexed by the page padding; literals, because the build collects the stylesheet from them.
@@ -96,6 +104,8 @@ export function Header({
   const client = useShellClient(app, explicitClient);
   const { columns, rows } = useRenderContext().viewport;
   const metrics = useMetrics();
+  const height = useBarHeight();
+  const tall = height === "double" ? DOUBLE_HEIGHT : "";
   // A drawn rule means the page is laid out in pixels.
   const pixels = useBarRule().rule !== null;
   // A touch-width window spends no gap cells between the buttons, so Commands and its key keep the right edge (each button pads itself).
@@ -161,179 +171,157 @@ export function Header({
   ].filter((item) => actions.get(item.action) !== undefined);
 
   return (
-    <div
-      data-testid="app-header"
-      className={`flex flex-row items-center shrink-0 ${headGap} ${gearAtEdge ? pad.replace(/pr-\d+/, "pr-0") : pad}`}
-      style={headerBox(metrics.headerRows, metrics.touch, pixels)}
-    >
-      {showSessionsButton && (
-        <IconButton
-          icon="panels"
-          variant={show.drawer === "left" ? "secondary" : "quiet"}
-          size="compact"
-          label="Sessions"
-          testId="header-sessions"
-          onPress={() => void actions.run(SIDEBAR_TOGGLE.left)}
-        />
-      )}
-      {config.header.showMark && <GemMark rows={metrics.markRows} box={metrics.markRows} />}
-      {config.header.showTitle && (
-        <span className={`shrink-0 pr-2 ${titleClass} text-ink`}>{config.labels.title}</span>
-      )}
-      {showSessionTitle &&
-        (pageTitle !== undefined ? (
-          <span
-            data-testid="header-page-title"
-            className={`min-w-0 truncate ${titleClass} text-ink`}
-          >
-            {displayTitle}
-          </span>
-        ) : (
-          <Pressable
-            variant="quiet"
-            size={SMALL_CONTROL}
-            aria-label={`Rename session: ${displayTitle}`}
-            data-testid="header-session-title"
-            onPress={() => {
-              if (actions.get("session.rename") !== undefined) {
-                void actions.run("session.rename");
-              }
-            }}
-            className={({ isHovered }) =>
-              `flex flex-row items-center min-w-[4ch] max-w-full rounded-control ${px(1)} ${titleClass} text-ink ${graphics ? INSET_RING : ROW_FOCUS} ${
-                isHovered ? "bg-mist" : ""
-              }`
-            }
-          >
-            <span className="min-w-0 truncate">{displayTitle}</span>
-          </Pressable>
-        ))}
-
-      <div className="flex-1 min-w-0" />
+    <ControlHeight value={height}>
       <div
-        className={`flex flex-row shrink-0 max-w-[60%] items-center justify-end overflow-hidden ${headGap}`}
+        data-testid="app-header"
+        className={`flex flex-row items-center shrink-0 ${headGap} ${gearAtEdge ? pad.replace(/pr-\d+/, "pr-0") : pad}`}
+        style={headerBox(metrics.headerRows, metrics.touch, pixels, height === "double" ? 2 : 1)}
       >
-        {headerItemsDrawn && !narrow && (
-          <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
-            <Slot id="header.items" />
-          </div>
-        )}
-        {!narrow && model !== undefined && model.head !== "" && (
-          <Pressable
-            variant="quiet"
-            size={SMALL_CONTROL}
-            aria-label={`Model: ${model.head}`}
-            data-testid="header-model"
-            onPress={() => void actions.run("model.pick")}
-            className={({ defaultClassName, isHovered }) =>
-              `${withoutFocusColors(defaultClassName)} ${graphics ? INSET_RING : ROW_FOCUS} flex flex-row items-center shrink min-w-0 rounded-button pl-col-1 ${gap(1)} ${theme.typography.chrome} text-ink ${
-                isHovered ? "bg-mist" : ""
-              }`
-            }
-          >
-            <span className="min-w-0 truncate">{model.head}</span>
-            {model.tail !== "" && <span className="shrink-0 text-subtle">{model.tail}</span>}
-            <Icon name="chevronDown" className="text-subtle" />
-          </Pressable>
-        )}
-      </div>
-
-      {config.header.showSettings &&
-        !narrow &&
-        (columns >= LABELLED_COLUMNS ? (
-          <Pressable
-            variant="quiet"
-            size={SMALL_CONTROL}
-            aria-label={config.header.settingsLabel}
-            data-testid="header-settings"
-            onPress={() => void actions.run("settings.open")}
-            className={({ defaultClassName, isHovered }) =>
-              `${withoutFocusColors(defaultClassName)} ${graphics ? INSET_RING : ROW_FOCUS} flex flex-row items-center shrink-0 rounded-button ${gap(1)} ${theme.typography.chrome} text-ink ${
-                isHovered ? "bg-mist" : ""
-              }`
-            }
-          >
-            <IconSlot>
-              <Icon name="sliders" />
-            </IconSlot>
-            <span>{config.header.settingsLabel}</span>
-          </Pressable>
-        ) : (
+        {showSessionsButton && (
           <IconButton
-            icon="settings"
+            icon="panels"
+            variant={show.drawer === "left" ? "secondary" : "quiet"}
+            label="Sessions"
+            testId="header-sessions"
+            onPress={() => void actions.run(SIDEBAR_TOGGLE.left)}
+          />
+        )}
+        {config.header.showMark && <GemMark rows={metrics.markRows} box={metrics.markRows} />}
+        {config.header.showTitle && (
+          <span className={`shrink-0 pr-col-1 ${titleClass} text-ink`}>{config.labels.title}</span>
+        )}
+        {showSessionTitle &&
+          (pageTitle !== undefined ? (
+            <span
+              data-testid="header-page-title"
+              className={`min-w-0 truncate ${titleClass} text-ink`}
+            >
+              {displayTitle}
+            </span>
+          ) : (
+            <Pressable
+              variant="quiet"
+              size={SMALL_CONTROL}
+              aria-label={`Rename session: ${displayTitle}`}
+              data-testid="header-session-title"
+              onPress={() => {
+                if (actions.get("session.rename") !== undefined) {
+                  void actions.run("session.rename");
+                }
+              }}
+              className={({ isHovered }) =>
+                `flex flex-row items-center min-w-[4ch] max-w-full rounded-control ${px(1)} ${tall} ${titleClass} text-ink ${graphics ? INSET_RING : ROW_FOCUS} ${
+                  isHovered ? "bg-mist" : ""
+                }`
+              }
+            >
+              <span className="min-w-0 truncate">{displayTitle}</span>
+            </Pressable>
+          ))}
+
+        <div className="flex-1 min-w-0" />
+        <div
+          className={`flex flex-row shrink-0 max-w-[60%] items-center justify-end overflow-hidden ${headGap}`}
+        >
+          {headerItemsDrawn && !narrow && (
+            <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
+              <Slot id="header.items" />
+            </div>
+          )}
+          {!narrow && model !== undefined && model.head !== "" && (
+            <Pressable
+              variant="quiet"
+              size={SMALL_CONTROL}
+              aria-label={`Model: ${model.head}`}
+              data-testid="header-model"
+              onPress={() => void actions.run("model.pick")}
+              className={({ defaultClassName, isHovered }) =>
+                `${withoutFocusColors(contentSized(defaultClassName))} ${graphics ? INSET_RING : ROW_FOCUS} flex flex-row items-center shrink min-w-0 rounded-button pl-col-1 ${tall} ${gap(1)} ${theme.typography.chrome} text-ink ${
+                  isHovered ? "bg-mist" : ""
+                }`
+              }
+            >
+              <span className="min-w-0 truncate">{model.head}</span>
+              {model.tail !== "" && <span className="shrink-0 text-subtle">{model.tail}</span>}
+              <Icon name="chevronDown" className="text-subtle" />
+            </Pressable>
+          )}
+        </div>
+
+        {config.header.showSettings && !narrow && (
+          <Button
+            icon={columns >= LABELLED_COLUMNS ? "sliders" : "settings"}
+            iconOnly={columns < LABELLED_COLUMNS}
             variant="quiet"
-            size="compact"
             label={config.header.settingsLabel}
             testId="header-settings"
             onPress={() => void actions.run("settings.open")}
           />
-        ))}
-      {narrow && overflowItems.length > 0 && (
-        <MenuTrigger>
-          <IconButton
-            icon="more"
-            variant="quiet"
-            size="compact"
-            label={config.responsive.overflowLabel}
-            testId="header-overflow"
-            onPress={() => undefined}
-          />
-          <Popover placement="bottom end" className={() => "flex flex-col rounded-card"}>
-            <Menu
-              aria-label={config.responsive.overflowLabel}
-              className={() => `flex flex-col bg-overlay ${px(1)}`}
-              onAction={(key) => void actions.run(String(key))}
-            >
-              {overflowItems.map((item) => (
-                <MenuItem
-                  key={item.action}
-                  id={item.action}
-                  data-testid={`header-overflow-${item.action}`}
-                  textValue={item.label}
-                  className={() =>
-                    "flex flex-row items-center px-2 text-ink data-[hovered]:bg-selected data-[focus-visible]:bg-selected"
-                  }
-                >
-                  {item.label}
-                </MenuItem>
-              ))}
-            </Menu>
-          </Popover>
-        </MenuTrigger>
-      )}
-      <PanelsButton app={app} size="compact" />
-      {showMenu &&
-        (narrow ? (
-          <IconButton
-            icon="menu"
-            variant="quiet"
-            size="compact"
-            label={menuLabel}
-            testId="header-commands"
-            onPress={() => void actions.run("palette.open")}
-          />
-        ) : (
-          <div className={`flex flex-row shrink-0 ${gearAtEdge ? "pr-col-3" : "pr-col-1"}`}>
-            <ChromeButton
-              icon="command"
-              label="Commands"
-              ariaLabel={menuLabel}
+        )}
+        {narrow && overflowItems.length > 0 && (
+          <MenuTrigger>
+            <IconButton
+              icon="more"
+              variant="quiet"
+              label={config.responsive.overflowLabel}
+              testId="header-overflow"
+              onPress={() => undefined}
+            />
+            <Popover placement="bottom end" className={() => "flex flex-col rounded-card"}>
+              <Menu
+                aria-label={config.responsive.overflowLabel}
+                className={() => `flex flex-col bg-overlay ${px(1)}`}
+                onAction={(key) => void actions.run(String(key))}
+              >
+                {overflowItems.map((item) => (
+                  <MenuItem
+                    key={item.action}
+                    id={item.action}
+                    data-testid={`header-overflow-${item.action}`}
+                    textValue={item.label}
+                    className={() =>
+                      `flex flex-row items-center rounded-row ${px(1)} text-ink data-[hovered]:bg-mist ${graphics ? INSET_RING : ROW_FOCUS}`
+                    }
+                  >
+                    {item.label}
+                  </MenuItem>
+                ))}
+              </Menu>
+            </Popover>
+          </MenuTrigger>
+        )}
+        <PanelsButton app={app} />
+        {showMenu &&
+          (narrow ? (
+            <IconButton
+              icon="menu"
+              variant="quiet"
+              label={menuLabel}
               testId="header-commands"
               onPress={() => void actions.run("palette.open")}
-              {...(columns >= LABELLED_COLUMNS ? { keys: commandsKey } : {})}
             />
-          </div>
-        ))}
-      {gearAtEdge && (
-        <IconButton
-          icon="settings"
-          variant="quiet"
-          size="compact"
-          label="Open settings"
-          testId="header-gear"
-          onPress={() => void actions.run("settings.open")}
-        />
-      )}
-    </div>
+          ) : (
+            <div className={`flex flex-row shrink-0 ${gearAtEdge ? "pr-col-3" : "pr-col-1"}`}>
+              <ChromeButton
+                icon="command"
+                label="Commands"
+                ariaLabel={menuLabel}
+                testId="header-commands"
+                onPress={() => void actions.run("palette.open")}
+                {...(columns >= LABELLED_COLUMNS ? { keys: commandsKey } : {})}
+              />
+            </div>
+          ))}
+        {gearAtEdge && (
+          <IconButton
+            icon="settings"
+            variant="quiet"
+            label="Open settings"
+            testId="header-gear"
+            onPress={() => void actions.run("settings.open")}
+          />
+        )}
+      </div>
+    </ControlHeight>
   );
 }

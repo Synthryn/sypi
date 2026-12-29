@@ -93,7 +93,7 @@ export function Draw({
   readonly touch: boolean;
 }): ReactElement {
   return chips ? (
-    <div className="flex flex-row items-center gap-1">
+    <div className={`flex flex-row items-center ${gap(1)}`}>
       {items.map((item) => {
         const look = `${FILL[item.tone ?? "neutral"]} px-chip-x rounded-chip`;
         // Only a segment that does something is a filled chip; the rest read as plain text.
