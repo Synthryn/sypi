@@ -277,8 +277,21 @@ function write(socket: Socket, frame: Uint8Array): void {
   });
 }
 
+/** Bytes of progress still queued on each socket; results do not compete with them for room. */
+const queuedProgress = new WeakMap<Socket, number>();
+
+/** Whether a result may still join what a peer has not read, progress aside. */
 const fits = (socket: Socket, frame: Uint8Array): boolean =>
-  socket.writableLength + frame.byteLength <= MAX_WRITABLE_BYTES;
+  socket.writableLength - (queuedProgress.get(socket) ?? 0) + frame.byteLength <=
+  MAX_WRITABLE_BYTES;
+
+function writeProgress(socket: Socket, frame: Uint8Array): void {
+  queuedProgress.set(socket, (queuedProgress.get(socket) ?? 0) + frame.byteLength);
+  socket.write(Buffer.from(frame), (error) => {
+    queuedProgress.set(socket, (queuedProgress.get(socket) ?? 0) - frame.byteLength);
+    if (error) socket.destroy();
+  });
+}
 
 /** The newest progress frame of each submission that a slow peer has not been sent yet. */
 const heldProgress = new WeakMap<Socket, Map<string, Uint8Array>>();
@@ -289,7 +302,12 @@ function flushProgress(socket: Socket): void {
   if (held === undefined) return;
   heldProgress.delete(socket);
   for (const frame of held.values())
-    if (!socket.destroyed && socket.writable && fits(socket, frame)) write(socket, frame);
+    if (
+      !socket.destroyed &&
+      socket.writable &&
+      socket.writableLength + frame.byteLength <= MAX_WRITABLE_BYTES
+    )
+      writeProgress(socket, frame);
 }
 
 function writeBounded(socket: Socket, frame: Uint8Array): boolean {
@@ -314,6 +332,11 @@ function writeBounded(socket: Socket, frame: Uint8Array): boolean {
       }
       if (held !== undefined) {
         held.set(submission, frame);
+        return true;
+      }
+      // At most one long reply is ever queued, so it never gets the peer dropped.
+      if (frame.byteLength <= MAX_WRITABLE_BYTES) {
+        writeProgress(socket, frame);
         return true;
       }
     } else if (envelope.method === "runtime.session.terminal") {
