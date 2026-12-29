@@ -9,6 +9,8 @@ import { INSET_RING, ROW_FOCUS } from "./surfaces.tsx";
 export interface TabItem {
   readonly id: string;
   readonly label: string;
+  /** How many things the tab holds, shown after its words. */
+  readonly count?: number;
   /** Makes the tab closable: a close mark inside it, and Delete or Backspace while it has the focus. */
   readonly close?: { readonly label: string; readonly run: () => void };
 }
@@ -27,28 +29,31 @@ function TabBody({
   readonly shrinks: boolean;
 }): ReactElement {
   const metrics = useMetrics();
+  const { theme } = useEnvironment();
   return (
     <div
       data-testid={`${testId}-${item.id}`}
+      {...(onOpen === undefined ? {} : { onPointerUp: () => onOpen(item.id) })}
       className={`flex flex-row items-center justify-center min-w-0 ${shrinks ? "shrink" : ""} ${gap(1)} ${px(item.close === undefined ? 2 : 1)} ${shrinks ? "" : `min-w-[${metrics.minColumns}ch]`} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem]`}
     >
-      {/* Apart from the close mark: a press there must not open the tab it closes. */}
-      <span
-        className={shrinks ? "shrink min-w-0 truncate" : "shrink-0"}
-        {...(onOpen === undefined ? {} : { onPointerUp: () => onOpen(item.id) })}
-      >
-        {item.label}
-      </span>
+      <span className={shrinks ? "shrink min-w-0 truncate" : "shrink-0"}>{item.label}</span>
+      {item.count === undefined ? null : (
+        <span className={`shrink-0 ${theme.typography.caption}`}>{String(item.count)}</span>
+      )}
       {item.close !== undefined && (
-        <IconButton
-          icon="close"
-          variant="quiet"
-          size="compact"
-          tabStop={false}
-          testId={`${testId}-close-${item.id}`}
-          label={item.close.label}
-          onPress={item.close.run}
-        />
+        // A press goes to the nearest element with a pointer handler: this one keeps a release on the
+        // close mark from the tab's own, which would open the tab it closes.
+        <div className="flex shrink-0" onPointerUp={() => undefined}>
+          <IconButton
+            icon="close"
+            variant="quiet"
+            size="compact"
+            tabStop={false}
+            testId={`${testId}-close-${item.id}`}
+            label={item.close.label}
+            onPress={item.close.run}
+          />
+        </div>
       )}
     </div>
   );
