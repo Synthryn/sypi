@@ -19,12 +19,14 @@ import { Chip, ROW_SURFACE } from "../../ui/surfaces.tsx";
 import { modalsOpen } from "../../ui/modals-open.ts";
 import type { Approvals } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import { useGuard } from "../ask/permission.tsx";
 import { KeyCatcher } from "../key-catcher.tsx";
 
 interface KeyEvent {
   readonly key: string;
   readonly shortcutKey?: string;
   readonly modifiers: readonly string[];
+  readonly repeat?: boolean;
   preventDefault(): void;
   stopPropagation(): void;
 }
@@ -192,6 +194,8 @@ export function ReviewKeys({
   const state = useStore(review.state, (value) => value);
   const keys = useRef<DirectHandle>(null);
   const short = cardIsShort(useRenderContext().viewport.rows);
+  // The card takes the keys as it appears: until then, what was typed for the composer changes nothing.
+  const ready = useGuard(config.ask.permissionGuardMillis);
 
   useEffect(() => {
     return () => {
@@ -213,6 +217,14 @@ export function ReviewKeys({
   const onKeyDown = (event: KeyEvent): void => {
     if (event.modifiers.length > 0) return;
     const key = keyName(event);
+    const acts =
+      key === "enter" ||
+      key === settings.reviewKeyToggle ||
+      key === settings.reviewKeyAll ||
+      key === settings.reviewKeyNone ||
+      key === settings.reviewKeyEdit;
+    if (acts && (!ready || (key === "enter" && event.repeat === true)))
+      return handled(event, () => undefined);
     if (key === "arrowdown" || key === settings.reviewKeyNext) handled(event, () => review.move(1));
     else if (key === "arrowup" || key === settings.reviewKeyPrev)
       handled(event, () => review.move(-1));
