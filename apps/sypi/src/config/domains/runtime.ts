@@ -1,4 +1,4 @@
-import { parseOverrides, type ActionOverrides } from "../../actions/catalog.ts";
+import { parseOverrides, type ActionOverrides } from "../../actions/overrides.ts";
 import { isRecord } from "../files.ts";
 import {
   boolSetting,

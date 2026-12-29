@@ -18,6 +18,7 @@ import {
   usesNamedPipes,
 } from "../../protocol/src/private-endpoint.ts";
 import { encodeRpcRequest, parseRpcEnvelope, type RpcId } from "../../protocol/src/rpc-envelope.ts";
+import { progressDecoder } from "../../protocol/src/progress-delta.ts";
 import {
   createPrivateStreamReader,
   PRIVATE_PROTOCOL_VERSION,
@@ -202,6 +203,7 @@ export async function connectPrivateLocalService(input: {
   const listeners = new Set<(frame: Uint8Array) => void>();
   const disconnectListeners = new Set<() => void>();
   const closeListeners = new Set<() => void>();
+  const progress = progressDecoder();
   let authenticated = false;
   /** Set until a pipe's listener has proved itself; the credential is sent only after. */
   let awaitedProof: string | undefined;
@@ -211,6 +213,7 @@ export async function connectPrivateLocalService(input: {
       encodeRpcRequest(AUTH_METHOD, AUTH_ID, {
         token: credential,
         clientInstanceId: input.clientInstanceId ?? randomUUID(),
+        progressDeltas: true,
       }),
     );
   let closed = false;
@@ -274,9 +277,11 @@ export async function connectPrivateLocalService(input: {
       closingReason = typeof reason === "string" ? reason : undefined;
       return;
     }
+    const whole = progress.decode(frame);
+    if (whole === undefined) return;
     for (const listener of listeners) {
       try {
-        listener(frame);
+        listener(whole);
       } catch {
         throw new Error("private runtime notification listener failed");
       }

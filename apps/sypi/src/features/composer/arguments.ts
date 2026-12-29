@@ -3,7 +3,7 @@ import type { McpSource } from "../../runtime/mcp.ts";
 import type { ModelsSource } from "../../runtime/models.ts";
 import type { ThemeCatalog } from "../../theme/registry.ts";
 import { LEVELS } from "../effort/model.ts";
-import { matchRank } from "./model.ts";
+import { matchRank } from "./match-rank.ts";
 import type { Candidate } from "./providers.ts";
 
 /** What a command's argument can be completed with. */

@@ -12,9 +12,10 @@ import { testIdKey } from "../../ui/test-id.ts";
 import { Button as KitButton } from "../../ui/button.tsx";
 import { ROW_SURFACE } from "../../ui/surfaces.tsx";
 import { lerpCells, useMotion } from "../../ui/motion.ts";
+import { FloatingSurface } from "../../ui/menu.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { modalsOpen } from "../../ui/modals-open.ts";
-import { TONE_RING, TONE_TEXT } from "../../ui/tone.ts";
+import { TONE_TEXT } from "../../ui/tone.ts";
 import { useStore } from "../../state/store.ts";
 import { useCountdown } from "./countdown.ts";
 import { useToastFocus } from "./focus.ts";
@@ -56,7 +57,7 @@ function ToastCard({
       setHeld(false);
     },
   };
-  // The text column: the card less its padding, the gap and the close button.
+  // The text column: the card less its frame and padding, the gap and the close button.
   const bar = width - (metrics.touch ? 10 : 8);
   const timed =
     (request.durationMs ?? 0) > 0 && config.toasts.countdown && !config.progress.reduceMotion;
@@ -96,17 +97,16 @@ function ToastCard({
         `relative flex flex-row items-start ${config.toasts.placement.startsWith("top") ? "mb-1" : "mt-1"} rounded-card ${theme.typography.body}`
       }
     >
-      <div
-        className={`flex flex-row items-start ${gap} bg-overlay rounded-card ring-1 ring-inset ${TONE_RING[tone]} px-4 ${metrics.touch ? "py-0" : "py-row-1"} w-full`}
-      >
+      <FloatingSurface className="w-full">
         <Appear size="micro" rise={1} className="w-full">
           <div
-            className="flex flex-row items-start gap-2 w-full"
+            // A touch window's close button is three rows: the words sit beside its glyph.
+            className={`flex flex-row ${metrics.touch ? "items-center" : "items-start"} gap-2 w-full`}
             onHoverStart={() => setHeld(true)}
             onHoverEnd={() => setHeld(false)}
             {...within}
           >
-            <div className={`flex flex-col flex-1 min-w-0 ${metrics.touch ? "py-row-1" : ""}`}>
+            <div className="flex flex-col flex-1 min-w-0">
               {request.actionId === undefined ? (
                 <div className={`flex flex-row min-w-0 ${gap}`}>{body}</div>
               ) : (
@@ -146,7 +146,7 @@ function ToastCard({
             />
           </div>
         </Appear>
-      </div>
+      </FloatingSurface>
     </Toast>
   );
 }

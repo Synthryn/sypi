@@ -24,6 +24,7 @@ const TEXT = textTable(
     title: ["Files", "Title", "Heading of the file tree."],
     placeholder: ["Filter files", "Filter placeholder", "Hint in the file tree's filter box."],
     summary: ["{root}/", "Summary", "Line under the heading; {root} is the workspace folder."],
+    loading: ["Reading the folder…", "Loading", "Summary until the first read of the tree is in."],
     match: ["1 file matches", "One match", "Summary while a filter is typed and one file matches."],
     matches: [
       "{n} files match",

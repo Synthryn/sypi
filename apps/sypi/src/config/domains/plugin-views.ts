@@ -167,6 +167,11 @@ const labels = labelSettings("pluginViews", "Plugin surfaces", {
     "{description}",
     "The line under a package's slash command in the palette; {description} is its own text.",
   ],
+  commandTaken: [
+    "Command name in use",
+    "{name} is another command · {description}",
+    "The line under a package's command whose {name} another command already has; {description} is the usual description line.",
+  ],
 });
 
 const pluginViewsShow = boolSetting({

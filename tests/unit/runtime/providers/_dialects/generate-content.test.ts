@@ -597,3 +597,22 @@ it("a reply of 10,000 stream events completes", async () => {
     candidates: [{ index: 0, text: "a ".repeat(10_001) }],
   });
 });
+
+it("refuses a key that arrives one character per chunk, after other text", async () => {
+  const pieces = ["Here it is: ", ...selected.apiKey.split("")];
+  const result = await requestGenerateContent({ selection: selected, body: body(1) }, async () =>
+    responseFrom(
+      pieces
+        .map((text, index) =>
+          sse({ candidates: [chunk(0, { role: "model", parts: [{ text }] })] }, `split-${index}`),
+        )
+        .join(""),
+      64,
+    ),
+  );
+  expect(result).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "credential-reflected-in-response" },
+  });
+  expect(JSON.stringify(result)).not.toContain(selected.apiKey);
+});

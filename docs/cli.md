@@ -305,12 +305,13 @@ Storage):
 
 `sypi --doctor` first prints the graphics route and colour depth of this terminal, with the variable
 each was read from. It then prints the size of each part of the state folder, the free disk space,
-any lock left
-behind and whether a runtime is running. With no runtime running it also checks a temporary copy of
-the journal: its integrity, its format version, turns left running by a crash and sessions this
-folder cannot open. It exits 0 when nothing is wrong and 1 otherwise; a stale lock is named but does not count, since the next start removes it. `sypi --doctor --fix` closes
-the cut-off turns and replaces a damaged journal with what can be read from it, keeping the old file
-beside it, as a start does. It changes nothing while a runtime is running.
+any stale or unreadable lock and whether a runtime is running. It also checks the journal: its
+integrity, its format version, turns left running by a crash and sessions this folder cannot open.
+With no runtime running it reads a temporary copy; with one running it reads the journal in place,
+read-only, and running turns are no fault. It exits 0 when nothing is wrong and 1 otherwise (a stale
+lock counts). `sypi --doctor --fix` removes stale locks, closes the cut-off turns and replaces a
+damaged journal with what can be read from it, keeping the old file beside it, as a start does. It
+changes nothing while a runtime is running.
 
 ## Removing credentials of deleted homes
 
@@ -391,3 +392,7 @@ works over SSH). `/scrollback` writes the whole conversation to the terminal's n
 and returns to SyPi. `/open-in-editor` opens it in `$VISUAL` (else `$EDITOR`) as a temporary file that is deleted when the
 editor ends; changes made there are not kept. Both are refused in a private session, and are listed only when the installed SyTUI
 can hand the terminal over (not on Windows). `/fast [on|off]` exists only while `models.fastCommand` is on (see Providers). `/providers` opens sign-in; `/tools` opens permissions.
+
+A package command whose name SyPi already uses is offered as `/<package>:<name>`: with the `export`
+package installed, `/export` still writes SyPi's page and `/export:export` runs the package's
+(see [extensions](extensions.md)).

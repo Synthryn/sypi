@@ -152,9 +152,10 @@ export async function mount(
   };
 }
 
-/** A pane's rows joined back up: a line wider than the pane (a long TMPDIR) wraps, as in a terminal. */
+/** A pane's rows joined back up: a line wider than the pane (a long TMPDIR) wraps, as in a terminal.
+ * The pane is the last box of a row; a framed card beside it has borders of its own. */
 export const unwrapped = (frame: string): string =>
   frame
     .split("\n")
-    .map((row) => /│(.*)│\s*$/u.exec(row)?.[1] ?? "")
+    .map((row) => /│([^│]*)│\s*$/u.exec(row)?.[1] ?? "")
     .join("");

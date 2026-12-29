@@ -49,7 +49,15 @@ export function tokenize(line: string): string[] {
 
 /** Flags that would pick another account, endpoint or print credentials; the call's account and region parameters replace them. */
 const REFUSED: Readonly<Record<Provider, readonly string[]>> = {
-  aws: ["--profile", "--region", "--endpoint-url", "--debug", "--ca-bundle", "--no-verify-ssl"],
+  aws: [
+    "--profile",
+    "--region",
+    "--endpoint-url",
+    "--debug",
+    "--ca-bundle",
+    "--no-verify-ssl",
+    "--no-sign-request",
+  ],
   gcloud: [
     "--project",
     "--account",
@@ -194,6 +202,8 @@ function refuseSecretsAndFiles(provider: Provider, given: readonly string[]) {
     if (
       /fileb?:\/\/|(^|=)@/iu.test(token) ||
       /-files?$/u.test(flag) ||
+      // A whole request read from a document the approval line does not show.
+      (provider === "aws" && flag.length > 2 && flag.startsWith("--cli-input")) ||
       (flag.length > 2 && "--body".startsWith(flag)) ||
       (provider === "az" && (flag === "-f" || (flag.length > 2 && "--file".startsWith(flag))))
     )
