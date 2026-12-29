@@ -91,7 +91,8 @@ it disappears on its own when the asker stops waiting. The card's wording and co
   in its private credential store per profile and server. Sign out revokes them.
   If the authorization server accepts a Client ID Metadata Document, set
   `transport.oauth.clientMetadataUrl` to the https address of one and it is used as the client id;
-  unset (the default) registers a client. The document names `http://127.0.0.1/callback`.
+  unset (the default) registers a client. The document names `http://127.0.0.1/callback`; the port
+  differs per sign-in, which the server must allow for a loopback address (RFC 8252).
 - A remote server may also carry **extra request headers** (`transport.headers`, for example a team
   or API-key header). Settings hold only the names; the values live in the runtime's private
   credential store, bound to the server's origin (pointing the server elsewhere drops them), and

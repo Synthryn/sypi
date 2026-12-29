@@ -8,6 +8,7 @@ import {
   DRAFT_INTERVAL_MS,
   replyDraft,
 } from "../../../../packages/runtime/src/service/application/reply-draft.ts";
+import { openSessionViewStore } from "../../../../packages/runtime/src/storage/session-views.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import {
   encodeRpcNotification,
@@ -214,5 +215,48 @@ it("delivers whole text to a client over the socket", async () => {
     await client.close();
     await service.close();
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("offers a draft to recovery only once its writer is gone", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-own-draft-")));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const scope = {
+    identity: { runtimeId: "r", historyId: "h", sessionId: "s" },
+    clientId: "c",
+    submissionId: "one",
+  };
+  try {
+    const writer = openSessionViewStore({ stateDirectory, workspaceDirectory });
+    writer.saveDraft(scope, "p", "half");
+    // A second window entering the session mid-reply must not close it as interrupted.
+    expect(writer.readDraft(scope)).toBeUndefined();
+    const next = openSessionViewStore({ stateDirectory, workspaceDirectory });
+    expect(next.readDraft(scope)).toEqual({ profileId: "p", text: "half" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("reports a draft that cannot be saved once, and keeps the turn going", () => {
+  vi.useFakeTimers();
+  try {
+    const reported: unknown[] = [];
+    const draft = replyDraft(
+      () => {
+        throw new Error("disk full");
+      },
+      (error) => reported.push(error),
+    );
+    draft.push("a");
+    draft.push("ab");
+    vi.advanceTimersByTime(DRAFT_INTERVAL_MS);
+    draft.stop();
+    expect(reported).toEqual([new Error("disk full")]);
+  } finally {
+    vi.useRealTimers();
   }
 });

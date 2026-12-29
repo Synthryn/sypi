@@ -480,6 +480,8 @@ export class SessionViewStore {
    * and checked again. The file stays the truth: any writer replaces it, which changes the stamp.
    */
   readonly #loaded = new Map<string, ReadonlyMap<string, LoadedView>>();
+  /** Drafts this process is writing: their replies may still be arriving. */
+  readonly #drafting = new Set<string>();
 
   constructor(options: SessionViewStoreOptions) {
     this.#directory = openPrivateSubdirectory(
@@ -604,9 +606,7 @@ export class SessionViewStore {
         }
         writePrivateJsonAtomic(path, view, SESSION_VIEW_LIMIT);
         // A saved reply has no use for the draft of it.
-        rmSync(draftPath(this.#directory, view.identity, view.clientId, view.submissionId), {
-          force: true,
-        });
+        this.dropDraft(view);
         return "saved";
       });
     } catch (error) {
@@ -618,20 +618,28 @@ export class SessionViewStore {
   /** The streamed text of a reply that has no saved view yet; see `replyDraft`. */
   saveDraft(scope: DraftScope, profileId: string, text: string): void {
     const { identity, clientId, submissionId } = scope;
+    const path = draftPath(this.#directory, identity, clientId, submissionId);
+    this.#drafting.add(path);
     writePrivateJsonAtomic(
-      draftPath(this.#directory, identity, clientId, submissionId),
+      path,
       { scope: { identity, clientId, submissionId }, profileId, text },
       SESSION_VIEW_LIMIT,
     );
   }
 
+  dropDraft({ identity, clientId, submissionId }: DraftScope): void {
+    const path = draftPath(this.#directory, identity, clientId, submissionId);
+    this.#drafting.delete(path);
+    rmSync(path, { force: true });
+  }
+
+  /** The draft a runtime that died left behind; this process's own are not offered. */
   readDraft(scope: DraftScope): { profileId: string; text: string } | undefined {
+    const path = draftPath(this.#directory, scope.identity, scope.clientId, scope.submissionId);
+    if (this.#drafting.has(path)) return undefined;
     let raw: unknown;
     try {
-      raw = readPrivateJson(
-        draftPath(this.#directory, scope.identity, scope.clientId, scope.submissionId),
-        SESSION_VIEW_LIMIT,
-      );
+      raw = readPrivateJson(path, SESSION_VIEW_LIMIT);
     } catch (error) {
       if (error instanceof SyntaxError || error instanceof RangeError) return undefined;
       throw error;

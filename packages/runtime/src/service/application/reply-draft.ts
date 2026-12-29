@@ -11,18 +11,21 @@ export const DRAFT_INTERVAL_MS = 3_000;
  * Saves the newest streamed text at most every `DRAFT_INTERVAL_MS`, so a runtime that dies
  * mid-reply leaves it on disk. The first text is saved at once; `stop` ends the saving.
  */
-export function replyDraft(write: (text: string) => void) {
+export function replyDraft(write: (text: string) => void, failed?: (error: unknown) => void) {
   let latest = "";
   let savedAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  let reported = false;
   const flush = () => {
     timer = undefined;
     savedAt = Date.now();
     try {
       write(latest);
-    } catch {
+    } catch (error) {
       // The draft only helps after a crash; failing to save it must not end the turn.
+      if (!reported) failed?.(error);
+      reported = true;
     }
   };
   return {
@@ -45,8 +48,9 @@ export function replyDraft(write: (text: string) => void) {
 export function liveReply(ctx: RuntimeContext, admitted: Admitted) {
   const { scope, profileId } = admitted.admission;
   const key = assistantDisplayKey({ ...scope, profileId: admitted.execution.profileId });
-  const draft = replyDraft((text) =>
-    ctx.views.saveDraft(scope, profileId, ctx.redactor.text("transcript", text)),
+  const draft = replyDraft(
+    (text) => ctx.views.saveDraft(scope, profileId, ctx.redactor.text("transcript", text)),
+    (error) => ctx.reportFailure("a streaming reply is not being saved", error),
   );
   return {
     publish(

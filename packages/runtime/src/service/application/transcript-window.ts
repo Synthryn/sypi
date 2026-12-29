@@ -469,8 +469,10 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       if (draft === undefined) continue;
       if (
         ctx.views.readSessionView(scope.identity, scope.clientId, scope.submissionId) !== undefined
-      )
+      ) {
+        ctx.views.dropDraft(scope);
         continue;
+      }
       const journal = await ctx.journal.readSubmission(scope);
       if (journal === undefined) continue;
       ctx.views.saveSessionView({
