@@ -231,11 +231,11 @@ export function RuntimeProfilesView({
           <div className="flex-1" />
           {closeButton}
         </div>
-        {/* One field for keys and for typing, laid out the same either way and never remounted. */}
         <div className={`flex flex-row items-center ${gap(2)} ${pad}`}>
           <FieldFrame
             bordered
-            className="flex flex-1 min-w-0 flex-col justify-center h-field-height"
+            hidden={!typing}
+            className={`flex flex-1 min-w-0 flex-col justify-center ${typing ? "h-field-height" : "h-[1rem]"}`}
           >
             <div style={{ height: "1rem" }}>{keyField}</div>
           </FieldFrame>
@@ -246,7 +246,7 @@ export function RuntimeProfilesView({
           </div>
         )}
         {!metrics.touch && (
-          <div className={`flex flex-row items-center ${gap(1)} ${pad} pb-row-1`}>
+          <div className={`flex flex-row flex-wrap items-center gap-x-col-1 ${pad} pb-row-1`}>
             {secondary.map(([id, label, run]) => (
               <Button
                 key={id}

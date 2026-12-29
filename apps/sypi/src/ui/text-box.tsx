@@ -11,23 +11,30 @@ export const fieldInk = (value: string): string => (value === "" ? "text-placeho
  * The frame of every text field: the field radius, its padding and the focus ring, on `fill`.
  * `bordered` adds the outline of the labelled box; a one-row field on a tone fill has none (a
  * border on cells would take a row above and below it). `className` lays out and sizes the field.
+ * A `hidden` frame draws nothing, for a field that only takes keys until something is typed into it.
  */
 export function FieldFrame({
   fill = "bg-surface",
   bordered = false,
+  hidden = false,
   className = "",
   children,
   ...box
-}: Omit<JSX.IntrinsicElements["div"], "className" | "children"> & {
+}: Omit<JSX.IntrinsicElements["div"], "className" | "children" | "hidden"> & {
   readonly fill?: string;
   readonly bordered?: boolean;
+  readonly hidden?: boolean;
   readonly className?: string;
   readonly children: ReactNode;
 }): ReactElement {
   return (
     <div
       {...box}
-      className={`${bordered ? "border border-border" : ""} ${fill} px-field-x focus-within:ring-2 focus-within:ring-ring rounded-field ${className}`}
+      className={
+        hidden
+          ? className
+          : `${bordered ? "border border-border" : ""} ${fill} px-field-x focus-within:ring-2 focus-within:ring-ring rounded-field ${className}`
+      }
     >
       {children}
     </div>

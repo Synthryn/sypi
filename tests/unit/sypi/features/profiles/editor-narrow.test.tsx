@@ -28,6 +28,23 @@ const listed = (frame: string): string[] => {
   return lines.slice(from, to).filter((line) => line.trim() !== "");
 };
 
+describe("profile editor on a short, narrow desktop window", () => {
+  it("shows no empty box while only keys go to the field, and every toolbar label whole", async () => {
+    const m = await mountProfiles(testAdmin(), { columns: 60, rows: 20 });
+    await openPage(m);
+    const frame = m.frame();
+    expect(frame).not.toContain("╭");
+    for (const label of [
+      "New profile",
+      "Portable export preview",
+      "Import file",
+      "Find other tools",
+    ]) {
+      expect(frame).toContain(label);
+    }
+  });
+});
+
 describe("profile editor list height", () => {
   it("gives the notice its row out of the list on a phone", async () => {
     const m = await mountProfiles(testAdmin(), { columns: 45, rows: 60 });
