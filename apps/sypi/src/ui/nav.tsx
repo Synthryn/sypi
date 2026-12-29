@@ -4,6 +4,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import { Chevron, Collapse } from "./collapse.tsx";
 import { gap, px, py, type Cols } from "./space.ts";
 import { SMALL_CONTROL } from "./control-size.ts";
+import { INSET_RING, ROW_FOCUS } from "./surfaces.tsx";
 
 export { List, ListHeading } from "./list-item.tsx";
 
@@ -38,7 +39,7 @@ export function Disclosure({
   testId,
   children,
 }: DisclosureProps): ReactElement {
-  const { theme } = useEnvironment();
+  const { theme, graphics } = useEnvironment();
   const [uncontrolled, setUncontrolled] = useState(defaultOpen);
   const isOpen = controlled ?? uncontrolled;
 
@@ -53,7 +54,8 @@ export function Disclosure({
           if (controlled === undefined) setUncontrolled(next);
           onToggle?.(next);
         }}
-        className="flex flex-col"
+        // The kit joins these to its own classes, which put a row between trigger and content.
+        className="flex flex-col gap-0"
       >
         <Pressable
           variant="quiet"
@@ -61,18 +63,21 @@ export function Disclosure({
           slot="trigger"
           aria-label={title}
           className={({ isHovered }) =>
-            `flex flex-row items-center w-full rounded-control ${px(1)} ${gap(2)} ${theme.typography.chrome} ${
+            `flex flex-row items-center w-full rounded-control text-left ${theme.typography.chrome} ${
               isHovered ? "bg-mist text-ink" : "text-subtle"
-            }`
+            } ${graphics ? INSET_RING : ROW_FOCUS}`
           }
         >
-          <Chevron
-            open={isOpen}
-            closed={theme.icons.chevronRight}
-            opened={theme.icons.chevronDown}
-          />
-          <span className="min-w-0 truncate">{title}</span>
-          {badge}
+          {/* Padded inside the button, as a row is, so NO_COLOR's brackets move both alike. */}
+          <div className={`flex flex-row items-center w-full min-w-0 ${px(1)} ${gap(2)}`}>
+            <Chevron
+              open={isOpen}
+              closed={theme.icons.chevronRight}
+              opened={theme.icons.chevronDown}
+            />
+            <span className="min-w-0 truncate">{title}</span>
+            {badge}
+          </div>
         </Pressable>
         {/* Not the library's DisclosurePanel: it unmounts at once, without the closing motion. */}
         <Collapse open={isOpen}>

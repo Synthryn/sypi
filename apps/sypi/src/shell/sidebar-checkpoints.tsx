@@ -94,11 +94,10 @@ export function CheckpointsGroup({
       title="Checkpoints"
       defaultOpen
       indent={1}
-      className="pt-row-1"
       testId="sidebar-checkpoints"
       badge={<Muted size="xs">{String(checkpoints.length)}</Muted>}
     >
-      <div className={`flex flex-col pt-row-1 ${noColor ? "pl-col-2" : ""}`}>
+      <div className={`flex flex-col pixel:pt-row-1 ${noColor ? "pl-col-2" : ""}`}>
         {checkpoints.length === 0 && (
           <div data-testid="sidebar-checkpoints-empty" className={px(3)}>
             <Muted size="xs">None yet</Muted>

@@ -67,3 +67,21 @@ it("1.147: leaves a blank row between the last notification channel and the next
   expect(rows[last + 1]?.trim()).toBe("│");
   expect(rows[last + 2]).toContain("───");
 });
+
+it("keeps every panel heading within a row of what it heads, down to the sidebar's foot", async () => {
+  const t = await mountShell([sidebarsFeature], {}, { columns: 140, rows: 40 });
+  mounted = t;
+  await t.settle();
+  const rows = t.view.frame().split("\n");
+  const column = rows.find((row) => row.includes("Panels"))?.indexOf("│") ?? -1;
+  const side = rows.map((row) => row.slice(0, column));
+  const at = (needle: string): number => side.findIndex((row) => row.includes(needle));
+  expect(at("Checkpoints") - at("LEFTBAR")).toBe(2);
+  expect(at("LEFTBAR") - at("Sidebar panels")).toBe(1);
+  expect(at("None yet") - at("Checkpoints")).toBe(1);
+  expect(at("Desktop") - at("Notifications")).toBe(1);
+  // One sidebar down to the foot: the line stands beside the panels and the folder alike.
+  expect(rows.slice(at("Panels"), at("/work") + 1).filter((row) => row[column] !== "│")).toEqual(
+    [],
+  );
+});

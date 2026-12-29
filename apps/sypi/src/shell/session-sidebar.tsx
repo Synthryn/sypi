@@ -17,6 +17,7 @@ import {
   Muted,
   formatChord,
   gap,
+  gapY,
   useMoreBelow,
   useShortcut,
 } from "../ui/index.ts";
@@ -108,6 +109,7 @@ export function SessionSidebar({
   const loadRecent = explicitLoad ?? getRecentLoader(app);
   const [recent, setRecent] = useState<readonly SidebarSessionItem[]>([]);
   const more = useMoreBelow();
+  const morePanels = useMoreBelow();
 
   // Populate persisted recent sessions lazily without blocking first paint or polling at idle.
   useEffect(() => {
@@ -272,46 +274,53 @@ export function SessionSidebar({
       {panelsShown && (
         <div
           data-testid="sidebar-left-panels"
-          className="flex flex-col shrink-0 max-h-[45%] pixel:-mr-col-1 pixel:pr-col-1 border-t border-hair overflow-y-auto"
+          className="flex flex-col shrink-0 max-h-[45%] pixel:-mr-col-1 pixel:pr-col-1 border-t border-hair"
         >
-          <div className={bare}>
-            <div className="pl-col-2">
-              <ListHeading>Panels</ListHeading>
+          <div {...morePanels.track} className="flex flex-col min-h-0 overflow-y-auto">
+            <div className={`shrink-0 ${bare}`}>
+              <div className="pl-col-2">
+                <ListHeading>Panels</ListHeading>
+              </div>
+            </div>
+            <div className={`flex flex-col shrink-0 pb-row-1 ${gapY(1)}`}>
+              {hasPanels && (
+                <Disclosure
+                  title="Sidebar panels"
+                  defaultOpen
+                  indent={1}
+                  testId="sidebar-left-panels-disclosure"
+                >
+                  <Slot id="sidebar.left" />
+                </Disclosure>
+              )}
+              <CheckpointsGroup app={app} client={client} />
+              <Disclosure
+                title="Notifications"
+                defaultOpen
+                indent={1}
+                testId="sidebar-notifications"
+                badge={notifications.enabled ? undefined : "off"}
+              >
+                <div className={`flex flex-col pixel:pt-row-1 ${bare}`}>
+                  {Object.entries(notifications.channels)
+                    .filter(([channel]) => channel in CHANNEL_NAMES)
+                    .map(([channel, on]) => (
+                      <div
+                        key={channel}
+                        className={`flex flex-row items-center shrink-0 min-w-0 ${gap(2)}`}
+                      >
+                        <span className={on ? "text-success" : "text-subtle"}>
+                          {config.appearance.ascii ? "*" : "\u25cf"}
+                        </span>
+                        <span className="flex-1 min-w-0 truncate">{CHANNEL_NAMES[channel]}</span>
+                        <Muted size="xs">{on ? "on" : "off"}</Muted>
+                      </div>
+                    ))}
+                </div>
+              </Disclosure>
             </div>
           </div>
-          {hasPanels && (
-            <Disclosure
-              title="Sidebar panels"
-              defaultOpen
-              indent={1}
-              testId="sidebar-left-panels-disclosure"
-            >
-              <Slot id="sidebar.left" />
-            </Disclosure>
-          )}
-          <CheckpointsGroup app={app} client={client} />
-          <Disclosure
-            title="Notifications"
-            defaultOpen
-            indent={1}
-            className="pt-row-1"
-            testId="sidebar-notifications"
-            badge={notifications.enabled ? undefined : "off"}
-          >
-            <div className={`flex flex-col pt-row-1 pb-row-1 ${bare}`}>
-              {Object.entries(notifications.channels)
-                .filter(([channel]) => channel in CHANNEL_NAMES)
-                .map(([channel, on]) => (
-                  <div key={channel} className={`flex flex-row items-center min-w-0 ${gap(2)}`}>
-                    <span className={on ? "text-success" : "text-subtle"}>
-                      {config.appearance.ascii ? "*" : "\u25cf"}
-                    </span>
-                    <span className="flex-1 min-w-0 truncate">{CHANNEL_NAMES[channel]}</span>
-                    <Muted size="xs">{on ? "on" : "off"}</Muted>
-                  </div>
-                ))}
-            </div>
-          </Disclosure>
+          <MoreBelow below={morePanels.below} scroller={morePanels.scroller} />
         </div>
       )}
       <SidebarWorkspace app={app} />
