@@ -10,14 +10,14 @@ import {
 import { useEnvironment } from "../theme/context.tsx";
 import { useSearchHeight, useSearchRows } from "./search-rows.ts";
 import { useNoColor } from "./no-color.ts";
-import { useOnCard } from "./ground.ts";
+import { useInSheet, useOnCard } from "./ground.ts";
 import type { IconId } from "../theme/tokens.ts";
 import { Icon, IconSlot } from "./icon.tsx";
 import { fieldInk } from "./text-box.tsx";
 import { useMetrics } from "./metrics.ts";
 import { INSET_RING, PRESSED, ROW_FOCUS } from "./surfaces.tsx";
 import { Kbd } from "./kbd.tsx";
-import { gap, px, py } from "./space.ts";
+import { gap, px, py, SHEET_BLEED } from "./space.ts";
 import { testIdKey } from "./test-id.ts";
 import { useRevealSelf } from "./reveal-on-select.ts";
 import { fill } from "../text/template.ts";
@@ -98,6 +98,8 @@ export function ListRow({
   const self = useRevealSelf(selected && reveal);
   // With no fill to show the choice, a mark does.
   const chosen = useNoColor() && selected;
+  const bleed = useInSheet() && !card;
+  const wide = bleed ? SHEET_BLEED : "w-full";
   const look = plain ?? (onPress === undefined ? "flush" : undefined);
   const lead = leading ?? (icon === undefined ? null : <Icon name={icon} />);
   const subtitleType = theme.typography.footnoteSize;
@@ -141,7 +143,7 @@ export function ListRow({
   const plainClasses =
     look === undefined
       ? ""
-      : `flex flex-row items-center w-full min-w-0 ${look === "inset" ? "rounded-row" : ""} ${
+      : `flex flex-row items-center ${wide} min-w-0 ${look === "inset" ? "rounded-row" : ""} ${
           selected ? "bg-selected text-ink" : pressable ? `hover:bg-mist ${PRESSED}` : ""
         } ${disabled ? "text-subtle" : ""} ${className}`;
   const body =
@@ -149,7 +151,7 @@ export function ListRow({
       content
     ) : (
       <div
-        className={`flex flex-row items-center self-stretch w-full min-w-0 ${px(look === "flush" ? 2 : tight ? 0 : 1)} ${py(0)}`}
+        className={`flex flex-row items-center self-stretch w-full min-w-0 ${px(bleed ? 1 : look === "flush" ? 2 : tight ? 0 : 1)} ${py(0)}`}
       >
         {content}
       </div>
@@ -188,8 +190,12 @@ export function ListRow({
           ? contentSized(kit).replace(/data-\[hovered\]:bg-\S+/u, "data-[hovered]:bg-selected")
           : contentSized(kit);
         // Centred: under NO_COLOR SyTUI wraps the content in "[ " and " ]", which must meet the words, not a card's padding row.
-        const own = `${selected ? "bg-selected" : card ? "bg-raised" : ""} ${states} w-full items-center text-left`;
-        return `${own} ${px(tight ? 1 : 2)} ${card ? `rounded-card ${py(1)}` : ""} ${focus} ${className}`;
+        // On a sheet's column the row's own padding is the whole of it: the kit's would add to it.
+        const skin = bleed ? states.replace(/(?<=^|\s)px-\d+(?=\s|$)/gu, "") : states;
+        const own = `${selected ? "bg-selected" : card ? "bg-raised" : ""} ${skin} ${wide} items-center text-left`;
+        const out = `${own} ${px(tight || bleed ? 1 : 2)} ${card ? `rounded-card ${py(1)}` : ""} ${focus} ${className}`;
+        process.stdout.write("CLS " + out + "\n");
+        return out;
       }}
     >
       {body}

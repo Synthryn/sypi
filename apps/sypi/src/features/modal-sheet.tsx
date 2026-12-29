@@ -137,13 +137,14 @@ export function ModalSheet({
       {fixedBodyHeight === undefined ? (
         body
       ) : (
+        // A box that scrolls clips at its edge: it takes the rows' bleed into its own.
         <div
           ref={fixedBox}
           onScroll={() => scrolled(fixedHandle.current)}
-          className="flex flex-col min-h-0 overflow-y-auto"
+          className="flex flex-col min-h-0 overflow-y-auto -mx-col-1"
           style={{ height: `${fixedBodyHeight}rem` }}
         >
-          {body}
+          <div className="flex flex-col shrink-0 px-col-1">{body}</div>
         </div>
       )}
     </SheetFrame>
@@ -185,7 +186,8 @@ export function ModalSheet({
             <FramedCard
               square
               fill="bg-overlay"
-              className="rounded-dialog pixel:ring-inset min-h-0 shrink max-h-full"
+              // The ring takes no room: the card pads what the cells' border takes, on every side.
+              className="rounded-dialog pixel:ring-inset pixel:px-col-1 pixel:py-row-1 min-h-0 shrink max-h-full"
             >
               {keyed}
             </FramedCard>

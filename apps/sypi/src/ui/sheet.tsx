@@ -11,15 +11,15 @@ import { IconButton } from "./button.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { MoreBelow, useMoreBelow } from "./more-below.tsx";
 import { useMetrics } from "./metrics.ts";
-import { gap, px, type Cols } from "./space.ts";
+import { gap, px } from "./space.ts";
 
 /**
  * The frame of a modal: the title at the left, a close icon at the right, scrolling content below
  * and an optional footer of actions. Put it inside the dialog; the close label is a setting.
  * `fullscreen` (phone and narrow windows) fills its parent with square corners; otherwise it is a
  * raised dialog card that scrolls its content when the window is shorter. No shadow: on cells it
- * draws as a black strip under the card. On cells the card's corners are a border in its fill, in
- * place of a cell of its padding. A card never shrinks while it is open: typing in its filter,
+ * draws as a black strip under the card. The holder's border is a cell on cells and as
+ * much padding on pixels. A card never shrinks while it is open: typing in its filter,
  * moving between options or a list that loads less keeps its size; only a window resize lets it
  * shrink again.
  */
@@ -80,8 +80,8 @@ export function SheetFrame({
       if (!fullscreen && (held.rows !== rows || height > held.height)) setHeld({ rows, height });
     },
   };
-  // A card's border is a cell on both routes; only a full-screen sheet has none.
-  const side = px(fullscreen ? metrics.page : (Math.max(0, metrics.page - 1) as Cols));
+  // The one content column: title, field, rows and footer start on it, a card's `px` inside its frame.
+  const side = px(metrics.page);
   const below = !fullscreen || quiet ? "" : "pb-row-1";
   // On pixels a pinned field's hairline sits mid-row and leaves a gap under itself; a cell border needs a blank row.
   const graphics = useGraphics();
@@ -108,7 +108,9 @@ export function SheetFrame({
           className={`order-2 flex flex-col min-h-0 overflow-y-auto ${fullscreen ? "flex-1" : "shrink"}`}
           {...(minimum > 0 ? { style: { minHeight: `${minimum}rem` } } : {})}
         >
-          <div className={`flex flex-col shrink-0 ${side} ${below}`}>{children}</div>
+          <div className={`flex flex-col shrink-0 ${side} ${below}`}>
+            <OnCardProvider value="sheet">{children}</OnCardProvider>
+          </div>
         </div>
         {/* A full-screen sheet's content cut off by the footer says so, instead of looking overlapped by it.
             Only there: its box keeps its height, so the line cannot change what fits; a card shrinks to its content and would. */}
@@ -119,7 +121,8 @@ export function SheetFrame({
         )}
         {footer === undefined ? null : (
           <div
-            className={`order-3 flex flex-row flex-wrap items-center justify-end ${gap(1)} ${side} ${below}`}
+            // A row off the content above, which is cut at the scrolling box's edge.
+            className={`order-3 flex flex-row flex-wrap items-center justify-end ${gap(1)} ${side} ${below} ${metrics.tight ? "" : "pt-row-1"}`}
           >
             {footer}
           </div>

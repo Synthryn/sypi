@@ -27,3 +27,9 @@ export const HALF_PAD_Y = "pixel:py-[0.5rem]";
 
 /** `HALF_PAD_Y` under a framed card's body only, so its last line stands off the border. */
 export const HALF_PAD_BOTTOM = "pixel:pb-[0.5rem]";
+
+/**
+ * A list row on a sheet's content column: one cell out at each side, one cell of padding, so its
+ * words start where the sheet's title and field do and its fill stands around them.
+ */
+export const SHEET_BLEED = "self-stretch -mx-col-1";

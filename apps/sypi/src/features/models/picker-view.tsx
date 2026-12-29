@@ -9,7 +9,7 @@ import { ErrorState, Loading, Skeleton } from "../../ui/feedback.tsx";
 import { formatChord } from "../../ui/shortcut.ts";
 import { gapY } from "../../ui/space.ts";
 import { useMetrics } from "../../ui/metrics.ts";
-import { ModalSheet, useFullscreen } from "../modal-sheet.tsx";
+import { ModalSheet } from "../modal-sheet.tsx";
 import { paletteBodyRows } from "../palette/results.ts";
 import { PaletteSheet } from "../palette/sheet.tsx";
 import { destinationName, levelSources, pickerSources } from "./model.ts";
@@ -125,10 +125,9 @@ export function PickerView({
   const shownKeys = parseHints(text.catalogHintKeys)
     .map(([key, meaning]) => `${formatChord(key)} ${meaning}`)
     .join("  ");
-  // The rules cross only the sheet's padding, never its side borders (a full-screen sheet has none).
-  const inset = useMetrics().page - (useFullscreen() ? 0 : 1);
+  // The rules cross only the sheet's padding, never its side borders.
   const [out, side] =
-    inset === 2 ? ["-mx-col-2", "px-col-2"] : inset === 1 ? ["-mx-col-1", "px-col-1"] : ["", ""];
+    useMetrics().page === 2 ? ["-mx-col-2", "px-col-2"] : ["-mx-col-1", "px-col-1"];
   const footer =
     effort || catalogs || onlyDefault.length > 0 ? (
       <div className={`flex flex-col ${out}`} data-testid="models-footer">

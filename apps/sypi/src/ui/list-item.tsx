@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import { useEnvironment } from "../theme/context.tsx";
+import { useInSheet } from "./ground.ts";
 import { HALF_PAD_Y, px } from "./space.ts";
 import { frame } from "./surfaces.tsx";
 
@@ -43,9 +44,10 @@ export function ListHeading({
   readonly children: ReactNode;
 }): ReactElement {
   const { theme } = useEnvironment();
+  const inset = useInSheet() ? 0 : 2;
   return (
     <div
-      className={`${px(2)} ${flush ? "" : "pt-row-1"} ${theme.typography.caption} font-medium text-subtle ${className}`}
+      className={`${px(inset)} ${flush ? "" : "pt-row-1"} ${theme.typography.caption} font-medium text-subtle ${className}`}
     >
       {children}
     </div>

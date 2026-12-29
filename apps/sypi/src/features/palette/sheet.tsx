@@ -119,7 +119,9 @@ export function PaletteSheet({
   const airy = airyRows !== undefined;
   const fullscreen = narrowWindow && !airy;
   // The field shows no ellipsis of its own: a placeholder wider than the box is cut here.
-  const room = (fullscreen ? columns : Math.min(width, columns - 2)) - SEARCH_CHROME;
+  // `SEARCH_CHROME` counts one cell of padding a side; a card's content column may take more.
+  const room =
+    (fullscreen ? columns : Math.min(width, columns - 2) - 2 * (metrics.page - 1)) - SEARCH_CHROME;
   const [query, setQuery] = useState(initialQuery);
   const [pages, setPages] = useState({ query, count: 1 });
   const shownPages = pages.query === query ? pages.count : 1;
@@ -150,7 +152,11 @@ export function PaletteSheet({
         ) - titleExtra,
       )
     : Math.min(bodyRowsCap ?? Infinity, paletteBodyRows(viewportRows));
-  const innerCols = Math.max(16, (fullscreen ? columns : Math.min(width, columns - 2)) - 4);
+  // Less the sheet's content column at each side, and the card's border.
+  const innerCols = Math.max(
+    16,
+    (fullscreen ? columns : Math.min(width, columns - 2) - 2) - 2 * metrics.page,
+  );
   // The details sit beside the name only where the name keeps room; a narrower card stacks them under it.
   const aside = detailsWidth > 0 && !narrow && innerCols >= detailsWidth + 24;
   const scopeRows =
@@ -160,8 +166,7 @@ export function PaletteSheet({
         ? 0
         : spotlight === undefined
           ? 3
-          : // The quiet row pads two cells in from the card's own border.
-            hintRows(hints, scopeWordsList, innerCols - 2);
+          : hintRows(hints, scopeWordsList, innerCols);
   const fieldRows = useSearchRows();
   const { rowNav } = useRowHeights();
   // The field and its gap: the sheet takes them off its height before the list gets the rest.
@@ -287,7 +292,8 @@ export function PaletteSheet({
           aria-label={title}
           data-testid="palette-list"
           shouldFocusOnHover
-          className={() => "flex flex-col overflow-y-auto"}
+          // Its rows stand a cell out of the content column, their words on it.
+          className={() => "flex flex-col overflow-y-auto -mx-col-1"}
           style={
             fullscreen
               ? { maxHeight: `${listRows}rem` }
@@ -358,7 +364,6 @@ export function PaletteSheet({
             scopes={scopeWordsList}
             quiet={spotlight !== undefined}
             apart={clearOfRule}
-            fullscreen={fullscreen}
           />
         )}
         {footer}

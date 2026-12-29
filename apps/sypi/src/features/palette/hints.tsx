@@ -29,7 +29,6 @@ export function PaletteHints({
   scopes,
   quiet = false,
   apart = false,
-  fullscreen = false,
 }: {
   hints: string;
   scopes: readonly string[];
@@ -37,16 +36,14 @@ export function PaletteHints({
   quiet?: boolean;
   /** Keep the column gap above the quiet rule: the last entry ends in a line of small print. */
   apart?: boolean;
-  /** A full-screen sheet has no border for the rule to stop at. */
-  fullscreen?: boolean;
 }): ReactElement {
   const { theme } = useEnvironment();
-  // A card insets its content by its border (one cell) and padding: the rule crosses only the padding.
-  const inset = useMetrics().page - (fullscreen ? 0 : 1);
-  const out = inset === 2 ? "-mx-col-2" : inset === 1 ? "-mx-col-1" : "";
+  // The rule crosses the sheet's side padding only; the words stay on its content column.
+  const [out, side] =
+    useMetrics().page === 2 ? ["-mx-col-2", "px-col-2"] : ["-mx-col-1", "px-col-1"];
   return (
     <div
-      className={`${quiet ? `${apart ? "" : "-mt-1 "}px-col-2` : "-mb-row-1 px-col-3"} ${out} flex flex-row flex-wrap items-center gap-x-col-1 min-h-[1rem] border-t border-hair ${theme.typography.footnote}`}
+      className={`${quiet ? (apart ? "" : "-mt-1") : "-mb-row-1"} ${out} ${side} flex flex-row flex-wrap items-center gap-x-col-1 min-h-[1rem] border-t border-hair ${theme.typography.footnote}`}
     >
       {words(hints, scopes).map((word, index) => (
         <span key={`${index}${word}`}>{word}</span>
