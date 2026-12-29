@@ -141,7 +141,7 @@ const labels = labelSettings("extensions", "Plugin manager", {
   ],
   programLabel: [
     "Program warning",
-    "Runs {command} with full access to your account",
+    "Runs {command}; Trust says what holds it",
     "Shown for a package that runs a program; {command} is that program.",
   ],
   declarativeLabel: [

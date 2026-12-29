@@ -4031,7 +4031,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `extensions.clientSurfacesLabel` (default `"Adds to SyPi's screen"`): Screens heading
 - `extensions.clientPageLine` (default `"Page: {title} ({slash})"`): Page line
 - `extensions.clientTerminalLine` (default `"Terminal: {title} (runs the command in your settings)"`): Terminal line
-- `extensions.programLabel` (default `"Runs {command} with full access to your account"`): Program warning
+- `extensions.programLabel` (default `"Runs {command}; Trust says what holds it"`): Program warning
 - `extensions.declarativeLabel` (default `"Declarative only: runs no program"`): Declarative text
 - `extensions.filesLabel` (default `"Files"`): Files heading
 - `extensions.toolsLabel` (default `"Tools"`): Tools heading
