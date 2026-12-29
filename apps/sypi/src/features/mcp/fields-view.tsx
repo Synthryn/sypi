@@ -24,7 +24,7 @@ export function Headers({
     <div className="flex flex-col">
       <SectionHeader title={labels.headersHeading} />
       {form.headers.map((entry) => (
-        <Row key={entry.name}>
+        <Row key={entry.name} wrap>
           <span className="text-ink">{entry.name}</span>
           <span className="text-subtle">
             {entry.value !== undefined
