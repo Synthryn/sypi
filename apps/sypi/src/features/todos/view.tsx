@@ -1,6 +1,9 @@
 import { testIdKey } from "../../ui/test-id.ts";
 import type { ReactElement } from "react";
 import { useRenderContext } from "@synthryn/sytui";
+import { useMetrics } from "../../ui/metrics.ts";
+import { cardIsShort } from "../../shell/shell-classes.ts";
+import { selectApprovalQueue } from "../approvals/model.ts";
 import type { TodoColor } from "../../config/domains/todos.ts";
 import type { TodoPhase, TodoStatus } from "../../state/entities.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -46,7 +49,8 @@ export const countTodos = (phases: readonly TodoPhase[]): number =>
   phases.reduce((sum, phase) => sum + phase.items.length, 0);
 
 /**
- * Where the stack is drawn: `bottom` above the composer (one line on a narrow terminal),
+ * Where the stack is drawn: `bottom` above the composer (one line on a narrow terminal, and where
+ * the whole stack would not fit over a waiting permission),
  * `sidebar` as a column of the right sidebar.
  */
 export type TodoPlacement = "bottom" | "sidebar" | "minimal";
@@ -59,8 +63,10 @@ export function TodoList({
   readonly placement: TodoPlacement;
 }): ReactElement | null {
   const { theme, config, actions } = useEnvironment();
-  const { columns } = useRenderContext().viewport;
+  const { columns, rows } = useRenderContext().viewport;
+  const { tight } = useMetrics();
   const phases = useStore(client, selectPhases);
+  const asked = useStore(client, (state) => selectApprovalQueue(state).current !== undefined);
   const drawers = useStore(client, (state) =>
     state.activeSessionId === undefined
       ? NO_DRAWERS
@@ -99,14 +105,29 @@ export function TodoList({
     dropped: COLOR_CLASS[todos.colors.dropped],
   };
   const heading = `${collapsed ? todos.glyphs.closed : todos.glyphs.open} ${todos.title} ${done}/${total}`;
+  // The card's border, heading and the row under it, then each phase and the tasks it shows.
+  const stackRows = (): number =>
+    collapsed
+      ? 4
+      : shown.reduce(
+          (sum, phase) =>
+            sum +
+            (phaseCollapsed(phase, phaseKey(phase.name) in drawers, todos, current)
+              ? 1
+              : 1 + phase.items.filter((item) => !gone(phase, item)).length),
+          4,
+        );
+  // A waiting permission keeps its full size: a stack that would shorten it is one line.
   const summary =
     placement === "minimal" ||
-    (placement === "bottom" && columns < config.layout.todoSummaryBelowColumns);
+    (placement === "bottom" &&
+      (columns < config.layout.todoSummaryBelowColumns ||
+        (asked && config.approvals.enabled && cardIsShort(rows - stackRows()))));
   if (summary) {
     const active = items.find((item) => item.status === "in_progress");
     return (
       <div
-        className={`flex flex-row gap-2 ${placement === "minimal" ? "" : "px-2"} ${theme.typography.chrome}`}
+        className={`flex flex-row gap-2 ${placement === "minimal" ? "" : `px-2 ${tight ? "" : "mb-row-1"}`} ${theme.typography.chrome}`}
       >
         <Prose text={heading} className={`${theme.typography.strong} text-ink shrink-0`} />
         {active !== undefined && (
@@ -185,7 +206,10 @@ export function TodoList({
       <Card compact>{stack}</Card>
     </div>
   ) : (
-    <FramedCard className={`w-full ${px(1)} ${HALF_PAD_Y} ${theme.typography.chrome}`}>
+    // A row under it keeps what is docked below (a permission) off its edge.
+    <FramedCard
+      className={`w-full ${tight ? "" : "mb-row-1"} ${px(1)} ${HALF_PAD_Y} ${theme.typography.chrome}`}
+    >
       {stack}
     </FramedCard>
   );

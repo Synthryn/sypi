@@ -7,7 +7,7 @@ import { ControlHeight } from "./control-size.ts";
 import { Column } from "./column.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { Icon } from "./icon.tsx";
-import { useMetrics } from "./metrics.ts";
+import { dockAir, useMetrics } from "./metrics.ts";
 import { HALF_PAD_Y, px, py } from "./space.ts";
 import { frame, TONE, type Tone } from "./surfaces.tsx";
 
@@ -44,6 +44,7 @@ export function DockCard({
   const { rows } = useRenderContext().viewport;
   const short = oneRow || rows < config.ask.compactBelowRows;
   const content = <ControlHeight value={short ? "compact" : undefined}>{children}</ControlHeight>;
+  const { tight } = useMetrics();
   if (mode === "minimal") {
     // Minimal's card is a plain raised band at the left edge, like its transcript cards.
     return (
@@ -58,8 +59,9 @@ export function DockCard({
   }
   return (
     <Column
-      className={`min-h-0 shrink ${roomy ? "pb-row-1" : ""}`}
-      style={{ maxHeight: `${maxRows}rem` }}
+      // A row between the card and what it is docked over, where the window has one.
+      className={`min-h-0 shrink ${tight ? "" : "pb-row-1"}`}
+      style={{ maxHeight: `${maxRows + dockAir(rows)}rem` }}
     >
       {/* No entrance motion: a button that moves a row after it appears is missed by a press. */}
       <OnCardProvider value>
@@ -116,15 +118,14 @@ export function DockHeader({
 
 /**
  * The answers of a docked card: one trailing row of buttons, a row of air above it where the window
- * or the touch size has room. The card sets the buttons' height (leave `size` unset); order them as the
+ * has one to give. The card sets the buttons' height (leave `size` unset); order them as the
  * consent card does: the refusal first, the primary answer last.
  */
 export function DockActions({ children }: { readonly children: ReactNode }): ReactElement {
-  const { touch } = useMetrics();
-  const roomy = useRoomy();
+  const { tight } = useMetrics();
   return (
     <div
-      className={`flex flex-row flex-wrap items-center justify-end shrink-0 gap-col-1 ${touch || roomy ? "pt-row-1" : ""}`}
+      className={`flex flex-row flex-wrap items-center justify-end shrink-0 gap-col-1 ${tight ? "" : "pt-row-1"}`}
     >
       {children}
     </div>

@@ -1,4 +1,5 @@
 import type { SypiConfig } from "../config/schema.ts";
+import { dockAir } from "../ui/metrics.ts";
 
 /** Classes whose numbers come from layout settings; the build precompiles those of the defaults. */
 export const transcriptClass = (rows: number): string =>
@@ -19,7 +20,12 @@ export const conversationRows = (rows: number, wanted: number): number =>
 
 /** The height of a waiting card's wrapper: its settings, held to what the window can give. */
 export const cardClass = (min: number, max: number, rows: number): string =>
-  cappedClass(Math.min(min, cardRows(rows)), Math.min(max, cardRows(rows)), false, true);
+  cappedClass(
+    Math.min(min, cardRows(rows)),
+    Math.min(max, cardRows(rows)) + dockAir(rows),
+    false,
+    true,
+  );
 
 /**
  * A panel that keeps `min` rows and grows to `max` rows before it scrolls. A panel that scrolls

@@ -30,8 +30,11 @@ const FLOOR_ROWS = 1;
 const FLOOR_COLUMNS = 3;
 /** Below this height a narrow window keeps one-row controls: tall ones would push the message box out. */
 const TOUCH_MIN_ROWS = 18;
-/** Below this height the message box drops the rows that are only air. */
-const AIRY_MIN_ROWS = 16;
+/** Below this height the message box and the docked cards drop the rows that are only air. */
+export const AIRY_MIN_ROWS = 16;
+
+/** Rows of air a docked card holds: above its answers and under itself. They are not its content's. */
+export const dockAir = (rows: number): number => (rows < AIRY_MIN_ROWS ? 0 : 2);
 
 export function metricsFor(config: SypiConfig, columns: number, rows: number): Metrics {
   const { ui, responsive } = config;
