@@ -3,6 +3,7 @@ import type { MessageActionsConfig } from "../../config/domains/message-actions.
 import type { ClientStore } from "../../state/client-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { IconButton } from "../../ui/button.tsx";
+import { ControlHeight } from "../../ui/control-size.ts";
 import { useMetrics } from "../../ui/metrics.ts";
 import { contextMenus } from "../context-menu/controller.ts";
 import type { ResolvedItem } from "../context-menu/registry.ts";
@@ -85,23 +86,24 @@ export function ActionBar({
   );
   const unname = (key: string) => () => setNamed((last) => (last === key ? "" : last));
   return (
-    <div className={`${row} ${theme.spacing[config.density].gap}`} aria-label={ui.ariaLabel}>
-      {atEnd && name}
-      {items.map((item) => (
-        <div key={item.key} onHoverStart={() => setNamed(item.key)} onHoverEnd={unname(item.key)}>
-          <IconButton
-            testId={`message-action-${item.id}`}
-            icon={item.icon ?? "more"}
-            label={label(item)}
-            variant="quiet"
-            size="compact"
-            onFocus={() => setNamed(item.key)}
-            onBlur={unname(item.key)}
-            onPress={() => void runItem(client, config, item).then(() => refresh((n) => n + 1))}
-          />
-        </div>
-      ))}
-      {!atEnd && name}
-    </div>
+    <ControlHeight value="compact">
+      <div className={`${row} ${theme.spacing[config.density].gap}`} aria-label={ui.ariaLabel}>
+        {atEnd && name}
+        {items.map((item) => (
+          <div key={item.key} onHoverStart={() => setNamed(item.key)} onHoverEnd={unname(item.key)}>
+            <IconButton
+              testId={`message-action-${item.id}`}
+              icon={item.icon ?? "more"}
+              label={label(item)}
+              variant="quiet"
+              onFocus={() => setNamed(item.key)}
+              onBlur={unname(item.key)}
+              onPress={() => void runItem(client, config, item).then(() => refresh((n) => n + 1))}
+            />
+          </div>
+        ))}
+        {!atEnd && name}
+      </div>
+    </ControlHeight>
   );
 }

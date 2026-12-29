@@ -7,6 +7,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Badge } from "../../ui/badge.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { gap, px } from "../../ui/space.ts";
+import { FramedCard } from "../../ui/surfaces.tsx";
 import { cardKind, filePathOf, parseCall } from "../tool-cards/model.ts";
 
 export function filesChangedBy(s: ClientState, ...messages: readonly MessageEntity[]): number {
@@ -87,9 +88,7 @@ export function CheckpointCard({
   if (!t.checkpointCard || found === undefined) return null;
   const detail = checkpointDetail(t.checkpointDetail, found);
   return (
-    <div
-      className={`flex flex-col w-full bg-surface rounded-card cell:border cell:border-hair pixel:ring-1 pixel:ring-hair ${theme.typography.chrome}`}
-    >
+    <FramedCard fill="bg-surface" className={`w-full ${theme.typography.chrome}`}>
       <div
         data-testid={`checkpoint-${messageId}`}
         className={`flex flex-row items-center pixel:pt-[0.5rem] ${px(1)} ${gap(1)}`}
@@ -99,7 +98,7 @@ export function CheckpointCard({
         <span className="text-subtle flex-1 min-w-0 truncate">{detail}</span>
         <Badge tone="success">{t.checkpointSaved}</Badge>
       </div>
-      <div className="flex flex-col rounded-b-card border-t border-hair">
+      <div className="flex flex-col pixel:pb-[0.5rem] border-t border-hair">
         <div className={`flex flex-row items-center ${px(1)}`}>
           {/* Word by word: the engine would break a command after its slash. */}
           <div className="flex flex-row flex-wrap gap-x-1 text-subtle">
@@ -111,6 +110,6 @@ export function CheckpointCard({
           </div>
         </div>
       </div>
-    </div>
+    </FramedCard>
   );
 }

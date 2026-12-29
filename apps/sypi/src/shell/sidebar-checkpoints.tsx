@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactElement } from "react";
 import { filesChangedBy } from "../features/transcript/checkpoint-card.tsx";
 import type { ClientState, ClientStore } from "../state/client-store.ts";
 import { selectBlock, selectMessage, selectMessageIds } from "../state/selectors.ts";
+import { useEnvironment } from "../theme/context.tsx";
+import { useNoColor } from "../ui/no-color.ts";
 import { Disclosure, ListRow, Muted, px } from "../ui/index.ts";
 import { getCheckpointLoader, useClientSlice } from "./shell-client.ts";
 import type { AppStore } from "../state/app-state.ts";
@@ -67,6 +69,8 @@ export function CheckpointsGroup({
   readonly app: AppStore;
   readonly client: ClientStore | undefined;
 }): ReactElement {
+  const { theme } = useEnvironment();
+  const noColor = useNoColor();
   const { held, found } = JSON.parse(
     useClientSlice(client, heldCheckpoints, '{"held":[],"found":[]}'),
   ) as { readonly held: readonly string[]; readonly found: readonly SidebarCheckpoint[] };
@@ -94,7 +98,7 @@ export function CheckpointsGroup({
       testId="sidebar-checkpoints"
       badge={<Muted size="xs">{String(checkpoints.length)}</Muted>}
     >
-      <div className="flex flex-col pt-row-1">
+      <div className={`flex flex-col pt-row-1 ${noColor ? "pl-col-2" : ""}`}>
         {checkpoints.length === 0 && (
           <div data-testid="sidebar-checkpoints-empty" className={px(3)}>
             <Muted size="xs">None yet</Muted>
@@ -107,7 +111,13 @@ export function CheckpointsGroup({
             title={`Turn ${item.turn}${item.title === "" ? "" : ` \u00b7 ${item.title}`}`}
             testId={`sidebar-checkpoint-${item.turn}`}
             accessory={<Muted size="xs">{`${item.files}f`}</Muted>}
-          />
+          >
+            <div className="flex flex-col flex-1 min-w-0 pl-col-2">
+              <span className={`truncate text-ink ${theme.typography.body}`}>
+                {`Turn ${item.turn}${item.title === "" ? "" : ` \u00b7 ${item.title}`}`}
+              </span>
+            </div>
+          </ListRow>
         ))}
       </div>
     </Disclosure>

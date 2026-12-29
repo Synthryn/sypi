@@ -17,7 +17,8 @@ import type { IconId } from "../theme/tokens.ts";
 import { Icon, IconSlot } from "./icon.tsx";
 import { fieldInk } from "./text-box.tsx";
 import { useMetrics } from "./metrics.ts";
-import { PRESSED, ROW_FOCUS } from "./surfaces.tsx";
+import { INSET_RING, PRESSED, ROW_FOCUS } from "./surfaces.tsx";
+import { Kbd } from "./kbd.tsx";
 import { graphemes } from "../text/graphemes.ts";
 import { gap, gapY, px, py } from "./space.ts";
 import { testIdKey } from "./test-id.ts";
@@ -27,7 +28,7 @@ import { SMALL_CONTROL, contentSized, focusClasses, withoutFocusColors } from ".
 
 /**
  * The one row of a list or menu: an icon in a column of its own (so titles align), a title with an
- * optional subtitle, an accessory (a chip, a check) and the shortcut as a footnote at the end.
+ * optional subtitle, an accessory (a chip, a check) and the shortcut as a key cap at the end.
  */
 export function ListRow({
   title,
@@ -49,6 +50,7 @@ export function ListRow({
   testId,
   className = "",
   onPress,
+  onPressStart,
   onHover,
   children,
 }: {
@@ -65,7 +67,7 @@ export function ListRow({
   readonly selected?: boolean;
   /** One row tall where the window allows (a long list in a sidebar); touch windows keep the full target. */
   readonly dense?: boolean;
-  /** One cell of side padding and gap in place of two: the minimal list sits its content closer to the edge. */
+  /** One cell of side padding and gap in place of two: the minimal list sits its content closer to the edge. An `inset` row drops its padding. */
   readonly tight?: boolean;
   /** The leading mark sits mid-height on a two-line row, not on its first line (a checkbox). */
   readonly centred?: boolean;
@@ -87,12 +89,14 @@ export function ListRow({
   readonly className?: string;
   /** Without it the row only reads: it takes no focus and no click. */
   readonly onPress?: () => void;
+  /** Called as the press begins (pointer down), for a page whose keys must act on the row before the release. */
+  readonly onPressStart?: () => void;
   /** Called when the pointer starts hovering the row, so a list can move its highlight with the mouse. */
   readonly onHover?: () => void;
   /** Drawn in place of the icon column and the words. */
   readonly children?: ReactNode;
 }): ReactElement {
-  const { theme } = useEnvironment();
+  const { theme, graphics } = useEnvironment();
   const metrics = useMetrics();
   const self = useRevealSelf(selected && reveal);
   // With no fill to show the choice, a mark does.
@@ -128,9 +132,7 @@ export function ListRow({
         </>
       )}
       {accessory}
-      {shortcut === undefined ? null : (
-        <span className={`shrink-0 text-right ${theme.typography.footnote}`}>{shortcut}</span>
-      )}
+      {shortcut === undefined ? null : <Kbd keys={shortcut} literal flat />}
     </div>
   );
   const id = testId ?? (title === undefined ? undefined : `row-${testIdKey(title)}`);
@@ -142,7 +144,7 @@ export function ListRow({
   const plainClasses =
     look === undefined
       ? ""
-      : `flex flex-row items-center w-full min-w-0 ${look === "inset" ? "rounded-control" : ""} ${
+      : `flex flex-row items-center w-full min-w-0 ${look === "inset" ? "rounded-row" : ""} ${
           selected ? "bg-selected text-ink" : pressable ? `hover:bg-mist ${PRESSED}` : ""
         } ${disabled ? "text-subtle" : ""} ${className}`;
   const body =
@@ -150,7 +152,7 @@ export function ListRow({
       content
     ) : (
       <div
-        className={`flex flex-row items-center self-stretch w-full min-w-0 ${px(look === "inset" ? 1 : 2)} ${py(0)}`}
+        className={`flex flex-row items-center self-stretch w-full min-w-0 ${px(look === "flush" ? 2 : tight ? 0 : 1)} ${py(0)}`}
       >
         {content}
       </div>
@@ -172,22 +174,22 @@ export function ListRow({
       isDisabled={disabled}
       excludeFromTabOrder={!tabStop}
       onPress={onPress}
+      {...(onPressStart === undefined ? {} : { onPressStart })}
       {...(onHover === undefined ? {} : { onHoverStart: onHover })}
       className={({ defaultClassName }) => {
         const kit = withoutFocusColors(defaultClassName);
+        const focus = graphics ? INSET_RING : ROW_FOCUS;
         // The library's focus marks stay; a plain row's sizes and fills are its own.
         if (look !== undefined) {
-          return `${focusClasses(kit)} ${plainClasses} ${ROW_FOCUS} text-left`;
+          return `${focusClasses(kit)} ${plainClasses} ${focus} text-left`;
         }
-        // Rows sit on cards and menus as often as on the canvas: hover takes the selection tint (a step on
-        // every ground) rather than the kit's `secondary`, which is darker than a menu and read as a black bar.
-        const states = contentSized(kit).replace(
-          /data-\[hovered\]:bg-\S+/u,
-          "data-[hovered]:bg-selected",
-        );
+        // The kit's hover (`mist`) would paint over the selected fill: a chosen row keeps it under the pointer.
+        const states = selected
+          ? contentSized(kit).replace(/data-\[hovered\]:bg-\S+/u, "data-[hovered]:bg-selected")
+          : contentSized(kit);
         // Centred: under NO_COLOR SyTUI wraps the content in "[ " and " ]", which must meet the words, not a card's padding row.
         const own = `${selected ? "bg-selected" : card ? "bg-raised" : ""} ${states} w-full items-center text-left`;
-        return `${own} ${px(tight ? 1 : 2)} ${card ? `rounded-card ${py(1)}` : ""} ${ROW_FOCUS} ${className}`;
+        return `${own} ${px(tight ? 1 : 2)} ${card ? `rounded-card ${py(1)}` : ""} ${focus} ${className}`;
       }}
     >
       {body}

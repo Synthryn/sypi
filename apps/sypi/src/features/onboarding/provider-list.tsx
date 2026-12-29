@@ -3,13 +3,13 @@ import type { DirectHandle } from "@synthryn/sytui";
 import type { ModelsSource, ProviderEntry } from "../../runtime/models.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { SearchField } from "../../ui/index.ts";
+import { Button } from "../../ui/button.tsx";
 import { gap } from "../../ui/space.ts";
 import { methodLabel } from "../models/login-sources.ts";
 import { signInId } from "../models/model.ts";
 import type { OnboardingPage } from "./page.ts";
 import { Accordion } from "./accordion.tsx";
 import { FitScroll } from "./fit-scroll.tsx";
-import { Btn } from "./parts.tsx";
 
 /** The providers the runtime can sign in to; none when it cannot say. */
 export async function signInProviders(models: ModelsSource): Promise<readonly ProviderEntry[]> {
@@ -64,7 +64,8 @@ export function ProviderList({
               sub={methodLabel(entry, config.models)}
               onToggle={() => setOpen(open === key ? undefined : key)}
             >
-              <Btn
+              <Button
+                refocus
                 testId={`onboarding-provider-${entry.id}-signin`}
                 label={text["providerButton"] ?? "Sign in"}
                 onPress={() => void page.act(action, entry.id)}
@@ -96,7 +97,8 @@ export function ProviderList({
       {button ? list : <FitScroll>{list}</FitScroll>}
       {button && (
         <div className={`flex flex-row items-center ${gap(1)}`}>
-          <Btn
+          <Button
+            refocus
             testId="onboarding-action"
             variant={primary ? "primary" : "secondary"}
             label={text[phone ? "providerButton" : "providerButtonKeyed"] ?? ""}

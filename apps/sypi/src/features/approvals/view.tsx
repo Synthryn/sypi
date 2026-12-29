@@ -217,7 +217,6 @@ export function ApprovalDock({
             testId="approval-diff-toggle"
             label={diffClipped ? settings.expand : settings.collapse}
             variant="quiet"
-            size="compact"
             iconOnly={false}
             onPress={() => open(setDiffOpen, diffClipped)}
           />

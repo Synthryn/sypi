@@ -4,11 +4,12 @@ import { useStore } from "../../state/store.ts";
 import { CliQueue } from "./cli.tsx";
 import { type Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { Badge } from "../../ui/badge.tsx";
 import { Button } from "../../ui/button.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
-import { px, py } from "../../ui/space.ts";
+import { Column } from "../../ui/column.tsx";
+import { ControlHeight } from "../../ui/control-size.ts";
+import { gap as gapCols, px, py } from "../../ui/space.ts";
+import { FramedCard } from "../../ui/surfaces.tsx";
 import type { Tone } from "../../ui/tone.ts";
 import {
   buttonLabel,
@@ -35,8 +36,6 @@ export function QueuePanel({
   readonly control: QueueControl;
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
-  const layout = useTranscriptLayout();
-  const { page } = useMetrics();
   const { columns } = useRenderContext().viewport;
   const view = useStore(scoped, (state) => state);
   const ui = useStore(control.ui, (state) => state);
@@ -47,105 +46,99 @@ export function QueuePanel({
   if (config.ui.mode === "minimal") return <CliQueue view={view} control={control} open={open} />;
   const { gap } = theme.spacing[config.density];
   return (
-    <div
-      className={`flex flex-col shrink-0 w-full self-center pb-row-1 ${px(page)}`}
-      style={{ maxWidth: `${layout.columnWidth}ch` }}
-    >
-      <div
-        className={`flex flex-col bg-canvas rounded-card ring-1 ring-hair ${px(2)} ${py(0)} ${theme.typography.chrome}`}
-      >
-        {/* Half a row under the title, so the item rows read as its content. */}
-        <div className={`flex flex-row flex-wrap items-center pb-col-1 ${gap}`}>
-          {view.paused ? (
-            <Badge tone="warning" icon="warning">
-              {titleLine(settings, view)}
-            </Badge>
-          ) : (
-            <span className={`flex-1 min-w-0 ${theme.typography.strong} text-ink`}>
-              {titleLine(settings, view)}
-            </span>
-          )}
-          {view.paused && <div className="flex-1" />}
-          {view.paused && (
-            <Button
-              testId="queue-continue"
-              label={settings.continueLabel}
-              variant="quiet"
-              size="compact"
-              iconOnly={false}
-              onPress={() => void control.continue(view.session)}
-            />
-          )}
-          {view.rows.some((row) => row.state === "running") && (
-            <Button
-              testId="queue-stop-continue"
-              label={settings.stopContinueLabel}
-              variant="quiet"
-              size="compact"
-              iconOnly={false}
-              onPress={() => void control.stopContinue()}
-            />
-          )}
-          {narrow && (
-            <Button
-              testId="queue-toggle"
-              label={ui.expanded ? settings.collapseLabel : settings.expandLabel}
-              variant="quiet"
-              size="compact"
-              iconOnly={false}
-              onPress={() => control.toggle()}
-            />
-          )}
-        </div>
-        {open &&
-          view.rows.map((row, index) => (
-            <div key={row.id} className={`flex flex-row items-center ${gap}`}>
-              <span className="w-2 shrink-0 text-right text-subtle">{index + 1}</span>
-              <Badge tone={rowTone(row.state, view.paused)}>
-                {stateLabel(settings, row, view.paused)}
+    <Column className="shrink-0 pb-row-1">
+      <ControlHeight value="compact">
+        <FramedCard
+          square={config.appearance.ascii}
+          className={`${px(1)} ${py(0)} ${theme.typography.chrome}`}
+        >
+          {/* Half a row under the title, so the item rows read as its content. */}
+          <div className={`flex flex-row flex-wrap items-center pb-col-1 ${gap}`}>
+            {view.paused ? (
+              <Badge tone="warning" icon="warning">
+                {titleLine(settings, view)}
               </Badge>
-              <span className="text-ink flex-1 min-w-0 truncate">
-                {rowLine(settings, row, index, view.paused)}
+            ) : (
+              <span className={`flex-1 min-w-0 ${theme.typography.strong} text-ink`}>
+                {titleLine(settings, view)}
               </span>
-              {/* The row buttons sit together; the row's own gap parts them from the text. */}
-              <div className="flex flex-row shrink-0 items-center gap-0">
-                {row.state === "suspended" && (
-                  <Button
-                    testId={`queue-resume-${index}`}
-                    label={buttonLabel(settings.resumeLabel, index, view.rows.length)}
-                    variant="quiet"
-                    size="compact"
-                    iconOnly={false}
-                    onPress={() => void control.resume(row.id)}
-                  />
-                )}
-                {row.state === "queued" && (
-                  <Button
-                    testId={`queue-edit-${index}`}
-                    label={buttonLabel(settings.editLabel, index, view.rows.length)}
-                    variant="quiet"
-                    size="compact"
-                    iconOnly={false}
-                    onPress={() => void control.edit(row)}
-                  />
-                )}
-                {row.state !== "running" && (
-                  <Button
-                    testId={`queue-remove-${index}`}
-                    label={buttonLabel(settings.removeLabel, index, view.rows.length)}
-                    variant="quiet"
-                    size="compact"
-                    iconOnly={false}
-                    onPress={() => void control.remove(row.id)}
-                  />
-                )}
+            )}
+            {view.paused && <div className="flex-1" />}
+            {view.paused && (
+              <Button
+                testId="queue-continue"
+                label={settings.continueLabel}
+                variant="quiet"
+                iconOnly={false}
+                onPress={() => void control.continue(view.session)}
+              />
+            )}
+            {view.rows.some((row) => row.state === "running") && (
+              <Button
+                testId="queue-stop-continue"
+                label={settings.stopContinueLabel}
+                variant="quiet"
+                iconOnly={false}
+                onPress={() => void control.stopContinue()}
+              />
+            )}
+            {narrow && (
+              <Button
+                testId="queue-toggle"
+                label={ui.expanded ? settings.collapseLabel : settings.expandLabel}
+                variant="quiet"
+                iconOnly={false}
+                onPress={() => control.toggle()}
+              />
+            )}
+          </div>
+          {open &&
+            view.rows.map((row, index) => (
+              <div key={row.id} className={`flex flex-row items-center ${gap}`}>
+                <span className="w-2 shrink-0 text-right text-subtle">{index + 1}</span>
+                <Badge tone={rowTone(row.state, view.paused)}>
+                  {stateLabel(settings, row, view.paused)}
+                </Badge>
+                <span className="text-ink flex-1 min-w-0 truncate">
+                  {rowLine(settings, row, index, view.paused)}
+                </span>
+                {/* The row buttons sit together; the row's own gap parts them from the text. */}
+                <div className={`flex flex-row shrink-0 items-center ${gapCols(0)}`}>
+                  {row.state === "suspended" && (
+                    <Button
+                      testId={`queue-resume-${index}`}
+                      label={buttonLabel(settings.resumeLabel, index, view.rows.length)}
+                      variant="quiet"
+                      iconOnly={false}
+                      onPress={() => void control.resume(row.id)}
+                    />
+                  )}
+                  {row.state === "queued" && (
+                    <Button
+                      testId={`queue-edit-${index}`}
+                      label={buttonLabel(settings.editLabel, index, view.rows.length)}
+                      variant="quiet"
+                      iconOnly={false}
+                      onPress={() => void control.edit(row)}
+                    />
+                  )}
+                  {row.state !== "running" && (
+                    <Button
+                      testId={`queue-remove-${index}`}
+                      label={buttonLabel(settings.removeLabel, index, view.rows.length)}
+                      variant="quiet"
+                      iconOnly={false}
+                      onPress={() => void control.remove(row.id)}
+                    />
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
-        {ui.failure !== undefined && (
-          <span className="text-danger">{`${settings.failed}: ${ui.failure}`}</span>
-        )}
-      </div>
-    </div>
+            ))}
+          {ui.failure !== undefined && (
+            <span className="text-danger">{`${settings.failed}: ${ui.failure}`}</span>
+          )}
+        </FramedCard>
+      </ControlHeight>
+    </Column>
   );
 }

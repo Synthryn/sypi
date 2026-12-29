@@ -9,7 +9,8 @@ import { PageShell, type PageKey } from "../../features/page-shell.tsx";
 import { Card } from "../../features/ui.tsx";
 import { Segmented } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { px } from "../../ui/space.ts";
+import { gap, gapY, px, py } from "../../ui/space.ts";
+import { TabStrip } from "../../ui/tabs.tsx";
 import { aggregate, type DayFigures, type StatsReport } from "./aggregate.ts";
 import type { StatsBook } from "../../features/ledger/book.ts";
 import { formatCost, formatShare, formatTokens } from "../../features/ledger/format.ts";
@@ -66,7 +67,7 @@ function chartOf(
 
 function Figure({ label, value }: { readonly label: string; readonly value: string }) {
   return (
-    <div className="flex flex-row flex-1 min-w-0 gap-1">
+    <div className={`flex flex-row flex-1 min-w-0 ${gap(1)}`}>
       <span className="text-subtle">{label}</span>
       <span className="min-w-0 truncate text-ink">{value}</span>
     </div>
@@ -99,7 +100,7 @@ function Summary({ report, ui }: { readonly report: StatsReport; readonly ui: St
   return (
     <div className="flex flex-col">
       {rows.map((row) => (
-        <div key={row[0]?.[0] ?? ""} className="flex flex-row gap-x-2">
+        <div key={row[0]?.[0] ?? ""} className={`flex flex-row ${gap(2)}`}>
           {row.map(([label, value]) => (
             <Figure key={label} label={label} value={value} />
           ))}
@@ -168,7 +169,7 @@ function Tables({
     .slice(0, ui.topTools)
     .map((row) => [row.name, formatTokens(row.calls, ui), formatTokens(row.failures, ui)]);
   return (
-    <div className={`flex w-full min-w-0 ${wide ? "flex-row" : "flex-col"} gap-1`}>
+    <div className={`flex w-full min-w-0 ${wide ? `flex-row ${gap(1)}` : `flex-col ${gapY(1)}`}`}>
       <div className={wide ? "flex-1 min-w-0" : ""}>
         <Card heading={ui.modelsHeading}>
           <Grid
@@ -321,7 +322,9 @@ export function StatsView({
       onKey={onKey}
       close={{ label: ui.close, run: actions.close }}
     >
-      <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto gap-1 py-1 ${px(pad)}`}>
+      <div
+        className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${gapY(1)} ${py(1)} ${px(pad)}`}
+      >
         <div className="flex flex-row">
           <Segmented
             label={ui.title}
@@ -333,22 +336,20 @@ export function StatsView({
             }))}
           />
         </div>
-        <div className="flex flex-row">
-          <Segmented
-            label={ui.title}
-            testId="stats-tab"
-            value={state.tab}
-            onChange={(tab) => page.set((s) => ({ ...s, tab: tab as StatsTab, detail: false }))}
-            segments={TABS.map((tab) => ({ id: tab, label: tabLabel(ui, tab) }))}
-          />
-        </div>
+        <TabStrip
+          label={ui.title}
+          testId="stats-tab"
+          selected={state.tab}
+          onSelect={(tab) => page.set((s) => ({ ...s, tab: tab as StatsTab, detail: false }))}
+          items={TABS.map((tab) => ({ id: tab, label: tabLabel(ui, tab) }))}
+        />
         {status !== undefined && (
           <span className={state.failure === undefined ? "text-subtle" : "text-danger"}>
             {status}
           </span>
         )}
         <div
-          className="flex flex-col shrink-0 w-full min-w-0 gap-1"
+          className={`flex flex-col shrink-0 w-full min-w-0 ${gapY(1)}`}
           onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.width)}
         >
           {state.tab === "overview" ? (

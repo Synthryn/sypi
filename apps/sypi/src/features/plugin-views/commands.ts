@@ -46,10 +46,14 @@ const names = (list: string): ReadonlySet<string> =>
       .filter((name) => name !== ""),
   );
 
+/** Package commands, as `package/name`, that a client feature already draws under the same name. */
+const CLIENT_FACES: Readonly<Record<string, true>> = { "goal/goal": true };
+
 /**
  * The commands installed packages declare, as slash commands that take the typed text as their
- * argument (`/plan write the migration`). A name another action already uses, or one the person
- * hid, is left to that action; a package that is turned off or removed takes its commands along.
+ * argument (`/plan write the migration`). A name another action already uses stays with that
+ * action and the package's command is offered as `/package:name`; one the person hid is left out;
+ * a package that is turned off or removed takes its commands along.
  */
 export function syncCommands(
   views: PluginViews,
@@ -69,8 +73,11 @@ export function syncCommands(
     const { descriptor } = record;
     if (record.state !== "eligible" || descriptor.kind !== "command") continue;
     const name = descriptor.name.toLowerCase();
-    if (hidden.has(name) || claimed.has(name)) continue;
-    claimed.add(name);
+    if (hidden.has(name)) continue;
+    const taken = claimed.has(name);
+    if (taken && CLIENT_FACES[`${record.package.id}/${name}`]) continue;
+    const slash = taken ? `${record.package.id}:${descriptor.name}` : descriptor.name;
+    claimed.add(slash.toLowerCase());
     const extra = meta.get(`${record.package.id}/${descriptor.name}`);
     const icon = descriptor.icon ?? extra?.icon;
     // An alias another command already answers to stays with that command.
@@ -78,14 +85,19 @@ export function syncCommands(
       (alias) => !hidden.has(alias) && !claimed.has(alias),
     );
     for (const alias of aliases) claimed.add(alias);
+    const hint =
+      descriptor.description === ""
+        ? ""
+        : fill(labels.commandHint, { description: descriptor.description });
+    const subtitle = taken
+      ? fill(labels.commandTaken, { name: descriptor.name, description: hint })
+      : hint;
     actions.register({
       id: commandActionId(record.package.id, descriptor.name),
       title: titleOf(descriptor.name),
-      ...(descriptor.description === ""
-        ? {}
-        : { subtitle: fill(labels.commandHint, { description: descriptor.description }) }),
+      ...(subtitle === "" ? {} : { subtitle }),
       ...(icon === undefined ? {} : { icon }),
-      slash: [descriptor.name, ...aliases],
+      slash: [slash, ...aliases],
       owner: OWNER,
       async run(argument) {
         const text = (argument ?? "").trim();

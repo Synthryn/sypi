@@ -1,6 +1,6 @@
 # Note vaults
 
-Reads and writes folders of Markdown notes (Obsidian-style vaults) as the `@vault` address. Optional: it is in no default bundle. Nothing leaves the machine.
+Reads and writes folders of Markdown notes (Obsidian-style vaults) as the `@vault` address. Optional: it is in no default bundle but `writer`. Nothing leaves the machine.
 
 ## Install
 

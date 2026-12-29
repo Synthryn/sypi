@@ -1,13 +1,14 @@
 import type { ReactElement } from "react";
-import { Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
+import { ListRow } from "../../ui/list.tsx";
+import { FloatingSurface } from "../../ui/menu.tsx";
 import { useRowHeights } from "../../ui/metrics.ts";
 import type { ActionCatalog } from "../../actions/catalog.ts";
 import type { SypiConfig } from "../../config/schema.ts";
+import { px } from "../../ui/space.ts";
 import { useUiMode } from "../../slots/slot.tsx";
 import { CliCompletionList } from "./completion-cli.tsx";
 import { slashCandidates, type Candidate, type ProviderKind, type Trigger } from "./providers.ts";
-import { SMALL_CONTROL, contentSized } from "../../ui/control-size.ts";
 
 /** The rows of the popover for `trigger`: commands at once, files and skills once loaded. */
 export function completionMatches(
@@ -66,21 +67,18 @@ function FullCompletionList({
   const glyphOf = (key: string): string =>
     (theme.icons as Readonly<Record<string, string>>)[key] ?? config.icons[key] ?? "";
   return (
-    <div className="flex flex-col bg-raised rounded-card cell:border cell:border-border pixel:ring-1 pixel:ring-inset pixel:ring-border pixel:px-2 pixel:py-[0.5rem]">
+    <FloatingSurface>
       {matches.slice(first, first + rows).map((item, offset) => (
-        <Pressable
+        <ListRow
           key={item.key}
-          aria-label={item.label}
-          data-testid={`completion-item-${item.key}`}
-          variant="quiet"
-          size={SMALL_CONTROL}
-          excludeFromTabOrder
+          title={item.label}
+          testId={`completion-item-${item.key}`}
+          plain="inset"
+          tabStop={false}
+          reveal={false}
+          className={`${rowMenu} items-center`}
+          selected={first + offset === selected}
           onPress={() => onPick(first + offset)}
-          className={({ defaultClassName }) =>
-            `${contentSized(defaultClassName)} flex flex-row items-center gap-2 px-2 pixel:px-4 ${rowMenu} pixel:rounded-row w-full text-ink ${
-              first + offset === selected ? "bg-selected" : ""
-            }`
-          }
         >
           {item.replacement.startsWith(config.composer.slashPrefix) ? null : (
             <span className="w-[2ch] shrink-0 text-center text-primary">{glyphOf(item.icon)}</span>
@@ -92,9 +90,9 @@ function FullCompletionList({
           <span className="flex-1 text-right text-subtle overflow-hidden whitespace-nowrap text-ellipsis">
             {item.detail}
           </span>
-        </Pressable>
+        </ListRow>
       ))}
-    </div>
+    </FloatingSurface>
   );
 }
 
@@ -122,11 +120,8 @@ export function CompletionEmpty({ text }: { readonly text: string }): ReactEleme
 
 function FullCompletionEmpty({ text }: { readonly text: string }): ReactElement {
   return (
-    <div
-      data-testid="completion-empty"
-      className="flex flex-col border border-border bg-raised rounded-card px-2 text-subtle"
-    >
-      {text}
-    </div>
+    <FloatingSurface data-testid="completion-empty" className="text-subtle">
+      <span className={px(1)}>{text}</span>
+    </FloatingSurface>
   );
 }

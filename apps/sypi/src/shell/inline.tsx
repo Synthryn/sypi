@@ -172,7 +172,9 @@ export function InlineShell({ app }: { readonly app: AppStore }): ReactElement {
               ref={regionRef("statusline")}
               className={sheet || paged ? "hidden" : "flex flex-col shrink-0"}
             >
-              <Slot id="statusline" />
+              <Column>
+                <Slot id="statusline" props={{ column: true }} />
+              </Column>
             </div>
             <div
               {...regionProps("composer")}

@@ -3,13 +3,13 @@ import { useRenderContext } from "@synthryn/sytui";
 import { useUiMode } from "../slots/slot.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
-import { CardButtonSize } from "./button.tsx";
+import { ControlHeight } from "./control-size.ts";
 import { Column } from "./column.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { Icon } from "./icon.tsx";
 import { useMetrics } from "./metrics.ts";
-import { px, py } from "./space.ts";
-import { TONE, type Tone } from "./surfaces.tsx";
+import { HALF_PAD_Y, px, py } from "./space.ts";
+import { frame, TONE, type Tone } from "./surfaces.tsx";
 
 /** Rows beyond the compact breakpoint a window needs before a docked card pads itself. */
 const ROOMY_EXTRA_ROWS = 8;
@@ -21,29 +21,36 @@ export function useRoomy(): boolean {
 }
 
 /**
- * The card docked above the composer (a permission, a question): one raised surface with the
- * dialog radius and the page margin. `maxRows` bounds it; its content scrolls inside.
+ * The card docked above the composer (a permission, a question): one framed surface with the
+ * page margin, square on a window without rows to spare (rounded corners there cut the last row's
+ * words). `maxRows` bounds it; its content scrolls inside.
  */
 export function DockCard({
   children,
   maxRows,
   flush = false,
+  oneRow = false,
 }: {
   readonly children: ReactNode;
   readonly maxRows: number;
   /** No padding inside the frame: the content draws its own rows edge to edge (the Full command card). */
   readonly flush?: boolean;
+  /** Every button is one row tall whatever the window; otherwise only below `ask.compactBelowRows`. */
+  readonly oneRow?: boolean;
 }): ReactElement {
-  const { theme } = useEnvironment();
+  const { theme, config } = useEnvironment();
   const roomy = useRoomy();
   const mode = useUiMode();
+  const { rows } = useRenderContext().viewport;
+  const short = oneRow || rows < config.ask.compactBelowRows;
+  const content = <ControlHeight value={short ? "compact" : undefined}>{children}</ControlHeight>;
   if (mode === "minimal") {
     // Minimal's card is a plain raised band at the left edge, like its transcript cards.
     return (
       <div className="flex flex-col min-h-0 shrink w-full" style={{ maxHeight: `${maxRows}rem` }}>
         <OnCardProvider value>
           <div className={`flex flex-col min-h-0 shrink bg-raised ${theme.typography.body}`}>
-            {children}
+            {content}
           </div>
         </OnCardProvider>
       </div>
@@ -57,9 +64,9 @@ export function DockCard({
       {/* No entrance motion: a button that moves a row after it appears is missed by a press. */}
       <OnCardProvider value>
         <div
-          className={`flex flex-col min-h-0 shrink bg-canvas border border-hair ${roomy ? "rounded-card" : ""} ${flush ? "" : `${px(1)} ${py(0)}`} ${theme.typography.body}`}
+          className={`flex flex-col min-h-0 shrink bg-canvas ${frame("border-hair", !roomy)} ${flush ? "" : `${px(1)} ${py(0)} ${HALF_PAD_Y}`} ${theme.typography.body}`}
         >
-          {children}
+          {content}
         </div>
       </OnCardProvider>
     </Column>
@@ -109,19 +116,17 @@ export function DockHeader({
 
 /**
  * The answers of a docked card: one trailing row of buttons, a row of air above it where the window
- * or the touch size has room. Buttons take one height (leave `size` unset); order them as the consent
- * card does: the refusal first, the primary answer last.
+ * or the touch size has room. The card sets the buttons' height (leave `size` unset); order them as the
+ * consent card does: the refusal first, the primary answer last.
  */
 export function DockActions({ children }: { readonly children: ReactNode }): ReactElement {
   const { touch } = useMetrics();
   const roomy = useRoomy();
-  const { config } = useEnvironment();
-  const short = useRenderContext().viewport.rows < config.ask.compactBelowRows;
   return (
     <div
       className={`flex flex-row flex-wrap items-center justify-end shrink-0 gap-col-1 ${touch || roomy ? "pt-row-1" : ""}`}
     >
-      <CardButtonSize value={short ? "compact" : undefined}>{children}</CardButtonSize>
+      {children}
     </div>
   );
 }

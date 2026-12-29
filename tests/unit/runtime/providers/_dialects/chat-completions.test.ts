@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   MAX_CONTROL_FRAME_BYTES,
   type ControlObject,
@@ -4119,4 +4119,56 @@ it("a custom endpoint may send null fields, unknown delta fields and events with
       ),
   );
   expect(result).toMatchObject({ status: "completed", text: "Hi" });
+});
+
+it("shows paced reasoning whole before the answer and refuses a key split inside it", async () => {
+  // A frozen clock: every delta after the first long one is skipped by the pace.
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+  try {
+    const run = async (deltas: readonly ControlObject[]) => {
+      const reasoning: string[] = [];
+      let reasoningAtAnswer: string | undefined;
+      const result = await requestChatCompletions(
+        {
+          selection,
+          body: requestBody,
+          service: "deepseek",
+          thinking: { enabled: true },
+          onReasoning: (text) => reasoning.push(text),
+          onProgress: () => (reasoningAtAnswer ??= reasoning.at(-1)),
+        },
+        async () =>
+          streamResponse(
+            [
+              ...deltas.map((delta) => event(chunk({ index: 0, delta, finish_reason: null }))),
+              event(chunk({ index: 0, delta: {}, finish_reason: "stop" })),
+              "data: [DONE]\r\n\r\n",
+            ].join(""),
+            4096,
+          ),
+      );
+      return { result, reasoningAtAnswer };
+    };
+    const long = "a".repeat(20_000);
+
+    const shown = await run([
+      { role: "assistant", reasoning_content: long },
+      { reasoning_content: " last words" },
+      { content: "Answer." },
+    ]);
+    expect(shown.result.status).toBe("completed");
+    expect(shown.reasoningAtAnswer).toBe(`${long} last words`);
+
+    const reflected = await run([
+      { role: "assistant", reasoning_content: long },
+      { reasoning_content: selection.apiKey.slice(0, 7) },
+      { reasoning_content: selection.apiKey.slice(7) },
+    ]);
+    expect(reflected.result).toMatchObject({
+      error: { kind: "protocol", reason: "credential-reflected-in-response" },
+    });
+    expect(JSON.stringify(reflected.result)).not.toContain(selection.apiKey);
+  } finally {
+    clock.mockRestore();
+  }
 });

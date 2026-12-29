@@ -76,8 +76,8 @@ const askCompactBelowRows = intSetting({
   min: 4,
   max: 200,
   description:
-    "Below this many screen rows the answer buttons of a question, permission or settings card are one row tall, so the words keep their room.",
-  ui: ui("Questions from the agent", "Compact buttons below rows"),
+    "Below this many screen rows the buttons of every card docked above the message box (approval, question, permission, settings change) are one row tall, so the words keep their room.",
+  ui: ui("Questions from the agent", "Compact card buttons below rows"),
 });
 const askPermissionGuardMillis = sensitive(
   intSetting({

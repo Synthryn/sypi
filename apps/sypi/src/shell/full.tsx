@@ -154,9 +154,15 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const bar = (!focus || config.focus.statusline) && (
     <div
       ref={regionRef("statusline")}
-      className={`flex flex-col shrink-0 border-hair ${place === "bottom" ? "pixel:border-t" : place === "top" ? "pixel:border-b" : ""}`}
+      className={`flex flex-col shrink-0 w-full border-hair ${place === "bottom" ? "pixel:border-t" : place === "top" ? "pixel:border-b" : ""}`}
     >
-      <Slot id="statusline" />
+      {place === "side" ? (
+        <Slot id="statusline" />
+      ) : (
+        <Column>
+          <Slot id="statusline" props={{ column: true }} />
+        </Column>
+      )}
     </div>
   );
   // A flow that owns the whole window (first-run setup) draws alone, with only the overlays above it.
@@ -184,7 +190,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
           <Slot id="header" />
         </HeaderRegion>
       )}
-      {place === "top" && bar}
+      {place === "top" && covered && bar}
       <div className={`flex flex-row flex-1 min-h-0 ${covered && !beside ? "hidden" : ""}`}>
         {leftVisible &&
           (hasClient ? (
@@ -207,6 +213,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
             className="flex flex-col flex-1 min-h-0 w-full"
             style={focus ? { maxWidth: `${config.focus.width}ch` } : {}}
           >
+            {place === "top" && !covered && bar}
             {show.drawer !== undefined && <Drawer side={show.drawer} app={app} />}
             {bannerDrawn && show.drawer === undefined && (
               <div data-testid="chat-banner-slot" className="flex flex-col shrink-0">
@@ -307,6 +314,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
                 )}
               </div>
             )}
+            {place === "bottom" && !covered && bar}
           </div>
         </div>
         <Slot id="split" props={split} />
@@ -322,7 +330,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
         {place === "side" && bar}
       </div>
       {!beside && <Slot id="panes" props={panes} />}
-      {place === "bottom" && bar}
+      {place === "bottom" && covered && bar}
       <Slot id="palette" />
       <Slot id="toasts" />
       <Slot id="launch" />

@@ -8,6 +8,7 @@ import { useGraphics } from "../../shell/graphics.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { useTicker } from "../ticker.ts";
+import { ControlHeight } from "../../ui/control-size.ts";
 import { PackageRequestLine, isPackageReply, packageRequest } from "./package-request.tsx";
 import { joinBlocks } from "./failure.ts";
 import { FailedCard } from "./failed-card.tsx";
@@ -112,7 +113,11 @@ function Frame({
     onHoverEnd: () => setOver(false),
     ...(hoverTime ? { onClick: () => setTapped((was) => !was) } : {}),
   };
-  const actions = over || tapped ? footer : undefined;
+  // Buttons under a message take one height, set here and not by each caller.
+  const actions =
+    footer !== undefined && (over || tapped) ? (
+      <ControlHeight value="compact">{footer}</ControlHeight>
+    ) : undefined;
   const label = `${theme.typography.chrome} ${theme.typography.strong} text-subtle`;
   // The reply's mark breathes while it streams, on the beat the live pulse already keeps.
   const dim = live && config.progress.typingMark && beat % 2 === 1;

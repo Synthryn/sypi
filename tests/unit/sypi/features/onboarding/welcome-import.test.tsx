@@ -263,7 +263,7 @@ describe("onboarding import: a tree of what other tools left", () => {
       expect(stops).toEqual([
         "\u2502 \u2039 Back \u2502",
         "\u2502 Skip \u2502",
-        `\u2590 ${next}\u258c`,
+        `\u2502 ${next}\u2502`,
         "\u2590 Skip setup \u258c",
         "\u2502 \u2039 Back \u2502",
       ]);

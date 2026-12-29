@@ -1,15 +1,15 @@
-import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
-import { Separator, useRenderContext, type DirectHandle } from "@synthryn/sytui";
+import { useContext, useState, type ReactElement } from "react";
+import { Separator, useRenderContext } from "@synthryn/sytui";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { builtinThemes } from "../../theme/themes/builtin.ts";
 import {
   Badge,
-  Card,
   EmptyState,
+  FramedCard,
+  ListRow,
   Refocus,
-  Reveal,
   SearchField,
   Segmented,
   gap,
@@ -52,11 +52,11 @@ function ThemePreview(): ReactElement {
   const { config, theme } = useEnvironment();
   const dot = config.appearance.ascii ? "*" : "\u25cf";
   return (
-    <div
+    <FramedCard
       data-testid="onboarding-theme-preview"
       data-theme-id={theme.id}
       data-gem-color={theme.colors.ink}
-      className={`flex flex-col shrink-0 rounded-card border border-hair bg-canvas ${px(2)} ${py(1)} ${gapY(0)}`}
+      className={`shrink-0 ${px(2)} ${py(1)} ${gapY(0)}`}
     >
       <div className={`flex flex-row items-center ${gap(1)}`}>
         <GemMark rows={1} />
@@ -80,7 +80,7 @@ function ThemePreview(): ReactElement {
         <span className="text-subtle flex-1 min-w-0 truncate">src/checkout.ts</span>
         <Badge tone="success">+3 -1</Badge>
       </div>
-    </div>
+    </FramedCard>
   );
 }
 
@@ -94,16 +94,6 @@ function Swatch({ swatch }: { readonly swatch: SwatchTriple }): ReactElement {
       <span style={{ color: swatch.ink }}>{dot}</span>
     </div>
   );
-}
-
-/** The node of a choice, scrolled into view while it is the chosen one. */
-function useRevealed(chosen: boolean) {
-  const reveal = useContext(Reveal);
-  const node = useRef<DirectHandle>(null);
-  useEffect(() => {
-    if (chosen && node.current !== null) reveal(node.current);
-  }, [chosen, reveal]);
-  return node;
 }
 
 function ThemeRow({
@@ -120,14 +110,14 @@ function ThemeRow({
   const { config, theme: look } = useEnvironment();
   const text = config.onboarding.text;
   const refocus = useContext(Refocus);
-  const node = useRevealed(chosen);
   return (
-    <div
-      ref={node}
-      data-testid={`onboarding-theme-${testIdKey(theme.id)}`}
-      className={`flex flex-row items-center gap-1 px-1 rounded-field ${chosen ? "bg-selected" : "hover:bg-raised"}`}
-      // A pointer handler, not `onClick`: a clickable row takes focus, and arrows already choose rows.
-      onPointerDown={() => {
+    <ListRow
+      testId={`onboarding-theme-${testIdKey(theme.id)}`}
+      title={theme.name}
+      plain="inset"
+      selected={chosen}
+      tabStop={false}
+      onPress={() => {
         onPress();
         refocus();
       }}
@@ -141,7 +131,7 @@ function ThemeRow({
         {theme.name}
       </span>
       <Swatch swatch={swatch} />
-    </div>
+    </ListRow>
   );
 }
 
@@ -160,33 +150,33 @@ function ThemeCard({
   const { config, theme: look } = useEnvironment();
   const text = config.onboarding.text;
   const refocus = useContext(Refocus);
-  const node = useRevealed(chosen);
   return (
-    <div
-      ref={node}
-      data-testid={`onboarding-theme-${testIdKey(theme.id)}`}
-      className="flex-1 min-w-0"
-      onPointerDown={() => {
-        onPress();
-        refocus();
-      }}
-    >
-      <Card compact fill="bg-raised" outline={chosen ? "border-primary" : "border-hair"}>
-        <div className={`flex flex-row items-center ${gap(1)}`}>
-          <span className={`shrink-0 ${chosen ? "text-primary" : "text-subtle"}`}>
-            {chosen ? text["optionOn"] : text["optionOff"]}
+    <div className="flex flex-col flex-1 min-w-0">
+      <ListRow
+        testId={`onboarding-theme-${testIdKey(theme.id)}`}
+        title={theme.name}
+        plain="inset"
+        selected={chosen}
+        tabStop={false}
+        className={`rounded-card border ${chosen ? "border-primary" : "border-hair bg-raised"}`}
+        onPress={() => {
+          onPress();
+          refocus();
+        }}
+      >
+        <span className={`shrink-0 ${chosen ? "text-primary" : "text-subtle"}`}>
+          {chosen ? text["optionOn"] : text["optionOff"]}
+        </span>
+        <div className="flex flex-col flex-1 min-w-0">
+          <span className={`truncate text-ink ${look.typography.strong}`}>{theme.name}</span>
+          <span className={`truncate ${look.typography.footnote}`}>
+            {theme.scheme === "light"
+              ? (text["themeLightHeading"] ?? "Light")
+              : (text["themeDarkHeading"] ?? "Dark")}
           </span>
-          <div className="flex flex-col flex-1 min-w-0">
-            <span className={`truncate text-ink ${look.typography.strong}`}>{theme.name}</span>
-            <span className={`truncate ${look.typography.footnote}`}>
-              {theme.scheme === "light"
-                ? (text["themeLightHeading"] ?? "Light")
-                : (text["themeDarkHeading"] ?? "Dark")}
-            </span>
-          </div>
-          <Swatch swatch={swatch} />
         </div>
-      </Card>
+        <Swatch swatch={swatch} />
+      </ListRow>
     </div>
   );
 }
@@ -242,7 +232,7 @@ export function ThemeColumns({
   );
   const renderColumn = (heading: string, list: readonly ThemeChoice[]): ReactElement => (
     <div className="flex flex-col flex-1 min-w-0">
-      <span className={`px-1 text-subtle ${theme.typography.strong}`}>{heading}</span>
+      <span className={`${px(1)} text-subtle ${theme.typography.strong}`}>{heading}</span>
       {list.map(themeRow)}
     </div>
   );
@@ -287,7 +277,7 @@ export function ThemeColumns({
           onAction={() => setQuery("")}
         />
       ) : showTwoSchemeColumns ? (
-        <div data-testid="onboarding-theme-columns" className="flex flex-row gap-1">
+        <div data-testid="onboarding-theme-columns" className={`flex flex-row ${gap(1)}`}>
           {renderColumn(text["themeDarkHeading"] ?? "Dark", darkMatches)}
           <Separator orientation="vertical" />
           {renderColumn(text["themeLightHeading"] ?? "Light", lightMatches)}
@@ -309,7 +299,7 @@ export function ThemeColumns({
           ))}
         </FitScroll>
       ) : (
-        <div data-testid="onboarding-theme-columns" className="flex flex-row gap-1">
+        <div data-testid="onboarding-theme-columns" className={`flex flex-row ${gap(1)}`}>
           {narrow ? (
             <div className="flex flex-col flex-1 min-w-0">{combined.map(themeRow)}</div>
           ) : (

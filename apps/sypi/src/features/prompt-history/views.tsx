@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { buildCatalog } from "../../actions/catalog.ts";
 import { selectSessionUi } from "../../state/selectors.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -48,8 +48,9 @@ export function EditButton({
   readonly client: ClientStore;
   readonly messageId: string;
 }): ReactElement | null {
-  const { config, actions } = useEnvironment();
+  const { theme, config, actions } = useEnvironment();
   const ui = config.promptHistory;
+  const [named, setNamed] = useState(false);
   const shown = useStore(client, (state) => {
     const sessionId = state.entities.messages[messageId]?.sessionId ?? "";
     const ids = state.entities.sessions[sessionId]?.messageIds ?? [];
@@ -58,12 +59,21 @@ export function EditButton({
   });
   if (!shown || ui.editButton === "off") return null;
   return (
-    <IconButton
-      icon="edit"
-      label={ui.editLabel}
-      variant="quiet"
-      size="compact"
-      onPress={() => void actions.run(MESSAGE_EDIT, messageId)}
-    />
+    <div
+      className="flex flex-row items-center gap-col-1"
+      onHoverStart={() => setNamed(true)}
+      onHoverEnd={() => setNamed(false)}
+    >
+      {/* Named beside it like the other message actions: an icon alone does not say what it does. */}
+      {named && <span className={`${theme.typography.chrome} text-subtle`}>{ui.editLabel}</span>}
+      <IconButton
+        icon="edit"
+        label={ui.editLabel}
+        variant="quiet"
+        onFocus={() => setNamed(true)}
+        onBlur={() => setNamed(false)}
+        onPress={() => void actions.run(MESSAGE_EDIT, messageId)}
+      />
+    </div>
   );
 }

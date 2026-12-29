@@ -1,8 +1,10 @@
 import type { ReactElement } from "react";
-import { Header, Menu, MenuItem, MenuSection, Popover, useRenderContext } from "@synthryn/sytui";
+import { Header, Menu, MenuItem, MenuSection, useRenderContext } from "@synthryn/sytui";
 import { Icon, IconSlot } from "../../ui/icon.tsx";
 import { Appear } from "../../ui/appear.tsx";
+import { MENU_ITEM, MenuPopover } from "../../ui/menu.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
+import { gap, px } from "../../ui/space.ts";
 import { useRevealSelf } from "../../ui/reveal-on-select.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
@@ -11,12 +13,6 @@ import { useClipboardText, useCopy } from "../tool-cards/copy.ts";
 import { runItem } from "./run.ts";
 import type { ContextMenus } from "./controller.ts";
 import type { ResolvedItem } from "./registry.ts";
-
-/** Hover and focus share the selection tint, a step on the menu's ground. */
-const ITEM =
-  "flex flex-row items-center w-full px-2 text-ink data-[hovered]:bg-selected data-[focus-visible]:bg-selected";
-const DANGER_ITEM =
-  "flex flex-row items-center w-full px-2 text-danger data-[hovered]:bg-selected data-[focus-visible]:bg-selected";
 
 const DESTRUCTIVE_LABEL = /^(?:delete|remove|stop)\b/iu;
 
@@ -52,7 +48,7 @@ function ItemRow({
 }): ReactElement {
   const row = useRevealSelf(focused);
   return (
-    <div ref={row} className="flex flex-row items-center min-w-0 gap-2">
+    <div ref={row} className={`flex flex-row items-center min-w-0 ${gap(1)}`}>
       {icons && (
         <IconSlot>
           {item.icon === undefined ? null : (
@@ -103,7 +99,7 @@ export function ContextMenuView({
   // The icon column exists only if an item has an icon.
   const icons = items.some((item) => item.icon !== undefined);
   return (
-    <Popover
+    <MenuPopover
       isOpen
       onOpenChange={(next) => {
         if (!next) close();
@@ -112,57 +108,52 @@ export function ContextMenuView({
       placement="bottom start"
       crossOffset={rect === null ? 0 : open.column - rect.column}
       offset={rect === null ? 0 : open.row + 1 - (rect.row + rect.height)}
-      className={() => "flex flex-col rounded-card"}
       style={{ width: `${ui.width}ch`, maxWidth: "100%" }}
       aria-label={ui.ariaLabel}
+      // A list taller than the window scrolls inside the card: a tap menu has rows three tall.
+      surface={{ className: "overflow-y-auto", style: { maxHeight: `${rows}rem` } }}
     >
-      {/* A list taller than the window scrolls inside the card: a tap menu has rows three tall. */}
-      <div
-        className="flex flex-col bg-overlay rounded-card border border-hair px-1 w-full overflow-y-auto"
-        style={{ maxHeight: `${rows}rem` }}
-      >
-        <Appear size="micro" rise={1}>
-          <Menu
-            aria-label={ui.ariaLabel}
-            onAction={choose}
-            className={() => "flex flex-col w-full"}
-            renderEmptyState={() => <span className="px-3 text-subtle">{ui.empty}</span>}
-          >
-            {sections(items).map((group, at) => (
-              <MenuSection
-                key={group[0]?.group ?? at}
-                aria-label={group[0]?.heading ?? group[0]?.group ?? ""}
-                className={() => `flex flex-col w-full ${at === 0 ? "" : "pt-1"}`}
-              >
-                {group[0]?.heading === undefined ? null : (
-                  <Header className={() => `px-2 truncate ${theme.typography.footnote}`}>
-                    {group[0].heading}
-                  </Header>
-                )}
-                {group.map((item) => {
-                  const danger = isDangerMenuItem(item);
-                  return (
-                    <MenuItem
-                      key={item.key}
-                      id={item.key}
-                      data-testid={`context-menu-item-${item.key}`}
-                      {...(danger ? { "data-tone": "danger" } : {})}
-                      textValue={item.label}
-                      className={() =>
-                        `${danger ? DANGER_ITEM : ITEM} ${tall} rounded-control gap-2`
-                      }
-                    >
-                      {({ isFocused }) => (
-                        <ItemRow item={item} danger={danger} icons={icons} focused={isFocused} />
-                      )}
-                    </MenuItem>
-                  );
-                })}
-              </MenuSection>
-            ))}
-          </Menu>
-        </Appear>
-      </div>
-    </Popover>
+      <Appear size="micro" rise={1}>
+        <Menu
+          aria-label={ui.ariaLabel}
+          onAction={choose}
+          className={() => "flex flex-col w-full"}
+          renderEmptyState={() => <span className={`${px(2)} text-subtle`}>{ui.empty}</span>}
+        >
+          {sections(items).map((group, at) => (
+            <MenuSection
+              key={group[0]?.group ?? at}
+              aria-label={group[0]?.heading ?? group[0]?.group ?? ""}
+              className={() => `flex flex-col w-full ${at === 0 ? "" : "pt-1"}`}
+            >
+              {group[0]?.heading === undefined ? null : (
+                <Header className={() => `${px(1)} truncate ${theme.typography.footnote}`}>
+                  {group[0].heading}
+                </Header>
+              )}
+              {group.map((item) => {
+                const danger = isDangerMenuItem(item);
+                return (
+                  <MenuItem
+                    key={item.key}
+                    id={item.key}
+                    data-testid={`context-menu-item-${item.key}`}
+                    {...(danger ? { "data-tone": "danger" } : {})}
+                    textValue={item.label}
+                    className={() =>
+                      `${MENU_ITEM} flex-row items-center ${tall} ${danger ? "text-danger" : "text-ink"}`
+                    }
+                  >
+                    {({ isFocused }) => (
+                      <ItemRow item={item} danger={danger} icons={icons} focused={isFocused} />
+                    )}
+                  </MenuItem>
+                );
+              })}
+            </MenuSection>
+          ))}
+        </Menu>
+      </Appear>
+    </MenuPopover>
   );
 }

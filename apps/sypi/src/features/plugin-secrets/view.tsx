@@ -4,12 +4,14 @@ import type { PluginSecretRow } from "../../runtime/plugin-secrets.ts";
 import { useStore } from "../../state/store.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Btn, Card, Row } from "../extensions/kit.tsx";
 import { Chip } from "../plugin-views/grid.tsx";
 import { EmptyState } from "../ui.tsx";
 import { rowKey, type PluginSecrets } from "./model.ts";
 import { fill } from "../../text/template.ts";
 import { fieldInk } from "../../ui/text-box.tsx";
+import { Button } from "../../ui/button.tsx";
+import { Card } from "../../ui/surfaces.tsx";
+import { Row } from "../../ui/layout.tsx";
 
 /** A masked field's well, three rows. */
 const FIELD = "flex flex-col bg-canvas rounded-control px-2";
@@ -31,8 +33,8 @@ function SecretCard({
   const name = useStore(secrets.state, (s) => s.names[key] ?? "");
   const stored = row.keyed ? row.names : row.names.length > 0 ? [""] : [];
   return (
-    <Card>
-      <Row>
+    <Card compact>
+      <Row wrap>
         <span className={`${theme.typography.strong} text-ink`}>
           {row.packageName} · {row.label}
         </span>
@@ -47,9 +49,10 @@ function SecretCard({
           <Row key={saved}>
             <span className="text-ink">{saved}</span>
             <Chip tone="success">{labels.storedChip}</Chip>
-            <Btn
+            <Button
+              size="compact"
               label={`${labels.clearLabel} ${saved}`}
-              onClick={() => void secrets.clear(key, saved)}
+              onPress={() => void secrets.clear(key, saved)}
             />
           </Row>
         ))}
@@ -77,14 +80,19 @@ function SecretCard({
           onChange={(display) => secrets.editValue(key, display.replaceAll(/[\r\n]/gu, ""))}
         />
       </div>
-      <Row>
-        <Btn
-          accent={primary}
+      <Row wrap>
+        <Button
+          size="compact"
+          variant={primary ? "primary" : "secondary"}
           label={stored.length > 0 && !row.keyed ? labels.replaceLabel : labels.saveLabel}
-          onClick={() => void secrets.save(key)}
+          onPress={() => void secrets.save(key)}
         />
         {!row.keyed && stored.length > 0 && (
-          <Btn label={labels.clearLabel} onClick={() => void secrets.clear(key, "")} />
+          <Button
+            size="compact"
+            label={labels.clearLabel}
+            onPress={() => void secrets.clear(key, "")}
+          />
         )}
       </Row>
     </Card>
@@ -107,13 +115,17 @@ export function PluginSecretsSection({
   const empty = state.status === "ready" && state.rows.length === 0;
   return (
     <div className={`flex flex-col ${theme.spacing[config.density].gap}`}>
-      <Row>
+      <Row wrap>
         <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
           {labels.title}
         </span>
         <div className="flex-1" />
         {!empty && (
-          <Btn label={labels.refreshLabel} onClick={() => void secrets.refresh(labels.refreshed)} />
+          <Button
+            size="compact"
+            label={labels.refreshLabel}
+            onPress={() => void secrets.refresh(labels.refreshed)}
+          />
         )}
       </Row>
       <span className="text-subtle break-words">{labels.intro}</span>

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useSyncExternalStore, type ReactElement } from "react";
-import { useRenderContext } from "@synthryn/sytui";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
+import { useRenderContext, type DirectLayoutEvent } from "@synthryn/sytui";
 import { useHostFacts } from "./host-facts.ts";
 import { Gap } from "./gap.tsx";
 import { useSlots } from "../../slots/slot.tsx";
@@ -54,6 +54,7 @@ export function StatusLine({
   client,
   settings,
   width,
+  column = false,
 }: {
   readonly app: AppStore;
   readonly client: ClientStore;
@@ -61,6 +62,8 @@ export function StatusLine({
   readonly settings?: StatuslineConfig;
   /** Columns the bar has when it is not the window's width: a preview inside a page fits to its own room. */
   readonly width?: number;
+  /** The bar sits on the conversation's column: the column pads it, and it fits what it measures. */
+  readonly column?: boolean;
 }): ReactElement {
   const { theme, config, actions } = useEnvironment();
   const slots = useSlots();
@@ -139,7 +142,14 @@ export function StatusLine({
     : separatorOf(sc.separatorStyle, sc.separator, config.appearance.ascii);
   const joint = drawnCells(SEPARATOR_ID).cells ?? textCells(separator);
   const side = (settings === undefined ? placement(sc, columns) : sc.position) === "side";
-  const [pad, padClass] = barPadding(sc.density, config.density);
+  const [pad, padClass] = column ? [0, ""] : barPadding(sc.density, config.density);
+  const [measured, setMeasured] = useState<number>();
+  const measure = column
+    ? (event: DirectLayoutEvent) => {
+        const cells = event.contentRect.width;
+        if (cells > 0) setMeasured(cells);
+      }
+    : undefined;
   const narrow =
     columns < sc.narrowBelow &&
     sc.narrowLeft.length + sc.narrowCenter.length + sc.narrowRight.length > 0;
@@ -154,7 +164,7 @@ export function StatusLine({
         .filter((id) => !lists.some((ids) => ids.includes(id)))
     : [];
   const pressPad = (touch ? TOUCH_PRESS_PAD : PRESS_PAD) + (noColor ? BRACKET_CELLS : 0);
-  const room = columns - 2 * pad - (chips ? 4 : 0);
+  const room = (measured ?? columns) - 2 * pad - (chips ? 4 : 0);
 
   const leftItems = group(sc.unlisted === "left" ? [...left, ...extra] : left);
   const centerItems = group(center);
@@ -279,7 +289,11 @@ export function StatusLine({
     );
   }
   return (
-    <div className={`flex flex-row items-center ${barClass}`} style={barStyle}>
+    <div
+      className={`flex flex-row items-center ${barClass}`}
+      style={barStyle}
+      {...(measure === undefined ? {} : { onLayoutChange: measure })}
+    >
       {proportional && (
         <Ruler
           report={report}

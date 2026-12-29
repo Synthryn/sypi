@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { IconButton } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
+import { FloatingSurface } from "../../ui/menu.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { IconId } from "../../theme/tokens.ts";
 
@@ -37,7 +38,7 @@ export function AttachMenu({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   return (
-    <div className="flex flex-col bg-overlay rounded-card mb-1 self-start max-w-full min-w-0">
+    <FloatingSurface className="self-start max-w-full min-w-0">
       <div className="flex flex-row justify-end">
         <IconButton
           icon="close"
@@ -62,6 +63,6 @@ export function AttachMenu({
           onPress={() => onPick(option.id)}
         />
       ))}
-    </div>
+    </FloatingSurface>
   );
 }

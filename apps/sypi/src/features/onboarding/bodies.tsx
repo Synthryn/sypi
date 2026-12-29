@@ -1,13 +1,16 @@
 import { useContext, useEffect, useRef, type ReactElement } from "react";
 import { useRenderContext, type DirectHandle } from "@synthryn/sytui";
-import { Reveal } from "../../ui/page-focus.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useStore } from "../../state/store.ts";
 import { describeSelector } from "../grants/describe.ts";
-import { Chip } from "../../ui/surfaces.tsx";
+import { Button } from "../../ui/button.tsx";
+import { ListRow } from "../../ui/list.tsx";
+import { Refocus, Reveal } from "../../ui/page-focus.ts";
+import { gap } from "../../ui/space.ts";
+import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
 import type { Flow } from "./flow.ts";
 import type { OnboardingPage } from "./page.ts";
-import { Btn, Panel, RISK_TONE } from "./parts.tsx";
+import { RISK_TONE } from "./parts.tsx";
 import { permissionLines } from "./permission-lines.ts";
 import { fill } from "../../text/template.ts";
 
@@ -29,6 +32,7 @@ export function GrantsBody({
   const sandbox = useStore(page.state, (s) => s.sandbox);
   const rows = page.permRows();
   const reveal = useContext(Reveal);
+  const refocus = useContext(Refocus);
   // A keyboard presses these with c and d, which the labels name; a phone taps them.
   const keyed = useRenderContext().viewport.columns >= config.responsive.narrowColumns;
   const details = useRef<DirectHandle>(null);
@@ -49,17 +53,23 @@ export function GrantsBody({
   });
   const list = (items: readonly string[]): string =>
     items.length === 0 ? (text["grantsNothing"] ?? "") : items.join(", ");
+  const choose = (at: number): void => {
+    void page.choosePerm(at);
+    refocus();
+  };
   const row = (at: number, label: string, chip?: ReactElement): ReactElement => (
-    <div
+    <ListRow
       key={at}
-      data-testid={`onboarding-perm-${at}`}
-      className={`flex flex-row items-center gap-2 px-2 ${at === flow.permCursor ? "bg-selected" : ""} rounded-card`}
-      // A pointer handler, not `onClick`: a clickable row takes focus, and the arrows already choose rows.
-      onPointerDown={() => void page.choosePerm(at)}
+      testId={`onboarding-perm-${at}`}
+      title={label}
+      plain="inset"
+      selected={at === flow.permCursor}
+      tabStop={false}
+      onPress={() => choose(at)}
     >
       <span className={`${theme.typography.strong} flex-1 min-w-0 text-ink`}>{label}</span>
       {chip}
-    </div>
+    </ListRow>
   );
   return (
     <>
@@ -94,19 +104,22 @@ export function GrantsBody({
         })}
         {flow.customize && (
           // The tools wrap in a few rows, so the lines below stay in view while switching.
-          <div className="flex flex-row flex-wrap gap-x-2 pl-4">
+          <div className="flex flex-row flex-wrap gap-x-col-1 pl-col-2">
             {rows.flatMap((r, at) => {
               if (r.kind !== "tool") return [];
               const switched = on.includes(r.tool);
               return [
-                <span
+                <Button
                   key={r.tool}
-                  data-testid={`onboarding-perm-${at}`}
+                  testId={`onboarding-perm-${at}`}
+                  size="compact"
+                  variant="quiet"
+                  tabStop={false}
                   className={`${switched ? "text-success" : "text-subtle"} ${at === flow.permCursor ? "bg-selected" : ""}`}
-                  onPointerDown={() => void page.choosePerm(at)}
-                >
-                  {`${(switched ? text["optionOn"] : text["optionOff"]) ?? ""} ${r.tool}`}
-                </span>,
+                  label={`${(switched ? text["optionOn"] : text["optionOff"]) ?? ""} ${r.tool}`}
+                  refocus
+                  onPress={() => void page.choosePerm(at)}
+                />,
               ];
             })}
           </div>
@@ -115,7 +128,7 @@ export function GrantsBody({
       {flow.customize && (
         <span className="text-subtle break-words">{text["grantsCustomizeText"]}</span>
       )}
-      <Panel>
+      <Card fill="bg-surface" className="shrink-0">
         <span className="text-success break-words">
           {fill(text["grantsFree"] ?? "", { list: list(lines.free) })}
         </span>
@@ -137,9 +150,10 @@ export function GrantsBody({
             })}
           </span>
         )}
-        <div className="flex flex-row gap-2">
+        <div className={`flex flex-row ${gap(1)}`}>
           {flow.created !== undefined && !flow.confirmed && (
-            <Btn
+            <Button
+              refocus
               testId="onboarding-grants-confirm"
               size="compact"
               variant="primary"
@@ -149,7 +163,8 @@ export function GrantsBody({
             />
           )}
           {selectors.length > 0 && (
-            <Btn
+            <Button
+              refocus
               testId="onboarding-grants-details"
               size="compact"
               variant="quiet"
@@ -160,17 +175,20 @@ export function GrantsBody({
             />
           )}
         </div>
-      </Panel>
+      </Card>
       {flow.details && (
         <div ref={details} className="flex flex-col shrink-0">
-          <Panel heading={flow.confirmed ? text["grantsEffective"] : text["grantsRequested"]}>
+          <Card fill="bg-surface">
+            <SectionHeader
+              title={(flow.confirmed ? text["grantsEffective"] : text["grantsRequested"]) ?? ""}
+            />
             {selectors.length === 0 && <span className="text-ink">{text["grantsNothing"]}</span>}
             {selectors.map((selector) => (
               <span key={JSON.stringify(selector)} className="text-ink break-words">
                 {describeSelector(selector, config.grants)}
               </span>
             ))}
-          </Panel>
+          </Card>
         </div>
       )}
     </>
@@ -198,15 +216,17 @@ export function ImportPreview({
     <>
       <span className="text-success">{text["importNothing"]}</span>
       {/* Above the lists: a long preview would push the buttons and their keys out of the window. */}
-      <div className="flex flex-row gap-2">
-        <Btn
+      <div className={`flex flex-row ${gap(1)}`}>
+        <Button
+          refocus
           testId="onboarding-import-confirm"
           variant="primary"
           label={text["importConfirm"] ?? ""}
           pending={busy}
           onPress={() => void page.confirmImport()}
         />
-        <Btn
+        <Button
+          refocus
           testId="onboarding-import-cancel"
           label={text["importCancel"] ?? ""}
           onPress={() => page.cancelImport()}
@@ -215,13 +235,14 @@ export function ImportPreview({
       <span className="text-subtle text-center">{text["importPreviewHints"]}</span>
       {sections.map(([heading, items]) =>
         items.length === 0 ? null : (
-          <Panel key={heading} heading={text[heading]}>
+          <Card key={heading} fill="bg-surface" className="shrink-0">
+            <SectionHeader title={text[heading] ?? ""} />
             {items.map((item) => (
               <span key={item} className="text-ink break-words">
                 {item}
               </span>
             ))}
-          </Panel>
+          </Card>
         ),
       )}
     </>

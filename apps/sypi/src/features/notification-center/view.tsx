@@ -8,7 +8,10 @@ import { useEnvironment } from "../../theme/context.tsx";
 import type { ToastTone } from "../toasts/hub.ts";
 import { useNarrow } from "../../shell/responsive.ts";
 import { Button } from "../../ui/button.tsx";
+import { List } from "../../ui/list-item.tsx";
+import { ListRow } from "../../ui/list.tsx";
 import { SearchSheet } from "../../ui/search-sheet.tsx";
+import { gap, gapY } from "../../ui/space.ts";
 import { SectionHeader } from "../../ui/surfaces.tsx";
 import { EmptyState } from "../ui.tsx";
 import {
@@ -54,12 +57,12 @@ function Row({
   const words = config.center;
   const who = entry.from === "" ? sourceName(words, entry.source) : entry.from;
   return (
-    <div className={`flex flex-row gap-2 px-2 rounded-row ${entry.read ? "" : "bg-selected"}`}>
-      <span className={`shrink-0 ${TONE_TEXT[entry.severity]}`} style={{ width: "2ch" }}>
+    <ListRow plain="inset" selected={!entry.read} reveal={false}>
+      <span className={`shrink-0 self-start ${TONE_TEXT[entry.severity]}`} style={{ width: "2ch" }}>
         {theme.icons[entry.severity]}
       </span>
       <div className="flex flex-col flex-1 min-w-0">
-        <div className="flex flex-row items-center gap-1">
+        <div className={`flex flex-row items-center ${gap(1)}`}>
           <div className="flex-1 min-w-0">
             {entry.title !== "" ? (
               <Prose text={entry.title} className={`${theme.typography.strong} text-ink`} />
@@ -74,7 +77,7 @@ function Row({
           {`${sourceIcon(words, entry.source)} ${who}  ${clockText(entry.at, config.turns.clock)}`}
         </span>
         {entry.actions.length > 0 && (
-          <div className="flex flex-row flex-wrap gap-1">
+          <div className={`flex flex-row flex-wrap ${gap(1)}`}>
             {entry.actions.map((item) => (
               <Button
                 key={`${item.actionId}:${item.label}`}
@@ -90,7 +93,7 @@ function Row({
           </div>
         )}
       </div>
-    </div>
+    </ListRow>
   );
 }
 
@@ -116,7 +119,7 @@ export function CenterPanel(props: PanelProps): ReactElement {
   };
   const held = quiet(manual, words, new Date());
   const filters = (
-    <div className={`flex ${narrow ? "flex-col" : "flex-row"} gap-1`}>
+    <div className={`flex ${narrow ? `flex-col ${gapY(1)}` : `flex-row ${gap(1)}`}`}>
       <Button
         testId="center-filter-source"
         label={`${words.sourceLabel}: ${filter.source === undefined ? words.allSources : sourceName(words, filter.source)}`}
@@ -178,16 +181,18 @@ export function CenterPanel(props: PanelProps): ReactElement {
         onChange: (query) => setFilter((now) => ({ ...now, query })),
       }}
     >
-      <div className="flex flex-col gap-1">
+      <div className={`flex flex-col ${gapY(1)}`}>
         {filters}
-        <div className="flex flex-col gap-1">
+        <div className={`flex flex-col ${gapY(1)}`}>
           {days.length === 0 && <EmptyState title={words.empty} text={words.emptyHint} />}
           {days.map((day) => (
-            <div key={day.label} className="flex flex-col gap-1">
+            <div key={day.label} className={`flex flex-col ${gapY(1)}`}>
               <SectionHeader title={day.label} note={String(day.entries.length)} />
-              {day.entries.map((entry) => (
-                <Row key={entry.id} entry={entry} run={run} />
-              ))}
+              <List className={gapY(1)}>
+                {day.entries.map((entry) => (
+                  <Row key={entry.id} entry={entry} run={run} />
+                ))}
+              </List>
             </div>
           ))}
           {shown.length > listed.length && (

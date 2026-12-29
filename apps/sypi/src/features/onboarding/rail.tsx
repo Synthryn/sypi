@@ -13,7 +13,8 @@ import {
   useBarRule,
   useMetrics,
 } from "../../ui/index.ts";
-import { Btn } from "./parts.tsx";
+import { Button } from "../../ui/button.tsx";
+import { ListRow } from "../../ui/list.tsx";
 
 const SHORT_LABELS: Readonly<Record<string, string>> = {
   welcome: "Welcome",
@@ -58,7 +59,7 @@ export function StepRail({
     <nav
       aria-label="Setup steps"
       data-testid="onboarding-step-rail"
-      className={`flex flex-col shrink-0 w-[27ch] ${rule.frame} bg-surface overflow-y-auto pl-2 pr-1 ${py(1)} ${gapY(0)}`}
+      className={`flex flex-col shrink-0 w-[27ch] ${rule.frame} bg-surface overflow-y-auto pl-col-1 pr-col-1 ${py(1)} ${gapY(0)}`}
     >
       {steps.map((stepId, index) => {
         const isCurrent = index === current;
@@ -74,31 +75,36 @@ export function StepRail({
         ) : (
           <span className="text-subtle"> {index + 1} </span>
         );
-        const rowClass = isCurrent
-          ? "bg-selected text-ink"
-          : isDone
-            ? "text-ink hover:bg-mist"
-            : "text-subtle";
+        const rowClass = isCurrent ? "text-ink" : isDone ? "text-ink" : "text-subtle";
         return (
+          // On cells the row below is a margin, so the selected fill covers only the text.
           <div
             key={`${index}:${stepId}`}
-            data-testid={`onboarding-rail-${stepId}`}
             aria-current={isCurrent ? "step" : undefined}
-            {...(isDone
-              ? {
-                  role: "button",
-                  "aria-label": `Go to step ${index + 1}: ${label}${isSkipped ? " (skipped)" : ""}`,
-                  onPointerDown: () => {
-                    onSelect(index);
-                    refocus();
-                  },
-                }
-              : {})}
-            // On cells the row below is a margin, so the selected fill covers only the text.
-            className={`cell:h-[1rem] cell:mb-row-1 pixel:h-[2rem] flex flex-row shrink-0 items-center rounded-control ${px(1)} ${gap(1)} ${theme.typography.chrome} ${rowClass}`}
+            className="cell:mb-row-1 flex flex-col shrink-0"
           >
-            <div className="w-[3ch] shrink-0 flex flex-row justify-center">{badge}</div>
-            <span className="min-w-0 flex-1 truncate">{label}</span>
+            <ListRow
+              testId={`onboarding-rail-${stepId}`}
+              title={
+                isDone ? `Go to step ${index + 1}: ${label}${isSkipped ? " (skipped)" : ""}` : label
+              }
+              plain="inset"
+              selected={isCurrent}
+              reveal={false}
+              tabStop={false}
+              className={`cell:h-[1rem] pixel:h-[2rem] ${theme.typography.chrome} ${rowClass}`}
+              {...(isDone
+                ? {
+                    onPress: () => {
+                      onSelect(index);
+                      refocus();
+                    },
+                  }
+                : {})}
+            >
+              <div className="w-[3ch] shrink-0 flex flex-row justify-center">{badge}</div>
+              <span className="min-w-0 flex-1 truncate">{label}</span>
+            </ListRow>
           </div>
         );
       })}
@@ -161,7 +167,8 @@ export function FullHeader({
       <span className={`${theme.typography.strong} text-ink truncate`}>{label}</span>
       <div className="flex-1" />
       {skip !== undefined && (
-        <Btn
+        <Button
+          refocus
           testId="onboarding-skip-all"
           variant="quiet"
           size="compact"

@@ -11,9 +11,12 @@ import type { PluginViews } from "../../runtime/plugin-views.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { LayoutAction } from "../plugin-views/layout.ts";
-import { Btn, Card, Heading, Row } from "./kit.tsx";
 import { orderLabel, type PluginProfile } from "./profile.ts";
 import { fill } from "../../text/template.ts";
+import { Button } from "../../ui/button.tsx";
+import { Card, SectionHeader } from "../../ui/surfaces.tsx";
+import { Row } from "../../ui/layout.tsx";
+import { gap } from "../../ui/space.ts";
 
 /** An update that is settling or has settled, with the two ways to end the old version's work. */
 export function UpdateProgress({
@@ -38,16 +41,17 @@ export function UpdateProgress({
   }[progress.state];
   return (
     <div className="flex flex-col">
-      <Row>
+      <Row wrap>
         <span
           className={`${progress.state === "refused" ? "text-danger" : "text-subtle"} break-words flex-1 min-w-0`}
         >
           {fill(headline, { name: extension.name, version: extension.version })}
         </span>
-        <Btn
+        <Button
+          size="compact"
           testId={`extension-details-${testIdKey(extension.name)}`}
           label={details ? ops.detailsHide : ops.detailsShow}
-          onClick={() => setDetails(!details)}
+          onPress={() => setDetails(!details)}
         />
       </Row>
       {details && (
@@ -67,9 +71,9 @@ export function UpdateProgress({
         </span>
       )}
       {open && (
-        <Row>
-          <Btn label={ops.drainLabel} onClick={() => onSettle("drain")} />
-          <Btn label={ops.cancelWorkLabel} onClick={() => onSettle("cancel")} />
+        <Row wrap>
+          <Button size="compact" label={ops.drainLabel} onPress={() => onSettle("drain")} />
+          <Button size="compact" label={ops.cancelWorkLabel} onPress={() => onSettle("cancel")} />
         </Row>
       )}
     </div>
@@ -81,7 +85,7 @@ export function DataDisclosure({ data }: { readonly data: ExtensionData }): Reac
   const ops = useEnvironment().config.extensionOps;
   return (
     <div className="flex flex-col">
-      <Heading>{ops.dataHeading}</Heading>
+      <SectionHeader title={ops.dataHeading} />
       {data.namespaces.map((entry) => (
         <span key={`${entry.profile}/${entry.namespace}`} className="text-ink break-words">
           {fill(ops.dataLine, { profile: entry.profile, namespace: entry.namespace })}
@@ -181,8 +185,8 @@ export function PluginProfilePanel({
     return slot === undefined ? ops.layoutUnplaced : fill(ops.layoutPlaced, { slot: slot.slot });
   };
   return (
-    <Card roomy>
-      <Heading>{ops.orderHeading}</Heading>
+    <Card>
+      <SectionHeader title={ops.orderHeading} />
       {state.pending && <span className="text-subtle break-words">{ops.orderLoading}</span>}
       {state.error !== undefined && <span className="text-danger break-words">{state.error}</span>}
       {state.conflicts.length === 0 ? (
@@ -204,35 +208,36 @@ export function PluginProfilePanel({
       {(state.working ?? []).map((entry, at) => (
         <Row key={orderLabel(entry)}>
           <span className="text-ink">{orderLabel(entry)}</span>
-          <Btn label={ops.orderEarlier} onClick={() => profile.move(at, -1)} />
-          <Btn label={ops.orderLater} onClick={() => profile.move(at, 1)} />
+          <Button size="compact" label={ops.orderEarlier} onPress={() => profile.move(at, -1)} />
+          <Button size="compact" label={ops.orderLater} onPress={() => profile.move(at, 1)} />
         </Row>
       ))}
-      <Btn label={ops.orderApply} onClick={() => void profile.applyOrder()} />
-      <Heading>{ops.layoutHeading}</Heading>
+      <Button size="compact" label={ops.orderApply} onPress={() => void profile.applyOrder()} />
+      <SectionHeader title={ops.layoutHeading} />
       {layouts.length === 0 && <span className="text-subtle">{ops.layoutNone}</span>}
       {layouts.map((selector) => (
         <div
           key={`${selector.origin}/${selector.packageId}/${selector.contributionId}`}
           className="flex flex-col pb-1"
         >
-          <Row>
+          <Row wrap>
             <span className="text-ink">{`${selector.packageId}/${selector.contributionId}`}</span>
             <span className="text-subtle">{placement(selector)}</span>
           </Row>
-          <Row>
+          <Row wrap>
             {LAYOUT_BUTTONS.map(([action, key]) => (
-              <Btn
+              <Button
+                size="compact"
                 key={action}
                 testId={`extension-layout-${action}-${testIdKey(selector.packageId)}-${testIdKey(selector.contributionId)}`}
                 label={String(ops[key])}
-                onClick={() => void profile.place(selector, action)}
+                onPress={() => void profile.place(selector, action)}
               />
             ))}
           </Row>
         </div>
       ))}
-      <Heading>{ops.toolsHeading}</Heading>
+      <SectionHeader title={ops.toolsHeading} />
       <span className="text-subtle break-words">{ops.toolsNote}</span>
       {tools.length === 0 && <span className="text-subtle">{ops.toolsNone}</span>}
       {tools.map((tool) => {
@@ -248,15 +253,16 @@ export function PluginProfilePanel({
             key={`${tool.origin}/${tool.packageId}/${tool.contributionId}`}
             className="flex flex-col pb-1"
           >
-            <div className="flex flex-row flex-nowrap items-center gap-2">
-              <div className="flex flex-row flex-wrap flex-1 min-w-0 gap-x-2">
+            <div className={`flex flex-row flex-nowrap items-center ${gap(1)}`}>
+              <div className="flex flex-row flex-wrap flex-1 min-w-0 gap-x-col-1">
                 <span className="text-ink break-words">{`${tool.packageId}.${tool.contributionId}`}</span>
                 <span className="text-subtle">{on ? ops.toolOn : ops.toolOff}</span>
               </div>
-              <Btn
+              <Button
+                size="compact"
                 testId={`extension-tool-${testIdKey(tool.packageId)}-${testIdKey(tool.contributionId)}`}
                 label={on ? ops.toolOffButton : ops.toolOnButton}
-                onClick={() => void profile.toggleTool(selector, !on)}
+                onPress={() => void profile.toggleTool(selector, !on)}
               />
             </div>
             <span className="text-subtle break-words">{tool.description}</span>
@@ -266,7 +272,12 @@ export function PluginProfilePanel({
       {state.message !== undefined && <span className="text-success">{state.message}</span>}
       {state.dirty && <span className="text-warning">{ops.draftKept}</span>}
       <div className="flex flex-col pt-1">
-        <Btn accent label={ops.orderSave} onClick={() => void profile.save()} />
+        <Button
+          size="compact"
+          variant="primary"
+          label={ops.orderSave}
+          onPress={() => void profile.save()}
+        />
       </div>
     </Card>
   );

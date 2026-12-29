@@ -261,6 +261,20 @@ it("counts what a failed run used", async () => {
   );
 });
 
+it("does not fire a schedule made 31 days ago unless it was kept", async () => {
+  const later = NOW + 31 * 24 * 3_600_000;
+  const t = app(folder(), NOW);
+  await t.run("every 10m run: a");
+  await t.run("every 10m run: b");
+  await t.run("keep 2");
+  t.at(later);
+  await t.run("fire");
+  const sent = t.effects.filter((effect) => effect["kind"] === "model.submit");
+  expect(JSON.stringify(sent)).not.toContain('"a"');
+  expect(sent).toHaveLength(1);
+  expect(t.node("job:1")).toMatchObject({ label: "#1 every 10m (paused)" });
+});
+
 it("pauses a schedule whose runs keep taking the process down", async () => {
   const dir = folder();
   await app(dir, NOW).run("every 10m run: a");
