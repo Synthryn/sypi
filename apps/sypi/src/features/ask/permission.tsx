@@ -8,9 +8,9 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { cardLimit, type Asks } from "./model.ts";
 
-/** False until `millis` after the card appears, so keys typed for the composer answer nothing. */
+/** False until `millis` after the card appears, so keys typed for the composer answer nothing; 0 is no wait. */
 export function useGuard(millis: number): boolean {
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(millis <= 0);
   useEffect(() => {
     const timer = setTimeout(() => setReady(true), millis);
     return () => clearTimeout(timer);
