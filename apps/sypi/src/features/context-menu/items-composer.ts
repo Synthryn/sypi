@@ -1,13 +1,13 @@
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectDraft } from "../../state/selectors.ts";
-import { pastedInto, selectionIn } from "../composer/whole-paste.ts";
+import { pastedInto, selectAllIn, selectionIn } from "../composer/whole-paste.ts";
 import { replaceDraft } from "./draft.ts";
 import type { MenuEntry, MenuServices } from "./registry.ts";
 
 /**
  * The message box's items. Paste goes to the caret; cut and copy take the selection, or else the
- * whole draft. There is no "Select all", because SyTUI exports no way to set the field's selection.
+ * whole draft. "Select all" is offered only by a SyTUI whose field can select its text.
  */
 export function composerEntries(
   client: ClientStore,
@@ -58,16 +58,28 @@ export function composerEntries(
         replaceDraft(client, actions, pastedInto(client, draft(), pasted));
       },
     ),
+    {
+      ...entry(
+        "selectAll",
+        3,
+        (text) => text.selectAll,
+        () => {
+          selectAllIn(client)?.();
+          if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
+        },
+      ),
+      when: () => draft() !== "" && selectAllIn(client) !== undefined,
+    },
     entry(
       "clear",
-      3,
+      4,
       (text) => text.clearDraft,
       () => replaceDraft(client, actions, ""),
       true,
     ),
     entry(
       "newline",
-      4,
+      5,
       (text) => text.newLine,
       () => replaceDraft(client, actions, `${draft()}\n`),
     ),

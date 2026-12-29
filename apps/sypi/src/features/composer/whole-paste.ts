@@ -1,4 +1,5 @@
-import { useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
+import type { DirectHandle } from "@synthryn/sytui";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import { FIELD_BYTES, fitsField } from "./field-limit.ts";
@@ -14,6 +15,18 @@ interface Selection {
 
 /** The selection each client's message box last had, with the draft it was in. */
 const selections = new WeakMap<ClientStore, { draft: string; start: number; end: number }>();
+
+/** Each client's message box, for the menu that acts on it. */
+const fields = new WeakMap<ClientStore, RefObject<DirectHandle | null>>();
+
+/** Selects all of the message box's text; undefined where the field cannot (the published SyTUI). */
+export function selectAllIn(client: ClientStore): (() => void) | undefined {
+  const field = fields.get(client)?.current as
+    | (DirectHandle & { select?(): void })
+    | null
+    | undefined;
+  return typeof field?.select === "function" ? () => field.select?.() : undefined;
+}
 
 /** The ends of the selection in `draft`, in order; undefined when the draft was replaced since. */
 function rangeIn(client: ClientStore, draft: string): readonly [number, number] | undefined {
@@ -47,9 +60,14 @@ export function useWholePaste(view: {
   readonly client: ClientStore;
   readonly sessionId: string;
   readonly place: (value: string, inserted: string) => void;
+  readonly field: RefObject<DirectHandle | null>;
 }) {
-  const { client, sessionId, place } = view;
+  const { client, sessionId, place, field } = view;
   const offered = useRef(false);
+  useEffect(() => {
+    fields.set(client, field);
+    return () => void fields.delete(client);
+  }, [client, field]);
 
   return {
     /** Remembers the selection with the draft it is in: a replaced draft has its caret at the end. */

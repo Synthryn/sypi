@@ -4566,6 +4566,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `contextMenu.cutSelection` (default `"Cut selection"`): Cut selection item
 - `contextMenu.copySelection` (default `"Copy selection"`): Copy selection item
 - `contextMenu.pasteDraft` (default `"Paste"`): Paste item
+- `contextMenu.selectAll` (default `"Select all"`): Select all item
 - `contextMenu.clearDraft` (default `"Clear draft"`): Clear draft item
 - `contextMenu.newLine` (default `"New line"`): New line item
 - `contextMenu.nothingHere` (default `"Point at a message or focus a card, then open the menu"`): Nothing to open on

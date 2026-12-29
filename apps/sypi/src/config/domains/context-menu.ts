@@ -124,6 +124,7 @@ const TEXT = textTable("contextMenu", UI, {
     "Message box menu: copy the selected text.",
   ],
   pasteDraft: ["Paste", "Paste item", "Message box menu: add the clipboard's text to the draft."],
+  selectAll: ["Select all", "Select all item", "Message box menu: select the whole draft."],
   clearDraft: ["Clear draft", "Clear draft item", "Message box menu: empty the draft."],
   newLine: ["New line", "New line item", "Message box menu: start a new line."],
   nothingHere: [
