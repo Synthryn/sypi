@@ -61,12 +61,12 @@ function OptionCard({
         refocus();
       }}
     >
-      <span className={chosen ? "text-accent" : "text-subtle"}>
+      <span className={chosen ? "text-primary" : "text-subtle"}>
         {chosen ? text["optionOn"] : text["optionOff"]}
       </span>
       <div className="flex flex-col flex-1 min-w-0">
         <div className="flex flex-row items-center gap-2">
-          <span className={`${theme.typography.strong} ${chosen ? "text-accent" : "text-ink"}`}>
+          <span className={`${theme.typography.strong} ${chosen ? "text-primary" : "text-ink"}`}>
             {title}
           </span>
           {chip !== undefined && <Chip text={chip.text} tone={chip.tone} />}

@@ -4,7 +4,8 @@ import { matchesChord } from "../composer/model.ts";
 import { APPROVAL_ACTIONS, type Approvals } from "./model.ts";
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useStore } from "../../state/store.ts";
-import { Dialog, Modal, ModalOverlay, TextArea, type DirectHandle } from "@synthryn/sytui";
+import { Dialog, Modal, ModalOverlay, type DirectHandle } from "@synthryn/sytui";
+import { KeyCatcher } from "../key-catcher.tsx";
 import { modalsOpen, paletteOpen, sheetRefocus } from "../../ui/modals-open.ts";
 
 /** The chords that scroll the card; the page's key bindings do not reach it above a sheet. */
@@ -89,12 +90,11 @@ export function AboveSheets({
           >
             {children}
             <div style={{ width: "1rem", height: "1rem" }}>
-              <TextArea
-                data-testid="approval-sheet-keys"
-                ref={catcher}
-                className={() => "h-full w-full text-ink caret-canvas"}
+              <KeyCatcher
+                testId="approval-sheet-keys"
+                catcherRef={catcher}
                 onKeyDown={(event) => {
-                  // Typed letters and Enter must not pile up in it; chords bubble to the card.
+                  // Typed letters and Enter stop here; chords bubble to the card.
                   if (event.key.length === 1 || event.key === "Enter") event.preventDefault();
                 }}
               />

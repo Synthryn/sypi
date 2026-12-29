@@ -23,6 +23,7 @@ import { KeyCatcher } from "../key-catcher.tsx";
 
 interface KeyEvent {
   readonly key: string;
+  readonly shortcutKey?: string;
   readonly modifiers: readonly string[];
   preventDefault(): void;
   stopPropagation(): void;
@@ -35,7 +36,7 @@ const patchOf = (hunk: ShownHunk): string =>
   ].join("\n");
 
 const keyName = (event: KeyEvent): string =>
-  event.key === " " ? "space" : event.key.toLowerCase();
+  event.key === " " ? "space" : (event.shortcutKey ?? event.key).toLowerCase();
 
 const handled = (event: KeyEvent, run: () => void): void => {
   event.preventDefault();
@@ -126,7 +127,7 @@ export function ReviewList({
               className={`flex flex-row items-center shrink-0 px-2 ${gap} rounded-row ${ROW_SURFACE}`}
               onClick={() => review.pick(at)}
             >
-              <span className={kept ? "text-accent" : "text-subtle"}>
+              <span className={kept ? "text-primary" : "text-subtle"}>
                 {kept ? settings.reviewCheckOn : settings.reviewCheckOff}
               </span>
               <span className={`${theme.typography.strong} ${kept ? "text-ink" : "text-subtle"}`}>
@@ -152,7 +153,7 @@ export function ReviewList({
             {kept && rewritten && !(here && state.editing) && (
               <div className="flex flex-col px-2 bg-canvas">
                 {typed.split("\n").map((line, index) => (
-                  <span key={index} className={`${theme.typography.mono} text-accent break-words`}>
+                  <span key={index} className={`${theme.typography.mono} text-primary break-words`}>
                     {`+ ${line}`}
                   </span>
                 ))}

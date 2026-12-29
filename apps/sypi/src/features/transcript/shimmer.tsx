@@ -19,7 +19,7 @@ export function Shimmer({
   return (
     <div className="flex flex-row">
       {letters.map((letter, index) => (
-        <span key={index} className={index === at ? `${className} text-accent` : className}>
+        <span key={index} className={index === at ? `${className} text-primary` : className}>
           {letter}
         </span>
       ))}

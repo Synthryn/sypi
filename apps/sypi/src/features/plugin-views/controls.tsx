@@ -225,7 +225,7 @@ export function ChoiceControl({
               {...(glyph === undefined
                 ? {
                     leading: (
-                      <span className={chosen ? "text-accent" : "text-subtle"}>
+                      <span className={chosen ? "text-primary" : "text-subtle"}>
                         {chosen ? "●" : "○"}
                       </span>
                     ),
@@ -235,9 +235,9 @@ export function ChoiceControl({
                 ? {
                     accessory:
                       mark.trim() === "" ? (
-                        <Icon name="success" className="text-accent" />
+                        <Icon name="success" className="text-primary" />
                       ) : (
-                        <span className="text-accent">{mark.trim()}</span>
+                        <span className="text-primary">{mark.trim()}</span>
                       ),
                   }
                 : {})}

@@ -35,7 +35,8 @@ const LONG_TEXT_INTERVAL_MS = 50;
 
 /**
  * Says whether a text of this length is looked at now: always while short, then at a fixed rate.
- * shortcut: the last words of a long reply wait for the next frame or the end; a timer if that shows.
+ * shortcut: the last words of a long reply wait for the next frame or the end of the request; a
+ * timer if that shows.
  */
 export function createPacer(): (length: number) => boolean {
   let last = 0;
@@ -48,18 +49,23 @@ export function createPacer(): (length: number) => boolean {
   };
 }
 
+export interface SafeProgress {
+  (text: string, complete?: boolean): boolean;
+  /** Publishes the text the pace skipped; a request that ends early calls it, or that text is lost. */
+  flush?: () => void;
+}
+
 /** Projects only visible text, withholding enough trailing characters to catch split keys. */
 export function createSafeProgress(
   apiKey: string,
   onProgress?: (text: string) => void,
-): (text: string, complete?: boolean) => boolean {
+): SafeProgress {
   const escapedKey = JSON.stringify(apiKey).slice(1, -1);
   let published = "";
   const due = createPacer();
+  let skipped: string | undefined;
 
-  return (text, complete = false) => {
-    // Nothing is shown unchecked: a skipped frame publishes nothing, and the end checks everything.
-    if (!complete && !due(text.length)) return true;
+  const publish = (text: string, complete: boolean): boolean => {
     if (reflectsSelectedCredential(text, apiKey)) return false;
     let withheld = 0;
     if (!complete) {
@@ -83,4 +89,19 @@ export function createSafeProgress(
     }
     return true;
   };
+
+  const project: SafeProgress = (text, complete = false) => {
+    // Nothing is shown unchecked: a skipped frame publishes nothing, and the end checks everything.
+    if (!complete && !due(text.length)) {
+      skipped = text;
+      return true;
+    }
+    skipped = undefined;
+    return publish(text, complete);
+  };
+  project.flush = () => {
+    if (skipped !== undefined) publish(skipped, false);
+    skipped = undefined;
+  };
+  return project;
 }

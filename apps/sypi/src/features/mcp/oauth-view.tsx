@@ -83,7 +83,7 @@ export function SignInPanel({
             </span>
           )}
           <span className="text-subtle">{labels.addressLabel}</span>
-          <span className="text-accent break-all">{signIn.url}</span>
+          <span className="text-primary break-all">{signIn.url}</span>
           <Row wrap gap={1}>
             <Button
               size="compact"

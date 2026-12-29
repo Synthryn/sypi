@@ -341,7 +341,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
                 <span className="text-subtle">{text.codeLabel}</span>
                 <div
                   data-testid="login-user-code"
-                  className={`${theme.typography.title} ${theme.typography.strong} text-accent bg-raised rounded-card px-2 self-start`}
+                  className={`${theme.typography.title} ${theme.typography.strong} text-primary bg-raised rounded-card px-2 self-start`}
                 >
                   {challenge.userCode}
                 </div>

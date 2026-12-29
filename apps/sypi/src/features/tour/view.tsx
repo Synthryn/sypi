@@ -1,12 +1,5 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import {
-  Dialog,
-  Modal,
-  ModalOverlay,
-  TextArea,
-  useRenderContext,
-  type DirectHandle,
-} from "@synthryn/sytui";
+import { Dialog, Modal, ModalOverlay, useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { TourConfig } from "../../config/domains/tour.ts";
 import { regionsFor } from "../../shell/regions.ts";
@@ -17,6 +10,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { HintLine } from "../hint-line.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Refocus } from "../../ui/page-focus.ts";
+import { KeyCatcher } from "../key-catcher.tsx";
 import { useActionLabel } from "./label.ts";
 import { fillActions, type Tour } from "./model.ts";
 import { regionRect, type TourRegion } from "./regions.ts";
@@ -127,7 +121,7 @@ export function TourView({
     preventDefault(): void;
     stopPropagation(): void;
   }): void => {
-    // The catcher is a text field only for the focus: what is typed into it must not show.
+    // Typed characters stop at the catcher.
     if (event.key.length === 1 && !event.modifiers.some((m) => m !== "shift")) {
       event.preventDefault();
     }
@@ -165,7 +159,7 @@ export function TourView({
   const body = fillActions(text[`${id}Body`] ?? "", label);
   const key = spot.action === undefined ? "" : label(spot.action);
   const sideways = anchor === "left" || anchor === "right";
-  const mark = <span className="text-accent shrink-0">{pointer}</span>;
+  const mark = <span className="text-primary shrink-0">{pointer}</span>;
 
   const card = (
     <div
@@ -190,12 +184,7 @@ export function TourView({
       <HintLine hints={text["hints"] ?? ""} width={cardColumns - 4} align="text-left" />
       <div className={`flex flex-row flex-wrap items-center justify-end ${gap}`}>
         <div style={{ width: "1rem", height: "1rem" }}>
-          <TextArea
-            data-testid="tour-keys"
-            ref={field}
-            className={() => "h-full w-full text-ink caret-surface"}
-            onKeyDown={onKeyDown}
-          />
+          <KeyCatcher testId="tour-keys" catcherRef={field} onKeyDown={onKeyDown} />
         </div>
         <div className="flex-1" />
         <Button testId="tour-back" label={text["back"] ?? ""} onPress={press(() => tour.back())} />
@@ -225,7 +214,7 @@ export function TourView({
             >
               {rect !== null && (
                 <div
-                  className="absolute border border-accent rounded-control"
+                  className="absolute border border-primary rounded-control"
                   // A column is a `ch`; a `rem` is two columns wide and one row tall.
                   style={{
                     left: `${rect.column}ch`,

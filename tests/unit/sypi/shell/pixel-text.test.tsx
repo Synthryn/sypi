@@ -36,7 +36,8 @@ async function drawn(textFont: string) {
   const row = (text: string) => lines.findIndex((line) => line.includes(text));
   return {
     under: row("Refactor shell") - row("Sessions"),
-    words: /Send\s+Enter/u.test(t.view.frame()),
+    // The key cap's faint fill (2.308) draws half cells round the word.
+    words: /Send\s+▐?Enter/u.test(t.view.frame()),
   };
 }
 

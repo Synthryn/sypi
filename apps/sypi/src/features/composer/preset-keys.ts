@@ -13,6 +13,7 @@ import { matchesChord } from "./model.ts";
 
 interface KeyEvent {
   readonly key: string;
+  readonly shortcutKey?: string;
   readonly modifiers: readonly string[];
 }
 
@@ -39,11 +40,11 @@ const CHORD_IDS: ReadonlySet<string> = new Set([
 /** The chord a vim normal-mode key spells: `g`, `shift+g`, `/`, `ctrl+d`. */
 function typed(event: KeyEvent): string {
   const mods = event.modifiers.map((mod) => (mod === "control" ? "ctrl" : mod));
-  const letter = /^\p{L}$/u.test(event.key);
-  if (letter && event.key !== event.key.toLowerCase() && !mods.includes("shift"))
-    mods.push("shift");
+  const key = event.shortcutKey ?? event.key;
+  const letter = /^\p{L}$/u.test(key);
+  if (letter && key !== key.toLowerCase() && !mods.includes("shift")) mods.push("shift");
   return normalizeChord(
-    [...(letter ? mods : mods.filter((mod) => mod !== "shift")), event.key.toLowerCase()].join("+"),
+    [...(letter ? mods : mods.filter((mod) => mod !== "shift")), key.toLowerCase()].join("+"),
   );
 }
 

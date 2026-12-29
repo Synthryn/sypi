@@ -1,5 +1,9 @@
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import {
+  MAX_CONTROL_FRAME_BYTES,
+  type ControlObject,
+  type ControlValue,
+} from "../../../protocol/src/session-contract.ts";
 import { headerValue } from "./http-transport-shared.ts";
 import { isControlObject } from "../../../protocol/src/value-guards.ts";
 
@@ -9,26 +13,33 @@ interface HeaderBinding {
   readonly type: "string" | "integer" | "boolean";
 }
 
+const MAX_TOOLS = 500;
+
 export type ModernToolHeaders = ReadonlyMap<string, readonly HeaderBinding[]>;
 
 /** Private descriptor snapshot; invalid definitions must be excluded before factory creation. */
 export function captureModernToolHeaders(schemas: ControlObject | undefined): ModernToolHeaders {
   const tools = new Map<string, readonly HeaderBinding[]>();
   if (schemas === undefined) return tools;
-  // The strict codec rejects proxies, getters and non-JSON values before serialization effects.
-  const frame = encodeRpcRequest("tools/list", 0, schemas);
-  if (frame.byteLength > 65_536)
-    throw new RangeError("Modern MCP HTTP schema snapshot exceeded its byte limit");
-  const snapshot = parseRpcEnvelope(frame);
-  if (snapshot.kind !== "request" || !isControlObject(snapshot.params)) {
-    throw new TypeError("Modern MCP HTTP requires an object schema snapshot");
-  }
-  if (Object.keys(snapshot.params).length > 64)
+  const entries = Object.entries(schemas);
+  if (entries.length > MAX_TOOLS)
     throw new RangeError("Modern MCP HTTP schema snapshot exceeded its tool limit");
-  let nodes = 0;
-  for (const [name, schema] of Object.entries(snapshot.params)) {
+  let total = 0;
+  for (const [name, declared] of entries) {
+    // The strict codec rejects proxies, getters and non-JSON values before serialization effects.
+    // One tool at a time, so a long list is not held to one frame.
+    const frame = encodeRpcRequest("tools/list", 0, { schema: declared });
+    total += frame.byteLength;
+    if (frame.byteLength > 65_536 || total > 4 * MAX_CONTROL_FRAME_BYTES)
+      throw new RangeError("Modern MCP HTTP schema snapshot exceeded its byte limit");
+    const snapshot = parseRpcEnvelope(frame);
+    const schema =
+      snapshot.kind === "request" && isControlObject(snapshot.params)
+        ? snapshot.params["schema"]
+        : undefined;
     if (!isControlObject(schema))
       throw new TypeError("Modern MCP HTTP tool schema must be an object");
+    let nodes = 0;
     const bindings: HeaderBinding[] = [];
     const names = new Set<string>();
     const visit = (

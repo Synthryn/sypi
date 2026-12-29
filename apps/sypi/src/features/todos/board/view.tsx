@@ -77,7 +77,7 @@ function CardView({
       <Card
         compact
         fill={focused ? "bg-selected" : "bg-surface"}
-        outline={focused ? "border-accent" : "border-border"}
+        outline={focused ? "border-primary" : "border-border"}
         className="w-full"
       >
         <div className="flex flex-row gap-2 w-full">

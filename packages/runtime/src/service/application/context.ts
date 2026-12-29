@@ -219,6 +219,8 @@ export interface RuntimeContext {
   noteAllowance: (identity: EventHistoryIdentity, profileId: string, summary: string) => void;
   consentPrompts: Map<AbortController, EventHistoryIdentity>;
   userShell: UserShellLog;
+  /** The reply text so far of each running turn, by `assistantDisplayKey`. */
+  partialReplies: Map<string, string>;
   childEntries: (childRunId: string) => Promise<PrivateRuntimeSnapshot["transcript"] | undefined>;
   toolCards: (scope: ConversationScope) => Promise<ReadonlyMap<string, ToolCard>>;
   turnRows: (scope: ConversationScope) => Promise<TurnRows>;

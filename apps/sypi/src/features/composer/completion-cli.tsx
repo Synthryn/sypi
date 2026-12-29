@@ -52,9 +52,11 @@ export function CliCompletionList({
               }`
             }
           >
-            <span className="shrink-0 whitespace-pre text-accent">{chosen ? ` ${bar}` : "  "}</span>
+            <span className="shrink-0 whitespace-pre text-primary">
+              {chosen ? ` ${bar}` : "  "}
+            </span>
             <span
-              className={`w-[2ch] shrink-0 whitespace-pre ${chosen ? "text-accent" : "text-subtle"}`}
+              className={`w-[2ch] shrink-0 whitespace-pre ${chosen ? "text-primary" : "text-subtle"}`}
             >
               {`${glyphOf(item.icon)} `}
             </span>
@@ -68,7 +70,7 @@ export function CliCompletionList({
               {` ${item.detail}`}
             </span>
             {more ? (
-              <span className={`shrink-0 ${offset === thumb ? "bg-accent" : "bg-subtle"}`}> </span>
+              <span className={`shrink-0 ${offset === thumb ? "bg-primary" : "bg-subtle"}`}> </span>
             ) : null}
           </Pressable>
         );

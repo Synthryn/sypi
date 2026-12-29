@@ -51,7 +51,9 @@ export function CliAsk({
       </div>
       {ask.options.map((option, index) => (
         <div key={option.label} className="flex flex-row gap-1 shrink-0">
-          <span className={"text-accent"}>{fill(settings.cliChord, { n: String(index + 1) })}</span>
+          <span className={"text-primary"}>
+            {fill(settings.cliChord, { n: String(index + 1) })}
+          </span>
           <span className="text-ink break-words">
             {settings.showDescriptions && option.description !== null
               ? `${option.label} \u00b7 ${option.description}`

@@ -81,7 +81,7 @@ export function IntentLine({
       className={`flex flex-row items-center w-full self-center ${zen ? (quiet ? "pt-row-1 pl-col-4 pr-col-2" : "px-col-2") : px((page + 2) as Cols)} ${gap(1)} ${theme.typography.chrome} text-subtle`}
       style={{ maxWidth: `${layout.columnWidth}ch` }}
     >
-      {glyph !== "" && <span className="shrink-0 text-accent">{glyph}</span>}
+      {glyph !== "" && <span className="shrink-0 text-primary">{glyph}</span>}
       <span className="flex-1 min-w-0 truncate whitespace-pre">
         {asking
           ? awaitingLine(config.intent, queued)

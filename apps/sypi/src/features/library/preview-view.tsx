@@ -31,7 +31,7 @@ export function SessionPreviewPane({
       {preview?.status === "ready" &&
         preview.messages.map((message, at) => (
           <div key={at} className="flex flex-col">
-            <span className={`${theme.typography.footnote} text-accent`}>
+            <span className={`${theme.typography.footnote} text-primary`}>
               {message.role === "user" ? ui.userKind : ui.assistantKind}
             </span>
             <span className="break-words text-ink">

@@ -10,7 +10,7 @@ export type Tone =
   | "neutral";
 
 export const TONE_TEXT: Readonly<Record<Tone, string>> = {
-  accent: "text-accent",
+  accent: "text-primary",
   success: "text-success",
   warning: "text-warning",
   error: "text-danger",
@@ -21,7 +21,7 @@ export const TONE_TEXT: Readonly<Record<Tone, string>> = {
 };
 
 export const TONE_FILL: Readonly<Record<Tone, string>> = {
-  accent: "bg-accent",
+  accent: "bg-primary",
   success: "bg-success",
   warning: "bg-warning",
   error: "bg-danger",
@@ -43,7 +43,7 @@ export const TONE_SOFT: Readonly<Record<Tone, string>> = {
 };
 
 export const TONE_RING: Readonly<Record<Tone, string>> = {
-  accent: "ring-accent",
+  accent: "ring-primary",
   success: "ring-success",
   warning: "ring-warning",
   error: "ring-danger",
@@ -56,7 +56,7 @@ export const TONE_RING: Readonly<Record<Tone, string>> = {
 export const TONE_CHIP: Readonly<Record<Tone, string>> = {
   neutral: "bg-raised text-subtle",
   muted: "bg-mist text-subtle",
-  accent: "bg-accent text-on-accent",
+  accent: "bg-primary text-on-accent",
   success: "bg-success-soft text-success",
   warning: "bg-warning-soft text-warning",
   danger: "bg-danger-soft text-danger",

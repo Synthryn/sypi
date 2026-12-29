@@ -90,7 +90,7 @@ function TreeRow({
       leading={<span>{row.dir ? (row.open ? openGlyph : closedGlyph) : " "}</span>}
       accessory={
         <>
-          {byAgent && <span className="text-accent">{agentGlyph}</span>}
+          {byAgent && <span className="text-primary">{agentGlyph}</span>}
           {look !== undefined && (
             <span className={look.tone}>
               {ui.markerStyle === "letters" ? look.letter : ascii ? look.ascii : look.symbol}
@@ -209,7 +209,9 @@ function Tree({
     feed.current?.scrollToIndex(state.cursor, "nearest");
   }, [state.cursor, state.filter, state.pending, feedKey]);
   const summary = [
-    ...(searching ? [searched] : state.root === "" ? [] : [fill(ui.summary, { root: state.root })]),
+    ...(searching
+      ? [searched]
+      : [state.pending ? ui.loading : fill(ui.summary, { root: state.root })]),
     ...(state.noStatus && ui.markers ? [ui.noStatus] : []),
     ...(!searching && state.capped ? [ui.cut] : []),
     ...(ui.markers && state.inRepo && !state.noStatus

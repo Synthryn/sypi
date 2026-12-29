@@ -29,7 +29,7 @@ export function markdownClasses(chat: ChatConfig): MarkdownProps["classes"] {
   }
   if (chat.headingStyle !== "sized") {
     const tone =
-      chat.headingStyle === "accent" && chat.markdownColors ? "text-accent" : "text-foreground";
+      chat.headingStyle === "accent" && chat.markdownColors ? "text-primary" : "text-foreground";
     for (const heading of HEADINGS) classes[heading] = `text-base font-bold ${tone}`;
   }
   if (!chat.markdownColors) {
