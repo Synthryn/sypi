@@ -99,9 +99,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Export a session to a styled HTML or Markdown file",
-      "source": "https://github.com/Synthryn/sypi/tree/1d5a982793c529859ed469718b45906137c6380c/plugins/export",
+      "source": "https://github.com/Synthryn/sypi/tree/c8510778d9275f128f29451266a63862502d145e/plugins/export",
       "manifestSha256": "sha256:374f5b2fac0da3c06840b732a47e203b738e81b17592f977846a9dbddead542c",
-      "artifactSha256": "sha256:bd1a5d983e21986e7de58649e1ce55e1fca989295bb93cee6b9f51c33728deb9"
+      "artifactSha256": "sha256:5e7bfe4d2a288257595f2bae8c0219754106317d91e19fc74fe0db67a40f1842"
     },
     {
       "id": "git",
@@ -699,9 +699,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Read, search and write folders of Markdown notes as the @vault address; writes ask every time",
-      "source": "https://github.com/Synthryn/sypi/tree/1d5a982793c529859ed469718b45906137c6380c/plugins/vault",
-      "manifestSha256": "sha256:5f5b39a9fc7dc39154d2c11b5401d144154d94960b617ae1b31c065727bdad54",
-      "artifactSha256": "sha256:ac0efa7d173f0ca8503f3a8b08d95d26cc48a02dd232a32c2a35144197064762"
+      "source": "https://github.com/Synthryn/sypi/tree/c8510778d9275f128f29451266a63862502d145e/plugins/vault",
+      "manifestSha256": "sha256:a4093b7649b9af7b251b43a17cbdc0d89eacfe8c4d1a4389863bd8fcdcc143e9",
+      "artifactSha256": "sha256:5b446b465f3d6079e23678d497267527c796d5debdbee8d157dd4874d3e1ba80"
     },
     {
       "id": "spelling",
