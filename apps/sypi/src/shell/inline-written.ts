@@ -32,15 +32,29 @@ export function finishedCount(s: ClientState, sessionId: string): number {
   return ids.length;
 }
 
-/** One row block of scrollback: a message, or the line naming the session the following ones are of. */
+/** What a terminal with shell integration marks (OSC 133) makes of an entry, as SyTUI names it. */
+export type Mark = "prompt" | "output" | { readonly end: number };
+
+/**
+ * One row block of scrollback: a message, the line naming the session the following ones are of, or
+ * the empty row that closes a finished turn.
+ */
 export type Entry =
-  | { readonly kind: "message"; readonly id: string; readonly previous: string | undefined }
-  | { readonly kind: "session"; readonly title: string };
+  | {
+      readonly kind: "message";
+      readonly id: string;
+      readonly previous: string | undefined;
+      readonly mark: Mark | undefined;
+    }
+  | { readonly kind: "session"; readonly title: string }
+  | { readonly kind: "end"; readonly mark: Mark };
 
 /** Everything this run wrote to the terminal's scrollback, in order; it only grows. */
 export interface Written {
   readonly entries: readonly Entry[];
   readonly seen: ReadonlySet<string>;
+  /** The runs whose end has been written. */
+  readonly ended: ReadonlySet<string>;
   /** The session of the last message written. */
   readonly session: string | undefined;
 }
@@ -51,28 +65,56 @@ const ledgers = new WeakMap<ClientStore, Store<Written>>();
 export function writtenStore(client: ClientStore): Store<Written> {
   let ledger = ledgers.get(client);
   if (ledger === undefined) {
-    ledger = createStore<Written>({ entries: [], seen: new Set(), session: undefined });
+    ledger = createStore<Written>({
+      entries: [],
+      seen: new Set(),
+      ended: new Set(),
+      session: undefined,
+    });
     ledgers.set(client, ledger);
   }
   return ledger;
 }
 
-/** `written` with the session's newly finished messages added; the same object when there are none. */
+/**
+ * `written` with the session's newly finished messages added, and the end of its last run once
+ * that is over and all of it is written; the same object when there is nothing to add.
+ */
 export function withFinished(written: Written, s: ClientState, sessionId: string): Written {
   const session = s.entities.sessions[sessionId];
   if (session === undefined) return written;
-  const fresh = session.messageIds
-    .slice(0, finishedCount(s, sessionId))
-    .filter((id) => !written.seen.has(id));
-  if (fresh.length === 0) return written;
+  const count = finishedCount(s, sessionId);
+  const fresh = session.messageIds.slice(0, count).filter((id) => !written.seen.has(id));
+  const runId = session.runIds.at(-1) ?? "";
+  const status = s.entities.runs[runId]?.status;
+  const over =
+    status !== undefined &&
+    status !== "running" &&
+    count === session.messageIds.length &&
+    !written.ended.has(runId) &&
+    (fresh.length > 0 || (written.session === sessionId && written.entries.at(-1)?.kind !== "end"));
+  if (fresh.length === 0 && !over) return written;
   const entries = [...written.entries];
   if (written.session !== undefined && written.session !== sessionId)
     entries.push({ kind: "session", title: session.title.trim() || "New session" });
   const seen = new Set(written.seen);
   for (const id of fresh) {
     const last = entries.at(-1);
-    entries.push({ kind: "message", id, previous: last?.kind === "message" ? last.id : undefined });
+    const previous = last?.kind === "message" ? last.id : undefined;
+    const role = s.entities.messages[id]?.role;
+    const mark =
+      role === "user"
+        ? "prompt"
+        : role === "assistant" && s.entities.messages[previous ?? ""]?.role !== "assistant"
+          ? "output"
+          : undefined;
+    entries.push({ kind: "message", id, previous, mark });
     seen.add(id);
   }
-  return { entries, seen, session: sessionId };
+  let ended = written.ended;
+  if (over) {
+    entries.push({ kind: "end", mark: { end: status === "done" ? 0 : 1 } });
+    ended = new Set(ended).add(runId);
+  }
+  return { entries, seen, ended, session: sessionId };
 }

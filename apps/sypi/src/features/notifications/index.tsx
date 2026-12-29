@@ -7,7 +7,7 @@ import type { QueueOutside } from "../../runtime/queue.ts";
 import type { Store } from "../../state/create-store.ts";
 import { TerminalBridge, type TerminalLink } from "./bridge.tsx";
 import { bellChannel, nativeChannel, ntfyChannel, terminalChannel } from "./channels.ts";
-import { liveWriter } from "../terminal-status/osc.ts";
+import { ttyWriter } from "../terminal-status/osc.ts";
 import { createMux } from "../multiplexers/service.ts";
 import { announceNotice } from "./observers.ts";
 import { createNotifier, type Channels } from "./notifier.ts";
@@ -34,7 +34,8 @@ export function createNotificationsFeature(
       const channels: Channels = {
         terminal: terminalChannel(() => link.notify),
         native: nativeChannel(),
-        bell: bellChannel(liveWriter()),
+        // A bell is no OSC string, and one byte cannot split a frame: it needs no queue.
+        bell: bellChannel(ttyWriter()),
         ntfy: ntfyChannel({
           settings: () => config.get().notifications.ntfy,
           env: () => process.env,

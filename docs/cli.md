@@ -84,9 +84,15 @@ Using a screen reader: `sypi --screen-reader` talks in plain lines without drawi
 text is written once, a sentence at a time; approvals and questions are numbered choices; `/quit`
 leaves. Slash commands are not available in it. For a single answer, use `sypi --print`.
 
+`sypi --linear` runs the app itself in linear mode, with the same keys and commands: nothing is drawn,
+and the focused control, new replies, tool calls, approvals and questions are written as lines.
+Animations, spinners and the intro stay still. The setting `appearance.linear` and `SYTUI_LINEAR=1`
+do the same. It needs a newer SyTUI than 0.1.0-alpha.1.
+
 | Flag                               | Value    | Does                                                                                                                   |
 | ---------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `-p`, `--print`                    |          | Runs once without the screen. The prompt words, then piped input, are the prompt.                                      |
+| `--linear`                         |          | Runs the app in linear mode for a screen reader; setting `appearance.linear`.                                          |
 | `--screen-reader`                  |          | Talks in plain lines without the screen, for a screen reader.                                                          |
 | `--mode ndjson`                    | `ndjson` | The machine protocol on stdin and stdout.                                                                              |
 | `--stream`                         |          |                                                                                                                        | With `--print`: writes each event as a JSON line, then the result. |

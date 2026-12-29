@@ -75,6 +75,8 @@ const PAGE_TITLES: Readonly<Record<string, string>> = {
   "changes-review": "Changes",
 };
 
+const sentence = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1);
+
 function useActivePageTitle(): string | undefined {
   const { actions } = useEnvironment();
   const slots = useSlots();
@@ -89,10 +91,9 @@ function useActivePageTitle(): string | undefined {
   // A plugin's page is owned by `plugin:<package>.<page>`: the title it declared, else the package.
   if (replacement.owner.startsWith("plugin:")) {
     const owned = replacement.owner.slice("plugin:".length);
-    return actions.get(`page.${owned}`)?.title ?? owned.slice(0, owned.lastIndexOf("."));
+    return actions.get(`page.${owned}`)?.title ?? sentence(owned.slice(0, owned.lastIndexOf(".")));
   }
-  const name = replacement.owner;
-  return PAGE_TITLES[name] ?? name.charAt(0).toUpperCase() + name.slice(1);
+  return PAGE_TITLES[replacement.owner] ?? sentence(replacement.owner);
 }
 
 /** The Full presentation's header. */

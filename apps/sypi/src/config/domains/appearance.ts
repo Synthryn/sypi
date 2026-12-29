@@ -21,6 +21,14 @@ const appearanceAscii = boolSetting({
   ui: ui("ASCII mode"),
 });
 
+const appearanceLinear = boolSetting({
+  id: "appearance.linear",
+  default: false,
+  description:
+    "Linear mode for screen readers: nothing is drawn; the focused control and new replies, tool calls, approvals and questions are written as plain lines, and animations, spinners and the intro stay still. `--linear` does the same for one run, as does SYTUI_LINEAR=1. Needs a newer SyTUI than 0.1.0-alpha.1. Applies after the client remounts, which happens on change.",
+  ui: ui("Linear mode (screen reader)"),
+});
+
 const appearanceHighContrast = boolSetting({
   id: "appearance.highContrast",
   default: false,
@@ -151,6 +159,7 @@ export const APPEARANCE_SETTINGS = [
   appearanceIcons,
   appearanceIconOverrides,
   appearanceAscii,
+  appearanceLinear,
   appearanceHighContrast,
   appearanceContrastRatio,
   appearanceColorVision,
@@ -160,6 +169,8 @@ export const APPEARANCE_SETTINGS = [
 
 export interface AppearanceConfig {
   readonly ascii: boolean;
+  /** Asked for by the setting, `--linear` or SYTUI_LINEAR=1. */
+  readonly linear: boolean;
   readonly highContrast: boolean;
   readonly contrastRatio: number;
   readonly colorVision: "off" | "deuteranopia" | "protanopia" | "tritanopia";
@@ -172,6 +183,7 @@ export interface AppearanceConfig {
 export function appearanceConfig(get: ReadSetting): AppearanceConfig {
   return {
     ascii: get(appearanceAscii),
+    linear: get(appearanceLinear) || process.env["SYTUI_LINEAR"] === "1",
     highContrast: get(appearanceHighContrast),
     contrastRatio: get(appearanceContrastRatio),
     colorVision: get(appearanceColorVision),

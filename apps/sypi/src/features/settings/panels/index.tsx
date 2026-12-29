@@ -57,6 +57,7 @@ export function PanelButtons({
           <ListRow
             key={panel.id}
             icon="panels"
+            tight
             title={panel.title(config)}
             {...(narrow ? {} : { shortcut: panel.chord(config) })}
             onPress={() => panels.open(panel)}

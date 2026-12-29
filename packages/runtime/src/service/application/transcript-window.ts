@@ -199,6 +199,13 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       const difference = BigInt(left.intentSequence) - BigInt(right.intentSequence);
       return difference < 0n ? -1 : difference > 0n ? 1 : 0;
     });
+    // Receipts come from the submission read above: asking the journal again for each call made a
+    // long turn's refresh grow with the square of its calls.
+    const originals = createOriginalStore({
+      directory: join(ctx.stateDirectory, "originals"),
+      scope,
+      journal: { readSubmission: () => Promise.resolve(submission) },
+    });
     for (const effect of ran) {
       if (classifyUsageRequest(effect.effectId)) continue;
       let content = `Tool result · ${effect.outcome ?? "outcome unknown"}`;
@@ -209,11 +216,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         effect.outcome === "failed" ||
         effect.outcome === null
       ) {
-        const value = await createOriginalStore({
-          directory: join(ctx.stateDirectory, "originals"),
-          scope,
-          journal: ctx.journal,
-        }).read(effect);
+        const value = await originals.read(effect);
         if (folder && isRecord(value)) {
           const shared = {
             value,

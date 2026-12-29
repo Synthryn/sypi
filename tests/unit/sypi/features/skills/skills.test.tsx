@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { eventually } from "../../../../helpers/eventually.ts";
 import {
   inMemorySkills,
   peerSkills,
@@ -307,12 +308,16 @@ describe("following the skill folders", () => {
     writeFileSync(join(root, "review", "assets", "data.txt"), "x");
     await settled();
     expect(reads).toBe(before);
+    const start = reads;
     mkdirSync(join(root, "added"));
+    // The new folder is seen, then its own watcher starts: wait for the events, not a set time.
+    await eventually(() => expect(reads).toBeGreaterThan(start));
     await settled();
     before = reads;
-    writeFileSync(join(root, "added", "SKILL.md"), "x");
-    await settled();
-    expect(reads).toBeGreaterThan(before);
+    await eventually(() => {
+      writeFileSync(join(root, "added", "SKILL.md"), "x");
+      expect(reads).toBeGreaterThan(before);
+    });
     skills.dispose();
   });
 });

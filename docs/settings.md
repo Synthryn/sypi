@@ -479,7 +479,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `composer.pasteLines` (integer, default `10`; 2 to 10000): A paste of at least this many lines collapses into a chip.
 - `composer.pasteChars` (integer, default `2000`; 2 to 10000000): A paste of at least this many characters collapses into a chip.
 - `composer.pasteMenuLines` (integer, default `10`; 0 to 10000): A paste of at least this many lines offers a menu: keep the chip, a code block, a tagged block or a file in the session's scratch folder. 0 turns the menu off.
-- `composer.pasteMenuWidth` (integer, default `44`; 20 to 120): Columns wide the paste menu is, never wider than the window.
+- `composer.pasteMenuWidth` (integer, default `48`; 20 to 120): Columns wide the paste menu is, never wider than the window.
 - `composer.rawPasteKey` (string, default `"alt+u"`): Press before pasting: the next paste is inserted as plain text, never collapsed.
 
 ### Input and completion: Shell
@@ -1684,6 +1684,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Accessibility: Accessibility
 
 - `appearance.ascii` (boolean, default `false`): Draw every glyph (icons, markers, separators, spinners) with plain ASCII, for terminals and fonts without symbols.
+- `appearance.linear` (boolean, default `false`): Linear mode for screen readers: nothing is drawn; the focused control and new replies, tool calls, approvals and questions are written as plain lines, and animations, spinners and the intro stay still. `--linear` does the same for one run, as does SYTUI\_LINEAR=1. Needs a newer SyTUI than 0.1.0-alpha.1. Applies after the client remounts, which happens on change.
 - `appearance.highContrast` (boolean, default `false`): Raise the contrast of text, accent and status colours over the active theme.
 - `appearance.contrastRatio` (integer, default `7`; 4 to 21): Contrast ratio (WCAG) text reaches against its surfaces in high contrast mode.
 - `appearance.colorVision` (enum, default `"off"`; one of `"off"`, `"deuteranopia"`, `"protanopia"`, `"tritanopia"`): Shift the status colours (success, danger, warning, info) of any theme to hues that stay apart for this kind of colour vision: deuteranopia and protanopia (red-green) use blue and orange; tritanopia (blue-yellow) keeps green and red and moves warning and info.
@@ -4566,6 +4567,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `contextMenu.cutSelection` (default `"Cut selection"`): Cut selection item
 - `contextMenu.copySelection` (default `"Copy selection"`): Copy selection item
 - `contextMenu.pasteDraft` (default `"Paste"`): Paste item
+- `contextMenu.selectAll` (default `"Select all"`): Select all item
 - `contextMenu.clearDraft` (default `"Clear draft"`): Clear draft item
 - `contextMenu.newLine` (default `"New line"`): New line item
 - `contextMenu.nothingHere` (default `"Point at a message or focus a card, then open the menu"`): Nothing to open on

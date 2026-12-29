@@ -36,6 +36,8 @@ export const CTRL_S = "{Control>}s{/Control}";
  * It leaves out `host` and `clock`: their width follows the machine and the time of day. */
 export const SEED =
   '[statusline]\nleft = "runtime,profile,workspace,model"\nright = "mode,plan,subscription,context,agents,jobs,notifications,run,theme,privacy,git,cost,versions"\nseparator = " · "\n';
+/** A status line short enough for the conversation column to show the colour probe whole. */
+export const PROBE_ONLY = '[statusline]\nleft = "runtime"\nright = "probe"\n';
 export const ALT = (key: string): string => `{Alt>}${key}{/Alt}`;
 export const ALT_SHIFT = (key: string): string => `{Alt>}{Shift>}${key}{/Shift}{/Alt}`;
 
