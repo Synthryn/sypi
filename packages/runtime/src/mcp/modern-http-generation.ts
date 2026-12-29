@@ -25,7 +25,7 @@ export type ModernHttpGenerationOptions = {
       readonly signal: AbortSignal;
       readonly isCurrentAuthority: () => boolean;
       readonly stdio: SharedMcpStdio;
-      /** How long `server/discover` may go unanswered before the server counts as older. */
+      /** How long `server/discover` may go unanswered before the server counts as older; 0 never does. */
       readonly probeMs: number;
     }
 );
@@ -144,7 +144,7 @@ export async function prepareModernHttpGeneration(
     };
     let probing: NodeJS.Timeout | undefined;
     let unanswered = false;
-    if (stdio && method === "server/discover")
+    if (probeMs > 0 && method === "server/discover")
       probing = setTimeout(() => {
         unanswered = true;
         bootstrap.close();

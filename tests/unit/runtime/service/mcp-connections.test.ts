@@ -3,7 +3,15 @@ import { makePluginFixtureWritable } from "../../../helpers/plugin-activation.ts
 import { createHash } from "node:crypto";
 import { executionFrom, object } from "../../../helpers/service-provider-rpc.ts";
 import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -678,6 +686,90 @@ it("a connected stdio MCP server outlives the command time limit and still stops
     await application?.close();
     for (const client of clients) await client.close();
     vi.useRealTimers();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// An older server that exits on a method it does not know; one line in `starts` per launch.
+const EXITS_ON_PROBE = `
+const fs = require("node:fs");
+fs.appendFileSync(process.argv[2], "started\\n");
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method } = JSON.parse(line);
+  const send = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\\n");
+  if (method === "initialize")
+    send({ protocolVersion: "2025-11-25", serverInfo: { name: "o", version: "1" }, capabilities: { tools: {} } });
+  else if (method === "tools/list") send({ tools: [] });
+  else if (id !== undefined) process.exit(1);
+});
+`;
+
+it("asks once for a stdio server it has to start twice to reach", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-relaunch-"));
+  const workspaceDirectory = join(root, "workspace");
+  const stateDirectory = join(root, "state");
+  mkdirSync(workspaceDirectory);
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  const script = join(root, "server.cjs");
+  writeFileSync(script, EXITS_ON_PROBE);
+  const starts = join(workspaceDirectory, "starts.txt");
+  let application: PrivateRuntimeApplication | undefined;
+  const clients: PrivateLocalConnection[] = [];
+  let prompts = 0;
+  try {
+    application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+    for (let index = 0; index < 2; index++)
+      clients.push(
+        await connectPrivateLocalService({
+          socketPath: application.socketPath,
+          credentialPath: application.credentialPaths.user,
+        }),
+      );
+    const [user, control] = clients;
+    if (!user || !control) throw new Error("private fixture clients are unavailable");
+    const peer = createRemoteProfilePeer(user);
+    const created = await peer.createProfile("Relaunched MCP");
+    if (created.status !== "created") throw new Error("profile creation failed");
+    const id = created.profile.id;
+    user.onFrame((frame) => {
+      const notice = parseRpcEnvelope(frame);
+      if (notice.kind !== "notification" || notice.method !== "runtime.command.approval.pending")
+        return;
+      prompts++;
+      const value = object(notice.params);
+      const target = {
+        approvalId: value["approvalId"],
+        callId: value["callId"],
+        execution: value["execution"],
+        binding: object(value["bindings"])["decision"],
+      };
+      void rpc(control, "client.command.approval.decide", {
+        target,
+        decision: "allow-once",
+      }).catch(() => {});
+    });
+    const server = {
+      id: "older",
+      name: "Older peer",
+      enabled: true,
+      transport: {
+        kind: "stdio" as const,
+        command: realpathSync(process.execPath),
+        argv: [script, starts],
+      },
+    };
+    await peer.setMcpSettings(id, "profile", 0, server);
+    await peer.connectMcpServer(id, "older");
+    expect(readFileSync(starts, "utf8")).toBe("started\nstarted\n");
+    expect(prompts).toBe(1);
+    // Another server's start is not covered, though its command is the same.
+    await peer.setMcpSettings(id, "profile", 1, { ...server, id: "twin" });
+    await peer.connectMcpServer(id, "twin");
+    expect(readFileSync(starts, "utf8").trim().split("\n")).toHaveLength(4);
+    expect(prompts).toBe(2);
+  } finally {
+    await application?.close();
+    for (const client of clients) await client.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

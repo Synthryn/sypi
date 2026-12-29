@@ -67,8 +67,6 @@ const EMPTY_EXCLUDED_TOOLS: readonly string[] = Object.freeze([]);
 /** How long a server may take to answer a request, and how long an HTTP session may live, in ms. */
 /** One call may take longer than starting the server; progress notices restart it. */
 const CALL_TIMEOUT_MS = 60_000;
-/** How long an unmarked stdio server may ignore `server/discover` before it gets `initialize`. */
-const STDIO_PROBE_MS = 3_000;
 
 export interface McpBudget {
   readonly connectMs: number;
@@ -339,13 +337,14 @@ export class McpConnectionRuntime {
           this.#clients.set(connection, client);
           connection.client = registry ? this.#routed(connection, client) : client;
         }
-        const launch = (signal: AbortSignal) =>
+        const launch = (signal: AbortSignal, retry?: true) =>
           launchStdioServer(
             (request) => this.#input.launch(request),
             connection,
             definition,
             current,
             signal,
+            retry,
           );
         let probed: SharedMcpStdio | undefined;
         let modern = protocolVersion === "2026-07-28";
@@ -360,7 +359,7 @@ export class McpConnectionRuntime {
             connection.protocolVersion = "2026-07-28";
             modern = true;
           } catch (error) {
-            // Some older servers exit on a method they do not know; `initialize` then starts them again.
+            // Some older servers exit on an unknown method; `initialize` then starts them again.
             if (modern || !(error instanceof McpLegacyServerError || stdio.failed)) throw error;
             delete connection.stdio;
             probed = stdio;
@@ -411,7 +410,8 @@ export class McpConnectionRuntime {
               const reused = probed;
               probed = undefined;
               if (reused && !reused.failed) return reused.whole();
-              return await launch(signal);
+              if (reused) await connection.cleanup; // gone before the server starts again
+              return await launch(signal, reused && true);
             },
           });
         }
@@ -460,15 +460,17 @@ export class McpConnectionRuntime {
         ? fetch && { endpoint: transport.url, fetch }
         : stdio && { stdio };
     if (!target) throw new Error("MCP destination is not prepared");
+    // A whole budget before an unmarked server counts as older: `npx` takes seconds to start one.
+    const probeMs = stdio && transport.protocolVersion === undefined ? budget.connectMs : 0;
     const timeout = new AbortController();
     const timer = setTimeout(
       () => timeout.abort(new Error("MCP discovery timed out")),
-      budget.connectMs,
+      budget.connectMs + probeMs,
     );
     try {
       const reach =
         "stdio" in target && target.stdio
-          ? { stdio: target.stdio, probeMs: Math.min(STDIO_PROBE_MS, budget.connectMs / 2) }
+          ? { stdio: target.stdio, probeMs }
           : {
               ...target,
               ...(connection.credential

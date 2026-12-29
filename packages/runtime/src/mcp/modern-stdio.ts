@@ -10,6 +10,8 @@ const MAX_QUEUED = 256;
 interface Channel {
   readonly ids: Set<string>;
   listening: boolean;
+  /** Its unanswered request is the probe, which is never cancelled. */
+  probing?: boolean;
   readonly frames: Uint8Array[];
   waiting?: { resolve(frame: Uint8Array): void; reject(error: Error): void } | undefined;
   closed?: Error;
@@ -99,6 +101,7 @@ export function shareMcpStdio(process: CurrentMcpTransport): SharedMcpStdio {
             throw new McpSubmissionDeniedError("MCP submission authority is no longer current");
           if (typeof message.id === "string") channel.ids.add(message.id);
           channel.listening = message.method === "subscriptions/listen";
+          channel.probing = message.method === "server/discover";
         }
         await process.send(frame);
       },
@@ -116,8 +119,9 @@ export function shareMcpStdio(process: CurrentMcpTransport): SharedMcpStdio {
           process.close();
           return;
         }
-        // Whatever is still unanswered is cancelled, so the server can stop working on it.
-        for (const requestId of channel.ids)
+        // Whatever is still unanswered is cancelled, so the server can stop working on it. Not the
+        // probe: an older server may refuse any notification that arrives before `initialize`.
+        for (const requestId of channel.probing ? [] : channel.ids)
           void process
             .send(encodeRpcNotification("notifications/cancelled", { requestId }))
             .catch(() => undefined);

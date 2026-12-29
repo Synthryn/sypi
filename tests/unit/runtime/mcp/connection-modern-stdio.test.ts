@@ -10,8 +10,9 @@ import {
   resolveEffectiveMcpSettings,
 } from "../../../../packages/runtime/src/mcp/settings.ts";
 
-// A newline-framed peer. "modern" speaks 2026-07-28; "old" answers only `initialize`; "exits"
-// is an old server that dies on a method it does not know.
+// A newline-framed peer. "modern" speaks 2026-07-28; "slow" does too, late; "old" answers only
+// `initialize`; "silent" is an old server that ignores the probe; "exits" is an old server that
+// dies on a method it does not know.
 const PEER = `
 const fs = require("node:fs");
 const [mode, log] = process.argv.slice(2);
@@ -27,14 +28,15 @@ process.stdin.on("data", (chunk) => {
     fs.appendFileSync(log, JSON.stringify(message) + "\\n");
     const { id, method, params } = message;
     if (id === undefined) continue;
-    if (mode !== "modern") {
+    if (mode === "silent" && method === "server/discover") continue;
+    if (mode !== "modern" && mode !== "slow") {
       if (method === "initialize")
         send({ id, result: { protocolVersion: "2025-11-25", serverInfo: { name: "o", version: "1" }, capabilities: { tools: {} } } });
       else if (method === "tools/list") send({ id, result: { tools } });
       else if (mode === "exits") process.exit(1);
       else send({ id, error: { code: -32601, message: "Method not found" } });
     } else if (method === "server/discover")
-      send({ id, result: { resultType: "complete", supportedVersions: [version], capabilities: { tools: {} } } });
+      setTimeout(() => send({ id, result: { resultType: "complete", supportedVersions: [version], capabilities: { tools: {} } } }), mode === "slow" ? 1_400 : 0);
     else if (method === "tools/list")
       send({ id, result: { resultType: "complete", tools, ttlMs: 0, cacheScope: "private" } });
     else if (method === "tools/call" && !params.inputResponses)
@@ -49,7 +51,11 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
-async function connect(mode: "modern" | "old" | "exits", client?: McpClientHandlers) {
+async function connect(
+  mode: "modern" | "slow" | "old" | "silent" | "exits",
+  client?: McpClientHandlers,
+  options: { connectMs?: number; protocolVersion?: "2026-07-28" } = {},
+) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-modern-stdio-"));
   const workspace = join(root, "workspace");
   mkdirSync(workspace, { mode: 0o700 });
@@ -65,15 +71,23 @@ async function connect(mode: "modern" | "old" | "exits", client?: McpClientHandl
     id: "s",
     name: "S",
     enabled: true,
-    transport: { kind: "stdio", command: realpathSync(process.execPath), argv: [peer, mode, log] },
+    transport: {
+      kind: "stdio",
+      command: realpathSync(process.execPath),
+      argv: [peer, mode, log],
+      ...(options.protocolVersion ? { protocolVersion: options.protocolVersion } : {}),
+    },
   });
-  let launches = 0;
+  const starts: { start: object; retry: boolean }[] = [];
   const runtime = new McpConnectionRuntime({
     workspaceIdentity: workspace,
     settings: (id) => resolveEffectiveMcpSettings(settings.read(), workspace, id),
     ...(client ? { client: () => client } : {}),
-    launch: async ({ server, signal, onStdout }) => {
-      launches++;
+    ...(options.connectMs
+      ? { budget: () => ({ connectMs: options.connectMs ?? 0, sessionMs: 60_000 }) }
+      : {}),
+    launch: async ({ server, signal, onStdout, start, retry }) => {
+      starts.push({ start, retry: retry === true });
       const session = startOwnedSession({
         executable: server.transport.command,
         argv: server.transport.argv,
@@ -96,7 +110,8 @@ async function connect(mode: "modern" | "old" | "exits", client?: McpClientHandl
   await runtime.connect("p", "s", new AbortController().signal);
   return {
     runtime,
-    launches: () => launches,
+    starts,
+    launches: () => starts.length,
     messages: () =>
       readFileSync(log, "utf8")
         .trim()
@@ -170,6 +185,49 @@ it.each([
     expect(f.runtime.status("p")).toMatchObject([{ status: "connected", tools: 1 }]);
     expect(f.messages().map((message) => message.method)).toContain("initialize");
     expect(f.launches()).toBe(launches);
+  } finally {
+    await f.close();
+  }
+});
+
+it("marks only the relaunch after an exit on the probe as the same start", async () => {
+  const f = await connect("exits");
+  try {
+    expect(f.starts.map((launch) => launch.retry)).toEqual([false, true]);
+    expect(f.starts[1]?.start).toBe(f.starts[0]?.start);
+  } finally {
+    await f.close();
+  }
+});
+
+it.each([undefined, "2026-07-28"] as const)(
+  "does not take a slow-starting 2026 server marked %s for an older one",
+  async (protocolVersion) => {
+    const f = await connect("slow", undefined, {
+      connectMs: 2_000,
+      ...(protocolVersion ? { protocolVersion } : {}),
+    });
+    try {
+      expect(f.runtime.status("p")).toMatchObject([
+        { status: "connected", protocolVersion: "2026-07-28" },
+      ]);
+      expect(f.messages().map((message) => message.method)).not.toContain("initialize");
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+it("sends nothing but `initialize` after a probe an older server ignores", async () => {
+  const f = await connect("silent", undefined, { connectMs: 1_000 });
+  try {
+    expect(f.messages().map((message) => message.method)).toEqual([
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+    ]);
+    expect(f.launches()).toBe(1);
   } finally {
     await f.close();
   }

@@ -92,6 +92,10 @@ export interface McpConnectionRuntimeOptions {
     readonly signal: AbortSignal;
     readonly isCurrent: () => boolean;
     readonly onStdout: (chunk: Buffer) => void;
+    /** One connection attempt; the same object for both of its launches. */
+    readonly start: object;
+    /** The second launch, for a server that exited on the probe: the same start, not a new one. */
+    readonly retry?: true;
   }) => Promise<{
     readonly session: OwnedSession;
     readonly env?: Readonly<Record<string, string>>;
