@@ -479,7 +479,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `composer.pasteLines` (integer, default `10`; 2 to 10000): A paste of at least this many lines collapses into a chip.
 - `composer.pasteChars` (integer, default `2000`; 2 to 10000000): A paste of at least this many characters collapses into a chip.
 - `composer.pasteMenuLines` (integer, default `10`; 0 to 10000): A paste of at least this many lines offers a menu: keep the chip, a code block, a tagged block or a file in the session's scratch folder. 0 turns the menu off.
-- `composer.pasteMenuWidth` (integer, default `44`; 20 to 120): Columns wide the paste menu is, never wider than the window.
+- `composer.pasteMenuWidth` (integer, default `48`; 20 to 120): Columns wide the paste menu is, never wider than the window.
 - `composer.rawPasteKey` (string, default `"alt+u"`): Press before pasting: the next paste is inserted as plain text, never collapsed.
 
 ### Input and completion: Shell

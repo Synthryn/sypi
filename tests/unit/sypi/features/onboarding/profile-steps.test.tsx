@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { freshRoot, gate, mountOnboarding, onboardingAdmin } from "./harness.tsx";
 import { eventually } from "../../../../helpers/eventually.ts";
+import { SPINNER } from "../testing.tsx";
 
 type Mounted = Awaited<ReturnType<typeof mountOnboarding>>;
 
@@ -16,7 +17,6 @@ const flat = (frame: string): string =>
     .replace(/[▐▌\s]+/gu, " ");
 
 /** SyTUI draws this mark on a button whose action is still running. */
-const SPINNER = "\u25DC";
 const allowRow = (frame: string): string =>
   frame.split("\n").find((row) => row.includes("Allow these")) ?? "";
 
@@ -141,13 +141,13 @@ describe("onboarding starter and permissions", () => {
         .frame()
         .split("\n")
         .find((row) => row.includes("Continue")) ?? "";
-    expect(nextRow()).not.toContain(SPINNER);
+    expect(nextRow()).not.toMatch(SPINNER);
     await forward(m, 1);
     expect(m.frame()).toContain("Choose a starter");
-    expect(nextRow()).toContain(SPINNER);
+    expect(nextRow()).toMatch(SPINNER);
     made.resolve();
     await until(m, "Created General");
-    expect(nextRow()).not.toContain(SPINNER);
+    expect(nextRow()).not.toMatch(SPINNER);
   });
 
   it("Allow these shows it is working while the runtime allows them, and a second c sends nothing more", async () => {
@@ -164,9 +164,9 @@ describe("onboarding starter and permissions", () => {
     await forward(m, 1);
     await m.keys("{ArrowDown}");
     await forward(m, 3);
-    expect(allowRow(m.frame())).not.toContain(SPINNER);
+    expect(allowRow(m.frame())).not.toMatch(SPINNER);
     await m.keys("c");
-    expect(allowRow(m.frame())).toContain(SPINNER);
+    expect(allowRow(m.frame())).toMatch(SPINNER);
     await m.keys("c");
     expect(calls).toBe(1);
     allowed.resolve();
@@ -189,13 +189,13 @@ describe("onboarding starter and permissions", () => {
     expect(m.frame()).toContain("● General");
     made.held = true;
     await m.keys("{ArrowDown} ");
-    expect(m.frame()).toContain(SPINNER);
+    expect(m.frame()).toMatch(SPINNER);
     made.gate.resolve();
     await eventually(async () => {
       await m.settle();
       expect(m.frame()).not.toContain("● General");
     });
-    expect(m.frame()).not.toContain(SPINNER);
+    expect(m.frame()).not.toMatch(SPINNER);
   });
 
   it("Customize switches a tool off, and the step then says it never runs", async () => {

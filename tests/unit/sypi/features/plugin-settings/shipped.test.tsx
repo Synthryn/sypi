@@ -8,7 +8,7 @@ import {
 } from "../../../../../apps/sypi/src/runtime/extensions.ts";
 import { inMemoryProfileEditor } from "../../../../../apps/sypi/src/runtime/profile-editor-memory.ts";
 import { pluginSettingsFeature } from "../../../../../apps/sypi/src/features/plugin-settings/index.tsx";
-import { mountFeature } from "../testing.tsx";
+import { mountFeature, cellAt } from "../testing.tsx";
 import { mountSettings } from "../settings/harness.tsx";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { tabsOf } from "../../../../../apps/sypi/src/features/settings/model.ts";
@@ -127,14 +127,7 @@ describe.each([45, 100])("settings the shipped plugins declare, at %i columns", 
       let seen = m.frame();
       const save = () => m.view.getByRole("button", { name: /Save settings/u });
       // The wheel over the middle of the page, where the tab's content is.
-      const middle = {
-        nodeId: null,
-        role: null,
-        name: null,
-        text: "",
-        column: columns >> 1,
-        row: 60,
-      };
+      const middle = cellAt(columns >> 1, 60);
       for (let notch = 0; save().row === null && notch < 40; notch += 1) {
         await m.view.user.scroll(middle, 5);
         await m.settle();

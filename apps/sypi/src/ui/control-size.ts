@@ -3,8 +3,8 @@ import * as sytui from "@synthryn/sytui";
 
 export type ControlSize = NonNullable<ComponentProps<typeof sytui.Button>["size"]>;
 
-// SyTUI renamed `sm` and `md` to `small` and `default`; only the renamed build has this export.
-const renamed = "ControlSizeContext" in sytui;
+// SyTUI renamed `sm` and `md` to `small` and `default`; only the newer build has this export.
+export const newerSyTUI = "ControlSizeContext" in sytui;
 
 /**
  * The height a container (header, composer, card) gives the controls in it that name no size of
@@ -16,9 +16,9 @@ export const ControlHeight = createContext<"regular" | "compact" | "double" | un
 export const DOUBLE_HEIGHT = "min-h-[2rem]";
 
 /** SyTUI's one-row control. */
-export const SMALL_CONTROL = (renamed ? "small" : "sm") as ControlSize;
+export const SMALL_CONTROL = (newerSyTUI ? "small" : "sm") as ControlSize;
 /** SyTUI's ordinary button height. */
-export const REGULAR_CONTROL = (renamed ? "default" : "md") as ControlSize;
+export const REGULAR_CONTROL = (newerSyTUI ? "default" : "md") as ControlSize;
 
 /**
  * A button's default classes for content that sets its own height (a row with a subtitle). The

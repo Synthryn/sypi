@@ -29,7 +29,8 @@ const screenshot = {
   output: JSON.stringify({
     type: "image",
     mimeType: "image/jpeg",
-    data: "/9j/4AAQSkZJRgABAQ==",
+    // A whole 1x1 picture: the newer SyTUI refuses a file that is cut short.
+    data: "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxD/2Q==",
     sourceUrl: "https://docs.example/guide",
   }),
   ok: true,

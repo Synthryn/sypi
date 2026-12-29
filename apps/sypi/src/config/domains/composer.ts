@@ -108,7 +108,7 @@ export const composerPasteMenuLines = intSetting({
 
 export const composerPasteMenuWidth = intSetting({
   id: "composer.pasteMenuWidth",
-  default: 44,
+  default: 48,
   min: 20,
   max: 120,
   description: "Columns wide the paste menu is, never wider than the window.",
