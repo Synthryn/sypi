@@ -1,7 +1,8 @@
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { expect, it } from "vitest";
+import test from "node:test";
 import { FLAGS } from "../../../apps/sypi/src/cli/table.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
@@ -26,7 +27,7 @@ function anchors(file) {
   return found;
 }
 
-it("every relative link to a Markdown section names a heading that is there", () => {
+test("every relative link to a Markdown section names a heading that is there", () => {
   const files = execFileSync("git", ["ls-files", "*.md"], { cwd: ROOT, encoding: "utf8" })
     .split("\n")
     .filter((file) => file !== "" && !file.startsWith("tests/") && existsSync(join(ROOT, file)));
@@ -40,10 +41,10 @@ it("every relative link to a Markdown section names a heading that is there", ()
         broken.push(`${file}: ${path ?? ""}#${anchor}`);
     }
   }
-  expect(broken).toEqual([]);
+  assert.deepEqual(broken, []);
 });
 
-it("docs/cli.md names every flag that --help shows", () => {
+test("docs/cli.md names every flag that --help shows", () => {
   const page = read("docs/cli.md");
   const missing = FLAGS.filter((spec) => spec.hidden !== true)
     .flatMap((spec) => [spec, ...(spec.mode?.flags ?? [])])
@@ -52,5 +53,5 @@ it("docs/cli.md names every flag that --help shows", () => {
         !new RegExp(`(?:${flag}|--\\[no-\\]${flag.slice(2)})(?![\\w-])`, "u").test(page),
     )
     .map(({ flag }) => flag);
-  expect(missing).toEqual([]);
+  assert.deepEqual(missing, []);
 });
