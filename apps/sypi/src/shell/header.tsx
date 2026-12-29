@@ -76,6 +76,7 @@ const PAGE_TITLES: Readonly<Record<string, string>> = {
 };
 
 function useActivePageTitle(): string | undefined {
+  const { actions } = useEnvironment();
   const slots = useSlots();
   const mode = useUiMode();
   useSyncExternalStore(
@@ -85,8 +86,12 @@ function useActivePageTitle(): string | undefined {
   const replacement = slots.resolve("transcript", mode).find((item) => item.kind === "replace");
   if (replacement === undefined) return undefined;
   if (SELF_TITLED.has(replacement.owner)) return "";
-  // A plugin's page is owned by `plugin:<id>.<name>`: title it by the name, never the id.
-  const name = replacement.owner.replace(/^plugin:[^.]*\./u, "");
+  // A plugin's page is owned by `plugin:<package>.<page>`: the title it declared, else the package.
+  if (replacement.owner.startsWith("plugin:")) {
+    const owned = replacement.owner.slice("plugin:".length);
+    return actions.get(`page.${owned}`)?.title ?? owned.slice(0, owned.lastIndexOf("."));
+  }
+  const name = replacement.owner;
   return PAGE_TITLES[name] ?? name.charAt(0).toUpperCase() + name.slice(1);
 }
 
