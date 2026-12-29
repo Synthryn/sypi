@@ -1,6 +1,6 @@
 // JavaScript the client reads before its first frame: everything statically imported by the built
-// `main.js`, the client and the late features, which `client.ts` imports before it mounts. A module
-// that moves back onto that path shows here, whatever the machine's load.
+// `main.js` and the client. The late features load once that frame is written. A module that moves
+// back onto this path shows here, whatever the machine's load.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -18,7 +18,7 @@ export function startModules(directory) {
     return join(chunks, found);
   };
   const seen = new Set();
-  const queue = [join(directory, "main.js"), one("client"), one("late-features")];
+  const queue = [join(directory, "main.js"), one("client")];
   while (queue.length > 0) {
     const file = queue.pop();
     if (seen.has(file)) continue;

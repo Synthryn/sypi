@@ -32,17 +32,19 @@ import {
   maskedPatch,
   FullAnswers,
   FullCommandCard,
+  DockAnswers,
 } from "./full-command.tsx";
-import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
+import { DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { useRaised } from "../../ui/modals-open.ts";
 import { useOverSheet, AboveSheets, answerChord } from "./above-sheets.tsx";
 import { planReview } from "./review.ts";
-import { MoreMenu, type MoreItem } from "./more-menu.tsx";
+import type { MoreItem } from "./more-menu.tsx";
 import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 import { cardIsShort, cardRows } from "../../shell/shell-classes.ts";
+import { Arm, useReadToEnd } from "./press-hold.tsx";
 
 /** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
 export function ApprovalDock({
@@ -81,6 +83,9 @@ export function ApprovalDock({
   const reviewing = plan !== undefined && current !== undefined && wholeId !== current.id;
   const { review } = approvals;
   const currentId = current?.id;
+  // The details arrive after the request: what was measured before them says nothing about them.
+  const command = current?.detail?.tool === "command" ? current.id : undefined;
+  const read = useReadToEnd(command, approvals.scrollBox);
   // Only the copy on screen drives the shared review: the other one is mounted but draws nothing.
   const visible = floating === overSheet;
   useEffect(() => {
@@ -152,6 +157,7 @@ export function ApprovalDock({
       patch.masked ||
       (!reviewing && change?.truncated === true));
   approvals.held.current = unseen || (!reviewing && diffClipped) ? current.id : undefined;
+  approvals.unread.current = read.unread ? current.id : undefined;
   const open = (set: typeof setArgsOpen, shut: boolean): void => {
     if (!revealed) approvals.reveal(current.id);
     set({ id: current.id, open: shut });
@@ -236,10 +242,12 @@ export function ApprovalDock({
       {`${settings.scopeLabel}: ${detail.scope}`}
     </span>
   );
-  const loadingNote = loading && <span className="shrink-0 text-subtle">{settings.loading}</span>;
   // The panel scrolls inside its height limit; a refused answer's reason and the answers stay below the scrolling part.
   const panel = fullCommand ? (
     <FullCommandCard
+      key={current.id}
+      track={read.track}
+      moreBelow={read.moreBelow}
       title={settings.fullCommandTitle}
       waiting={settings.waiting}
       maxRows={maxRows}
@@ -266,7 +274,7 @@ export function ApprovalDock({
       }
     />
   ) : (
-    <DockCard maxRows={maxRows}>
+    <DockCard key={current.id} maxRows={maxRows}>
       <DockHeader
         icon="warning"
         tone="warning"
@@ -302,7 +310,11 @@ export function ApprovalDock({
           )
         : !short && scope}
       {!short && <ApprovalNotes detail={detail} />}
-      <div ref={approvals.scrollBox} className="flex flex-col min-h-0 shrink overflow-y-auto">
+      <div
+        ref={approvals.scrollBox}
+        className={`flex flex-col shrink overflow-y-auto ${asCommand ? "min-h-[1rem]" : "min-h-0"}`}
+        {...read.track}
+      >
         {short && change === undefined && scope}
         {short && <ApprovalNotes detail={detail} />}
         {argLines}
@@ -319,6 +331,7 @@ export function ApprovalDock({
           )
         )}
       </div>
+      {read.moreBelow}
       {status}
       {detail?.runsTool === true && (
         <span
@@ -343,51 +356,41 @@ export function ApprovalDock({
             onLeave={leave}
           />
         </>
-      ) : minimal ? (
-        <div className="flex flex-row items-center shrink-0 gap-col-1 pl-col-2">
-          {loadingNote}
-          <span className="min-w-0 text-warning break-words">
-            {(loading ? inlineChoices : choices)
-              .map(([choice]) => {
-                const chord = hintKey(chords.get(APPROVAL_ACTIONS[choice]) ?? []);
-                return chord === undefined ? choice : `${chord.toLowerCase()} ${choice}`;
-              })
-              .join(" \u00b7 ")}
-          </span>
-          {loading && <MoreMenu items={more} approvals={approvals} />}
-        </div>
       ) : (
-        <DockActions>
-          {loadingNote}
-          <MoreMenu items={more} approvals={approvals} />
-          {inlineChoices.toReversed().map(([choice]) => (
-            <Button
-              key={choice}
-              testId={`approval-${choice}`}
-              label={chordLabel(choice)}
-              {...(choice === "once"
-                ? { icon: "success" as const }
-                : choice === "deny"
-                  ? { icon: "danger" as const }
-                  : {})}
-              variant={choice === "once" ? "primary" : choice === "deny" ? "cancel" : "secondary"}
-              iconOnly={false}
-              onPress={() => void approvals.decide(current.id, choice)}
-            />
-          ))}
-        </DockActions>
+        <DockAnswers
+          minimal={minimal}
+          loading={loading}
+          choices={choices.map(([choice]) => choice)}
+          inline={inlineChoices.map(([choice]) => choice)}
+          chords={chords}
+          label={chordLabel}
+          more={more}
+          approvals={approvals}
+          approvalId={current.id}
+        />
       )}
     </DockCard>
   );
   // Behind an open sheet the inline dock would be hidden and out of reach: this copy sits last in the shell, above every sheet.
+  const armed = (
+    <>
+      <Arm
+        key={`guard-${current.id}`}
+        approvals={approvals}
+        approvalId={current.id}
+        millis={config.ask.permissionGuardMillis}
+      />
+      {panel}
+    </>
+  );
   return floating ? (
     <AboveSheets
       label={settings.title}
       onChord={(event) => answerChord(event, chords, approvals, actions)}
     >
-      {panel}
+      {armed}
     </AboveSheets>
   ) : (
-    panel
+    armed
   );
 }

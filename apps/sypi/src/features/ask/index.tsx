@@ -5,6 +5,7 @@ import type { Feature } from "../feature.ts";
 import { localSources, type ComposerSources } from "../composer/sources.ts";
 import { createAsks, selectAskQueue } from "./model.ts";
 import type { SettingChanges } from "./setting-change.ts";
+import { afterQuiet } from "./permission.tsx";
 import { AskDock } from "./view.tsx";
 
 /**
@@ -25,27 +26,36 @@ export function askFeature(deps: {
       slots.declare("ask", () => createElement(AskDock, { client, asks, actions, app, sources }));
       // While a question waits the composer steps aside (setting), like a page does.
       let hidden: Registration | undefined;
+      let waiting: (() => void) | undefined;
+      const hide = (): void => {
+        waiting = undefined;
+        const result = slots.register({
+          slot: "composer",
+          owner: "ask",
+          op: { kind: "remove" },
+          priority: 1000,
+        });
+        hidden = result.ok ? result.registration : undefined;
+      };
+      const show = (): void => {
+        waiting?.();
+        waiting = undefined;
+        hidden?.dispose();
+        hidden = undefined;
+      };
       const sync = (): void => {
-        const want =
-          config.get().ask.hideComposer && selectAskQueue(client.get()).current !== undefined;
-        if (want && hidden === undefined) {
-          const result = slots.register({
-            slot: "composer",
-            owner: "ask",
-            op: { kind: "remove" },
-            priority: 1000,
-          });
-          hidden = result.ok ? result.registration : undefined;
-        } else if (!want) {
-          hidden?.dispose();
-          hidden = undefined;
-        }
+        const { hideComposer, permissionGuardMillis } = config.get().ask;
+        if (!hideComposer || selectAskQueue(client.get()).current === undefined) return show();
+        if (hidden !== undefined || waiting !== undefined) return;
+        // The box stays as long as the card's guard runs, so words being typed go on into the draft.
+        if (permissionGuardMillis > 0) waiting = afterQuiet(permissionGuardMillis, hide);
+        else hide();
       };
       const stops = [client.subscribe(sync), config.subscribe(sync)];
       sync();
       return () => {
         for (const stop of stops) stop();
-        hidden?.dispose();
+        show();
         asks.dispose();
       };
     },

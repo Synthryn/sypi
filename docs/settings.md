@@ -220,7 +220,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `ask.hideComposer` (boolean, default `true`): Hide the message box while a question waits, so the card has the room on a short screen. The draft is kept and the box returns when the question is answered.
 - `ask.settingGuardMillis` (integer, default `1000`; 200 to 5000; not in project files): Milliseconds a settings-change card ignores presses after it appears, so keys typed for the message box approve nothing. The card itself is always required.
 - `ask.compactBelowRows` (integer, default `30`; 4 to 200): Below this many screen rows the buttons of every card docked above the message box (approval, question, permission, settings change) are one row tall, so the words keep their room.
-- `ask.permissionGuardMillis` (integer, default `1000`; 0 to 10000; not in project files): Milliseconds a permission card ignores presses after it appears, so keys typed for the message box answer nothing.
+- `ask.permissionGuardMillis` (integer, default `1000`; 0 to 10000; not in project files): Milliseconds a permission, approval or question card ignores answers after it appears, so keys typed for the message box answer nothing.
 - `ask.showDescriptions` (boolean, default `true`): Show the one-line description under each option.
 - `ask.showCountdown` (boolean, default `true`): Show the time left on a question that answers itself.
 - `ask.showKeys` (boolean, default `true`): Show the key hints under the options.

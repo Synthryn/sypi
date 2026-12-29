@@ -86,8 +86,8 @@ const askPermissionGuardMillis = sensitive(
     min: 0,
     max: 10000,
     description:
-      "Milliseconds a permission card ignores presses after it appears, so keys typed for the message box answer nothing.",
-    ui: ui("Questions from the agent", "Permission card press guard (ms)"),
+      "Milliseconds a permission, approval or question card ignores answers after it appears, so keys typed for the message box answer nothing.",
+    ui: ui("Questions from the agent", "Card press guard (ms)"),
   }),
 );
 const askSettingGuardMillis = sensitive(

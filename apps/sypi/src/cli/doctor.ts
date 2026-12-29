@@ -130,9 +130,15 @@ async function repair(
   try {
     if (runtimeOwner(state) !== undefined) return "the runtime started; nothing was changed.";
     // Taking a dead owner's lock and releasing it removes it, as the next start would.
-    for (const name of stale)
-      if (name !== "runtime-launch.lock")
+    for (const name of stale) {
+      if (name === "runtime-launch.lock") continue;
+      try {
         acquirePrivateFileLock(join(state, name.slice(0, -".lock".length))).release();
+      } catch (error) {
+        // Taken again since the scan, or not a lock this can take: the check after this names it.
+        if (!(error instanceof PrivateFileBusyError)) throw error;
+      }
+    }
     if (!found.fixable) return undefined;
     const file = join(state, "journal.sqlite");
     if (found.damaged) await repairDamagedJournal(file);

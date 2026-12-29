@@ -23,7 +23,7 @@ const PRIVACY_TEXT = textTable("privacy", UI, {
 
 // Both are trusted-layer only: a repository's own settings file must not decide that a session is
 // dropped, nor lift a block on the network.
-const sessionPrivate = sensitive(
+export const sessionPrivate = sensitive(
   boolSetting({
     id: "session.private",
     default: false,

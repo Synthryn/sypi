@@ -107,6 +107,21 @@ test("a stale lock fails the check until --fix removes it", async () => {
   expect(existsSync(join(directory, "runtime.sock.lock"))).toBe(false);
 });
 
+test("--fix passes over a lock it cannot take and still repairs the rest", async () => {
+  const directory = await newHome();
+  // A dead owner with a token no lock is written with: listed as stale, refused when taken.
+  writeFileSync(join(directory, "a.lock"), JSON.stringify({ pid: 2 ** 30, token: "not-a-token" }), {
+    mode: 0o600,
+  });
+  lock(directory, 2 ** 30);
+
+  const fixed = await doctor(directory, "--fix");
+  expect(fixed.text).toContain("repaired; checking again");
+  expect(existsSync(join(directory, "runtime.sock.lock"))).toBe(false);
+  expect(existsSync(join(directory, "a.lock"))).toBe(true);
+  expect(fixed.code).toBe(1);
+});
+
 test("names the graphics route and the colour depth with what they were read from", async () => {
   const directory = await newHome();
   let text = "";

@@ -1,6 +1,7 @@
 import { render } from "@synthryn/sytui/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { inlineRefusal } from "../../../../apps/sypi/src/actions/inline-refusals.ts";
+import { UI_MODE_TOGGLE, uiModeFeature } from "../../../../apps/sypi/src/features/ui-mode/index.ts";
 import { registerDefaultActions } from "../../../../apps/sypi/src/actions/defaults.ts";
 import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
 import { App } from "../../../../apps/sypi/src/app.tsx";
@@ -13,7 +14,7 @@ import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
 import type { UiEvent } from "../../../../apps/sypi/src/state/events.ts";
-import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
+import { testConfig, testSettings } from "../../../../apps/sypi/src/testing/settings.ts";
 import { tailwindThemeCss } from "../../../../apps/sypi/src/theme/css.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
@@ -52,8 +53,9 @@ async function mount(
   { client }: ReturnType<typeof session>,
   extra: readonly Feature[] = [],
   rows = 30,
+  settings: Record<string, Record<string, unknown>> = {},
 ) {
-  const config = testConfig({ ui: { mode: "inline" } });
+  const config = testConfig({ ui: { mode: "inline" }, ...settings });
   const store = createAppStore({ themeId: config.theme.id, runtime: undefined });
   const actions = createActionRegistry(
     () => ({}),
@@ -245,6 +247,21 @@ describe("inline mode", () => {
     const t = await mount(s, [dock], 16);
     await eventually(() => expect(t.view.frame()).toContain("DOCK0"));
     await eventually(() => expect(t.view.frame()).toContain("Message SyPi"));
+  });
+
+  it("draws a private session in Minimal, writes nothing to scrollback and refuses /ui inline", async () => {
+    const s = session();
+    s.say("one", "u1", "user", "ALPHA");
+    s.client.switchSession("one");
+    const values = { ui: { mode: "inline" }, session: { private: true } };
+    const ui = uiModeFeature({ settings: testSettings(values) });
+    const t = await mount(s, [ui], 30, values);
+    await eventually(() => expect(t.view.frame()).toContain("ALPHA"));
+    expect(t.view.scrollback()).toEqual([]);
+    expect(await t.actions.run(UI_MODE_TOGGLE, "inline")).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("A private session is not written outside SyPi"),
+    });
   });
 
   it("refuses full-screen actions with the way back", async () => {
