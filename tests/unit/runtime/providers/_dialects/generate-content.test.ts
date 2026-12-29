@@ -599,7 +599,7 @@ it("a reply of 10,000 stream events completes", async () => {
 });
 
 it("refuses a key that arrives one character per chunk, after other text", async () => {
-  const pieces = ["Here it is: ", ...selected.apiKey];
+  const pieces = ["Here it is: ", ...selected.apiKey.split("")];
   const result = await requestGenerateContent({ selection: selected, body: body(1) }, async () =>
     responseFrom(
       pieces
