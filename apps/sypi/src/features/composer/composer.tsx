@@ -199,7 +199,7 @@ export function Composer(props: ComposerProps): ReactElement {
     pasteMenu.edit(value, inserted, wholePaste.cut(value, inserted));
     if (dropped !== undefined) void dropped.then(attachDropped);
   };
-  const wholePaste = useWholePaste({ client, sessionId, place });
+  const wholePaste = useWholePaste({ client, sessionId, place, field: input });
   const boxProps = useComposerBox({ input, interrupt, pasteMenu, attach });
   const shell = editing === undefined ? shellCommand(draft, config) : undefined;
   const shellMode = shell === undefined ? undefined : shell.addToContext ? "share" : "local";

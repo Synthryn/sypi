@@ -4,6 +4,7 @@ import { keyBindings } from "./actions/defaults.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { setPollFocus } from "./state/frame.ts";
 import { noteKey } from "./actions/chord-hint.tsx";
+import { LINEAR_SUPPORTED } from "./features/linear/support.ts";
 
 /** What is fixed for one mount: the terminal options and the presentation; a change remounts. */
 export const mountKey = (c: SypiConfig): string => {
@@ -24,7 +25,9 @@ const INLINE_TERMINAL = {
   resizeScrollback: "preserve",
   mouseCapture: "passthrough",
 } as const;
-export const terminalOptions = ({ environment: e, progress, ui }: SypiConfig) => ({
+export const terminalOptions = ({ environment: e, progress, ui, appearance }: SypiConfig) => ({
+  // Absent rather than false: SyTUI reads SYTUI_LINEAR itself when it is not named.
+  ...(appearance.linear && LINEAR_SUPPORTED ? { linear: true } : {}),
   // Unset, SyTUI's own reading of the system stands.
   ...(progress.motionChoice === undefined
     ? {}

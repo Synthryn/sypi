@@ -94,6 +94,8 @@ export function DiffBody({
         mode={layout}
         context={context ?? config.tools.diffContext}
         classes={classes}
+        // The newer SyTUI clips a code line unless asked to wrap; the published one has no such prop.
+        {...(wrap ? ({ wrap } as object) : {})}
         language={PLAIN}
         lineNumbers={!flat}
         fileHeaders={!flat}

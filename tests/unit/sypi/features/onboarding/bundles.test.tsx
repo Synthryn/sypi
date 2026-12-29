@@ -6,6 +6,7 @@ import {
 } from "../../../../../apps/sypi/src/runtime/extensions.ts";
 import { bundleSource, freshRoot, gate, mountOnboarding, pkg, type Mounted } from "./harness.tsx";
 import { eventually } from "../../../../helpers/eventually.ts";
+import { SPINNER, cellAt } from "../testing.tsx";
 
 const press = (m: Mounted, text: RegExp) => m.view.user.press(m.view.getByText(text));
 // The cursor starts on None; this lands on the first real bundle.
@@ -48,7 +49,6 @@ const mount = (source: ExtensionsSource = bundleSource(), config = "[onboarding]
   });
 
 /** SyTUI draws this mark on a button whose action is still running. */
-const SPINNER = "\u25DC";
 /** The step's button row: Skip sits in it on the bundles step. */
 const footerRow = (frame: string): string =>
   frame.split("\n").findLast((row) => row.includes("Skip")) ?? "";
@@ -63,7 +63,7 @@ const drawnAt = (frame: string, word: string, nth: number) => {
   );
   const spot = spots[nth];
   if (spot === undefined) throw new Error(`no ${word} #${nth} in\n${frame}`);
-  return { nodeId: null, role: null, name: null, text: word, ...spot };
+  return cellAt(spot.column, spot.row, word);
 };
 
 const STARTERS = ["minimal", "developer", "agent", "writer", "reviewer"];
@@ -171,16 +171,16 @@ describe("onboarding bundles step", () => {
     });
     await toBundles(m);
     await press(m, /Everyday software work/u);
-    expect(footerRow(m.frame())).not.toContain(SPINNER);
+    expect(footerRow(m.frame())).not.toMatch(SPINNER);
     await m.keys("{Enter}");
     expect(m.frame()).not.toContain("Review 2 plugins");
-    expect(footerRow(m.frame())).toContain(SPINNER);
+    expect(footerRow(m.frame())).toMatch(SPINNER);
     read.resolve();
     await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("Review 2 plugins");
     });
-    expect(footerRow(m.frame())).not.toContain(SPINNER);
+    expect(footerRow(m.frame())).not.toMatch(SPINNER);
   });
 
   it("Next with nothing picked just goes on", async () => {

@@ -1,0 +1,138 @@
+import { APPROVAL_ACTIONS, CHOICES, selectApprovalQueue } from "../approvals/model.ts";
+import { defaultCatalog } from "../../actions/defaults.ts";
+import { hintKey } from "../../actions/hint-keys.ts";
+import type { SypiConfig } from "../../config/schema.ts";
+import { maskForApproval } from "../../redaction.ts";
+import type { ClientState } from "../../state/client-store.ts";
+import type { ApprovalEntity, AskEntity } from "../../state/entities.ts";
+import { sentences } from "../../text/sentences.ts";
+
+/** One line for the screen reader; `urgent` waits on the person. */
+export interface Spoken {
+  readonly text: string;
+  readonly urgent?: true;
+  /** The answer to an approval. */
+  readonly answered?: true;
+}
+
+function approvalLines(approval: ApprovalEntity, config: SypiConfig): Spoken {
+  const { detail } = approval;
+  const chords = new Map(defaultCatalog(config).actions.map((action) => [action.id, action.keys]));
+  const keys = CHOICES.filter(
+    ([choice]) =>
+      (choice !== "session" || detail?.session === true) &&
+      (choice !== "always" || detail?.everyCall !== true),
+  ).map(([choice]) => {
+    const chord = hintKey(chords.get(APPROVAL_ACTIONS[choice]) ?? []);
+    return `${config.approvals[choice]}: ${chord ?? "Tab to its button"}.`;
+  });
+  const asked =
+    detail === undefined
+      ? approval.prompt
+      : `${detail.tool}. ${maskForApproval(detail.arguments, config)}`;
+  const critical =
+    detail?.critical === undefined ? "" : ` Warning, critical: it ${detail.critical}.`;
+  const hidden = detail?.hidden === true ? " Part of it is hidden: show all before allowing." : "";
+  return {
+    text: `Approval needed: ${asked}.${critical}${hidden} ${keys.join(" ")}`,
+    urgent: true,
+  };
+}
+
+function askLine(ask: AskEntity): Spoken {
+  const options = ask.options.map((option, at) => `${at + 1}. ${option.label}.`).join(" ");
+  const how = ask.mode === "text" ? "Type an answer." : "Tab to a choice, then Enter.";
+  return { text: `Question: ${ask.question} ${options} ${how}`, urgent: true };
+}
+
+/**
+ * Turns changes of the open session into lines, each said once: replies a sentence at a time, tool
+ * calls, system notices, approvals and questions with how to answer, and how a run ended. What was
+ * already there when a session is first seen is history and is not read out.
+ */
+export function createNarrator(config: () => SypiConfig): (state: ClientState) => Spoken[] {
+  /** Characters of each text block already said. */
+  const read = new Map<string, number>();
+  /** The last thing said about a tool call, run, approval, question or failure. */
+  const told = new Map<string, string>();
+  const seen = new Set<string>();
+  return (state) => {
+    const sessionId = state.activeSessionId;
+    if (sessionId === undefined) return [];
+    const { sessions, messages, blocks, toolCalls, runs, asks, approvals } = state.entities;
+    const session = sessions[sessionId];
+    const said: Spoken[] = [];
+    const past = !seen.has(sessionId);
+    seen.add(sessionId);
+    const history = new Set(session?.historyIds);
+    const lastRun = session?.runIds.at(-1);
+    const run = lastRun === undefined ? undefined : runs[lastRun];
+    const { current } = selectApprovalQueue(state);
+    const running = run?.status === "running" && current === undefined;
+    const once = (key: string, value: string, line: Spoken): void => {
+      if (told.get(key) === value) return;
+      told.set(key, value);
+      if (!past) said.push(line);
+    };
+
+    const ids = session?.messageIds ?? [];
+    for (const [at, id] of ids.entries()) {
+      const message = messages[id];
+      if (message === undefined || message.role === "user") continue;
+      const old = past || history.has(id);
+      // More may still arrive for the newest message of a run that is running and waits on nothing.
+      const open = running && at === ids.length - 1 && message.toolCallIds.length === 0;
+      for (const blockId of message.blockIds) {
+        const block = blocks[blockId];
+        if (block === undefined || block.kind !== "text") continue;
+        const from = read.get(blockId) ?? 0;
+        const rest = block.text.slice(from);
+        const end = old || !open ? rest.length : sentences(rest);
+        if (end === 0) continue;
+        read.set(blockId, from + end);
+        const text = rest.slice(0, end).trim();
+        if (!old && text !== "") said.push({ text });
+      }
+      for (const callId of message.toolCallIds) {
+        const call = toolCalls[callId];
+        if (call === undefined) continue;
+        const how = call.status === "done" ? "finished" : call.status;
+        const text = call.status === "running" ? `Running ${call.name}.` : `${call.name} ${how}.`;
+        if (old) told.set(callId, call.status);
+        else once(callId, call.status, { text });
+      }
+      if (message.failure !== undefined && !old)
+        once(`failure:${id}`, "failed", {
+          text: `The run failed: ${message.failure.reason ?? "no reason given"}`,
+          urgent: true,
+        });
+    }
+
+    // Waiting on the person is said even in a session seen for the first time.
+    const waiting = [
+      current === undefined ? undefined : ([current.id, approvalLines(current, config())] as const),
+      ...Object.values(asks)
+        .filter((ask) => ask.sessionId === sessionId && ask.status === "pending")
+        .map((ask) => [ask.id, askLine(ask)] as const),
+    ];
+    for (const entry of waiting) {
+      if (entry === undefined || told.has(entry[0])) continue;
+      told.set(entry[0], "asked");
+      said.push(entry[1]);
+    }
+    for (const approval of Object.values(approvals)) {
+      if (approval.status === "pending" || told.get(approval.id) !== "asked") continue;
+      once(approval.id, approval.status, {
+        text: approval.status === "approved" ? "Allowed." : "Denied.",
+        answered: true,
+      });
+    }
+
+    if (lastRun !== undefined && run !== undefined) {
+      if (run.status === "done") once(lastRun, "done", { text: "Reply finished." });
+      else if (run.status === "cancelled") once(lastRun, "cancelled", { text: "Stopped." });
+      else told.set(lastRun, run.status);
+    }
+    return said;
+  };
+}
