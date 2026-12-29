@@ -9,10 +9,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { cardLimit, type Asks } from "./model.ts";
 
-/** A key that may answer: Enter and Space press what has the focus, and chords name their answer. */
-const accepts = (chord: string): boolean =>
-  chord === "enter" || chord === "space" || chord.includes("+");
-
 /**
  * Calls `done` once `millis` have passed without such a key; each one meanwhile starts the wait
  * again, so a held Enter gets through nothing on a terminal that reports repeats as presses.
@@ -25,7 +21,8 @@ export function afterQuiet(millis: number, done: () => void): () => void {
   };
   let timer = setTimeout(finish, millis);
   const unheard = hearKeys((chord) => {
-    if (!accepts(chord)) return;
+    // Only a key that may answer: Enter and Space press what has the focus, chords name theirs.
+    if (chord !== "enter" && chord !== "space" && !chord.includes("+")) return;
     clearTimeout(timer);
     timer = setTimeout(finish, millis);
   });
@@ -42,9 +39,7 @@ export function afterQuiet(millis: number, done: () => void): () => void {
  */
 export function useGuard(millis: number): boolean {
   const [ready, setReady] = useState(millis <= 0);
-  useEffect(() => {
-    if (millis > 0) return afterQuiet(millis, () => setReady(true));
-  }, [millis]);
+  useEffect(() => (millis > 0 ? afterQuiet(millis, () => setReady(true)) : undefined), [millis]);
   return ready;
 }
 
