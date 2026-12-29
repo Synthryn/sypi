@@ -68,9 +68,9 @@ export function StepRail({
         const badge = isSkipped ? (
           <span className="text-subtle"> {ascii ? "-" : "–"} </span>
         ) : isDone ? (
-          <span className={`bg-accent text-on-accent ${circle}`}> {doneGlyph} </span>
+          <span className={`bg-primary text-on-accent ${circle}`}> {doneGlyph} </span>
         ) : isCurrent ? (
-          <span className={`text-accent bg-accent/25 ${circle}`}>{`(${index + 1})`}</span>
+          <span className={`text-primary bg-primary/25 ${circle}`}>{`(${index + 1})`}</span>
         ) : (
           <span className="text-subtle"> {index + 1} </span>
         );

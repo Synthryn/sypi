@@ -67,7 +67,7 @@ function Row({
               <Prose text={entry.text} className="text-ink" />
             )}
           </div>
-          {!entry.read && <span className="shrink-0 text-accent">{words.unreadMark}</span>}
+          {!entry.read && <span className="shrink-0 text-primary">{words.unreadMark}</span>}
         </div>
         {entry.title !== "" && <Prose text={entry.text} className="text-subtle" />}
         <span className={theme.typography.footnote}>

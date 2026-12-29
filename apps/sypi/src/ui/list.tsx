@@ -352,7 +352,7 @@ export function Segmented({
   const { columns } = useRenderContext().viewport;
   const rows = lines(segments, columns - 2 * metrics.page, compact ? 0 : metrics.minColumns);
   const inset = px(compact ? 1 : 2);
-  const segmentClass = `flex flex-row items-center justify-center ${gap(1)} ${inset} ${compact ? "" : `min-w-[${metrics.minColumns}ch]`} ${metrics.buttonRows > 1 && !compact ? "py-row-1" : ""} rounded-control text-ink ${compact ? "data-[selected]:bg-selected" : "data-[selected]:bg-accent data-[selected]:text-on-accent"} data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`;
+  const segmentClass = `flex flex-row items-center justify-center ${gap(1)} ${inset} ${compact ? "" : `min-w-[${metrics.minColumns}ch]`} ${metrics.buttonRows > 1 && !compact ? "py-row-1" : ""} rounded-control text-ink ${compact ? "data-[selected]:bg-selected" : "data-[selected]:bg-primary data-[selected]:text-on-accent"} data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`;
   const track = sunk ? "bg-canvas" : "bg-surface";
   return (
     <div className={`flex flex-col ${gapY(0)}`}>

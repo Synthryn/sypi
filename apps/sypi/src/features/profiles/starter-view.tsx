@@ -41,7 +41,7 @@ export function StarterChoices({
           }}
           className={`flex flex-row gap-2 ${at === chosen ? "bg-selected" : ""} rounded-row px-2`}
         >
-          <span className="text-accent">{at === chosen ? theme.icons.prompt : " "}</span>
+          <span className="text-primary">{at === chosen ? theme.icons.prompt : " "}</span>
           <span className="text-ink flex-1 min-w-0 break-words">{String(text[LINE[starter]])}</span>
         </div>
       ))}
@@ -62,7 +62,7 @@ export function StarterOfferPanel({
   const text = config.profileEditor;
   return (
     <div className="flex flex-col flex-1 min-h-0 px-2 overflow-y-auto">
-      <span className={`${theme.typography.strong} text-accent`}>
+      <span className={`${theme.typography.strong} text-primary`}>
         {fill(text.starterGrantHeading, { starter: offer.starter })}
       </span>
       {offer.selectors.length === 0 && <span className="text-ink">{text.starterGrantNone}</span>}

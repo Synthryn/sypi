@@ -2,7 +2,7 @@
 
 A theme is a set of design tokens: colour roles, type, spacing, radius, elevation, motion and
 icons. The interface draws colour only through token classes (`bg-canvas`, `bg-surface`,
-`text-ink`, `text-subtle`, `text-accent`, `border-border`...) and takes spacing, radius, type and
+`text-ink`, `text-subtle`, `text-primary`, `border-border`...) and takes spacing, radius, type and
 icons from the active theme, so a theme changes the whole interface at once.
 
 ## Built-in themes
@@ -72,7 +72,9 @@ Fields (anything else is refused, with the file name in the message):
 
 Colour roles: `canvas`, `surface`, `raised`, `ink`, `subtle`, `border`, `accent`, `onAccent`,
 `focus`, `mist`, `scrim`, `placeholder`, `success`, `warning`, `danger`, `info`, `successSoft`, `warningSoft`,
-`dangerSoft`, `infoSoft`. `placeholder` is the hint text of an empty field, dimmer than typed text
+`dangerSoft`, `infoSoft`. The `accent` role is the brand colour; its classes are named `primary`
+(`text-primary`, `bg-primary`), because `accent` in a class is the selected and pressed fill (the
+`selected` role). `placeholder` is the hint text of an empty field, dimmer than typed text
 (`ink`) and no stronger than it needs to be, kept at 4.5:1 on every surface. `scrim` dims the page behind a modal; its alpha is the dimming
 (`#00000047` on a dark theme, the theme's `ink` at 10% on a light one). A theme (or its `extends` chain) must author `canvas`, `surface` and
 `accent`; every other role is derived so that role pairs keep their contrast, and an authored

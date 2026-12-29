@@ -145,7 +145,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
     call.status === "running"
       ? {
           glyph: asciiSafe(ascii, spinner, "*"),
-          color: "text-accent",
+          color: "text-primary",
         }
       : call.status === "done" && (exited ?? 0) === 0
         ? {
@@ -193,7 +193,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
             <div className={`flex flex-row flex-nowrap items-center w-full ${gap}`}>
               <Chevron open={open} closed={closedGlyph} opened={openGlyph} />
               {t.icons[kind] !== "" ? (
-                <div className="text-accent bg-surface rounded-chip px-chip-x shrink-0">
+                <div className="text-primary bg-surface rounded-chip px-chip-x shrink-0">
                   {asciiSafe(ascii, t.icons[kind], ASCII_KIND_ICON[kind])}
                 </div>
               ) : ascii ? (

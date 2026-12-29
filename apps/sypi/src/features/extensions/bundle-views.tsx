@@ -88,7 +88,7 @@ function BundleCard({
   );
   const title = (
     <span
-      className={`flex-1 min-w-0 truncate ${theme.typography.strong} ${chosen ? "text-accent" : "text-ink"}`}
+      className={`flex-1 min-w-0 truncate ${theme.typography.strong} ${chosen ? "text-primary" : "text-ink"}`}
     >
       {bundle.title}
     </span>
@@ -106,11 +106,13 @@ function BundleCard({
               refocus();
             },
           })}
-      className={`flex flex-col flex-1 min-w-0 gap-1 ${chosen ? "bg-selected" : "bg-surface"} rounded-card border ${focused ? "border-ring" : chosen ? "border-accent" : "border-border"} ${compact ? "px-2" : "px-2 py-row-1"}`}
+      className={`flex flex-col flex-1 min-w-0 gap-1 ${chosen ? "bg-selected" : "bg-surface"} rounded-card border ${focused ? "border-ring" : chosen ? "border-primary" : "border-border"} ${compact ? "px-2" : "px-2 py-row-1"}`}
     >
       {compact ? (
         <div className="flex flex-row items-center gap-2">
-          <span className={`w-[2ch] shrink-0 text-accent ${theme.typography.strong}`}>{glyph}</span>
+          <span className={`w-[2ch] shrink-0 text-primary ${theme.typography.strong}`}>
+            {glyph}
+          </span>
           {title}
           <span className="text-subtle shrink-0">{count}</span>
           {review}

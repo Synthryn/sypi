@@ -26,7 +26,7 @@ import { cardKind, filePathOf, parseCall, startsFolded } from "./model.ts";
 import { pluginNames } from "./plugin-names.ts";
 
 const STATUS_TONE = {
-  running: "text-accent",
+  running: "text-primary",
   done: "text-success",
   unknown: "text-warning",
   failed: "text-danger",

@@ -91,7 +91,7 @@ function Editor({
                 onClick={() => studio.select(index)}
                 className={`flex flex-row gap-2 ${on ? "bg-selected" : ""} rounded-row px-1`}
               >
-                <span className="text-accent">{on ? chrome.icons.prompt : " "}</span>
+                <span className="text-primary">{on ? chrome.icons.prompt : " "}</span>
                 <span className="text-ink" style={{ width: "11ch" }}>
                   {entry.role}
                 </span>
@@ -103,7 +103,7 @@ function Editor({
                     : text[entry.note]}
                 </span>
                 <span className="text-ink">{theme.colors[entry.role]}</span>
-                <span className={flagged.has(entry.role) ? "text-warning" : "text-accent"}>
+                <span className={flagged.has(entry.role) ? "text-warning" : "text-primary"}>
                   {flagged.has(entry.role) ? text.warnMark : set ? text.editedMark : " "}
                 </span>
               </div>

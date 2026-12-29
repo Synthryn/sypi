@@ -31,7 +31,7 @@ export function SourcesSheet({
   const previewed = lines.slice(0, t.previewLines);
   return (
     <div className="flex flex-col flex-1 min-h-0 px-2 overflow-y-auto">
-      <span className={`${theme.typography.strong} text-accent`}>{t.title}</span>
+      <span className={`${theme.typography.strong} text-primary`}>{t.title}</span>
       <span className="text-success break-words">{t.safety}</span>
       <TreeList
         rows={rows.slice(start, start + shown)}
@@ -59,13 +59,13 @@ export function SourcesSheet({
       />
       {current?.blocked !== undefined && (
         <>
-          <span className="text-accent">{t.blockedHeading}</span>
+          <span className="text-primary">{t.blockedHeading}</span>
           <span className="text-warning break-words">{current.blocked}</span>
         </>
       )}
       {current !== undefined && current.blocked === undefined && (
         <>
-          <span className="text-accent">{`${t.previewHeading}: ${current.label}`}</span>
+          <span className="text-primary">{`${t.previewHeading}: ${current.label}`}</span>
           {previewed.map((line, n) => (
             <span key={`${n}:${line}`} className="text-success break-words">
               {`${t.addedMark} ${line}`}

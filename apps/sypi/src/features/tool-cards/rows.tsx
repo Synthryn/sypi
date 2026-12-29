@@ -69,7 +69,7 @@ export function Rows({
       variant="quiet"
       size="compact"
       iconOnly={false}
-      className="self-start text-accent"
+      className="self-start text-primary"
       onPress={() => client.setShownRows(sessionId, stateKey, rows)}
     />
   );

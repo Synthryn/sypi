@@ -15,7 +15,7 @@ export const asciiGlyph = (glyph: string, ascii: boolean, fallback: string): str
 
 /** Static class names, so the stylesheet scan finds every colour a tone can name. */
 export const TONE_CLASS: Readonly<Record<ReplayTone, string>> = {
-  accent: "text-accent",
+  accent: "text-primary",
   success: "text-success",
   warning: "text-warning",
   danger: "text-danger",

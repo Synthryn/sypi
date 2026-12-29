@@ -18,7 +18,7 @@ const SWATCH: Readonly<Record<ColorRole, string>> = {
   ink: "bg-ink",
   subtle: "bg-subtle",
   border: "bg-border",
-  accent: "bg-accent",
+  accent: "bg-primary",
   onAccent: "bg-on-accent",
   selected: "bg-selected",
   focus: "bg-focus",
@@ -37,7 +37,7 @@ const SWATCH: Readonly<Record<ColorRole, string>> = {
   subtleLow: "bg-subtle-low",
   inkDim: "bg-ink-dim",
   subtleDim: "bg-subtle-dim",
-  accentDim: "bg-accent-dim",
+  accentDim: "bg-primary-dim",
   successDim: "bg-success-dim",
   warningDim: "bg-warning-dim",
   dangerDim: "bg-danger-dim",
@@ -56,17 +56,17 @@ function Sample({
   return (
     <div className="flex flex-col gap-1 p-2 bg-canvas text-ink">
       <div className="flex flex-row gap-2 bg-raised rounded-control px-2">
-        <span className="text-accent">{icons.user}</span>
+        <span className="text-primary">{icons.user}</span>
         <span className="flex-1 min-w-0 break-words">{text.previewUser}</span>
       </div>
       <div className="flex flex-row gap-2 px-2">
-        <span className="text-accent">{icons.assistant}</span>
+        <span className="text-primary">{icons.assistant}</span>
         <span className="flex-1 min-w-0 break-words">{text.previewAssistant}</span>
       </div>
       <span className="px-2 text-subtle">{text.previewThinking}</span>
       <div className="flex flex-col bg-surface rounded-card px-2">
         <div className="flex flex-row gap-2">
-          <span className="text-accent">{icons.tool}</span>
+          <span className="text-primary">{icons.tool}</span>
           <span className="flex-1 min-w-0">{text.previewTool}</span>
           <span className="text-success">{icons.success}</span>
         </div>
@@ -103,7 +103,7 @@ function Sample({
         {(Object.keys(SWATCH) as ColorRole[]).map((role) => (
           <div key={role} className="flex flex-row">
             <span className={SWATCH[role]}>{"  "}</span>
-            <span className={role === selected ? "text-accent font-semibold" : "text-subtle"}>
+            <span className={role === selected ? "text-primary font-semibold" : "text-subtle"}>
               {` ${role}`}
             </span>
           </div>
