@@ -1,6 +1,10 @@
 import { encodeRpcNotification, parseRpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../../protocol/src/session-contract.ts";
-import { createSafeProgress, reflectsSelectedCredential } from "../_shared/safe-progress.ts";
+import {
+  createSafeProgress,
+  type SafeProgress,
+  reflectsSelectedCredential,
+} from "../_shared/safe-progress.ts";
 import { payloadReflectsCredential, object, text, cancelBody } from "../_shared/wire-values.ts";
 import {
   BedrockProtocolError,
@@ -125,7 +129,7 @@ interface MutableBlock {
 
 export interface StreamState {
   readonly selection: PinnedSelection;
-  readonly projectProgress: (text: string, complete?: boolean) => boolean;
+  readonly projectProgress: SafeProgress;
   readonly onToolInput: ((text: string) => void) | undefined;
   readonly events: BedrockConverseRawEvent[];
   readonly blocks: Map<number, MutableBlock>;
@@ -292,6 +296,7 @@ async function readStream(
     });
   } finally {
     signal?.removeEventListener("abort", cancelOnAbort);
+    state.projectProgress.flush?.();
     if (!ended) await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }

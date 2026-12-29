@@ -462,6 +462,7 @@ export async function requestChatCompletions(
       phase: "stream",
     });
   } finally {
+    state.projectProgress.flush?.();
     if (!ended) await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
