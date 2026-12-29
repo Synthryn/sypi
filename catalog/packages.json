@@ -18,9 +18,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Profile-local persistent memory",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/memory",
+      "source": "https://github.com/Synthryn/sypi/tree/079345f3e0710a03a732781dc609afe15fa078d7/plugins/memory",
       "manifestSha256": "sha256:37e925af18519afc50ed644edfb23a5b4fe1f44ec22e180264f2ddcb6f5ec64a",
-      "artifactSha256": "sha256:4363331a5fa0b7b20cd646800a4af19404ec9d332c3dcb4ee70d23b88b8c305c"
+      "artifactSha256": "sha256:16b714615f374051015f427076fddc7b7bdb864b3b4bf5aa34a541bb33e43bbe"
     },
     {
       "id": "plan",
