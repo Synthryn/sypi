@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { estimateRequestTokensFromBytes } from "../context/capacity.ts";
+import { estimateRequestTokensFromBytes } from "../context/estimate.ts";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type {
   ContextBlock,

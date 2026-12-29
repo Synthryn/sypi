@@ -23,11 +23,11 @@ import {
 } from "../profiles/context-settings.ts";
 import {
   assessContextCapacity,
-  estimateRequestTokensFromBytes,
   UNKNOWN_MODEL_LIMITS,
   type ContextCapacity,
   type ModelContextLimits,
 } from "./capacity.ts";
+import { estimateRequestTokensFromBytes } from "./estimate.ts";
 import { userImages } from "../sessions/image-parts.ts";
 import { applyShake, shakeSelection } from "./prune.ts";
 import {

@@ -1,4 +1,4 @@
-import { estimateRequestTokensFromBytes } from "../../../../../packages/runtime/src/context/capacity.ts";
+import { estimateRequestTokensFromBytes } from "../../../../../packages/runtime/src/context/estimate.ts";
 import type { ContextBlock } from "../../../../../packages/protocol/src/session-catalog.ts";
 import type { ContextViewConfig } from "../../config/domains/context-view.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";

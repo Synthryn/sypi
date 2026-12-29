@@ -37,7 +37,7 @@ import {
 import { resolvedView } from "../profile-view.ts";
 import { providerBindingForReferences, checkedModelControls } from "../provider-binding.ts";
 import type { RuntimeContext } from "../context.ts";
-import { estimateRequestTokensFromBytes } from "../../../context/capacity.ts";
+import { estimateRequestTokensFromBytes } from "../../../context/estimate.ts";
 import { ownersOf } from "../folder-owners.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 

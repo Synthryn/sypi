@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { estimateRequestTokensFromBytes } from "../context/capacity.ts";
+import { estimateRequestTokensFromBytes } from "../context/estimate.ts";
 import type { PrivateRuntimeProvider } from "../service/application/types.ts";
 import type { ResolvedProfile } from "../profiles/resolve.ts";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";

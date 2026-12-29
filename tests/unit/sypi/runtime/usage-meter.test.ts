@@ -7,7 +7,7 @@ import {
   type ClientTurnUsageCall,
 } from "../../../../packages/runtime/src/usage/reported.ts";
 import { tokensOfText } from "../../../../apps/sypi/src/features/context-viewer/model.ts";
-import { estimateRequestTokensFromBytes } from "../../../../packages/runtime/src/context/capacity.ts";
+import { estimateRequestTokensFromBytes } from "../../../../packages/runtime/src/context/estimate.ts";
 import { summarizeUsage } from "../../../../apps/sypi/src/runtime/usage.ts";
 import { cacheOf, tokensOf } from "../../../../apps/sypi/src/features/transcript/turn-meta.ts";
 import { rowOf } from "../../../../apps/sypi/src/client-modules/stats/sync.ts";

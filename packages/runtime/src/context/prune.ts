@@ -2,7 +2,7 @@ import type { ControlObject, ControlValue } from "../../../protocol/src/session-
 import type { ConversationRecord } from "../storage/conversation.ts";
 import type { OpenJournal } from "../storage/journal.ts";
 import { posix } from "node:path";
-import { estimateRequestTokensFromBytes } from "./capacity.ts";
+import { estimateRequestTokensFromBytes } from "./estimate.ts";
 import { isObject } from "./request-records.ts";
 
 /**

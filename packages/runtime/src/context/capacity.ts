@@ -1,10 +1,6 @@
 import { conversationLimits } from "../storage/conversation.ts";
+import type { TokenObservation } from "./estimate.ts";
 
-interface TokenObservation {
-  readonly status: "known" | "estimated" | "unknown";
-  readonly tokens: number | null;
-  readonly source: string;
-}
 export interface ModelContextLimits {
   readonly contextWindow: number | null;
   readonly maxInputTokens: number | null;
@@ -55,16 +51,6 @@ export function modelContextLimits(value: unknown): ModelContextLimits {
   )
     throw new TypeError("invalid model context limits");
   return Object.freeze({ ...limits });
-}
-/** Includes tools and instructions; local estimate, not a provider count or invoice. */
-export function estimateRequestTokensFromBytes(
-  bytes: number,
-): TokenObservation & { readonly tokens: number } {
-  return {
-    status: "estimated",
-    tokens: Math.ceil(bytes / 3),
-    source: "local UTF-8 bytes / 3; media and provider framing approximate",
-  };
 }
 export function assessContextCapacity(input: {
   readonly observation: TokenObservation;
