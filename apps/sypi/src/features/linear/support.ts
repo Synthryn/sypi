@@ -16,16 +16,3 @@ export function linearRefusal(
 /** The saved setting on a build that cannot honour it: said once at start, never a refusal. */
 export const LINEAR_UNAVAILABLE =
   "Linear mode (appearance.linear) needs a newer SyTUI than this SyPi was built with.";
-
-/**
- * SyTUI's linear mode leaves the terminal in line mode: keys arrive only after Enter, which then
- * reads as Ctrl+J. Takes raw mode itself and returns the way back.
- */
-export function rawForLinear(
-  linear: boolean,
-  input: Pick<NodeJS.ReadStream, "isTTY" | "setRawMode"> = process.stdin,
-): () => void {
-  if (!linear || !input.isTTY) return () => undefined;
-  input.setRawMode(true);
-  return () => void input.setRawMode(false);
-}

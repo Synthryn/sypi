@@ -1,6 +1,5 @@
 import { createElement, Fragment, useLayoutEffect } from "react";
 import { run, useApp } from "@synthryn/sytui";
-import { rawForLinear } from "./features/linear/support.ts";
 import type { AppStore } from "./state/app-state.ts";
 import { queueThrough } from "./features/terminal-status/osc.ts";
 import { signal } from "./runtime/signal.ts";
@@ -74,8 +73,5 @@ export function runAttached(
       options.onCommitted?.(...committed);
     },
   });
-  // The published SyTUI's options have no `linear`.
-  const restore = rawForLinear((options as { readonly linear?: boolean }).linear === true);
-  void app.waitUntilExit().then(restore, restore);
   return app;
 }
