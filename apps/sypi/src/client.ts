@@ -19,7 +19,7 @@ import { bindSettings } from "./config/bind.ts";
 import { SETTINGS } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
 import { cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
-import { parseArguments, requireApart, resolveWorkspace } from "./runtime/launch-args.ts";
+import { parseArguments, resolveWorkspace } from "./runtime/launch-args.ts";
 import { openLaunchSettings } from "./cli/launch-settings.ts";
 import { confirmFoldersTrusted } from "./config/trust.ts";
 import { loadStately } from "./ui/stately.ts";
@@ -137,7 +137,7 @@ async function main(): Promise<void> {
       open,
       // Refused, never asked.
       admit: async (to) => {
-        if (own !== undefined) requireApart(own, to);
+        await runtimeFolders(args, to);
         await confirmFoldersTrusted(configStore.get().projectConfig.requireTrust, home, [to]);
       },
       released: async () => (own === undefined ? undefined : waitForRuntimeExit(own)),

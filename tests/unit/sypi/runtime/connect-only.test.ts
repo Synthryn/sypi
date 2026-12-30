@@ -9,6 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -318,6 +319,21 @@ describe("a folder that holds SyPi's own data", () => {
       connectRuntimeFor(args, root, newClient(), 250, ACCESS, EXTENSIONS, () => ""),
     ).rejects.toThrow(sentence(root, own));
     expect(readdirSync(own)).toEqual([]);
+  });
+
+  it("is refused before anything is drawn when someone else's runtime keeps its state there", async () => {
+    await theirRuntime();
+    await expect(runtimeFolders(connectTo(state), root)).rejects.toThrow(sentence(root, state));
+    expect(await runtimeFolders(connectTo(state), workspace)).toEqual({ state });
+  });
+
+  it("is left to the runtime behind a relay, whose paths are another machine's", async () => {
+    const relay = join(root, "relay");
+    mkdirSync(relay);
+    const server = createServer();
+    await new Promise<void>((done) => server.listen(join(relay, "runtime.sock"), done));
+    cleanup.push(() => new Promise<void>((done) => server.close(() => done())));
+    expect(await runtimeFolders(connectTo(relay), root)).toEqual({ state: relay });
   });
 
   it("is refused with the same sentence by a runtime that already runs", async () => {

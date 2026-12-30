@@ -14,6 +14,7 @@ import {
   beginEarlyLaunch,
   connectedRuntime,
   findRuntimeEntry,
+  runtimeAlive,
   type RuntimeEndpoint,
   takeEarlyLaunch,
   waitForRuntimeExit,
@@ -56,6 +57,9 @@ export async function runtimeFolders(
   const state = stateDirectoryFor(args);
   if (args.connectOnly) {
     await connectedRuntime(state);
+    // Only a runtime on this machine keeps its state here; a relay holds no lock, and the paths are
+    // those of the machine it leads to.
+    if (runtimeAlive(state)) requireApart(state, workspace);
     return { state };
   }
   requireApart(state, workspace);
