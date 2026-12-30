@@ -26,9 +26,12 @@ const ROOT_GAP = { tight: "gap-0", normal: "gap-1", loose: "gap-y-row-1" } as co
 /** Row gap between a reply's blocks; the same class spaces its prose and its code. */
 export const markdownGap = (chat: ChatConfig): string => ROOT_GAP[chat.markdownSpacing];
 
+/** The line under a table's head, in the colour of the app's other lines. */
+const TABLE_HEAD = `${MARKDOWN_CLASSES.tableHead.replace(" border-border", "")} border-hair`;
+
 /** Markdown classes for the spacing and heading settings; the library's own where nothing changes. */
 export function markdownClasses(chat: ChatConfig): MarkdownProps["classes"] {
-  const classes: Record<string, string> = {};
+  const classes: Record<string, string> = { tableHead: TABLE_HEAD };
   if (chat.markdownSpacing !== "normal") {
     classes["root"] = `flex flex-col ${markdownGap(chat)}`;
   }

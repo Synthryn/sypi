@@ -168,6 +168,14 @@ describe("chat.markdownSpacing and chat.headingStyle", () => {
   });
 });
 
+describe("the line under a table's head", () => {
+  it("has the colour of the app's other lines and no second one", () => {
+    const head = markdownClasses(chat({}))?.["tableHead"]?.split(" ") ?? [];
+    expect(head).toContain("border-b");
+    expect(head.filter((name) => /^border-[a-z]{2,}/u.test(name))).toEqual(["border-hair"]);
+  });
+});
+
 describe("chat.markdownColors and chat.showLinkUrl", () => {
   it("strips link and inline-code colour when off, and the accent heading with it", () => {
     expect(markdownClasses(chat({ markdownColors: false }))).toMatchObject({
