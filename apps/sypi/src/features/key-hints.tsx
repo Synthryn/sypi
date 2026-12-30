@@ -73,27 +73,26 @@ const capOf = (key: string): string =>
 /**
  * Key hints as small keycap chips followed by what they do. Kept to one row (the least important
  * left out) or wrapped onto more, as `layout.hintsOneRow` says; `inset` is the cells the line
- * loses to the padding around it.
+ * loses to the padding around it. `wrap` is for a line that is the only place its actions are
+ * named: none is left out, whatever the setting.
  */
 export function KeyHints({
   hints,
   align = "",
   inset = 4,
-  width,
+  wrap = false,
 }: {
   readonly hints: string;
   readonly align?: string;
   readonly inset?: number;
-  /** The measured width of the line's box; the window less `inset` without one. */
-  readonly width?: number | undefined;
+  readonly wrap?: boolean;
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const { columns } = useRenderContext().viewport;
-  const shown = config.layout.hintsOneRow
-    ? fitHints(hints, width ?? columns - inset)
-    : parseHints(hints);
+  const shown =
+    config.layout.hintsOneRow && !wrap ? fitHints(hints, columns - inset) : parseHints(hints);
   return (
-    <div className={`flex flex-row flex-wrap gap-x-3 ${align} ${theme.typography.chrome}`}>
+    <div className={`flex flex-row flex-wrap gap-x-[3ch] ${align} ${theme.typography.chrome}`}>
       {shown.map(([key, meaning]) => (
         <div key={`${key} ${meaning}`} className="flex flex-row gap-1 shrink-0">
           <Kbd keys={capOf(key)} literal />

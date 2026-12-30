@@ -48,10 +48,10 @@ export function Kbd({
           ? formatChord(children)
           : children;
   if (resolved === undefined || resolved === null || resolved === "") return null;
-  // Cells have no room for a cap: the chord is dim text.
+  // Cells have no room for a cap: the ink alone tells the chord from its dim label.
   const surface = on
     ? "text-on-accent pixel:rounded-sm pixel:bg-on-accent/15"
-    : "text-subtle pixel:rounded-sm pixel:bg-ink/10";
+    : "text-ink pixel:rounded-sm pixel:bg-ink/10 pixel:text-subtle";
   return (
     <span
       {...(testId === undefined ? {} : { "data-testid": testId })}

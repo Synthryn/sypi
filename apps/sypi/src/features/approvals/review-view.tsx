@@ -1,10 +1,5 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
-import {
-  TextArea,
-  useRenderContext,
-  type DirectHandle,
-  type DirectLayoutEvent,
-} from "@synthryn/sytui";
+import { useEffect, useRef, type ReactElement } from "react";
+import { TextArea, useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import { FieldFrame } from "../../ui/text-box.tsx";
 import type { ShownHunk } from "../../../../../packages/runtime/src/service/approval-hunks.ts";
 import { cardIsShort } from "../../shell/shell-classes.ts";
@@ -237,7 +232,6 @@ export function ReviewKeys({
     else if (event.key.length === 1) event.preventDefault();
   };
 
-  const [room, setRoom] = useState<number>();
   const hints = fill(state.editing ? settings.reviewEditHints : settings.reviewHints, {
     next: settings.reviewKeyNext,
     prev: settings.reviewKeyPrev,
@@ -249,14 +243,7 @@ export function ReviewKeys({
   });
   return (
     <div className={`flex flex-col shrink-0 ${short ? "relative h-0" : ""}`}>
-      {!short && (
-        <div
-          className="w-full min-w-0"
-          onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.width)}
-        >
-          <KeyHints hints={hints} inset={2} width={room} />
-        </div>
-      )}
+      {!short && <KeyHints hints={hints} wrap />}
       {/* On a short window the key catcher lies over the empty start of the answers row, not on a row of its own. */}
       <div
         className={short ? "absolute top-0 left-0" : ""}
