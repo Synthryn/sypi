@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { useRenderContext } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { FloatingSurface } from "../../ui/menu.tsx";
@@ -39,6 +40,9 @@ export const popoverEmpty = (
   remote?.kind === trigger.kind &&
   !hidden;
 
+/** Rows the header, the message box, the status line and the menu's frame take. */
+const ROWS_AROUND_MENU = 10;
+
 /** Candidates the popover shows at once: the setting (each row is one row tall, on a phone too). */
 export function useCompletionRows(): number {
   const { config } = useEnvironment();
@@ -63,6 +67,9 @@ function FullCompletionList({
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const { rowMenu } = useRowHeights();
+  const viewport = useRenderContext().viewport.rows;
+  // A window too low for tall rows takes one-row ones: the chosen command never leaves it.
+  const tall = viewport >= rows * 2 + ROWS_AROUND_MENU ? rowMenu : "";
   // Command icons are theme icons; file and skill glyphs only have the settings table.
   const glyphOf = (key: string): string =>
     (theme.icons as Readonly<Record<string, string>>)[key] ?? config.icons[key] ?? "";
@@ -76,16 +83,16 @@ function FullCompletionList({
           plain="inset"
           tabStop={false}
           reveal={false}
-          className={`${rowMenu} items-center`}
+          className={`${tall} items-center`}
           selected={first + offset === selected}
           onPress={() => onPick(first + offset)}
         >
           {item.replacement.startsWith(config.composer.slashPrefix) ? null : (
             <span className="w-[2ch] shrink-0 text-center text-primary">{glyphOf(item.icon)}</span>
           )}
-          <span className="font-bold">{item.label}</span>
+          <span className="shrink-0 max-w-full truncate font-bold">{item.label}</span>
           {item.aliases.length > 0 ? (
-            <span className="text-subtle">{item.aliases.join(" ")}</span>
+            <span className="min-w-0 shrink truncate text-subtle">{item.aliases.join(" ")}</span>
           ) : null}
           <span className="flex-1 text-right text-subtle overflow-hidden whitespace-nowrap text-ellipsis">
             {item.detail}
