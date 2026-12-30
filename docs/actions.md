@@ -77,8 +77,8 @@ records a single "cleared through" point). `/rename name` and a bare `/rename` p
 transcript saying what happened.
 
 `/context` (`contextView.*` settings) opens a sheet that lists the system instructions and each
-block of the conversation that would be sent, with its size. Sizes are estimates (about four
-characters per token); the provider counts exactly. **Drop** on a finished turn leaves that whole
+block of the conversation that would be sent, with its size. Sizes are estimates (about three
+bytes per token); the provider counts exactly. **Drop** on a finished turn leaves that whole
 turn out of later requests after a confirm; a compaction summary is its own block and can be
 dropped the same way (the turns it replaced stay out) (`contextView.confirmDrop`); it is shown as dropped, and
 the original stays on disk. Dropping is refused while a run is active. The texts are the

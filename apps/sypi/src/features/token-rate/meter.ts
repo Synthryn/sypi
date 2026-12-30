@@ -1,3 +1,4 @@
+/** Streamed prose, counted in characters; request sizes are counted in bytes, at 3 per token. */
 const CHARS_PER_TOKEN = 4;
 
 export interface RateMeterOptions {

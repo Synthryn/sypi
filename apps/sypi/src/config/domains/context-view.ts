@@ -37,7 +37,7 @@ const CONTEXT_TEXT = textTable("contextView", UI, {
     "Totals over the blocks that still count; {blocks} and {tokens} are numbers.",
   ],
   estimate: [
-    "Sizes are estimates (about 4 characters per token); the provider counts exactly.",
+    "Sizes are estimates (about 3 bytes per token); the provider counts exactly.",
     "Estimate note",
     "Explains that the sizes shown are not the provider's count.",
   ],
