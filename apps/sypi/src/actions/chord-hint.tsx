@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { useApp, type SytuiInputKeyEvent } from "@synthryn/sytui";
 import { chordOf } from "../features/settings/panels/chords.ts";
+import { formatChord } from "./chord-text.ts";
 import { useEnvironment } from "../theme/context.tsx";
 
 const listeners = new Set<(chord: string) => void>();
@@ -48,7 +49,7 @@ export function ChordHint({ pending }: { readonly pending?: () => boolean }): Re
   if (!waiting) return null;
   return (
     <div className="absolute bottom-0 right-0 bg-mist text-ink px-1">
-      {config.keys.chordHint.replace("{keys}", () => strokes.join(" "))}
+      {config.keys.chordHint.replace("{keys}", () => formatChord(strokes.join(" ")))}
     </div>
   );
 }

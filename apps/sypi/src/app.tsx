@@ -103,7 +103,6 @@ export function App({
               ))}
               <SuspendKey actions={actions} />
               <SystemMotionProbe config={configStore} />
-              <ChordHint />
               {inline ? (
                 <InlineShell app={store} />
               ) : config.ui.mode === "minimal" ? (
@@ -111,6 +110,8 @@ export function App({
               ) : (
                 <Shell app={store} />
               )}
+              {/* After the shell, which would otherwise paint over it. */}
+              <ChordHint />
             </EnvironmentProvider>
           </UiModeProvider>
         </SlotsProvider>
