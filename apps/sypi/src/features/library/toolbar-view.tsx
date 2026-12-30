@@ -25,14 +25,17 @@ export function LibraryToolbar({
   pad,
   list,
   previewShown,
+  summary,
 }: Parts & {
+  /** How many are listed and how: the line that shares its row with the list's own actions. */
+  readonly summary: string;
   readonly list: readonly LibrarySession[];
   readonly previewShown: boolean;
 }): ReactElement {
   const [syntax, setSyntax] = useState(false);
   const [more, setMore] = useState(false);
   const { theme } = useEnvironment();
-  // Minimal monospace cells cannot fit one row: More and Filter syntax take a row of their own.
+  // Minimal monospace cells have no room to spare between the filters.
   const minimal = useUiMode() === "minimal";
   const order = state.order === "recent" ? ui.recent : ui.byTitle;
   const moreButton = (
@@ -106,23 +109,12 @@ export function LibraryToolbar({
             }}
           />
         </div>
-        {!minimal && (
-          <>
-            {/* One group, so a wrap moves both to the right of the next line. */}
-            <div className="flex flex-row shrink-0 ml-auto">
-              {filterButton}
-              {moreButton}
-            </div>
-          </>
-        )}
       </div>
-      {minimal && (
-        <div className={`flex flex-row items-center ${pad}`}>
-          {moreButton}
-          <div className="flex-1" />
-          {filterButton}
-        </div>
-      )}
+      <div className={`flex flex-row items-center pt-row-1 pixel:pb-row-1 ${gap(1)} ${pad}`}>
+        <span className={`flex-1 min-w-0 truncate ${theme.typography.footnote}`}>{summary}</span>
+        {filterButton}
+        {moreButton}
+      </div>
       {syntax && (
         <span className={`${pad} pt-row-1 ${theme.typography.footnote}`}>
           {ui.filterSyntaxHelp}

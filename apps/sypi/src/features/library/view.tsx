@@ -4,6 +4,8 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useShortcut } from "../../ui/shortcut.ts";
+import { ControlHeight } from "../../ui/control-size.ts";
+import { useSearchControlHeight } from "../../ui/search-rows.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
   Button,
@@ -20,6 +22,7 @@ import {
   useBarRule,
   useMetrics,
 } from "../../ui/index.ts";
+import { useBarHeight } from "../../ui/metrics.ts";
 import { matchesChord } from "../composer/model.ts";
 import { HintLine } from "../hint-line.tsx";
 import { SearchField } from "../../ui/list.tsx";
@@ -202,6 +205,8 @@ export function LibraryView({
   const isUnavailable = !state.filtering && state.status === "unavailable";
   const fresh = !isLoading && !isUnavailable && state.query.trim() === "" && total === 0;
   const pad = px(metrics.page);
+  const barHeight = useBarHeight();
+  const searchControls = useSearchControlHeight();
   const { frame, rule } = useBarRule();
   // A pixel rule overlays the header's last row: the page header is then its own padded row, otherwise the rule row is the border.
   const headPad =
@@ -225,14 +230,15 @@ export function LibraryView({
           {renaming && <span className="text-primary">{ui.renaming}</span>}
           {importing && <span className="text-primary">{ui.importPrompt}</span>}
           <div className="flex-1" />
-          <Button
-            testId="library-close"
-            size="compact"
-            tabStop={false}
-            label={ui.close}
-            trailing={<Kbd keys="Esc" literal />}
-            onPress={() => library.close()}
-          />
+          <ControlHeight.Provider value={barHeight}>
+            <Button
+              testId="library-close"
+              tabStop={false}
+              label={ui.close}
+              trailing={<Kbd keys="Esc" literal />}
+              onPress={() => library.close()}
+            />
+          </ControlHeight.Provider>
         </div>
         {rule}
       </div>
@@ -288,39 +294,37 @@ export function LibraryView({
               onKeyDown={onKeyDown}
             />
           </div>
-          {saved === undefined && (
-            <Button
-              testId="library-import"
-              icon="plus"
-              iconOnly={false}
-              tabStop={false}
-              label={ui.importLabel}
-              onPress={() => {
-                library.startImport();
-                refocus();
-              }}
-            />
-          )}
-          {saved === undefined && (
-            <Button
-              testId="library-new"
-              variant="primary"
-              icon="plus"
-              tabStop={false}
-              label={ui.newLabel}
-              onPress={onNew}
-            />
-          )}
+          <ControlHeight.Provider value={searchControls}>
+            {saved === undefined && (
+              <Button
+                testId="library-import"
+                icon="plus"
+                iconOnly={false}
+                tabStop={false}
+                label={ui.importLabel}
+                onPress={() => {
+                  library.startImport();
+                  refocus();
+                }}
+              />
+            )}
+            {saved === undefined && (
+              <Button
+                testId="library-new"
+                variant="primary"
+                icon="plus"
+                tabStop={false}
+                label={ui.newLabel}
+                onPress={onNew}
+              />
+            )}
+          </ControlHeight.Provider>
         </div>
         {saved === undefined && (
-          <LibraryToolbar {...{ library, state, ui, refocus, pad: inner, list, previewShown }} />
-        )}
-        {saved === undefined && (
-          <span
-            className={`truncate ${inner} pt-row-1 pixel:pb-row-1 ${theme.typography.footnote}`}
-          >
-            {fill(ui.summary, summary)}
-          </span>
+          <LibraryToolbar
+            {...{ library, state, ui, refocus, pad: inner, list, previewShown }}
+            summary={fill(ui.summary, summary)}
+          />
         )}
         {saved === undefined ? (
           <div className={`flex ${stacked ? "flex-col" : "flex-row"} flex-1 min-h-0 ${inner}`}>
