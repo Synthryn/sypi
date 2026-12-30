@@ -1,5 +1,6 @@
 import { toolsBox, toolsShellColors, toolsShowElapsed } from "./tools-box.ts";
 import { toolsRanBy } from "./tools-agent.ts";
+import { toolsLessLabel, toolsMoreLabel, toolsPrintedMoreLabel } from "./tools-more.ts";
 import {
   boolSetting,
   choiceSetting,
@@ -128,18 +129,6 @@ const toolsSpinnerFrames = textSetting({
   default: "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f",
   description: "Characters a running tool cycles through, one per frame.",
   ui: ui("Tool cards", "Spinner frames"),
-});
-const toolsMoreLabel = textSetting({
-  id: "tools.moreLabel",
-  default: "show {n} more rows",
-  description: "Button under a truncated body; {n} is the number of hidden rows.",
-  ui: { tab: "Labels", group: "Tool cards", label: "Show more" },
-});
-const toolsLessLabel = textSetting({
-  id: "tools.lessLabel",
-  default: "show less",
-  description: "Button that shortens a fully shown body again.",
-  ui: { tab: "Labels", group: "Tool cards", label: "Show less" },
 });
 const toolsExitLabel = textSetting({
   id: "tools.exitLabel",
@@ -291,6 +280,7 @@ export const TOOLS_SETTINGS = [
   toolsClosedGlyph,
   toolsSpinnerFrames,
   toolsMoreLabel,
+  toolsPrintedMoreLabel,
   toolsLessLabel,
   toolsExitLabel,
   toolsRunningLabel,
@@ -331,6 +321,7 @@ export interface ToolsConfig {
   readonly closedGlyph: string;
   readonly spinnerFrames: string;
   readonly moreLabel: string;
+  readonly printedMoreLabel: string;
   readonly lessLabel: string;
   readonly exitLabel: string;
   readonly runningLabel: string;
@@ -373,6 +364,7 @@ export function toolsConfig(get: ReadSetting): ToolsConfig {
     closedGlyph: get(toolsClosedGlyph),
     spinnerFrames: get(toolsSpinnerFrames),
     moreLabel: get(toolsMoreLabel),
+    printedMoreLabel: get(toolsPrintedMoreLabel),
     lessLabel: get(toolsLessLabel),
     exitLabel: get(toolsExitLabel),
     runningLabel: get(toolsRunningLabel),

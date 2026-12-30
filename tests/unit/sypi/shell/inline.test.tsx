@@ -303,6 +303,23 @@ describe("inline mode", () => {
     expect(t.view.frame()).not.toContain("DarkL");
   });
 
+  it("says how to see the rows a long output leaves out, in place of a button", async () => {
+    const s = session();
+    const output = Array.from({ length: 400 }, (_, at) => `line ${at + 1}`).join("\n");
+    s.send(
+      "one",
+      { type: "message.started", messageId: "a1", role: "assistant" },
+      { type: "toolcall.started", messageId: "a1", toolCallId: "c1", name: "bash", input: "log" },
+      { type: "toolcall.output", toolCallId: "c1", text: output },
+      { type: "toolcall.finished", toolCallId: "c1", ok: true },
+    );
+    s.client.switchSession("one");
+    const t = await mount(s, [], 30, { tools: { bodyRows: 12, collapsedBash: false } });
+    await eventually(() => expect(t.view.scrollback().join("\n")).toContain("line 400"));
+    expect(t.view.scrollback().join("\n")).toContain("388 more, /ui minimal shows them");
+    expect(t.view.scrollback().join("\n")).not.toContain("show 388");
+  });
+
   it("refuses to write the conversation to the scrollback a second time", async () => {
     const s = session();
     s.say("one", "u1", "user", "ALPHA");

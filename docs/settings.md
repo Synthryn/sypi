@@ -2373,6 +2373,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `tools.titleWait` (default `"wait"`): Wait title
 - `tools.titleAsk` (default `"ask"`): Ask title
 - `tools.moreLabel` (default `"show {n} more rows"`): Show more
+- `tools.printedMoreLabel` (default `"{n} more, /ui minimal shows them"`): Show more, inline
 - `tools.lessLabel` (default `"show less"`): Show less
 - `tools.exitLabel` (default `"exit {code}"`): Exit status
 - `tools.runningLabel` (default `"Running"`): Running

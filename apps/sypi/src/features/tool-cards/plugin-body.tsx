@@ -1,9 +1,11 @@
 import { useState, type ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
+import { usePrinted } from "../../shell/graphics.tsx";
 import { Button } from "../../ui/button.tsx";
 import { LongText } from "../../ui/long-text-view.tsx";
 import { linesOf } from "./model.ts";
 import { pluginText } from "./plugin-text.ts";
+import { PrintedMore } from "./rows.tsx";
 
 /** A button that shows a package's limits and guidance in words; nothing when it said none. */
 export function PluginDetails({ details }: { readonly details: string }): ReactElement | null {
@@ -40,6 +42,7 @@ export function PluginBody({
   const { config } = useEnvironment();
   const t = config.tools;
   const [expanded, setExpanded] = useState(false);
+  const printed = usePrinted() !== undefined;
   const { text, details } = pluginText(output, t);
   const full = prefix + text;
   const lines = linesOf(full);
@@ -49,7 +52,8 @@ export function PluginBody({
   return (
     <div className="flex flex-col">
       <LongText className="text-ink break-words" text={shown} />
-      {hidden > 0 && (
+      {printed && <PrintedMore hidden={hidden} />}
+      {!printed && hidden > 0 && (
         <Button
           label={expanded ? t.lessLabel : t.moreLabel.replace("{n}", String(hidden))}
           variant="quiet"

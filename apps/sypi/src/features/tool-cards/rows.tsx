@@ -1,5 +1,6 @@
 import { Fragment, type ReactElement, type ReactNode } from "react";
 import type { ClientStore } from "../../state/client-store.ts";
+import { usePrinted } from "../../shell/graphics.tsx";
 import { selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -45,6 +46,17 @@ function chunks(lines: readonly string[]): string[] {
   return out;
 }
 
+/** What a body printed into the scrollback says in place of its button. */
+export function PrintedMore({ hidden }: { readonly hidden: number }): ReactElement | null {
+  const { config } = useEnvironment();
+  if (hidden === 0) return null;
+  return (
+    <span className="text-subtle">
+      {config.tools.printedMoreLabel.replace("{n}", String(hidden))}
+    </span>
+  );
+}
+
 /** At most `tools.bodyRows` rows, with a button to show more in steps and one to shorten again. */
 export function Rows({
   client,
@@ -57,6 +69,7 @@ export function Rows({
 }: RowsProps): ReactElement {
   const { config } = useEnvironment();
   const t = config.tools;
+  const printed = usePrinted() !== undefined;
   const opened = useStore(client, (s) => selectSessionUi(s, sessionId).shownRows[stateKey]);
   if (lines.length === 0) return <></>;
   const max = limit ?? t.bodyRows;
@@ -74,12 +87,14 @@ export function Rows({
     />
   );
   const step = Math.min(STEP_ROWS, hidden);
-  const toggle = lines.length > max && (
+  const toggle = printed ? (
+    <PrintedMore hidden={hidden} />
+  ) : lines.length > max ? (
     <div className="flex flex-row flex-wrap gap-2">
       {hidden > 0 && button(t.moreLabel.replace("{n}", String(step)), count + step)}
       {count > max && button(t.lessLabel, undefined)}
     </div>
-  );
+  ) : null;
   return (
     <div className="flex flex-col">
       {tail && toggle}
