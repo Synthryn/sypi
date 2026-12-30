@@ -85,7 +85,7 @@ export function tokenRateFeature(deps: TokenRateDeps = {}): Feature {
           stopTicking = every(refresh, REFRESH_MS);
         }
         // A shorter text is a new block, not negative speed.
-        if (live.text.length > seen) meter.feed(live.text.length - seen);
+        if (live.text.length > seen) meter.feed(Buffer.byteLength(live.text.slice(seen)));
         seen = live.text.length;
       };
       const sync = (): void => {

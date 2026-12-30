@@ -135,7 +135,7 @@ below) every choice previews live, once as wide as the page and once at 45 colum
 - **Rate and quota limits**: the runtime reports no streaming timestamps, so `rate` is the turn's
   output tokens over its whole wall time, tool and wait time included. `quota` is a limit you set,
   not the provider's own rate limit. `tokrate` is an estimate from the answer text the client
-  receives (four characters a token, over the last three seconds of streaming, refreshed twice a
+  receives (three bytes a token, over the last three seconds of streaming, refreshed twice a
   second). Reasoning that is not streamed to the client is not counted, so it shows nothing until the
   answer starts, and pauses over 2.5 seconds (tool calls) show nothing until text flows again.
 

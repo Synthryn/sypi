@@ -53,7 +53,7 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
     write: (afterMs: number, tokens: number) => {
       t += afterMs;
       const first = text === "";
-      text += "x".repeat(tokens * 4);
+      text += "x".repeat(tokens * 3);
       const events = [
         ...(first
           ? [
@@ -73,7 +73,7 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
           messageId: `assistant-r${run}`,
           blockId: `assistant-r${run}:text`,
           kind: "text" as const,
-          text: "x".repeat(tokens * 4),
+          text: "x".repeat(tokens * 3),
         },
       ];
       m.emit(...events);

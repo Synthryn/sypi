@@ -8,7 +8,7 @@ function clocked() {
   const stream = (tokPerSec: number, seconds: number): void => {
     for (let i = 0; i < seconds * 4; i++) {
       t += 250;
-      meter.feed((tokPerSec * 4) / 4);
+      meter.feed((tokPerSec * 3) / 4);
     }
   };
   return {
@@ -19,7 +19,7 @@ function clocked() {
 }
 
 describe("token rate meter", () => {
-  it("reads a steady stream as its token rate, counting four characters a token", () => {
+  it("reads a steady stream as its token rate, counting three bytes a token", () => {
     const c = clocked();
     c.meter.feed(1);
     c.stream(40, 6);
@@ -39,7 +39,7 @@ describe("token rate meter", () => {
     expect(c.meter.rate()).toBeLessThanOrEqual(42);
   });
 
-  it("shows nothing for a first chunk of 96 characters or more", () => {
+  it("shows nothing for a first chunk, however long", () => {
     const c = clocked();
     c.advance(5_000);
     c.meter.feed(400);
