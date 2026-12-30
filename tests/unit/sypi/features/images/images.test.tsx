@@ -30,20 +30,24 @@ async function open(
   return mount(tools, settings, graphics);
 }
 
-/** Rows from the text above the picture to its caption (centred in the box): grows with the box. */
+/** The drawn picture's box, by the name a screen reader gets; the placeholder card has none. */
+const picture = (m: Awaited<ReturnType<typeof mount>>) =>
+  m.view.screen.queryByRole("region", { name: "image 1" });
+
+/** Rows from the text above the picture to the caption under it: grows with the box. */
 const boxRows = (m: Awaited<ReturnType<typeof mount>>): number =>
-  (m.view.screen.getByText("image 1").row ?? 0) - (m.view.screen.getByText("login page").row ?? 0);
+  (m.view.screen.getByText(/160x100/u).row ?? 0) - (m.view.screen.getByText("login page").row ?? 0);
 
 describe("image tool results", () => {
   it("draw an image node on a graphics route and a placeholder card on the cell route", async () => {
     const drawn = await open([tool], {}, true);
-    expect(drawn.view.screen.queryByText("image 1")).not.toBeNull();
+    expect(picture(drawn)).not.toBeNull();
     expect(drawn.view.screen.queryByRole("button", { name: "open" })).toBeNull();
     expect(drawn.view.frame()).toContain("login page");
     await unmountCards();
 
     const cell = await open([tool], {}, false);
-    expect(cell.view.screen.queryByText("image 1")).toBeNull();
+    expect(picture(cell)).toBeNull();
     expect(cell.view.frame()).toMatch(/image 1\s+\d+x\d+\s+29\.\d KiB/u);
     expect(cell.view.frame()).toContain("160x100");
     expect(cell.view.screen.queryByRole("button", { name: "open" })).not.toBeNull();
@@ -51,7 +55,7 @@ describe("image tool results", () => {
 
   it("still draws inline images in zen mode, and boxes the placeholder in ASCII mode", async () => {
     const zenKitty = await open([tool], { ui: { mode: "zen" } }, true);
-    expect(zenKitty.view.screen.queryByText("image 1")).not.toBeNull();
+    expect(picture(zenKitty)).not.toBeNull();
     expect(zenKitty.view.screen.queryByRole("button", { name: "open" })).toBeNull();
     await unmountCards();
 
@@ -74,7 +78,7 @@ describe("image tool results", () => {
     await unmountCards();
 
     const off = await open([tool], { images: { enabled: false } }, true);
-    expect(off.view.screen.queryByText("image 1")).toBeNull();
+    expect(picture(off)).toBeNull();
     expect(off.view.screen.queryByRole("button", { name: "open" })).not.toBeNull();
     await unmountCards();
 
@@ -119,7 +123,7 @@ describe("image tool results", () => {
     expect(all.view.screen.queryByRole("button", { name: "open" })).toBeNull();
     await unmountCards();
     const capped = await open([{ ...tool, output }], { images: { maxInline: 1 } }, true);
-    expect(capped.view.screen.queryByText("image 1")).not.toBeNull(); // the first is still drawn
+    expect(picture(capped)).not.toBeNull(); // the first is still drawn
     expect(capped.view.screen.queryByRole("button", { name: "open" })).not.toBeNull();
   });
 
@@ -127,7 +131,7 @@ describe("image tool results", () => {
     const gif = Buffer.from("GIF89a\u0010\u0000\u0010\u0000", "latin1").toString("base64");
     const output = JSON.stringify([{ type: "image", data: gif, mimeType: "image/gif" }]);
     const m = await open([{ ...tool, output }], {}, true);
-    expect(m.view.screen.queryByText("image 1")).toBeNull();
+    expect(picture(m)).toBeNull();
     expect(m.view.frame()).toContain("not drawn: only PNG and JPEG are drawn");
   });
 
@@ -170,7 +174,7 @@ describe("image tool results", () => {
     );
     await toggle(m, /screenshot/);
     expect(m.view.frame()).toContain("no pictures here");
-    expect(m.view.screen.queryByText("image 1")).toBeNull();
+    expect(picture(m)).toBeNull();
   });
 });
 
