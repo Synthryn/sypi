@@ -208,7 +208,7 @@ export function TodoList({
   ) : (
     // A row under it keeps what is docked below (a permission) off its edge.
     <FramedCard
-      className={`w-full ${tight ? "" : "mb-row-1"} ${px(1)} ${HALF_PAD_Y} ${theme.typography.chrome}`}
+      className={`w-full ${tight ? "" : "mb-row-1"} ${px(1)} pixel:px-col-2 ${HALF_PAD_Y} ${theme.typography.chrome}`}
     >
       {stack}
     </FramedCard>

@@ -71,7 +71,7 @@ export function DockCard({
       {/* No entrance motion: a button that moves a row after it appears is missed by a press. */}
       <OnCardProvider value>
         <div
-          className={`flex flex-col min-h-0 shrink bg-canvas ${frame("border-hair", !roomy)} ${flush ? "" : `${px(1)} ${py(0)} ${HALF_PAD_Y}`} ${theme.typography.body}`}
+          className={`flex flex-col min-h-0 shrink bg-canvas ${frame("border-hair", !roomy)} ${flush ? "" : `${px(1)} pixel:px-col-2 ${py(0)} ${HALF_PAD_Y}`} ${theme.typography.body}`}
         >
           {content}
         </div>

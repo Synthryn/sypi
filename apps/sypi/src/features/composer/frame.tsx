@@ -108,7 +108,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
           </div>
           <div
             {...props.boxProps}
-            className={`flex flex-col bg-surface rounded-card ${outline === undefined ? "" : `border ${outline}`} ${px(2)} ${py(metrics.tight ? 0 : 1)}`}
+            className={`flex flex-col bg-surface rounded-card ${outline === undefined ? "" : `border ${outline}`} ${px(2)} ${py(metrics.tight ? 0 : 1)} ${metrics.tight ? "" : "pixel:mb-[0.5rem]"}`}
           >
             <Slot id="composer.banner" />
             {props.pastes.length === 0 ? null : (
