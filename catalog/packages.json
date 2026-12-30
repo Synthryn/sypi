@@ -8,9 +8,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Durable goals and progress checkpoints",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/goal",
-      "manifestSha256": "sha256:60c432357ee88a6744e241e0fae9964c9167577d9e6f66d522e56ead37d9328d",
-      "artifactSha256": "sha256:cc300cc85e599c6d29320c7a988dbf3b47b63cf9bb152933734c02a70d45cdc9"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/goal",
+      "manifestSha256": "sha256:7d2e01aa153a6207e83c0fc9fccd192b2cbef40bf2a88a7b270a9b1e600dce80",
+      "artifactSha256": "sha256:b05ada12e8d72ed9009062b9a132060bbe1b2f5bc666616b63c08a596450456d"
     },
     {
       "id": "memory",
@@ -60,7 +60,7 @@
       "description": "Language-server and syntax tools",
       "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/code-intelligence",
       "manifestSha256": "sha256:b465c12e7ed3f8424ca06fa2a16ff0915e5166971aae45244424260a702589d9",
-      "artifactSha256": "sha256:a0305f0d70545b0ee262dfd53a75b7f3e54c7ca74a7c234577b112e5f38f62ae"
+      "artifactSha256": "sha256:6a990728bdfabce4528b51afd053e678fdf54da6371ceff3053b0184722a4132"
     },
     {
       "id": "subagents",
@@ -68,9 +68,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Explicit child work and handoffs",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/subagents",
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/subagents",
       "manifestSha256": "sha256:40fcb988e2650001db5457623c5342b91db86c777b24a963384cd7eb15d36775",
-      "artifactSha256": "sha256:4739e221a1510e310d3171307685e02c107f7a89a352e60d7761d19a0a23557a",
+      "artifactSha256": "sha256:f80d2fbdffc9100d18df183c2f889faa85b5fd8851f6b69f3f3860594d8c3af3",
       "delegation": true
     },
     {
@@ -89,9 +89,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Page open, read, screenshot and HAR capture through a locally installed Chromium-family browser; never downloads one",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/browser",
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/browser",
       "manifestSha256": "sha256:6a5868cb3160adbb84797a82a3498f4cac51f36e64085575c0c7b04996d9c8f9",
-      "artifactSha256": "sha256:2aed3ea066c1701ef409cf55381ff868b07be4df8457e973e852fe2dc571d199"
+      "artifactSha256": "sha256:401f3686a45a8720c553476136b81f3a16e450ba86ac5e9970ffca6b0db401d1"
     },
     {
       "id": "export",
@@ -99,9 +99,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Export a session to a styled HTML or Markdown file",
-      "source": "https://github.com/Synthryn/sypi/tree/cbb3af26d93965ea46ef9114411ea45d7cf5d986/plugins/export",
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/export",
       "manifestSha256": "sha256:374f5b2fac0da3c06840b732a47e203b738e81b17592f977846a9dbddead542c",
-      "artifactSha256": "sha256:17757b1fbe44227ccf858ccf6a3854dc73be821be02b8e369ad515749bfaa732"
+      "artifactSha256": "sha256:285276a259e4e31a369a5e07332ea54b7eaf3dfdc10d6fc43e9050c9678cf160"
     },
     {
       "id": "git",
@@ -129,9 +129,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Run commands, read files and list directories on SSH hosts with per-host approval",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/ssh-hosts",
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/ssh-hosts",
       "manifestSha256": "sha256:c290a60731bc507718744255d8c33bb7e38bbce93c69d784cd3fdd1b04c97053",
-      "artifactSha256": "sha256:fd1d8156f01065d3c1903af81e631bedf2c469df6f32f301fccfb3befb8b90d7"
+      "artifactSha256": "sha256:5b544a9a277f63ff120ec5a6afafd5bf1a5efeb6a4e6c54c81a5534b011170e8"
     },
     {
       "id": "advisor",
@@ -169,9 +169,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Scan the workspace for secrets, risky code and known-vulnerable dependencies",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/security-scan",
-      "manifestSha256": "sha256:19dc1e50073f5ec16ae9a2f625b110faa2c39d2de7f910005847c4c63b28a0a9",
-      "artifactSha256": "sha256:8b9ac17931c3c58619de7048b61f4f14a663622ce2a676e14ee6261cc35923b3"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/security-scan",
+      "manifestSha256": "sha256:115d3449b05a639f04867b9214a82241fc431be49878239682e787a1f66234b2",
+      "artifactSha256": "sha256:334bcb85699a2adad36484020f27b65c84c952df9b5a2b82164af16e4be0cb56"
     },
     {
       "id": "debugger",
@@ -199,9 +199,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Rewind, undo and redo the agent's file edits per turn, never overwriting files you changed since",
-      "source": "https://github.com/Synthryn/sypi/tree/65aa29c69f19b676be8bf36b239a130d4637c688/plugins/checkpoints",
-      "manifestSha256": "sha256:b006a4a38f5e6a7ee06c10406a0b8ad18d394f5421b113087e83142b491e154d",
-      "artifactSha256": "sha256:72d4f0eca2d8b789b4e5352f7d0d46d31e2ef496c35d630c5c6db0f3fe324d16"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/checkpoints",
+      "manifestSha256": "sha256:4423a321f59699bf6ed09fba0e23795310fd3e29eb3a8881b304b264e2af06ac",
+      "artifactSha256": "sha256:c72a870c685b92d129eeff66089f4c711295257f809a934c5280527605cc05a6"
     },
     {
       "id": "shell-hooks",
@@ -209,7 +209,7 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Run granted shell commands on agent events: before and after tool calls, on prompts and at turn end",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/shell-hooks",
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/shell-hooks",
       "manifestSha256": "sha256:e6e325b4a32c0bd12eaeb055f89c10876dfc2d8766506f491c2d72df46559ea1",
       "artifactSha256": "sha256:4a7d5d9e93a0e08b89a5cf3526e42dba3875f8292f148ba4c29bb280e514eb7f"
     },
@@ -229,9 +229,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Draft the project instructions file from the workspace; nothing is saved until you approve the diff",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/init",
-      "manifestSha256": "sha256:843290c44cc3d3869f6ddd81125bfc26f1db34b89bc5192f6cfee63d3907b72b",
-      "artifactSha256": "sha256:51fc84db6b6b1e9b57b327b33428c70ff9ea3ee83f6a0501fe3981c584d8910a"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/init",
+      "manifestSha256": "sha256:f52ceb5997c272c8bd57c21affcfa8505b354e24209772896b631569deb7bb6f",
+      "artifactSha256": "sha256:828e4b4556339a4a53fa065914fcef35eaa3987bbc63da8b76ad6d408c87df51"
     },
     {
       "id": "notebook",
@@ -249,9 +249,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Read replies aloud with the system speech engine: /speak, /hush, /voice and auto-speak",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/voice",
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/voice",
       "manifestSha256": "sha256:639e11d16772012d0cd9d760e98eed7ae262e0e9077eda4e1ce417fe41332a38",
-      "artifactSha256": "sha256:1ef177a2c8af29c3396819b12c0dc34a88ba29614e8228de5b2318c71a10ec70"
+      "artifactSha256": "sha256:4db125e46d6b3f77245d8da6a150f1f7176096bb1cbcaf28d5f67116ce3a3754"
     },
     {
       "id": "github",
@@ -269,9 +269,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Review the working diff, staged changes, a base ref or a path; findings by severity with suggestions you can apply",
-      "source": "https://github.com/Synthryn/sypi/tree/1d5a982793c529859ed469718b45906137c6380c/plugins/review",
-      "manifestSha256": "sha256:53b38ccc51f25b835bd284df6c337e838dec835ecba9062fea239f9569286901",
-      "artifactSha256": "sha256:4ca18bf126533414e5c0cff9691383bbe15c553a46a577fa0798d496ebd55672"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/review",
+      "manifestSha256": "sha256:024c3a78f8c09e986600b229d918439d3304390c65a64a1f23d0932c2ca69f48",
+      "artifactSha256": "sha256:ed02843f818a2ec8a96c007018fbd9b597eda437c70492f546aabba9d577cf47"
     },
     {
       "id": "test-runner",
@@ -299,9 +299,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "API client: send requests, saved collections with environments, curl and .http import, run history with diffs",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/http-client",
-      "manifestSha256": "sha256:ff56566ca3c1ef00f63eb3f168654cbc0a6888a467b7b0a274dabd3d5f6fab16",
-      "artifactSha256": "sha256:2c3093e9b90cd3375007ab407d835122062595ab11adb482751d21634994143b"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/http-client",
+      "manifestSha256": "sha256:d49dac83a55213efc301355dcde17402fbaa7f40235c7d59ed303fe344be302a",
+      "artifactSha256": "sha256:f14a96b027485441504976f2ad359f5b85357a8ca3b08c943ba68accd0ca4525"
     },
     {
       "id": "database",
@@ -319,9 +319,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Per-session, daily and monthly spend and token budgets with warnings, a hard stop and a /budget panel",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/cost-guard",
-      "manifestSha256": "sha256:5263dea99a1ea8b9e0440490d7be39d079e8f17ac64ed7d6d5275fe8bf28ad84",
-      "artifactSha256": "sha256:d275a08778ac1499328c938faf8648269884ec25d1d7c4c547e59a047a5dbb9a"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/cost-guard",
+      "manifestSha256": "sha256:052be837af112d113dc80d9c8c5b59b598c2f306ce653b73915e46e1fa7b8a7a",
+      "artifactSha256": "sha256:ccb3377e47ff57c6eacbed8a46e4c05057c0a6706e584c5cdcff8c27a195d548"
     },
     {
       "id": "containers",
@@ -329,9 +329,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Containers over the installed docker, podman or nerdctl: list, inspect, logs (followed in the Jobs tray), stats, compose; every change asks",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/containers",
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/containers",
       "manifestSha256": "sha256:fe3d9ae289fcfa18b65c3af8685644fe97cc2be0b3d39273551dd38ddd1a519a",
-      "artifactSha256": "sha256:622aa1cbcd104132ddbadb0816cebcc17e078b6d447c220e8609c64f436913db"
+      "artifactSha256": "sha256:0a540ff6da263dbe93d0c51078012b7e58d67b64698de613a48000342ee4a872"
     },
     {
       "id": "kubernetes",
@@ -349,9 +349,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Linear issues: search, view, create, update and comment (held for Post), /linear panel and a session link",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/linear",
-      "manifestSha256": "sha256:b4ea6e70331fd7fcbe810f545f292ab8ae9c0c54ea96b05f5a2fa98cc8c719f7",
-      "artifactSha256": "sha256:f271139087cb7b2ea95bd656a21f6d881808bb8f948e1da6c26ef2104ee31c2e"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/linear",
+      "manifestSha256": "sha256:c5d310d4cfbfad12d8f48707b6b7cefee07af49d7b3271289282d7d9530dd1a2",
+      "artifactSha256": "sha256:525ce42cdd058a026633de452a4cd81622915825ae7a0562eba06173f648aa93"
     },
     {
       "id": "docs-lookup",
@@ -359,9 +359,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Library docs for the installed version, local files first then consented registries; resolve, search and read tools and /docs",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/docs-lookup",
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/docs-lookup",
       "manifestSha256": "sha256:186bda4d76e87ff0b5803a67b77a0e6a53b55aa5069fc8584d5af4513f110c4b",
-      "artifactSha256": "sha256:2f16e66fd24bb7b505510f26729dffa2759da9f6daafbc848bebd12aac928403"
+      "artifactSha256": "sha256:b60a80c2c28541398a0ab5918642a40365ce11c25d17f49a9783132ff5d8c655"
     },
     {
       "id": "research",
@@ -369,9 +369,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Deep research: a planner, parallel read-only researcher children and a cited, saved report (/research, research.report)",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/research",
-      "manifestSha256": "sha256:2e34104ad279ddd5c83e78c011b0791dd66cf4314c675b029aba4da0ca1cc7ed",
-      "artifactSha256": "sha256:ad897832c7e0520a48383d92c57e5320dd8b2ca9ddccc3089838a8e47bc28134"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/research",
+      "manifestSha256": "sha256:c926dc84f73ee9a231da558bfa0dc1933178467369830aa221dd9017975c4416",
+      "artifactSha256": "sha256:9b9cc463eb19cf4d21576f2897f7fcdf96135e5f0a6e328fb23c6ccec0da55f4"
     },
     {
       "id": "dep-updates",
@@ -389,9 +389,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Capture the screen, a window or a region with the system's own tools and attach it to your message",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/screenshot",
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/screenshot",
       "manifestSha256": "sha256:2f684853018399fcabdf5bc33e794add2206b4b1dd790f6460e39ba5fa72e80e",
-      "artifactSha256": "sha256:cceed3ca3e3e7f711cb6562b9dae8351b83b276ef71997c154875d004c46eb7c"
+      "artifactSha256": "sha256:e27dca6f69873d876b6c961480baa29bfdc10ba428cfc17dbf910add2ca7e679"
     },
     {
       "id": "logs-search",
@@ -419,9 +419,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Read-only aws, gcloud and az tools with pinned accounts, allowlisted approved changes and a production guard, /cloud",
-      "source": "https://github.com/Synthryn/sypi/tree/cbb3af26d93965ea46ef9114411ea45d7cf5d986/plugins/cloud",
-      "manifestSha256": "sha256:b2767c4662efb2f2e90f3e07eb9d38be95cab4bed850edcb0ccd31554c8901fb",
-      "artifactSha256": "sha256:b7c3d593024240162cf1a65631ac0eee74bf5f4498e43aa25243ae5ee8a47727"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/cloud",
+      "manifestSha256": "sha256:f1bcad12f97e2bb385be25b5f0b78008c4725dd64ae58b4be0c6c98530e6161f",
+      "artifactSha256": "sha256:1f7401efdee179d03923f310f1de629f16ca3e3b6ab23cbb62df37a6e2189244"
     },
     {
       "id": "coverage",
@@ -449,9 +449,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Browse OpenAPI/Swagger specs, try operations via curl or the HTTP client, and lint the spec, /api",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/openapi",
-      "manifestSha256": "sha256:e02eb245868fbb40f6580970cce457b280b266f2420e86c2211a072dd08ed6d2",
-      "artifactSha256": "sha256:b0191601fbb1bb2c12887a4f0370b8eeb7a4f2edfab48ca1e21705ca31ba609a"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/openapi",
+      "manifestSha256": "sha256:eb4b4130e733a305f2c5deb09e6df4842505c14f19246ef8d72114bf4643a3c9",
+      "artifactSha256": "sha256:9512b1905a29f101944a9f893aa7c7c64b1d7094dac6d59fb8b41c06290370f7"
     },
     {
       "id": "git-graph",
@@ -459,9 +459,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Visual commit history with branch lanes, commit detail and diffs, approved checkout/cherry-pick/revert, /graph",
-      "source": "https://github.com/Synthryn/sypi/tree/1d5a982793c529859ed469718b45906137c6380c/plugins/git-graph",
-      "manifestSha256": "sha256:cfc9145ce3588cfba50adc5f8996916154c3a382722ad9166e339c523d7fee96",
-      "artifactSha256": "sha256:bb609529bab464ebb1a24f42152986c910fc2a7d22e02d41b8c7e01c9be65ab9"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/git-graph",
+      "manifestSha256": "sha256:6741c30b1b3341c58ab1c692a1bba12f69f929b2e3a5f623805bc1a34f2f482e",
+      "artifactSha256": "sha256:debc7df5dcd2fe9d130d59312a31a9c76f933b87f450513267a5f02969187490"
     },
     {
       "id": "api-mock",
@@ -469,9 +469,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Serve a workspace OpenAPI spec as a local mock server with latency/error injection and a request log, /mock",
-      "source": "https://github.com/Synthryn/sypi/tree/1d5a982793c529859ed469718b45906137c6380c/plugins/api-mock",
-      "manifestSha256": "sha256:5d7477a2aabafb4749ea8cf0658d5494fa842503a0a5043b5b66ac5c3fad3d17",
-      "artifactSha256": "sha256:e461d612fcb047dd6b5eb6cf57801174a0e7bf4f3847b9a1c470d0698dd9cfb2"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/api-mock",
+      "manifestSha256": "sha256:4498343ea5a54efb8172acb3df19946d79981874deebde5b296e80515409ec6d",
+      "artifactSha256": "sha256:6242d1f0108aee3e2aca214c7d1b48bef14747d881aa9311bf8b4d6295ab5e3a"
     },
     {
       "id": "docs-preview",
@@ -479,9 +479,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Read workspace Markdown docs like a web page and check their links, /reader",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/docs-preview",
-      "manifestSha256": "sha256:a583c3aa02b9f1f1a25da579575adad0258fbe37e7d7510109d5e6ff08288940",
-      "artifactSha256": "sha256:893a65bb8ab782ad186e3fc8976b2656fdc6b9d80507fe40608fb9af1ed4249c"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/docs-preview",
+      "manifestSha256": "sha256:db9ee6abbb148a2c7bdfdb09b2652ebb9829e706e3bbb19a1a46f8f34311e72c",
+      "artifactSha256": "sha256:6f711001b68544da986c3c9e927560e2a7b7450cdf45eb5e65bc4d6d25cd88a9"
     },
     {
       "id": "port-manager",
@@ -509,9 +509,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Guided codebase walkthroughs: play, record and agent-drafted tours with stale-step detection.",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/code-tour",
-      "manifestSha256": "sha256:fde74d2312cee50a5534f912f58e50a5a430c264ef06cf36cde8588116eecd02",
-      "artifactSha256": "sha256:fbdbd8edee8dca55cc5d6e8f1a118027565ed05e3a9e467902a76bd22d53af12"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/code-tour",
+      "manifestSha256": "sha256:e2f571a749cce452c01996339375be5e8202a2404302c2f08433dd1c87792f9b",
+      "artifactSha256": "sha256:6bbf62607e57fae591807467adc0fe7df507fe64d4d6f1a2dfb83dd192d5c8b1"
     },
     {
       "id": "docs-gen",
@@ -519,9 +519,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Documentation generator: README sections, doc comments for TS/JS, Python, Go and Rust, changelog entries and folder overviews, previewed as diffs.",
-      "source": "https://github.com/Synthryn/sypi/tree/1d5a982793c529859ed469718b45906137c6380c/plugins/docs-gen",
-      "manifestSha256": "sha256:8eaffe6b0d259a6b5ec6ae3bcb8594217c9bf47b18f90db25eaecd722f794419",
-      "artifactSha256": "sha256:b1f3842cada1e6d1cb1244789037e272fb12f9f5fdda98668b136ca83decf368"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/docs-gen",
+      "manifestSha256": "sha256:b580a3df615ea423a10647af18d4ea80d5b62d52b00f7f0f96c7a2ff3768fe37",
+      "artifactSha256": "sha256:9169a11f04036454a3c7f99fe6eedf53b9b53f1f1d404902c07b5a7651fb34e1"
     },
     {
       "id": "jira",
@@ -529,9 +529,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Jira Cloud and Data Center: my issues, JQL search, issue detail, transitions, comments and approved writes.",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/jira",
-      "manifestSha256": "sha256:76a0ad6a85d58f64de22d2dc569a7f27c30efbfc20833cecb8de995512b7be1c",
-      "artifactSha256": "sha256:b3224bfdedd88a65d4bf9be9ea20b0acdbe11be0b7b1bbbab4d68fa3110bf55c"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/jira",
+      "manifestSha256": "sha256:53b03a47171481892315982439b86dd08e8418371bbba6ba06de034aea92bb25",
+      "artifactSha256": "sha256:146fc0545bd4e325a72a0938939f4e81c5eed6d64302cc4cc8a00d19621e6339"
     },
     {
       "id": "scheduler",
@@ -539,9 +539,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Scheduled and recurring prompts and reminders: natural times and cron, run in the Jobs tray with one shared client wake.",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/scheduler",
-      "manifestSha256": "sha256:cced0844a52d06b2bcdef17fcf1280c77580bd1cd14f9ee5d3199cd4e8092258",
-      "artifactSha256": "sha256:695d0e575e778becf3609a38bb02c83ac48c7915e020a9ba0bb969c71865e1b6"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/scheduler",
+      "manifestSha256": "sha256:758213ecb64fb75af11b8311d6a1745273d03161cb36a660dd0bae7d70d518f6",
+      "artifactSha256": "sha256:bce2963ca0dbb9db1c21e5064cfc6acc99a130f0cd4955413587069a5bd785c9"
     },
     {
       "id": "slack",
@@ -549,9 +549,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Slack: read channels and threads, search, post with approval",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/slack",
-      "manifestSha256": "sha256:0d6e10c6e9209601d62f9e44c4ff499c8557686ce2dff2963e3694c72202f679",
-      "artifactSha256": "sha256:45ba33402b2de329ba229692e06f897508473ba725663eb1f32c78156b9b7712"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/slack",
+      "manifestSha256": "sha256:5e35e35f835b970499b584905e0feede6d6fa75bf929ee479a7cfd9b41fdde56",
+      "artifactSha256": "sha256:3c19b4398abfa4ed57fe6665cc8b2eb878c2458bd3500b0c03e1fbd216c62d19"
     },
     {
       "id": "notion",
@@ -559,9 +559,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Notion: search, read pages and databases, append and create with approval",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/notion",
-      "manifestSha256": "sha256:42a03a1482babf827eae1b2c9a0fd0dcc6cb746530a649b244efbcef3828fa37",
-      "artifactSha256": "sha256:8238d151f9c0aa59ff8efe19dd5a6356a40da7b31db1a8e5f20ac8d228eb492b"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/notion",
+      "manifestSha256": "sha256:9cd891a5a498774a85890a397f878eea8dd8c904472ecfb6370988660bcf1530",
+      "artifactSha256": "sha256:6d83b45309668cb92029d81cf0a02c2ab2d9829b1d5470094d4cf2a8fcb000f8"
     },
     {
       "id": "discord",
@@ -569,9 +569,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Discord: read channels and threads, post with approval",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/discord",
-      "manifestSha256": "sha256:219f240241fa1099ba9c70115906cff5ff24572570c7a6f0641b8124428883a7",
-      "artifactSha256": "sha256:fb26d6c9f143a1629d684488edd3610155796de7e5dceae2880c58808e44317d"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/discord",
+      "manifestSha256": "sha256:1e313ab81f8c8e80ce85892e8468fc11bfcdaa84e37ad5ee9da70a11f952a4c6",
+      "artifactSha256": "sha256:e5a81375c4418cb800b6532f7e843b02cb84ac1a18417102d299ada3c0c27c21"
     },
     {
       "id": "gitlab",
@@ -579,9 +579,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "GitLab: merge requests, issues, pipelines; comments and retries with approval",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/gitlab",
-      "manifestSha256": "sha256:8583287d25acc7f55dab043f1287f75cf1400071dd7db69e85a58f0ae2a4afcc",
-      "artifactSha256": "sha256:522287dd52b3d6aa80fb05bc16664de3ba345f3a43b6689834bc07fb5087c0c4"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/gitlab",
+      "manifestSha256": "sha256:f890b478c51e56ff71537bc303fc1e826f85f2f43e322aade9be3bef9300b039",
+      "artifactSha256": "sha256:9e6c401bfc3c8b04edf6c7cbbcb95406c0acb8f738916bc692b20b37b5773573"
     },
     {
       "id": "confluence",
@@ -589,9 +589,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Confluence: search, read pages as Markdown, create and append with approval",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/confluence",
-      "manifestSha256": "sha256:a4761c2923eeba80f5d4351f344f178f1998978ce238b62dfaf1821439163e99",
-      "artifactSha256": "sha256:e000394c471b9cdc61805a9647f58b4abad78a0cc66d3d732615005d64645ce0"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/confluence",
+      "manifestSha256": "sha256:0d6535ce4c5a971c7b84d4875a8d4a05ad983a6808232eae1995a41f2a39bf28",
+      "artifactSha256": "sha256:81592e98c5911181ef65a549ab827fe467a697483647b8712e8936f7f4167695"
     },
     {
       "id": "usage-insights",
@@ -599,9 +599,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Usage insights: the /stats page, and local records of requests, tools, approvals and cost with export",
-      "source": "https://github.com/Synthryn/sypi/tree/1d5a982793c529859ed469718b45906137c6380c/plugins/usage-insights",
-      "manifestSha256": "sha256:1b93659672ab79fc49a0a9489fe7a29a42ee8fcca5cfed011e603610fdfa65e7",
-      "artifactSha256": "sha256:c66df39fd65ed3c7cb018c50eeddec018d9ff44c4abd9b577475a279a6db69b7"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/usage-insights",
+      "manifestSha256": "sha256:72e003b34ab446e65b2bcfd63fbed4ec8d497220f69a6c0ef86eb90e4e5a7d00",
+      "artifactSha256": "sha256:7b0f808f778e89126f10bc69d34a364586ed49edfe00c96bc2620daf10e430fb"
     },
     {
       "id": "merge-conflicts",
@@ -609,9 +609,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Resolve git merge conflicts side by side: take ours, theirs or both, edit, and mark resolved",
-      "source": "https://github.com/Synthryn/sypi/tree/1d5a982793c529859ed469718b45906137c6380c/plugins/merge-conflicts",
-      "manifestSha256": "sha256:8521136916a04cb92bad2da3509a328db6764c1da49f5d75141066d9aeb1fb8e",
-      "artifactSha256": "sha256:1bede78115bb2b4974319bc68adf0a791134757f341ef9fc4c73765ece309011"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/merge-conflicts",
+      "manifestSha256": "sha256:f54a12b4b2f507834a2f875dd288db9c4dc86edb6fa6732035122fc1e7e0fd8e",
+      "artifactSha256": "sha256:628947af5fda6cc1e6d8063d88b65596cb462fa9ea814113af242c62756c695b"
     },
     {
       "id": "heartbeat",
@@ -619,9 +619,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Periodic background check-ins against your checklist; quiet when all is well, alerts when not",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/heartbeat",
-      "manifestSha256": "sha256:0ea60a98fb0d96b04067efa59966b4f6c1e1c4b301a33ff2af67e710a8b11cd5",
-      "artifactSha256": "sha256:47107aee9b8fb4556d3cae88cffddd4e1415d343b01e79347c4ecf603b1ec3b1"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/heartbeat",
+      "manifestSha256": "sha256:69005c0d70a5b7922142c1237859e9b60e71320fbeb19307f05efcfe0339e5d8",
+      "artifactSha256": "sha256:1eabe39810bcdfb143662e352193c0e45aff305ce676f7af71e093eb48c2b83e"
     },
     {
       "id": "loop",
@@ -629,9 +629,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Run a prompt again and again, read-only, until a check passes, the model reports done, or a run or time limit is hit",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/loop",
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/loop",
       "manifestSha256": "sha256:3b346e85117793f596384dee00831504e0d11cee651ed649748bf038e98bc476",
-      "artifactSha256": "sha256:46ea5cd78cce8b092e041e3bbd60b0eae6c140b3160cdf014a75622defe7af6a"
+      "artifactSha256": "sha256:e572aeab0ca9930a522dd1a7cd3d6fb01e9f457724469d34dd07d84c6bd3b0f6"
     },
     {
       "id": "autoresearch",
@@ -639,9 +639,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Try code changes on a side branch against a benchmark, keep the ones that improve a metric, and report the best commit",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/autoresearch",
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/autoresearch",
       "manifestSha256": "sha256:d8ea3d6fb002d003d93de724ab807ab63c023cdd370783a1b68421d39bfc603b",
-      "artifactSha256": "sha256:797fdf9c2ab6b48eeb54d7d59f87291eb90e22548b53db090b3ce2ee6c59e49e"
+      "artifactSha256": "sha256:571ef777cbf2662c52f194f5ebb72d737b89cef4e607bc923a2ad9d784847458"
     },
     {
       "id": "keep-awake",
@@ -649,9 +649,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Keep the computer awake while SyPi works on a run; off until you turn it on",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/keep-awake",
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/keep-awake",
       "manifestSha256": "sha256:11b2e5b6eba471b3379a0b4f22fc75ebbbdd9bc2c49c0508b8b01dcdc496730a",
-      "artifactSha256": "sha256:527acfdfbd7f5e037aa03ebae816ac94a7c9084ec21ecf445a1d12558a8b6ed6"
+      "artifactSha256": "sha256:db23f91d83d24c588ad8b437cd5a1f10015224d02e73756b2a075e2551117c27"
     },
     {
       "id": "prompt-suggest",
@@ -659,9 +659,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Suggest your next message as dimmed text in the empty box; Tab accepts it; off until you turn it on",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/prompt-suggest",
-      "manifestSha256": "sha256:3da9e4d932ab421abf4e65587fa153bc0837821c5f1e64f3f4d02105a6b9e0d2",
-      "artifactSha256": "sha256:b3fbc93aca76826aaddc494a58bd51ee230b1f7a61f51e6a2752fe5b33849307"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/prompt-suggest",
+      "manifestSha256": "sha256:bc4a34032ad72b00dfbeaabad5cf17cab798a3940b221e9c5db622eecb0ba6e7",
+      "artifactSha256": "sha256:e71b2d75c50af07695f5b0e36e92f0c08df062cf808fe63467c7ab79c73bcc03"
     },
     {
       "id": "otel",
@@ -669,9 +669,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Export run traces and usage metrics to your OpenTelemetry collector; no message text leaves",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/otel",
-      "manifestSha256": "sha256:dc58b98093ba8345578a2944a9d8b14b08a34542a6981c004e85310514f936d7",
-      "artifactSha256": "sha256:f751e0f7aa575a47deba4b99bc0775b49988aff64e45d818a2ef0c3e8e13d996"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/otel",
+      "manifestSha256": "sha256:e61b2ad6851862ebb98ee496216339c6442021935007396a701e9108b967e4ea",
+      "artifactSha256": "sha256:72dc6acbb2b5251cf09a78e3865fbaf9c9e00206fd3f5f03d290086c726b7442"
     },
     {
       "id": "codemode",
@@ -719,9 +719,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Replaces secrets in provider-bound requests with stable placeholders and restores them for tools",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/secrets",
-      "manifestSha256": "sha256:ec8c5a0f6014d7a9d06dea3bec826902deb33d8e2b905336713f88bc2d73c1d0",
-      "artifactSha256": "sha256:be0f5cb731569f1d3ce3f56c892b5a7a9a993a574cad596c5b43b666e738ea9a"
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/secrets",
+      "manifestSha256": "sha256:467001c9ff0b0f181be3f401dd39f5b70837e07d2823b2699fafd21c1d4492e5",
+      "artifactSha256": "sha256:4f8a6092a66f4b237a00d970ca10f4cb449b4c16c0c0315658fe0fe0970f46ed"
     },
     {
       "id": "computer",
@@ -729,9 +729,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "macOS screenshots, accessibility tree and approved mouse and keyboard input, all off until granted",
-      "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/computer",
+      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/computer",
       "manifestSha256": "sha256:d7a6d82d1630bd6247dfcb2394e589cb594740a911a83aec06e3589a8f0db48c",
-      "artifactSha256": "sha256:d4014fbce5596de319f615ff000e035fc8c32578a8f6be370be5192519c3e3b4"
+      "artifactSha256": "sha256:d1d299a7d2aba7bde5a06a1ab73a4a1cd57d1560f0be5614bc8700d331f35c94"
     },
     {
       "id": "custom-tools",
