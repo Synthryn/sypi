@@ -158,26 +158,33 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
   const windowGenerations = new Map<string, number>();
   const isCurrent = (scope: ConversationScope, generation: number): boolean =>
     windowGenerations.get(scope.identity.sessionId) === generation;
-  /** The name and arguments of a call that has not settled, so its card is named from the start. */
+  /** The name, arguments and output so far of a call that has not settled, so its card is named from the start. */
   function inFlightCall(
     submissionId: string,
     effect: { readonly effectId: string; readonly outcome: unknown },
-  ): { readonly tool?: string; readonly input?: string; readonly content?: string } {
+  ): {
+    readonly named: { readonly tool?: string; readonly input?: string };
+    readonly content?: string;
+  } {
     const flying =
       effect.outcome === null
         ? runToolsFor(ctx.journal)?.inFlight.get(inFlightKey(submissionId, effect.effectId))
         : undefined;
-    if (flying === undefined) return {};
+    if (flying === undefined) return { named: {} };
     return flying.plugin === undefined
       ? {
-          tool: flying.mcp ?? flying.kind,
-          input: JSON.stringify(flying.arguments ?? {}),
+          named: {
+            tool: flying.mcp ?? flying.kind,
+            input: JSON.stringify(flying.arguments ?? {}),
+          },
           // A running command shows what it has printed, not a word about its missing outcome.
           ...(flying.kind === "command" ? { content: readableOutput(flying.tail?.() ?? "") } : {}),
         }
       : {
-          tool: pluginToolLabel(flying.plugin.packageId, flying.plugin.contributionId),
-          input: JSON.stringify(flying.arguments ?? {}),
+          named: {
+            tool: pluginToolLabel(flying.plugin.packageId, flying.plugin.contributionId),
+            input: JSON.stringify(flying.arguments ?? {}),
+          },
         };
   }
   /** The tool calls recorded for one submission, as transcript entries. */
@@ -208,7 +215,9 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     });
     for (const effect of ran) {
       if (classifyUsageRequest(effect.effectId)) continue;
-      let content = `Tool result · ${effect.outcome ?? "outcome unknown"}`;
+      const placeholder = `Tool result · ${effect.outcome ?? "outcome unknown"}`;
+      // A tool may answer with the same words: what was replaced is told by identity, not by text.
+      let kept: string | undefined;
       let call: RetainedCall | undefined;
       // A failed or unknown call keeps an original only when a plugin tool recorded why, or when it is a command.
       if (
@@ -237,7 +246,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
             typeof result["added"] === "number" &&
             typeof result["removed"] === "number"
           )
-            content = `${edit.operation["path"]} · +${result["added"]} / -${result["removed"]} · collapsed diff`;
+            kept = `${edit.operation["path"]} · +${result["added"]} / -${result["removed"]} · collapsed diff`;
           call = retainedCall(folder.commands, shared);
           // A command that exited non-zero is a failed effect, but its exit code and output are its result.
           if (
@@ -246,10 +255,11 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
             call?.tool !== "command"
           )
             call = undefined;
-          if (call?.output !== undefined) content = call.output;
+          if (call?.output !== undefined) kept = call.output;
         }
       }
       const durationMs = ctx.toolTimings?.read(scope, effect.effectId);
+      const flying = call === undefined ? inFlightCall(scope.submissionId, effect) : { named: {} };
       results.push({
         id: `tool-${scope.submissionId}-${effect.effectId}`,
         kind: "tool",
@@ -262,11 +272,12 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
                 ? "unknown"
                 : "failed",
         title: effect.effectId,
-        content,
+        content: kept ?? flying.content ?? placeholder,
+        ...(kept === undefined && flying.content === undefined ? { noResult: true as const } : {}),
         original: { submissionId: scope.submissionId, effectId: effect.effectId },
         ...(durationMs === undefined ? {} : { durationMs }),
         ...(call === undefined
-          ? inFlightCall(scope.submissionId, effect)
+          ? flying.named
           : {
               tool: call.tool,
               input: JSON.stringify(call.input),
@@ -359,7 +370,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       if (tool.kind === "tool" && tool.original !== undefined)
         cards.set(tool.original.effectId, {
           status: tool.status === "running" ? "unknown" : tool.status,
-          content: tool.content,
+          content: tool.noResult === true ? "" : tool.content,
           ...(tool.tool === undefined ? {} : { tool: tool.tool }),
           ...(tool.input === undefined ? {} : { input: tool.input }),
           ...(tool.exitCode === undefined ? {} : { exitCode: tool.exitCode }),

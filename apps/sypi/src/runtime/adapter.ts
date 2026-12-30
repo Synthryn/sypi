@@ -22,6 +22,7 @@ export interface RuntimeEntry extends Pick<ToolCallEntity, "refused" | "original
   readonly tool?: string;
   /** The tool call's JSON arguments, when the runtime could read them back. */
   readonly input?: string;
+  readonly noResult?: true;
   readonly exitCode?: number;
   readonly durationMs?: number;
   /** A compaction marker's count of records its summary replaced. */
@@ -148,9 +149,11 @@ export function createRuntimeAdapter(
             (call !== undefined && entry.tool !== undefined && entry.tool !== call.name);
           const shownOutput = call?.output ?? "";
           const delta = appended(shownOutput, entry.content);
-          if (delta !== "") emit({ type: "toolcall.output", toolCallId: messageId, text: delta });
+          const marked = entry.noResult === true ? { noResult: true as const } : {};
+          if (delta !== "")
+            emit({ type: "toolcall.output", toolCallId: messageId, text: delta, ...marked });
           else if (
-            entry.content !== shownOutput &&
+            (entry.content !== shownOutput || entry.noResult !== call?.noResult) &&
             entry.content !== "" &&
             entry.status !== "running" &&
             open
@@ -161,6 +164,7 @@ export function createRuntimeAdapter(
               toolCallId: messageId,
               text: entry.content,
               replace: true,
+              ...marked,
             });
           }
           const finished = entry.status !== "running" && entry.status !== "queued";

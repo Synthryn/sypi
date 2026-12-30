@@ -20,6 +20,7 @@ function toolEntry(tool: HistoryTool): HistoryEntry {
       output: tool.content,
       status: tool.status === "running" || tool.status === "unknown" ? "unknown" : finished,
       ...(tool.refused === undefined ? {} : { refused: tool.refused }),
+      ...(tool.noResult === undefined ? {} : { noResult: tool.noResult }),
       ...(tool.exitCode === undefined ? {} : { exitCode: tool.exitCode }),
       ...(tool.original === undefined ? {} : { original: tool.original }),
     },

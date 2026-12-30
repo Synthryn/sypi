@@ -18,6 +18,7 @@ export interface HistoryTool {
   readonly input?: string;
   readonly exitCode?: number;
   readonly refused?: true;
+  readonly noResult?: true;
   readonly original?: { readonly submissionId: string; readonly effectId: string };
 }
 /** A part with its place in the conversation record, which stays inside the runtime. */
@@ -73,8 +74,19 @@ const boundedText = (value: unknown, limit: number): value is string =>
 
 function historyTool(value: unknown): value is HistoryTool {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const { id, status, title, content, tool, input, exitCode, refused, original, ...rest } =
-    value as Record<string, unknown>;
+  const {
+    id,
+    status,
+    title,
+    content,
+    tool,
+    input,
+    exitCode,
+    refused,
+    noResult,
+    original,
+    ...rest
+  } = value as Record<string, unknown>;
   const { submissionId, effectId, ...other } = (original ?? {}) as Record<string, unknown>;
   return (
     Object.keys(rest).length === 0 &&
@@ -88,6 +100,7 @@ function historyTool(value: unknown): value is HistoryTool {
     (input === undefined || boundedText(input, 65_536)) &&
     (exitCode === undefined || Number.isSafeInteger(exitCode)) &&
     (refused === undefined || refused === true) &&
+    (noResult === undefined || noResult === true) &&
     (original === undefined ||
       (historyIdentifier(submissionId) &&
         historyIdentifier(effectId) &&

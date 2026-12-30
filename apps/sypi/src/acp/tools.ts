@@ -6,9 +6,6 @@ import { inputOf, kindOf, placeOf } from "./mapping.ts";
 type Started = Extract<HeadlessEvent, { type: "tool_started" }>;
 type Finished = Extract<HeadlessEvent, { type: "tool_finished" }>;
 
-/** The line the runtime puts on a card it has no result text for; an editor shows the status itself. */
-const isPlaceholder = (output: string): boolean => output.startsWith("Tool result · ");
-
 export function toolReporter(
   client: ClientStore,
   workspace: string,
@@ -52,8 +49,10 @@ export function toolReporter(
     },
     /** Output so far of a running call; the editor replaces the content each time. */
     running(id: string, callId: string): void {
-      const output = client.get().entities.toolCalls[callId]?.output;
-      if (output === undefined || isPlaceholder(output) || diffed.has(callId)) return;
+      const call = client.get().entities.toolCalls[callId];
+      // The runtime's own line for a call with no output says nothing an editor's status does not.
+      if (call === undefined || call.noResult === true || diffed.has(callId)) return;
+      const output = call.output;
       update(id, {
         sessionUpdate: "tool_call_update",
         toolCallId: callId,
@@ -63,7 +62,8 @@ export function toolReporter(
     finished(id: string, event: Finished): void {
       describe(id, event.id, false);
       // "unknown" is only reported once the run has been read back: the call has no result.
-      const output = isPlaceholder(event.output) ? "" : event.output;
+      const output =
+        client.get().entities.toolCalls[event.id]?.noResult === true ? "" : event.output;
       update(id, {
         sessionUpdate: "tool_call_update",
         toolCallId: event.id,

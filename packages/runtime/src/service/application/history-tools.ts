@@ -48,6 +48,7 @@ export async function withHistoryTools(
       ...(input ? { input: row.input } : {}),
       ...(row.exitCode === undefined ? {} : { exitCode: row.exitCode }),
       ...(row.refused === undefined ? {} : { refused: row.refused }),
+      ...(row.noResult === undefined ? {} : { noResult: row.noResult }),
       ...(row.original === undefined ? {} : { original: row.original }),
     };
   };
