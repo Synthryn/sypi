@@ -671,7 +671,7 @@ async function executeGenerateContentFileLoop(
       const callIds = providerCalls.map(({ callId }) => callId);
       const answers =
         roundNumber < maxModelRequests
-          ? refuseBatch(admitted, callIds, completedCallIds, batch.reason)
+          ? refuseBatch(journal, admitted, providerCalls, completedCallIds, batch.reason)
           : undefined;
       if (answers) {
         toolResults.push(...answers);

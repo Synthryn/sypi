@@ -1,4 +1,6 @@
+import type { OpenJournal } from "../storage/journal.ts";
 import type { AdmittedSubmission, FileTurnToolResult } from "./file-turn-core.ts";
+import { runToolsFor } from "./run-tools.ts";
 
 /** Refused batches answered per turn, one count per admission. */
 const refused = new WeakMap<object, number>();
@@ -12,14 +14,16 @@ const WHY = {
 /**
  * One result per call of a batch that could not be prepared, so the model can correct itself instead of the
  * turn ending with calls nobody answered. No call of the batch ran: preparation comes before the first
- * effect. Undefined when the turn must end: a repeated or unusable call id, or the batch after the third refused one.
+ * effect. Each call gets a card, so the person sees that it was tried. Undefined when the turn must end: a repeated or unusable call id, or the batch after the third refused one.
  */
 export function refuseBatch(
+  journal: OpenJournal,
   admitted: AdmittedSubmission,
-  callIds: readonly string[],
+  calls: readonly { readonly callId: string; readonly name: string }[],
   completedCallIds: ReadonlySet<string>,
   reason: "malformed-call" | "duplicate-call" | "unsupported-tool",
 ): readonly FileTurnToolResult[] | undefined {
+  const callIds = calls.map(({ callId }) => callId);
   const count = (refused.get(admitted.admission) ?? 0) + 1;
   if (
     reason === "duplicate-call" ||
@@ -35,6 +39,7 @@ export function refuseBatch(
     callIds.length === 1
       ? `Not run: ${WHY[reason]}. Correct the call and send it again.`
       : `Not run: a call in this reply could not be used (${WHY[reason]}), so none of its ${callIds.length} calls ran. Correct it and send them again.`;
+  runToolsFor(journal)?.noteUnrunCalls(admitted.admission.scope, calls, detail);
   return callIds.map((callId) =>
     Object.freeze({
       callId,

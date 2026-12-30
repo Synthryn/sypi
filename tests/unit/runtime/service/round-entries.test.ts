@@ -42,6 +42,17 @@ it("keeps text that a stopped turn wrote before a call whose result never came",
   expect(ids(rows)).toEqual(["segment-s-2", "tool-a"]);
 });
 
+it("places a call that never ran, which has a card and no original, where its answer was saved", () => {
+  const rows = interleaveRounds(
+    "s",
+    [tool("a"), { id: "tool-s-refused" }],
+    [said("2", "first"), ran("3", "refused"), said("4", "second"), ran("5", "a")],
+    100,
+    false,
+  );
+  expect(ids(rows)).toEqual(["segment-s-2", "tool-s-refused", "segment-s-4", "tool-a"]);
+});
+
 it("bounds each row's text", () => {
   const [row] = interleaveRounds("s", [], [said("2", "x".repeat(50))], 10, false);
   expect(row).toMatchObject({ content: "x".repeat(10) });

@@ -62,6 +62,33 @@ describe("a call refused for its arguments or its name", () => {
     expect(streams.out).toBe(`${before}The answer is four.\n`);
   });
 
+  it.each([
+    ["read", "do not match the tool's schema"],
+    ["no_such_tool", "there is no tool with that name"],
+  ])("shows a failed call of %s where it was made, saying why", async (tool, why) => {
+    const runtime = await start({ files: true, fetcher: model([["Let me try.", tool]]) });
+    const session = ndjson(runtime);
+    await session.next({ type: "ready" });
+    session.input.send({ type: "prompt", text: "go" });
+    await session.next({ type: "done" });
+    const seen = session.events.filter((event) =>
+      ["text", "tool_started", "tool_finished"].includes(String(event["type"])),
+    );
+    expect(seen.map((event) => event["type"])).toEqual([
+      "text",
+      "tool_started",
+      "tool_finished",
+      "text",
+    ]);
+    const finished = seen[2];
+    expect(finished).toMatchObject({ name: tool, status: "failed" });
+    expect(finished?.["output"]).toContain(why);
+    // The model can correct such a call: nobody refused it, so the run does not fail for it.
+    expect(finished?.["refused"]).toBeUndefined();
+    session.input.end();
+    await session.finished;
+  });
+
   it("--mode ndjson sends the answer before done", async () => {
     const runtime = await start({ files: true, fetcher: model([["Let me read it.", "read"]]) });
     const session = ndjson(runtime);

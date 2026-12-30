@@ -22,7 +22,7 @@ const part = (
   record: { clientId: "c", submissionId: "turn", sequence, until, last },
 });
 const row = (effectId: string, content = effectId, status: "completed" | "failed" = "completed") =>
-  ({ id: `tool-${effectId}`, kind: "tool", status, title: effectId, content }) as const;
+  ({ id: `tool-turn-${effectId}`, kind: "tool", status, title: effectId, content }) as const;
 const result = (effectId: string, sequence: string) =>
   ({ kind: "tool-result", effectId, sequence }) as const;
 

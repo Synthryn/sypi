@@ -17,7 +17,15 @@ interface SegmentEntry {
  * caller shows it as the turn's own reply. An imported call has no effect to list in `tools`;
  * `cardRow` draws the card its result carries, in the result's place.
  */
-export function interleaveRounds<T extends { readonly original?: { readonly effectId: string } }>(
+/** The call a tool row is of; a refused call's card has no original, only its id. */
+export const rowCall = (
+  submissionId: string,
+  row: { readonly id: string; readonly original?: { readonly effectId: string } },
+): string => row.original?.effectId ?? row.id.slice(`tool-${submissionId}-`.length);
+
+export function interleaveRounds<
+  T extends { readonly id: string; readonly original?: { readonly effectId: string } },
+>(
   submissionId: string,
   tools: readonly T[],
   segments: readonly ConversationSegment[],
@@ -58,7 +66,7 @@ export function interleaveRounds<T extends { readonly original?: { readonly effe
       },
     });
   }
-  for (const tool of tools) rows.push({ at: placed.get(tool.original?.effectId ?? ""), row: tool });
+  for (const tool of tools) rows.push({ at: placed.get(rowCall(submissionId, tool)), row: tool });
   // `toSorted` is stable: calls without a place keep the order they ran in, after everything placed.
   return rows
     .toSorted((left, right) => {

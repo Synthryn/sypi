@@ -636,7 +636,13 @@ async function executeMessagesFileLoop(
       const callIds = response.toolCalls.map(({ id }) => id);
       const answers =
         roundNumber < maxModelRequests
-          ? refuseBatch(admitted, callIds, completedCallIds, batch.reason)
+          ? refuseBatch(
+              journal,
+              admitted,
+              response.toolCalls.map(({ id, name }) => ({ callId: id, name })),
+              completedCallIds,
+              batch.reason,
+            )
           : undefined;
       if (answers) {
         toolResults.push(...answers);

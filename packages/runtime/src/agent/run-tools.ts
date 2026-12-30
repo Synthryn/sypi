@@ -176,6 +176,28 @@ export class RunTools {
       this.#refused.delete(this.#refused.keys().next().value as string);
   }
 
+  /** Calls the model made that could not be run at all: each leaves a failed card saying why. */
+  noteUnrunCalls(
+    scope: JournalScope,
+    calls: readonly { readonly callId: string; readonly name: string }[],
+    message: string,
+  ): void {
+    for (const { callId, name } of calls) {
+      // The name is the model's own text, and need not be a tool's.
+      const tool = this.redactor.text("transcript", name).slice(0, 128) || "tool";
+      const call: RefusedCall = {
+        callId,
+        packageId: undefined,
+        tool,
+        headline: "Refused",
+        what: `Run ${tool}`,
+        message,
+      };
+      this.noteRefusal(scope.submissionId, call);
+      this.timings?.recordRefusal(scope, call);
+    }
+  }
+
   refusedCalls(submissionId: string): readonly RefusedCall[] {
     return this.#refused.get(submissionId) ?? [];
   }

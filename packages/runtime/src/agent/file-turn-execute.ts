@@ -507,7 +507,7 @@ export async function executeTurn(
       const callIds = response.toolCalls.map(({ callId }) => callId);
       const answers =
         roundNumber < maxModelRequests
-          ? refuseBatch(admitted, callIds, completedCallIds, batch.reason)
+          ? refuseBatch(journal, admitted, response.toolCalls, completedCallIds, batch.reason)
           : undefined;
       if (answers) {
         toolResults.push(...answers);

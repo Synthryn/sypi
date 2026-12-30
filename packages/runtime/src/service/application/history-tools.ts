@@ -1,6 +1,7 @@
 import type { EventHistoryIdentity } from "../../../../protocol/src/event-contract.ts";
 import type { HistoryPart, HistoryRecordPart, HistoryTool } from "../../sessions/history-page.ts";
 import type { ConversationScope, ConversationSegment } from "../../storage/conversation.ts";
+import { rowCall } from "../round-entries.ts";
 import type { PrivateRuntimeSnapshot } from "./types.ts";
 
 type Row = PrivateRuntimeSnapshot["transcript"][number];
@@ -76,7 +77,7 @@ export async function withHistoryTools(
     const from = BigInt(record.sequence);
     const until = record.until === null ? undefined : BigInt(record.until);
     const mine = tools
-      .map((row) => ({ row, at: placed.get(row.original?.effectId ?? row.title) }))
+      .map((row) => ({ row, at: placed.get(rowCall(record.submissionId, row)) }))
       .filter(({ row, at }) =>
         at === undefined
           ? // A completed call always has a result; without one it is older than the turn's kept rows.
