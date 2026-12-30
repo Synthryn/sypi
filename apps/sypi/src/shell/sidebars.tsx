@@ -1,6 +1,8 @@
 import { useEffect, useSyncExternalStore, type ReactElement } from "react";
-import { useAction, useRenderContext } from "@synthryn/sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { regionProps } from "./region-focus.ts";
+import { keyBindings } from "../actions/defaults.ts";
+import { matchesChord } from "../features/composer/model.ts";
 import type { Feature } from "../features/feature.ts";
 import { useSlots } from "../slots/slot.tsx";
 import type { AppStore } from "../state/app-state.ts";
@@ -13,6 +15,10 @@ import { SessionSidebar } from "./session-sidebar.tsx";
 import { bindShellClient, getShellClient, useShellClient } from "./shell-client.ts";
 
 export type Side = "left" | "right";
+type DrawerKey = Parameters<typeof matchesChord>[0] & {
+  preventDefault(): void;
+  stopPropagation(): void;
+};
 export const SIDEBAR_TOGGLE: Readonly<Record<Side, string>> = {
   left: "sidebar.left.toggle",
   right: "sidebar.right.toggle",
@@ -123,12 +129,6 @@ export function PanelsButton({ app }: { readonly app: AppStore }): ReactElement 
   );
 }
 
-/** The root's chords stop at a modal sheet, so the one that opened the drawer is bound again inside it. */
-function CloseChord({ id, close }: { readonly id: string; readonly close: () => void }): null {
-  useAction(id, close);
-  return null;
-}
-
 /**
  * A sidebar drawn over the conversation when the terminal is too narrow (or collapsed).
  * Left uses a slide-over `Sheet` over `bg-scrim`; right opens the tabbed `RightRail` drawer.
@@ -145,6 +145,16 @@ export function Drawer({
   const close = (): void => {
     void actions.run(SIDEBAR_TOGGLE[side]);
   };
+  // The keymap's chords stop at a modal sheet, so the drawer reads the one that opened it itself;
+  // taking it also keeps a text field in the drawer from reading it as a caret move.
+  const closeKeys =
+    keyBindings(config).find((binding) => binding.id === SIDEBAR_TOGGLE[side])?.keys ?? [];
+  const closeOnKey = (event: DrawerKey): void => {
+    if (!closeKeys.some((chord) => matchesChord(event, chord))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  };
 
   if (side === "left") {
     return (
@@ -157,8 +167,11 @@ export function Drawer({
         flush
         className="bg-surface border-r-0"
       >
-        <CloseChord id={SIDEBAR_TOGGLE.left} close={close} />
-        <div {...regionProps("sidebarLeft")} className="flex flex-col flex-1 min-h-0 w-full">
+        <div
+          {...regionProps("sidebarLeft")}
+          className="flex flex-col flex-1 min-h-0 w-full"
+          onKeyDown={closeOnKey}
+        >
           <SessionSidebar app={app} onClose={close} hasPanels={leftDrawn} />
         </div>
       </Sheet>
