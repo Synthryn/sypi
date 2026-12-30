@@ -82,7 +82,7 @@ export function MarkedProse({
     const flush = (): void => {
       if (word.length === 0) return;
       rows.push(
-        <div key={rows.length} className="flex flex-row min-w-0">
+        <div key={rows.length} className="inline-flex flex-row min-w-0 max-w-full">
           {word.map((atom, at) =>
             atom.wraps.reduceRight<ReactElement>(
               (child, wrap) => wrap(child, at),
