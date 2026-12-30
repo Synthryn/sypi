@@ -5,6 +5,7 @@ import { buildCatalog, type ActionCatalog } from "./catalog.ts";
 import type { ActionOverrides } from "./overrides.ts";
 import { bundledActions } from "../client-extensions/modules.ts";
 import { presetMeta } from "./preset-meta.ts";
+import { withKeySettings } from "./key-settings.ts";
 import { APP_SUSPEND } from "../suspend-key.tsx";
 import type { ActionMeta, ActionRegistry, ActionResult, ActionSpec } from "./registry.ts";
 
@@ -55,7 +56,15 @@ export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
 
 const bound = (chord: string): string[] => (chord === "" ? [] : [chord]);
 
-export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
+function shipped(): ActionMeta[] {
+  const { keys } = defaultConfig("");
+  return [...declared(keys), ...bundledActions(keys)];
+}
+
+export const defaultMeta = (keys: SypiConfig["keys"]): ActionMeta[] =>
+  withKeySettings(declared(keys), shipped);
+
+function declared(keys: SypiConfig["keys"]): ActionMeta[] {
   return [
     { id: KEYED_ACTIONS.themeNext, title: "Next theme", keys: [keys.themeNext] },
     { id: "theme.set", title: "Switch theme", slash: ["theme"] },
@@ -341,7 +350,8 @@ export function shippedCatalog(
   config: SypiConfig,
   overrides: ActionOverrides = config.actions,
 ): ActionCatalog {
-  return buildCatalog([...defaultMeta(config.keys), ...bundledActions(config.keys)], overrides);
+  const bundled = withKeySettings(bundledActions(config.keys), shipped);
+  return buildCatalog([...defaultMeta(config.keys), ...bundled], overrides);
 }
 
 type KeyBinding = { id: string; title: string; keys: readonly string[] };

@@ -35,6 +35,10 @@ export interface ActionMeta {
   readonly icon?: string;
   /** Default chords, e.g. `ctrl+n`; the user's keymap replaces them. */
   readonly keys?: readonly string[];
+  /** The setting `keys` comes from, when one does. */
+  readonly keySetting?: string;
+  /** That setting was changed, so the chord is the person's own choice. */
+  readonly keyChosen?: boolean;
   /** Slash names without the slash; canonical first, aliases after. */
   readonly slash?: readonly string[];
   /** What the command's argument looks like (`<file> [note]`); drawn dimmed after `/name ` while the argument is empty. */

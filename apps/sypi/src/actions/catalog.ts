@@ -1,6 +1,7 @@
 import { parseKeySequence } from "@synthryn/sytui";
 import { actionIconOf } from "./action-icons.ts";
 import { COMMAND_ALIASES } from "./aliases.ts";
+import { formatChord } from "./chord-text.ts";
 import { NO_OVERRIDES, type ActionOverrides } from "./overrides.ts";
 import type { ActionMeta, ActionOwner } from "./registry.ts";
 
@@ -35,7 +36,9 @@ interface Completion {
 export interface ActionCatalog {
   readonly actions: readonly ResolvedAction[];
   readonly diagnostics: readonly string[];
-  /** Chords two actions were set to by hand: the person is told both. A preset taking a default is not one. */
+  /**
+   * Chords the person set that cannot work, one line each: lost to another action. A preset taking a default is not one.
+   */
   readonly clashes: readonly string[];
   byKey(chord: string): ResolvedAction | undefined;
   bySlash(name: string): ResolvedAction | undefined;
@@ -83,7 +86,14 @@ interface Claim {
   readonly action: ResolvedAction;
   /** 2 for the user's own choice, 1 for a preset's, 0 for a default. */
   readonly rank: number;
+  /** The person chose it: in `actions.keymap`, `commands` or a key setting. */
+  readonly mine: boolean;
+  /** The setting the keys come from, to name in a notice. */
+  readonly setting: string | undefined;
 }
+
+const described = ({ action, setting }: Claim): string =>
+  `"${action.title}" (${action.id})${setting === undefined ? "" : ` in ${setting}`}`;
 
 const RANK: Readonly<Record<KeySource, number>> = { default: 0, preset: 1, user: 2 };
 
@@ -115,6 +125,13 @@ export function buildCatalog(
     for (const alias of command?.aliases ?? []) slash.push(normalizeSlash(alias));
     const keySource: KeySource =
       keymap === undefined ? "default" : keymap.source === "preset" ? "preset" : "user";
+    const setting =
+      keySource === "user"
+        ? `actions.keymap."${spec.id}".keys`
+        : keySource === "default"
+          ? spec.keySetting
+          : undefined;
+    const mine = keySource === "user" || (keySource === "default" && spec.keyChosen === true);
     return {
       claim: {
         action: {
@@ -133,13 +150,15 @@ export function buildCatalog(
           keyScope: spec.keyScope,
           argumentHint: spec.argumentHint,
         },
+        mine,
+        setting,
       },
       keys: (keymap?.keys ?? spec.keys ?? []).flatMap((raw) => {
         if (raw.trim() === "") return [];
         const chord = canonicalChord(normalizeChord(raw));
         if (chord !== undefined) return [chord];
         diagnostics.push(
-          `key setting of "${spec.title}" (${spec.id}): cannot read "${raw}", so it is not bound; use a key name such as a, enter or f5, after ctrl, alt, shift, super or cmd`,
+          `key setting of "${spec.title}" (${spec.id})${setting === undefined ? "" : ` in ${setting}`}: cannot read "${raw}", so it is not bound; use a key name such as a, enter or f5, after ctrl, alt, shift, super or cmd`,
         );
         return [];
       }),
@@ -148,24 +167,21 @@ export function buildCatalog(
     };
   });
 
-  const settle = (
-    kind: "key" | "slash name",
-    claims: Map<string, Claim[]>,
-  ): Map<string, ResolvedAction> => {
-    const won = new Map<string, ResolvedAction>();
+  const settle = (kind: "key" | "slash name", claims: Map<string, Claim[]>): Map<string, Claim> => {
+    const won = new Map<string, Claim>();
     for (const [name, list] of claims) {
       const ranked = list.toSorted(compare);
       const [winner] = ranked;
       if (winner === undefined) continue;
-      won.set(name, winner.action);
+      won.set(name, winner);
       if (kind === "key") {
-        for (const loser of ranked.slice(1)) (loser.action.lostKeys as string[]).push(name);
+        const losers = ranked.slice(1);
+        for (const loser of losers) (loser.action.lostKeys as string[]).push(name);
         const byHand =
-          ranked.some((c) => c.rank === RANK.user) || ranked.every((c) => c.rank === RANK.default);
-        if (byHand && ranked.length > 1) {
-          const named = ranked.map((c) => `"${c.action.title}" (${c.action.id})`).join(" and ");
+          losers.some((c) => c.mine) || ranked.every((c) => c.rank === RANK.default && !c.mine);
+        if (byHand && losers.length > 0) {
           clashes.push(
-            `key ${name} is set for ${named}: only "${winner.action.title}" gets it, so change one of them`,
+            `key ${formatChord(name)} is set for ${ranked.map(described).join(" and ")}: only "${winner.action.title}" gets it, so change one of them`,
           );
         }
       }
@@ -185,13 +201,13 @@ export function buildCatalog(
     for (const key of d.keys) {
       const list = keyClaims.get(key) ?? [];
       if (!list.some((c) => c.action.id === d.claim.action.id)) {
-        list.push({ action: d.claim.action, rank: RANK[d.claim.action.keySource] });
+        list.push({ ...d.claim, rank: RANK[d.claim.action.keySource] });
       }
       keyClaims.set(key, list);
     }
     for (const name of d.slash) {
       const list = slashClaims.get(name) ?? [];
-      list.push({ action: d.claim.action, rank: d.slashUser ? RANK.user : RANK.default });
+      list.push({ ...d.claim, rank: d.slashUser ? RANK.user : RANK.default });
       slashClaims.set(name, list);
     }
   }
@@ -200,9 +216,9 @@ export function buildCatalog(
   for (const d of drafts) {
     const action = d.claim.action;
     action.keys.push(
-      ...d.keys.filter((k, i) => d.keys.indexOf(k) === i && keyOwner.get(k) === action),
+      ...d.keys.filter((k, i) => d.keys.indexOf(k) === i && keyOwner.get(k)?.action === action),
     );
-    action.slash.push(...d.slash.filter((n) => slashOwner.get(n) === action));
+    action.slash.push(...d.slash.filter((n) => slashOwner.get(n)?.action === action));
   }
 
   const actions = drafts.map((d) => d.claim.action as ResolvedAction);
@@ -210,8 +226,8 @@ export function buildCatalog(
     actions,
     diagnostics,
     clashes,
-    byKey: (chord) => keyOwner.get(normalizeChord(chord)),
-    bySlash: (name) => slashOwner.get(normalizeSlash(name)),
+    byKey: (chord) => keyOwner.get(normalizeChord(chord))?.action,
+    bySlash: (name) => slashOwner.get(normalizeSlash(name))?.action,
     complete(prefix) {
       const wanted = normalizeSlash(prefix);
       return actions

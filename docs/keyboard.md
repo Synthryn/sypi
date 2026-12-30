@@ -178,8 +178,9 @@ unfinished command, such as `d` or `2d`, beside the mode badge. Esc drops it.
 
 When two actions claim one chord, the higher `priority` wins; on a tie your own binding beats a
 default, then a core action beats a package's, then the action id decides. Each conflict is
-reported as one line naming the winner (`key ctrl+x is claimed by a, b; a wins ...`) and the
-loser simply does not get the key. The same rule settles slash names.
+loser simply does not get the key. When your own binding loses, or two of yours claim one chord,
+a notice says so (`key Ctrl+X is set for "A" (a) and "B" (b): only "A" gets it, so change one of
+them`); a binding of yours that takes a default is silent. The same rule settles slash names.
 
 ### Keys the terminal keeps
 

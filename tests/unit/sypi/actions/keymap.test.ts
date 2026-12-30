@@ -42,7 +42,7 @@ describe("keymap and command overrides from settings", () => {
 
   it("tells which two actions were set to the same key", () => {
     const [clash, ...rest] = keyProblems(testConfig({ keys: { themeNext: "alt+a" } }));
-    expect(clash).toContain("alt+a");
+    expect(clash).toContain("Alt+A");
     expect(clash).toContain("(theme.next)");
     expect(clash).toContain("(agents.open)");
     expect(rest).toEqual([]);
