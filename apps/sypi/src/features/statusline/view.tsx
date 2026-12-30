@@ -226,7 +226,7 @@ export function StatusLine({
   const keptCore = fit.flat().filter((item) => !extraSet.has(item.id) && item.id !== OVERFLOW_ID);
   if (placed.length > keptCore.length && !fit.flat().some((item) => item.id === OVERFLOW_ID)) {
     const ellipsis = { id: CORE_OVERFLOW_ID, text: sc.ellipsis, ...drawnCells(CORE_OVERFLOW_ID) };
-    fit = fitSegments(
+    const marked = fitSegments(
       [leftItems, centerItems, rightItems],
       sc.priority,
       joint,
@@ -234,7 +234,9 @@ export function StatusLine({
       columns >= sc.narrowBelow,
       pressPad,
     );
-    fit = fit.map((items, index) => (index === 2 ? [...items, ellipsis] : items));
+    // The mark takes only free room: it never costs a segment its place.
+    if (marked.flat().length === fit.flat().length)
+      fit = marked.map((items, index) => (index === 2 ? [...items, ellipsis] : items));
   }
 
   const [fitLeft = [], fitCenter = [], fitRight = []] = fit;
