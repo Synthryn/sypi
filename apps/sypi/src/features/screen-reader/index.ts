@@ -2,6 +2,7 @@
  * `sypi --screen-reader`: a conversation as plain lines, without the screen. New text is written once,
  * a sentence at a time; every wait names what it is for; approvals and questions are numbered choices.
  */
+import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import type { RuntimeSession } from "../../runtime/connect-shared.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { sentences } from "../../text/sentences.ts";
@@ -158,7 +159,7 @@ export async function runScreenReader(
             ? [1]
             : await choose(
                 ask,
-                `Approval needed for ${consent.tool} of server ${consent.server}: ${consent.arguments}`,
+                `Approval needed for ${showForApproval(consent.tool)} of server ${showForApproval(consent.server)}: ${showForApproval(consent.arguments)}`,
                 ["Deny", "Allow once"],
               );
           const decided = await decideMcp(control, consent, picked?.[0] === 1);

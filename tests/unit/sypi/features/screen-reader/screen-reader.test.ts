@@ -2,21 +2,50 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isHeadless } from "../../../../../apps/sypi/src/headless/args.ts";
-import { runHeadless } from "../../../../../apps/sypi/src/headless/index.ts";
+import { runHeadless, type HeadlessIo } from "../../../../../apps/sypi/src/headless/index.ts";
+import type { ControlObject } from "../../../../../packages/protocol/src/session-contract.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 import { io, start } from "../../headless/harness.ts";
 
-const talk = async (runtime: Awaited<ReturnType<typeof start>>, typed: string[]) => {
-  const streams = io();
-  const code = await runHeadless(
-    ["--screen-reader"],
-    streams,
-    {},
-    runtime.open,
-    (async function* () {
-      yield* typed;
-    })(),
-  );
-  return { code, out: streams.out };
+/**
+ * A person at a terminal: each entry is typed once the next question has been said, and the lines of
+ * an array arrive together, as one read does.
+ */
+function atTerminal(typed: readonly (string | readonly string[])[]) {
+  const captured = io();
+  let asked = 0;
+  let wake: (() => void) | undefined;
+  const streams: HeadlessIo = {
+    ...captured,
+    stdout: (text) => {
+      captured.stdout(text);
+      if (!/(then Enter:|Your message:|\[y\/N\] )\n$/u.test(text)) return;
+      asked += 1;
+      wake?.();
+    },
+  };
+  const said = async (count: number) => {
+    const behind = () => asked < count;
+    while (behind()) await new Promise<void>((resolve) => (wake = resolve));
+  };
+  const lines = (async function* () {
+    for (const [at, group] of typed.entries()) {
+      await said(at + 1);
+      yield* typeof group === "string" ? [group] : group;
+    }
+    await said(typed.length + 1);
+  })();
+  return { streams, lines, captured };
+}
+
+const talk = async (
+  runtime: Awaited<ReturnType<typeof start>>,
+  typed: readonly (string | readonly string[])[],
+  open = runtime.open,
+) => {
+  const { streams, lines, captured } = atTerminal(typed);
+  const code = await runHeadless(["--screen-reader"], streams, {}, open, lines);
+  return { code, out: captured.out };
 };
 
 describe("sypi --screen-reader", () => {
@@ -59,5 +88,53 @@ describe("sypi --screen-reader", () => {
     const { code } = await talk(runtime, ["please write it"]);
     expect(code).toBe(0);
     expect(existsSync(join(runtime.workspace, "made.txt"))).toBe(false);
+  });
+
+  it("marks hidden characters in the question about an MCP tool", async () => {
+    const runtime = await start();
+    let raise: ((approval: ControlObject) => void) | undefined;
+    let runId: (() => string | undefined) | undefined;
+    const open: typeof runtime.open = async (options, env, client) => {
+      runId = () => {
+        client.flush();
+        return Object.values(client.get().entities.runs).find((run) => run.status === "running")
+          ?.id;
+      };
+      const session = await runtime.open(options, env, client);
+      const { control } = session;
+      // Not a spread: the session's `sessionId` is read live.
+      return Object.assign(Object.create(session) as typeof session, {
+        control: {
+          ...control,
+          hostTools: {
+            ...control.hostTools,
+            onApproval: (listener: (approval: ControlObject) => void) => {
+              raise = listener;
+              return () => undefined;
+            },
+            decide: () => Promise.resolve({ ok: true as const }),
+          },
+        },
+      });
+    };
+    // The input ends at the question, which denies it and stops the run.
+    const done = talk(runtime, ["hang forever"], open);
+    const id = await eventually(() => {
+      const found = runId?.();
+      expect(found).toBeDefined();
+      return found ?? "";
+    });
+    raise?.({
+      approvalId: "p1",
+      tool: "sea\u200brch",
+      serverName: "do\u202ecs",
+      arguments: { query: `ot\u{e0041}ter${" ".repeat(60)}end` },
+      execution: { runId: id },
+      selector: { family: "mcp", serverIdentity: "sha256:docs" },
+    });
+    const { out } = await done;
+    expect(out).toContain("sea⟨U+200B⟩rch of server do⟨U+202E⟩cs");
+    expect(out).toContain("ot⟨U+E0041⟩ter");
+    expect(out).toContain("⟨60 spaces⟩");
   });
 });
