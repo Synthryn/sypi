@@ -25,11 +25,13 @@ const redactor = new Redactor();
 
 function redactItems(items: readonly Item[]): { items: Item[]; redactions: number } {
   let redactions = 0;
-  const clean = (value: string): string => {
-    const masked = redactor.text("transcript", value);
+  const counted = (value: string, masked: string): string => {
     if (masked !== value) redactions++;
     return masked;
   };
+  // `text` first: it remembers what it finds, so the same secret is masked where it appears bare.
+  const mask = (value: string): string => redactor.text("transcript", value);
+  const clean = (value: string): string => counted(value, mask(value));
   const out = items.map((item): Item =>
     item.kind === "message"
       ? { ...item, text: clean(item.text) }
@@ -37,8 +39,9 @@ function redactItems(items: readonly Item[]): { items: Item[]; redactions: numbe
           ...item,
           target: clean(item.target),
           summary: clean(item.summary),
-          output: clean(item.output),
-          diff: clean(item.diff),
+          // In a secret file (`.env*`...) every value is masked, however it looks.
+          output: counted(item.output, redactor.forExport(mask(item.output), item.target)),
+          diff: counted(item.diff, redactor.patch("transcript", item.target, mask(item.diff))),
         },
   );
   return { items: out, redactions };

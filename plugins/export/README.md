@@ -27,7 +27,7 @@ The HTML page is a single self-contained file: inline CSS, light and dark throug
 
 ## Secrets
 
-Every message, tool input, tool output and diff passes through SyPi's redaction service (the same patterns as the transcript surface) before rendering. Redaction runs on the copy that is written; the session itself is unchanged. Extra patterns you add in SyPi settings are not visible to this package; review the preview and the file before sharing.
+Every message, tool input, tool output and diff passes through SyPi's redaction service (the same patterns as the transcript surface) before rendering. Redaction runs on the copy that is written; the session itself is unchanged. In a tool card for a secret file (`.env*`, `.netrc` and the other built-in names) every value is masked, in the output and the diff. This package cannot know the extra patterns or secret-file globs you add in SyPi settings, nor the secrets the runtime has stored; review the preview and the file before sharing.
 
 ## Authority and data access
 

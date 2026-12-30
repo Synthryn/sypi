@@ -196,3 +196,47 @@ describe("request parsing", () => {
     expect(() => parseRequest("d/link/x.md", workspace, now, "s")).toThrow("inside the workspace");
   });
 });
+
+describe("a secret file read in the session", () => {
+  const tool = (operation: string, path: string, value: Record<string, unknown>, id: string) => [
+    row(
+      "assistant-message",
+      { text: "" },
+      { opaqueJson: JSON.stringify([{ type: "tool_use", id, name: operation, input: value }]) },
+    ),
+    row(
+      "tool-result",
+      { status: "completed", operation, path, text: value["content"] ?? "" },
+      { effectId: id },
+    ),
+  ];
+  const before = "SMTP_LOGIN=blue-harbor-42\nPIN=482913\n";
+  const items = buildItems([
+    ...tool("read", ".env", { path: ".env", content: before }, "a"),
+    ...tool("write", ".env", { path: ".env", content: `${before}HOST=quiet-river-7\n` }, "b"),
+  ]);
+
+  it("has every value masked in the file and the preview, output and diff alike", () => {
+    for (const format of ["html", "md"] as const) {
+      const out = render(format, items, meta);
+      const written = out.content + JSON.stringify(out.items);
+      for (const value of ["blue-harbor-42", "482913", "quiet-river-7"])
+        expect(written).not.toContain(value);
+      expect(written).toContain("SMTP_LOGIN=");
+      // The read's output, and the write's output and diff; its summary holds no file text.
+      expect(out.redactions).toBe(3);
+    }
+  });
+
+  it("still masks a secret where it later appears bare", () => {
+    const out = render(
+      "md",
+      buildItems([
+        ...tool("read", "a.sh", { path: "a.sh", content: "API_TOKEN=zq81hfa0c7de\n" }, "a"),
+        row("assistant-message", { text: "it is zq81hfa0c7de" }),
+      ]),
+      meta,
+    );
+    expect(out.content).not.toContain("zq81hfa0c7de");
+  });
+});
