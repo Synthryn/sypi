@@ -20,7 +20,8 @@ this preview into permission to install. A checksum establishes identity, not tr
 
 Each review row discloses its exact origin, version and digest, the `unsigned` label,
 and its permission declaration. Process entries are always labelled
-`user-full-access`: they run with the user's full access, not in an OS sandbox.
+`user-full-access`: they run with the user's full access unless
+[`plugins.sandbox`](security.md#plugins-in-a-sandbox) confines the package, which this label does not show.
 The required `requestedCapabilities` array is the exact requested SyPi permission
 set (an empty array explicitly requests none). Alternatively,
 `permissionMode: "inherit-profile"` explicitly requests the profile's permissions
