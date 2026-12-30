@@ -93,7 +93,9 @@ export function forgetSession(data: string, sessionId: string) {
 /** Per-workspace files in the package's private data folder: one index per session and shared blobs by hash. */
 export class Store {
   private readonly cache = new Map<string, Index>();
-  constructor(readonly directory: string) {
+  readonly directory: string;
+  constructor(directory: string) {
+    this.directory = directory;
     mkdirSync(join(directory, "blobs"), { recursive: true, mode: 0o700 });
   }
 

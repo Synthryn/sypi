@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, it } from "vitest";
 import { describe, run } from "../../../../apps/sypi/src/cli/gc.ts";
+import { Store } from "../../../../plugins/checkpoints/src/store.ts";
 import { runGc, type GcInput } from "../../../../apps/sypi/src/cli/gc-run.ts";
 import {
   openJournal,
@@ -232,6 +233,24 @@ it("gc deletes a session past the age limit with its files, only on --apply", as
 
     const aside = join(root, "journal.sqlite.bad-1");
     writeFileSync(aside, "old");
+    // The checkpoints plugin's data: an index, a file copy and a context report per session.
+    const checkpoints = join(root, "data", "checkpoints", "0123456789abcdef");
+    const copy = new Store(checkpoints);
+    const kept = ["old", "new"].map((id) => {
+      const blob = copy.put(Buffer.from(id));
+      copy.load(id).turns.push({
+        id: "r",
+        n: 1,
+        at: 1,
+        label: "",
+        files: [{ path: "a", before: blob, after: blob }],
+      });
+      copy.save(id);
+      writeFileSync(join(checkpoints, `${id}.context.json`), id);
+      return [`${id}.json`, `${id}.context.json`, join("blobs", blob)];
+    });
+    const copies = () =>
+      kept.map((paths) => paths.map((path) => existsSync(join(checkpoints, path))));
 
     expect((await runGc(input, journal)).expired).toEqual({ eligible: 1, deleted: 0 });
     expect(present().flat()).not.toContain(false);
@@ -242,6 +261,10 @@ it("gc deletes a session past the age limit with its files, only on --apply", as
     expect(present()).toEqual([
       [false, false, false, false],
       [true, true, true, true],
+    ]);
+    expect(copies()).toEqual([
+      [false, false, false],
+      [true, true, true],
     ]);
   } finally {
     await journal.close();

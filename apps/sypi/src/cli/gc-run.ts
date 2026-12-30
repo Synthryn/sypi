@@ -10,8 +10,10 @@ import {
   originalLifetime,
   originalRetentionSettings,
 } from "../../../../packages/runtime/src/artifacts/retention.ts";
+import { pluginDataFolder } from "../../../../packages/runtime/src/plugins/host-values.ts";
 import { historyScope } from "../../../../packages/runtime/src/service/application/session-state.ts";
 import type { PrivateJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import { forgetSession } from "../../../../plugins/checkpoints/src/store.ts";
 import type { StorageConfig } from "../config/domains/storage.ts";
 import type { ActivityBook } from "../features/home/activity.ts";
 
@@ -126,11 +128,19 @@ async function expire(
   ];
   let deleted = 0;
   const setAside = new Set<string>();
+  // No plugin runs here to be told `session.deleted`: the one that keeps files by session is erased directly.
+  const checkpoints = pluginDataFolder(input.stateDirectory, {
+    origin: "local:sypi-checkpoints",
+    id: "checkpoints",
+  });
   if (input.apply)
     for (const row of old) {
       const result = await journal.deleteSession(row.identity);
       if (result.status !== "deleted") continue;
       deleted++;
+      // Its helpers' sessions went with it.
+      for (const sessionId of [row.identity.sessionId, ...(result.helpers ?? [])])
+        forgetSession(checkpoints, sessionId);
       for (const path of result.setAside ?? []) setAside.add(path);
     }
   return { eligible: old.length, deleted, ...(setAside.size > 0 && { setAside: [...setAside] }) };
