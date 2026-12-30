@@ -4142,30 +4142,33 @@ it.each([
   ["no completion id at all", { id: null }, {}],
   ["logprobs without content", {}, { logprobs: { content: null } }],
   ["an empty role", {}, {}, { role: "" }],
-])("a custom endpoint may send %s", async (_shape, chunkFields, choiceFields, opening = {}) => {
-  const calls = { index: 0, id: "call_1", type: "function" };
-  const pieces = (choice: ControlObject) =>
-    event({
-      ...chunk({ index: 0, finish_reason: null, ...choice, ...choiceFields }),
-      ...chunkFields,
+])(
+  "a custom endpoint may send %s",
+  async (_shape, chunkFields, choiceFields, opening: ControlObject = {}) => {
+    const calls = { index: 0, id: "call_1", type: "function" };
+    const pieces = (choice: ControlObject) =>
+      event({
+        ...chunk({ index: 0, finish_reason: null, ...choice, ...choiceFields }),
+        ...chunkFields,
+      });
+    const result = await localTurn([
+      pieces({ delta: { ...opening, content: "Hi" } }),
+      pieces({
+        delta: { tool_calls: [{ ...calls, function: { name: "read", arguments: "{" } }] },
+      }),
+      pieces({
+        delta: { tool_calls: [{ index: 0, id: "", type: "", function: { arguments: "}" } }] },
+      }),
+      // The finish may come with no delta at all.
+      pieces({ delta: null, finish_reason: "tool_calls" }),
+      "data: [DONE]\n\n",
+    ]);
+    expect(result).toMatchObject({
+      status: "completed",
+      toolCalls: [{ callId: "call_1", name: "read", arguments: "{}" }],
     });
-  const result = await localTurn([
-    pieces({ delta: { ...opening, content: "Hi" } }),
-    pieces({
-      delta: { tool_calls: [{ ...calls, function: { name: "read", arguments: "{" } }] },
-    }),
-    pieces({
-      delta: { tool_calls: [{ index: 0, id: "", type: "", function: { arguments: "}" } }] },
-    }),
-    // The finish may come with no delta at all.
-    pieces({ delta: null, finish_reason: "tool_calls" }),
-    "data: [DONE]\n\n",
-  ]);
-  expect(result).toMatchObject({
-    status: "completed",
-    toolCalls: [{ callId: "call_1", name: "read", arguments: "{}" }],
-  });
-});
+  },
+);
 
 it("shows paced reasoning whole before the answer and refuses a key split inside it", async () => {
   // A frozen clock: every delta after the first long one is skipped by the pace.
