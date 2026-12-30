@@ -329,7 +329,8 @@ export function createExplorer(deps: {
       return () => void (watching -= 1);
     },
     setFilter(filter) {
-      state.set({ ...state.get(), filter, cursor: 0, pending: filter !== "" });
+      // The listed rows are the old filter's until the next pass lands, cleared or not.
+      state.set({ ...state.get(), filter, cursor: 0, pending: true });
       if (filter === "") refresh();
       else update();
     },

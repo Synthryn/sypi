@@ -129,6 +129,15 @@ describe("the file tree", () => {
     expect(m.view.frame()).toContain("1 file matches");
   });
 
+  it("ignores Enter while the rows are still those of the filter just cleared", async () => {
+    const m = await mount(project(FILES));
+    await m.actions.run(EXPLORER_OPEN, "b.ts");
+    await until(m, "src/b.ts");
+    await m.view.user.keyboard("{Backspace}{Backspace}{Backspace}{Backspace}{Enter}");
+    await until(m, "README.md");
+    expect(m.view.frame()).not.toContain("Attach");
+  });
+
   it("attaches the selected file as an @mention (quoted when its name has spaces)", async () => {
     const m = await mount(project(FILES));
     await m.actions.run(EXPLORER_OPEN);
