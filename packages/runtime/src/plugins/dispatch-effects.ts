@@ -35,6 +35,7 @@ import type { PluginTurnBackend } from "./turn-service.ts";
 import type { NestedToolBackend } from "./nested-tools.ts";
 import type { PluginChildBackend } from "./child-service.ts";
 import type { PluginGenerationRegistry } from "./generations.ts";
+import type { InstallReceiptStore } from "./install-receipts.ts";
 import { createDesktopBackend } from "./backends/desktop.ts";
 import { createCommandBackend } from "./backends/command.ts";
 import { pluginDataFolder } from "./host-values.ts";
@@ -284,6 +285,8 @@ export async function createPluginEffectLedger(input: {
   readonly nested?: NestedToolBackend;
   readonly children?: PluginChildBackend;
   readonly generations?: PluginGenerationRegistry;
+  /** Absent: no package is confined, so each command is wrapped by itself. */
+  readonly installs?: Pick<InstallReceiptStore, "isOfficial">;
   readonly installedTools?: (instance: PluginHostInstance) => readonly string[];
   /** Absent or unknown is `workspaceDirectory`. */
   readonly workspaceRoot?: (instanceId: string) => string | undefined;
@@ -338,7 +341,11 @@ export async function createPluginEffectLedger(input: {
       "workspace.open": perFolder((root) => createOpenBackend(root, input.host?.services ?? {})),
       "url.open": createUrlOpenBackend(input.host?.services ?? {}),
       "command.prepare": perFolder((root) =>
-        createCommandBackend(root, (owner) => pluginDataFolder(input.stateDirectory, owner)),
+        createCommandBackend(
+          root,
+          (owner) => pluginDataFolder(input.stateDirectory, owner),
+          input.installs,
+        ),
       ),
       "session.handoff": createSessionHandoffBackend(input.host?.services ?? {}),
       "dialog.ask": createDialogBackend(input.host?.services ?? {}),

@@ -91,6 +91,31 @@ export function readBundledPackageCatalog(): PackageCatalog {
   );
 }
 
+/** A package by what it calls itself and by its archive's digest. */
+export interface PackageBytes {
+  readonly origin: string;
+  readonly id: string;
+  readonly digest: string;
+}
+
+const packageName = ({ origin, id }: Pick<PackageBytes, "origin" | "id">) =>
+  JSON.stringify([origin, id]);
+let pins: ReadonlyMap<string, string> | undefined;
+const officialPins = () =>
+  (pins ??= new Map(
+    readBundledPackageCatalog()
+      .packages.filter(({ provenance }) => provenance === "official")
+      .map((entry) => [packageName(entry), entry.artifactSha256]),
+  ));
+
+/** Whether this version's catalog pins exactly these bytes as an official package. */
+export const pinsOfficial = (bytes: PackageBytes): boolean =>
+  officialPins().get(packageName(bytes)) === bytes.digest;
+
+/** Whether the package calls itself one of the official ones, which proves nothing. */
+export const namesOfficial = (name: Pick<PackageBytes, "origin" | "id">): boolean =>
+  officialPins().has(packageName(name));
+
 /** Whether `manifest` (the archive's own parsed JSON) is the manifest `entry` pins. */
 export function catalogManifestMatches(entry: CatalogEntry, manifest: unknown): boolean {
   if (!isRecord(manifest) || !isRecord(manifest["identity"])) return false;

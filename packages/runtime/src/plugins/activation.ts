@@ -188,10 +188,14 @@ export async function activateLocalGraph(
         const commit = () => {
           let published: GraphRevision | undefined;
           try {
-            return store.commit(transactionId, (selected) => {
-              published = selected;
-              didPublish = true;
-            });
+            return store.commit(
+              transactionId,
+              (selected) => {
+                published = selected;
+                didPublish = true;
+              },
+              packages.flatMap((item) => ("artifactPath" in item ? [item.review] : [])),
+            );
           } catch (error) {
             if (!published) throw error;
             cleanupFailure = error;

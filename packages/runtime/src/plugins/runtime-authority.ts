@@ -136,6 +136,7 @@ export function effectLedger(ctx: PluginRuntimeContext) {
     },
     mode: portableContributionMode,
     generations,
+    installs: ctx.store,
     turns: dispatcher.turns,
     nested: dispatcher.nested,
     children: dispatcher.children,

@@ -11,39 +11,33 @@ import {
   type SandboxNetwork,
   sandboxSettings,
 } from "../commands/sandbox.ts";
-import { readBundledPackageCatalog } from "./catalog.ts";
+import { namesOfficial, type PackageBytes } from "./catalog.ts";
+import type { InstallReceiptStore } from "./install-receipts.ts";
 import { type HostPlacement, processPlacement } from "./placement.ts";
 import { realPath } from "../../../protocol/src/real-path.ts";
 
 let enabled = false;
-let official: ReadonlySet<string> | undefined;
 
 /** Installs the process-wide choice (`plugins.sandbox`); a running plugin keeps how it started. */
 export function setPluginSandbox(on: boolean): void {
   enabled = on;
 }
 
-interface PackageBytes {
-  readonly origin: string;
-  readonly id: string;
-  readonly digest: string;
-}
-
-const key = (origin: string, id: string, digest: string) => JSON.stringify([origin, id, digest]);
+type Installs = Pick<InstallReceiptStore, "isOfficial">;
 
 /**
  * Whether `plugins.sandbox` confines this package: everything but the official packages, known by
- * the bytes the catalog pins. A manifest names its own origin, so the origin alone proves nothing.
+ * their bytes. A manifest names its own origin, so the origin alone proves nothing.
  */
-export function confinesPlugin({ origin, id, digest }: PackageBytes): boolean {
-  if (!enabled) return false;
-  official ??= new Set(
-    readBundledPackageCatalog()
-      .packages.filter(({ provenance }) => provenance === "official")
-      .map((entry) => key(entry.origin, entry.id, entry.artifactSha256)),
-  );
-  return !official.has(key(origin, id, digest));
-}
+export const confinesPlugin = (bytes: PackageBytes, installs: Installs): boolean =>
+  enabled && !installs.isOfficial(bytes);
+
+/**
+ * Whether a package that calls itself official is confined because nothing shows that it is: it was
+ * installed before that was recorded, its files changed, or it only poses as one.
+ */
+export const heldAsUnconfirmed = (bytes: PackageBytes, installs: Installs): boolean =>
+  namesOfficial(bytes) && confinesPlugin(bytes, installs);
 
 type Declared = Pick<PluginManifest, "permissionMode" | "requestedCapabilities" | "machineUse">;
 
@@ -63,13 +57,14 @@ export function pluginPlacement(
   manifest: Declared,
   identity: PackageBytes,
   workspace: string,
+  installs: Installs,
 ): HostPlacement | undefined {
   const inherits = manifest.permissionMode === "inherit-profile";
   const prepares = manifest.requestedCapabilities.includes("command.prepare");
   const needs = (kind: keyof NonNullable<Declared["machineUse"]>) =>
     inherits || (manifest.machineUse?.[kind]?.length ?? 0) > 0;
   const user = sandboxSettings();
-  if (confinesPlugin(identity)) {
+  if (confinesPlugin(identity, installs)) {
     const declares =
       inherits || prepares || Object.values(manifest.machineUse ?? {}).some((uses) => uses?.length);
     if (!declares) return sandboxPlacement;

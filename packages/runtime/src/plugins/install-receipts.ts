@@ -13,6 +13,8 @@ import { validatePluginManifestGraph } from "./manifest.ts";
 import type { ProcessPluginHost } from "./process-host.ts";
 import { isRecord, oneOf } from "../../../protocol/src/value-guards.ts";
 import { isManifest } from "./manifest-cache.ts";
+import { pinsOfficial, type PackageBytes } from "./catalog.ts";
+import { stagedContents } from "./staged-tree.ts";
 
 async function retireReadinessHost(host: ProcessPluginHost): Promise<void> {
   const result = await host.shutdown("failed");
@@ -70,6 +72,12 @@ interface State {
   active: GraphRevision;
   approvals: Record<string, { user: string; binding: ApprovalBinding }>;
   transactions: Transaction[];
+  /** Installed packages that this or an earlier version's catalog pinned as official at install. */
+  official?: OfficialInstall[];
+}
+/** Counts only for these archive bytes, and only while the unpacked files still have `contents`. */
+interface OfficialInstall extends PackageBytes {
+  readonly contents: string;
 }
 const LIMIT = 16 * 1024 * 1024;
 // Twice the coarsest file timestamp (HFS+ and ext3: one second).
@@ -329,6 +337,7 @@ export class InstallReceiptStore {
         status: "committed",
       });
       state.active = graph;
+      state.official = keptOfficial(state);
     });
   }
   currentGraphRevisionForAdmission(): GraphRevision {
@@ -368,8 +377,39 @@ export class InstallReceiptStore {
     });
     return id;
   }
-  /** Record publication at rename; cleanup failure cannot authorize a state rollback. */
-  commit(id: string, published?: (graph: GraphRevision) => void): GraphRevision {
+  /** The packages found official by this process, which keep the way their hosts were started. */
+  private readonly foundOfficial = new Set<string>();
+  /**
+   * Whether an installed package is an official one: pinned by this version's catalog, or recorded
+   * as pinned when it was installed, with its files unchanged since.
+   */
+  isOfficial(bytes: PackageBytes): boolean {
+    const key = packageBytesKey(bytes);
+    if (this.foundOfficial.has(key)) return true;
+    const record = this.read().official?.find((item) => packageBytesKey(item) === key);
+    if (record ? !this.holdsContents(record) : !pinsOfficial(bytes)) return false;
+    this.foundOfficial.add(key);
+    return true;
+  }
+  private holdsContents(record: OfficialInstall): boolean {
+    try {
+      const directory = join(this.stagingDirectory, packageBytesKey(record), "package");
+      return stagedContents(directory) === record.contents;
+    } catch {
+      return false; // Gone, or its seal was broken.
+    }
+  }
+  /**
+   * Record publication at rename; cleanup failure cannot authorize a state rollback. `installed` are
+   * the packages whose archive this activation checked and unpacked: the only ones that can become
+   * recorded as official.
+   */
+  commit(
+    id: string,
+    published?: (graph: GraphRevision) => void,
+    installed: readonly ReviewedArtifact[] = [],
+  ): GraphRevision {
+    const checked = new Set(installed.map(stagedPackageKey));
     return this.update((state) => {
       const transaction = state.transactions.find((item) => item.id === id);
       if (
@@ -387,6 +427,14 @@ export class InstallReceiptStore {
           throw new Error("artifact approval withdrawn");
       transaction.status = "committed";
       state.active = transaction.graph;
+      const held = keptOfficial(state);
+      state.official = state.active.packages.flatMap(({ review, directory }) => {
+        const bytes = packageBytes(review);
+        const key = packageBytesKey(bytes);
+        return checked.has(key) && pinsOfficial(bytes)
+          ? [{ ...bytes, contents: stagedContents(directory) }]
+          : held.filter((item) => packageBytesKey(item) === key);
+      });
       return structuredClone(state.active);
     }, published);
   }
@@ -432,12 +480,22 @@ export class InstallReceiptStore {
     });
   }
 }
-export function stagedPackageKey(review: ReviewedArtifact): string {
-  return createHash("sha256")
-    .update(
-      JSON.stringify([review.manifest.identity.origin, review.manifest.identity.id, review.sha256]),
-    )
+const packageBytes = ({ manifest: { identity }, sha256 }: ReviewedArtifact): PackageBytes => ({
+  origin: identity.origin,
+  id: identity.id,
+  digest: sha256,
+});
+const packageBytesKey = ({ origin, id, digest }: PackageBytes): string =>
+  createHash("sha256")
+    .update(JSON.stringify([origin, id, digest]))
     .digest("hex");
+export const stagedPackageKey = (review: ReviewedArtifact): string =>
+  packageBytesKey(packageBytes(review));
+
+/** The official records of the packages still installed; a removed or replaced one loses its own. */
+function keptOfficial(state: State): OfficialInstall[] {
+  const installed = new Set(state.active.packages.map(({ review }) => stagedPackageKey(review)));
+  return (state.official ?? []).filter((item) => installed.has(packageBytesKey(item)));
 }
 
 /**
@@ -506,6 +564,9 @@ function isTransaction(value: unknown, stagingDirectory: string): value is Trans
     isGraph(value["graph"], stagingDirectory)
   );
 }
+const isOfficialInstall = (value: unknown): value is OfficialInstall =>
+  isRecord(value) &&
+  ["origin", "id", "digest", "contents"].every((name) => typeof value[name] === "string");
 function isState(value: unknown, stagingDirectory: string): value is State {
   if (
     !isRecord(value) ||
@@ -518,7 +579,9 @@ function isState(value: unknown, stagingDirectory: string): value is State {
         typeof item["user"] === "string" &&
         item["user"] !== "" &&
         isBinding(item["binding"]),
-    )
+    ) ||
+    (value["official"] !== undefined &&
+      !(Array.isArray(value["official"]) && value["official"].every(isOfficialInstall)))
   )
     return false;
   const list: unknown = value["transactions"];

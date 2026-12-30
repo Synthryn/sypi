@@ -13,6 +13,8 @@ import {
 } from "./runtime-context.ts";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { InstallReceiptStore, type GraphRevision } from "./install-receipts.ts";
+import { heldAsUnconfirmed } from "./sandbox-placement.ts";
+import { addStartupNotice } from "../storage/startup-notices.ts";
 import { createAuthority, effectCapabilities } from "./runtime-authority.ts";
 import { createFolderPermission } from "./folder-permission.ts";
 import { PluginGenerationRegistry } from "./generations.ts";
@@ -638,6 +640,17 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
         activate();
         return;
       }
+      const unconfirmed = graph.packages.flatMap(({ review: { manifest, sha256 } }) =>
+        !disabled.has(packageKey(manifest.identity.origin, manifest.identity.id)) &&
+        heldAsUnconfirmed({ ...manifest.identity, digest: sha256 }, store)
+          ? [manifest.displayName ?? manifest.identity.id]
+          : [],
+      );
+      if (unconfirmed.length > 0)
+        addStartupNotice(
+          input.stateDirectory,
+          `SyPi cannot confirm that these plugins are its official ones, so they run in the plugin sandbox and may miss files or network they need: ${unconfirmed.join(", ")}. Open /plugins and choose Update on each to install the official package.`,
+        );
       const release = generations.holdActivation();
       try {
         const resources = store.beginActivation(graph.packages.map(({ review }) => review));

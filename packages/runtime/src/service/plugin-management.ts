@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { version } from "../package-version.ts";
-import { confinesPlugin } from "../plugins/sandbox-placement.ts";
+import { confinesPlugin, heldAsUnconfirmed } from "../plugins/sandbox-placement.ts";
 import { engineAccepts } from "../plugins/manifest-values.ts";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -179,15 +179,8 @@ const LABEL = "Full user access — unsigned; managed permissions do not sandbox
 const CONFINED =
   "Unsigned — plugins.sandbox holds this package in an operating-system sandbox that opens only the kinds of access it declares";
 
-/** What the person is told holds this package: the official ones and `plugins.sandbox` off hold nothing. */
-const containment = ({ manifest, sha256 }: Pick<ReviewedArtifact, "manifest" | "sha256">) =>
-  confinesPlugin({
-    origin: manifest.identity.origin,
-    id: manifest.identity.id,
-    digest: sha256,
-  })
-    ? CONFINED
-    : LABEL;
+const UNCONFIRMED =
+  "SyPi cannot confirm that this is its official package; choose Update to install the official one";
 
 /** Only the authenticated private-user route receives this owner, never model/plugin dispatch. */
 export class PrivatePluginManagement {
@@ -252,6 +245,15 @@ export class PrivatePluginManagement {
       ),
       "state.json",
     );
+  }
+  /** What the person is told holds this package: the official ones and `plugins.sandbox` off hold nothing. */
+  private containment({ manifest: { identity }, sha256 }: ReviewedArtifact): string {
+    return confinesPlugin({ ...identity, digest: sha256 }, this.store) ? CONFINED : LABEL;
+  }
+  private installedLabel(review: ReviewedArtifact): string {
+    const bytes = { ...review.manifest.identity, digest: review.sha256 };
+    const label = this.containment(review);
+    return heldAsUnconfirmed(bytes, this.store) ? `${label}. ${UNCONFIRMED}` : label;
   }
   private registrySnapshot() {
     const commands = this.host.activeCommands?.();
@@ -343,8 +345,8 @@ export class PrivatePluginManagement {
           return {
             binding: approvalBinding(review),
             label: settings.profileMigration
-              ? `${containment(review)}. Upgrade: existing installs were enabled only for profile ${settings.profileMigration}; other profiles require Enable`
-              : containment(review),
+              ? `${this.installedLabel(review)}. Upgrade: existing installs were enabled only for profile ${settings.profileMigration}; other profiles require Enable`
+              : this.installedLabel(review),
             stateData: { namespaces, unattributed },
             ...(update
               ? {
@@ -670,8 +672,8 @@ export class PrivatePluginManagement {
       binding: approvalBinding(review),
       impact,
       label: migrates
-        ? `${containment(review)}. Warning: this update changes the plugin's stored data format; your data will be migrated by the plugin. SyPi takes no backups; compatibility and rollback are the plugin developer's responsibility.`
-        : containment(review),
+        ? `${this.containment(review)}. Warning: this update changes the plugin's stored data format; your data will be migrated by the plugin. SyPi takes no backups; compatibility and rollback are the plugin developer's responsibility.`
+        : this.containment(review),
       registry: inspectPluginCommandCollisions(manifest, registry.commands),
       requestImpact: requestContext?.value ?? {
         status: "unobservable",

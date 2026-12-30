@@ -165,7 +165,7 @@ export async function migratePackages(
               .filter(({ path }) => existsSync(path)),
           },
           resources.signal,
-          confinesPlugin({ ...manifest.identity, digest: review.sha256 }),
+          confinesPlugin({ ...manifest.identity, digest: review.sha256 }, ctx.store),
         );
         writePrivateJsonAtomic(boundaryPath, { ...boundary, status: "migrated" }, 65536);
       } catch (error) {

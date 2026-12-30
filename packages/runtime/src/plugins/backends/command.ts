@@ -3,6 +3,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { sandboxed } from "../../commands/sandbox.ts";
 import { SandboxRefused } from "../../commands/sandbox-git.ts";
 import { commandSafety } from "../../sessions/command-policy.ts";
+import type { InstallReceiptStore } from "../install-receipts.ts";
 import { confinesPlugin } from "../sandbox-placement.ts";
 import { EffectFailure, EffectRefusal, type EffectBackend } from "../effects.ts";
 import { realPath } from "../../../../protocol/src/real-path.ts";
@@ -48,6 +49,7 @@ function placed(root: string, cwd: string, data: string | undefined) {
 export function createCommandBackend(
   workspace: string,
   dataFolder?: (owner: { readonly origin: string; readonly id: string }) => string,
+  installs?: Pick<InstallReceiptStore, "isOfficial">,
 ): EffectBackend {
   return {
     capMs: 120_000,
@@ -71,7 +73,7 @@ export function createCommandBackend(
           context.assertCurrent();
           // Judged again: the person may have changed a rule while the question was open.
           const { command, root, gitWrites } = check();
-          if (confinesPlugin(context.occurrence.instance.package))
+          if (installs && confinesPlugin(context.occurrence.instance.package, installs))
             return Promise.resolve({ executable, argv });
           try {
             const run = sandboxed({ ...command, gitWrites }, root);

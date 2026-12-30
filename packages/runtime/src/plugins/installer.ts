@@ -21,6 +21,7 @@ import { isDeepStrictEqual } from "node:util";
 import { extractSync, listSync } from "tar";
 import { windowsPathRefusal } from "../tools/windows-paths.ts";
 import { stagedPackageKey, type ReviewedArtifact } from "./install-receipts.ts";
+import { stagedTree } from "./staged-tree.ts";
 
 export const ARCHIVE_LIMITS = Object.freeze({
   archiveBytes: 32 * 1024 * 1024,
@@ -41,33 +42,6 @@ function safePath(path: string): string {
   )
     throw new Error("unsafe archive path");
   return normalized;
-}
-/**
- * Lists a staged package with a digest per file, sealing it read-only or checking the seal. Windows has
- * no mode bits: folders cannot be sealed there and a file shows only read-only, so what is verified is
- * that flag, the entry kinds and the content digests.
- */
-function tree(directory: string, windows: boolean, seal = false): string[] {
-  if (seal) chmodSync(directory, 0o500);
-  else if (!windows && (lstatSync(directory).mode & 0o7777) !== 0o500)
-    throw new Error("immutable staged package differs");
-  const result: string[] = [];
-  for (const name of readdirSync(directory).toSorted()) {
-    const path = join(directory, name);
-    const stat = lstatSync(path);
-    if (stat.isDirectory()) {
-      result.push(`${name}/`, ...tree(path, windows, seal).map((entry) => `${name}/${entry}`));
-    } else if (stat.isFile() && stat.nlink === 1) {
-      const mode = 0o400 | (stat.mode & 0o100);
-      if (seal) chmodSync(path, mode);
-      else if (windows ? (stat.mode & 0o222) !== 0 : (stat.mode & 0o7777) !== mode)
-        throw new Error("immutable staged package differs");
-      result.push(
-        `${name}:${mode}:${createHash("sha256").update(readFileSync(path)).digest("hex")}`,
-      );
-    } else throw new Error("unsupported staged entry");
-  }
-  return result;
 }
 const unseal = (path: string, windows: boolean) => {
   chmodSync(path, 0o700);
@@ -189,9 +163,9 @@ export function stageLocalArtifact(input: {
       throw new Error("extracted manifest differs from review");
     const destination = join(input.stagingDirectory, stagedPackageKey(input.review));
     const publishedPackage = join(destination, "package");
-    const contents = tree(packageDirectory, windows, true);
+    const contents = stagedTree(packageDirectory, windows, true);
     if (existsSync(destination)) {
-      if (!isDeepStrictEqual(tree(publishedPackage, windows), contents))
+      if (!isDeepStrictEqual(stagedTree(publishedPackage, windows), contents))
         throw new Error("immutable staged package differs");
       return publishedPackage;
     }

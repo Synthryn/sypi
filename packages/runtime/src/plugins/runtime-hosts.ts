@@ -458,7 +458,8 @@ export function createHostSupervisor(
             },
             stateRoot: input.stateDirectory,
             placement:
-              pluginPlacement(manifest, binding.instance.package, folder.root) ?? placement,
+              pluginPlacement(manifest, binding.instance.package, folder.root, ctx.store) ??
+              placement,
             instance: binding.instance,
             ledger: ctx.state.ledger,
             grants: { revision: randomUUID(), actions: ["handler.invoke", "operation.cancel-own"] },

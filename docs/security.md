@@ -72,8 +72,15 @@ with the network blocked, commands are refused instead.
 
 `plugins.sandbox` runs every plugin except the official ones in an operating-system sandbox:
 sandbox-exec on macOS, bubblewrap on Linux. It is on by default and has no effect on Windows, which
-has no sandbox. An official plugin is one whose package is byte for byte the one SyPi's catalog pins; a
-package that only names itself official is confined like any other.
+has no sandbox. An official plugin is one whose package is byte for byte the one SyPi's catalog pins, or was when
+you installed it: SyPi then records the package and its unpacked files in its state folder, so the
+plugin stays official after SyPi is updated. A replaced package loses that, and one whose files were
+changed is confined from the next start. A package that only names itself official is confined like
+any other.
+
+An official plugin installed by a version that did not keep this record is confined once SyPi's
+catalog pins a newer package. SyPi names it at each start until you choose **Update** on it in
+`/plugins`.
 
 A confined plugin that declares no direct use of your computer has no network, reads only system
 files and its own package, writes only its own state, data and themes folders, and leaves no process

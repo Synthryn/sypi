@@ -51,6 +51,7 @@ export const POSIX_ONLY: Record<string, string> = Object.fromEntries([
   ]),
   ...because("tests the Seatbelt and bubblewrap sandbox, which Windows does not have", [
     "runtime/commands/sandbox.test.ts",
+    "runtime/plugins/official-install.test.ts",
     "runtime/plugins/sandbox-placement.test.ts",
   ]),
   ...because("relies on POSIX signals, process groups or `ps`", [

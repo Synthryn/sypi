@@ -4,7 +4,10 @@ import { join } from "node:path";
 import type { PluginHostEffectSpec, PluginHostJson } from "@synthryn/sypi/sdk/host";
 import { afterEach, expect, it } from "vitest";
 import { setSandbox } from "../../../packages/runtime/src/commands/sandbox.ts";
-import { readBundledPackageCatalog } from "../../../packages/runtime/src/plugins/catalog.ts";
+import {
+  pinsOfficial,
+  readBundledPackageCatalog,
+} from "../../../packages/runtime/src/plugins/catalog.ts";
 import { pluginPlacement } from "../../../packages/runtime/src/plugins/sandbox-placement.ts";
 import { Grants } from "../src/grants.ts";
 import manifest from "../sypi-plugin.json" with { type: "json" };
@@ -52,6 +55,7 @@ it.skipIf(process.platform === "win32")(
       manifest,
       { origin: entry?.origin ?? "", id: "shell-hooks", digest: entry?.artifactSha256 ?? "" },
       join(root, "workspace"),
+      { isOfficial: pinsOfficial },
     );
     const run = placement?.start({
       executable: "/bin/sh",

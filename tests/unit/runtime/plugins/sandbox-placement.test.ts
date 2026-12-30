@@ -28,12 +28,18 @@ import {
   sandboxPlacement,
   setPluginSandbox,
 } from "../../../../packages/runtime/src/plugins/sandbox-placement.ts";
-import { readBundledPackageCatalog } from "../../../../packages/runtime/src/plugins/catalog.ts";
+import {
+  pinsOfficial,
+  readBundledPackageCatalog,
+} from "../../../../packages/runtime/src/plugins/catalog.ts";
 import {
   setSandbox,
   setSandboxStateDirectory,
 } from "../../../../packages/runtime/src/commands/sandbox.ts";
 import { runDeclaredStateMigration } from "../../../../packages/runtime/src/plugins/state-migration.ts";
+
+/** No package has a record of an earlier install: only the catalog tells. */
+const installs = { isOfficial: pinsOfficial };
 
 /** A plugin that tries to get out, and prints what each attempt came to. */
 const HOSTILE = `
@@ -241,13 +247,13 @@ describe("the plugin sandbox", () => {
     if (entry === undefined) throw new Error("the catalog is empty");
     const official = { origin: entry.origin, id: entry.id, digest: entry.artifactSha256 };
     const posing = { ...official, digest: `sha256:${"0".repeat(64)}` };
-    expect(confinesPlugin(posing)).toBe(false);
+    expect(confinesPlugin(posing, installs)).toBe(false);
     setPluginSandbox(true);
-    expect(confinesPlugin(official)).toBe(false);
-    expect(confinesPlugin(posing)).toBe(true);
+    expect(confinesPlugin(official, installs)).toBe(false);
+    expect(confinesPlugin(posing, installs)).toBe(true);
     const nothing = { requestedCapabilities: [] };
-    expect(pluginPlacement(nothing, official, root)).toBeUndefined();
-    expect(pluginPlacement(nothing, posing, root)).toBe(sandboxPlacement);
+    expect(pluginPlacement(nothing, official, root, installs)).toBeUndefined();
+    expect(pluginPlacement(nothing, posing, root, installs)).toBe(sandboxPlacement);
   });
 
   it("opens to a confined plugin only the kind it declares", async () => {
@@ -260,6 +266,7 @@ describe("the plugin sandbox", () => {
         { requestedCapabilities: [], machineUse: { [kind]: ["x"] } },
         identity,
         join(root, "package"),
+        installs,
       );
       if (placement === undefined) throw new Error("not confined");
       return attempts(placement);
@@ -281,12 +288,12 @@ describe("the plugin sandbox", () => {
     if (entry === undefined) throw new Error("the catalog is empty");
     const official = { origin: entry.origin, id: entry.id, digest: entry.artifactSha256 };
     const programs = { requestedCapabilities: [], machineUse: { programs: ["git"] } };
-    expect(pluginPlacement(programs, official, root)).toBeUndefined();
+    expect(pluginPlacement(programs, official, root, installs)).toBeUndefined();
     setSandbox("workspace");
     try {
-      expect(pluginPlacement(programs, official, root)).toBeDefined();
+      expect(pluginPlacement(programs, official, root, installs)).toBeDefined();
       expect(
-        pluginPlacement({ requestedCapabilities: ["command.prepare"] }, official, root),
+        pluginPlacement({ requestedCapabilities: ["command.prepare"] }, official, root, installs),
       ).toBeUndefined();
     } finally {
       setSandbox("off");
