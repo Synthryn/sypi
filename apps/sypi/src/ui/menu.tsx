@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { Popover, useRenderContext } from "@synthryn/sytui";
 import { EDGE_PAD, px } from "./space.ts";
-import { FramedCard, INSET_RING, ROW_FOCUS } from "./surfaces.tsx";
+import { FOCUS_INK, FramedCard } from "./surfaces.tsx";
 
 /**
  * The one floating surface (menu, popover, completion list, toast): the overlay fill in the app's
@@ -21,8 +21,11 @@ export function FloatingSurface({
   );
 }
 
-/** The states of a SyTUI `MenuItem`; the caller lays out its content and gives it its ink. */
-export const MENU_ITEM = `flex w-full ${px(1)} rounded-row data-[hovered]:bg-mist ${ROW_FOCUS} ${INSET_RING}`;
+/**
+ * The states of a SyTUI `MenuItem`; the caller lays out its content and gives it its ink. The chosen
+ * row is marked as in the palette and the slash menu: the selected fill, no ring.
+ */
+export const MENU_ITEM = `flex w-full ${px(1)} rounded-row data-[hovered]:bg-mist data-[focus-visible]:bg-selected ${FOCUS_INK}`;
 
 /**
  * A popover that holds a menu: the floating surface, anchored beside its trigger. It may grow to the
