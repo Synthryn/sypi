@@ -134,35 +134,39 @@ function operationLines(operation: string): string[] {
 }
 
 /** Arguments that say which text a change is about, not what it changes. */
-const CHANGE_FIELDS = ["kind", "path", "oldText", "newText", "expectedRevision", "expectedDigest"];
+const CHANGE_FIELDS = ["path", "oldText", "newText", "expectedRevision", "expectedDigest"];
+/** What a file write effect states besides: its own kind, and folders the card names on their own line. */
+const WRITE_FIELDS = [...CHANGE_FIELDS, "kind", "createsFolders"];
+
+/** A value short enough to stand beside the path in the header of a change. */
+const standsInHeader = (value: unknown): boolean =>
+  typeof value === "string" ? value.length <= 60 : typeof value !== "object" || value === null;
 
 /**
  * The change a tool call states as `oldText` and/or `newText` (the text before and after), as the diff
- * the dock draws. The other short arguments (which cell, which action) follow the path in its header.
+ * the dock draws. The other arguments (which cell, which action) follow the path in its header; when
+ * one does not fit there, no diff is drawn and the card lists every argument instead.
  */
 function changeOf(approval: PluginApproval): ApprovalDiff | undefined {
   const effect = parseEffect(approval.operation);
   // A tool call states its change in `arguments`; a file write effect states it at the top.
-  const args =
-    isRecord(effect) && effect["kind"] === "workspace.write"
-      ? effect
-      : isRecord(effect) && isRecord(effect["arguments"])
-        ? effect["arguments"]
-        : {};
+  const writes = isRecord(effect) && effect["kind"] === "workspace.write";
+  const args = writes
+    ? effect
+    : isRecord(effect) && isRecord(effect["arguments"])
+      ? effect["arguments"]
+      : {};
   const { oldText, newText, path } = args;
   if (oldText !== undefined && typeof oldText !== "string") return undefined;
   if (newText !== undefined && typeof newText !== "string") return undefined;
   if (oldText === undefined && newText === undefined) return undefined;
-  const where = Object.entries(args)
-    .filter(
-      ([key, value]) =>
-        !CHANGE_FIELDS.includes(key) &&
-        (typeof value === "number" || (typeof value === "string" && value.length <= 60)),
-    )
-    .map(([key, value]) => `${key} ${String(value)}`);
-  const label = [typeof path === "string" ? path : approval.selector.targetId, ...where].join(
-    " · ",
+  if (path !== undefined && typeof path !== "string") return undefined;
+  const others = Object.entries(args).filter(
+    ([key]) => !(writes ? WRITE_FIELDS : CHANGE_FIELDS).includes(key),
   );
+  if (!others.every(([, value]) => standsInHeader(value))) return undefined;
+  const where = others.map(([key, value]) => `${key} ${String(value)}`);
+  const label = [path ?? approval.selector.targetId, ...where].join(" · ");
   return changePreview(showForApproval(label), oldText ?? "", newText ?? "");
 }
 

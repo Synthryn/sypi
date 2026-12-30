@@ -119,6 +119,25 @@ describe("package consent requests", () => {
     expect(consent.waiting()["c2"]?.diff?.patch.split("\n").slice(3)).toEqual(["+new"]);
   });
 
+  it("leaves out nothing else a tool is called with beside a change", () => {
+    const { consent, ask } = setup();
+    const change = { path: "a.ts", newText: "x" };
+    ask(approval("c1", "t", true, { ...change, kind: "delete", force: true }));
+    expect(consent.waiting()["c1"]?.diff?.patch.split("\n")[0]).toBe(
+      "--- a.ts · kind delete · force true",
+    );
+    // Too much for the header: the card lists every argument, the change among them.
+    const command = `make check && ${"echo ok && ".repeat(8)}rm -rf build`;
+    for (const extra of [{ command }, { steps: [{ run: "rm -rf build" }] }]) {
+      const id = Object.keys(extra).join("");
+      ask(approval(id, "t", true, { ...change, ...extra }));
+      const detail = consent.waiting()[id];
+      expect(detail?.diff).toBeUndefined();
+      expect(detail?.arguments).toContain("rm -rf build");
+      expect(detail?.arguments).toContain("newText: x");
+    }
+  });
+
   it("shows a file write effect as the diff of the file it replaces, named by its path", () => {
     const { consent, ask } = setup();
     ask({
