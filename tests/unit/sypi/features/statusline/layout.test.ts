@@ -32,4 +32,10 @@ describe("fitSegments", () => {
     expect(fitSegments(groups, ["a", "b"], 2, 14).flat()).toHaveLength(2);
     expect(fitSegments(groups, ["a", "b"], 2, 13).flat()).toHaveLength(1);
   });
+
+  it("keeps a cell between the groups when the separator is empty", () => {
+    const groups = [[plain("a", "aaaa")], [], [plain("b", "bbbb")]];
+    expect(fitSegments(groups, ["a", "b"], "", 9).flat()).toHaveLength(2);
+    expect(fitSegments(groups, ["a", "b"], "", 8).flat()).toHaveLength(1);
+  });
 });

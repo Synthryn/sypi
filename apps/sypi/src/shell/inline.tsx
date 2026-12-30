@@ -185,13 +185,12 @@ export function InlineShell({ app }: { readonly app: AppStore }): ReactElement {
             >
               <Slot id="approval" />
             </div>
+            {/* Not in a `Column`: the minimal bar fits itself to the whole width. */}
             <div
               ref={regionRef("statusline")}
               className={sheet || paged ? "hidden" : "flex flex-col shrink-0"}
             >
-              <Column>
-                <Slot id="statusline" props={{ column: true }} />
-              </Column>
+              <Slot id="statusline" />
             </div>
             <div
               {...regionProps("composer")}

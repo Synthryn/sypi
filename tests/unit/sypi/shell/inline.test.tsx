@@ -264,6 +264,22 @@ describe("inline mode", () => {
     });
   });
 
+  it("fits the status row to its own width, keeping its two sides apart", async () => {
+    const s = session();
+    // Both sides together are exactly as wide as the padded row: no cell is left between them.
+    const t = await mount(s, [], 30, {
+      statusline: {
+        left: "theme",
+        center: "",
+        right: "theme",
+        pluginStatus: false,
+        segmentIcons: `theme=${"L".repeat(22)}`,
+      },
+    });
+    await eventually(() => expect(t.view.frame()).toContain("Synthryn Dark"));
+    expect(t.view.frame()).not.toContain("DarkL");
+  });
+
   it("refuses full-screen actions with the way back", async () => {
     const s = session();
     const t = await mount(s);

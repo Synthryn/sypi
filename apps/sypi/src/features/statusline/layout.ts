@@ -49,6 +49,9 @@ type Separator = string | number;
 const joint = (separator: Separator): number =>
   typeof separator === "number" ? separator : width(separator);
 
+/** Cells between neighbouring groups: a separator's width, and one at least, so they never read as one. */
+const between = (separator: Separator): number => Math.max(1, joint(separator));
+
 /** Cells of one group: its texts and the separators between them. */
 function cells(group: readonly Placed[], separator: Separator, pressPad: number): number {
   return (
@@ -73,7 +76,7 @@ export function centres(
 
 /**
  * The segments of each group that fit `budget` cells: while the groups (and their separators, and
- * a separator's width between neighbouring groups, so they never read as one) are too wide, the lowest-priority segment goes. Ids missing
+ * the cells between neighbouring groups) are too wide, the lowest-priority segment goes. Ids missing
  * from `priority` go before any listed one, last position first. Always keeps at least one segment.
  * With `centre`, a centre group counts as too wide until it can sit in the middle of the bar, so
  * the wider side gives way; without it the groups only have to fit side by side.
@@ -97,7 +100,7 @@ export function fitSegments<T extends Placed>(
     if (centre && (all[1]?.length ?? 0) > 0) return !centres(all, separator, budget, pressPad);
     const used = all.filter((group) => group.length > 0);
     return (
-      used.reduce((sum, group) => sum + of(group), 0) + (used.length - 1) * joint(separator) >
+      used.reduce((sum, group) => sum + of(group), 0) + (used.length - 1) * between(separator) >
       budget
     );
   };
