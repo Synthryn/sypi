@@ -1,4 +1,3 @@
-import { showFocus } from "../../../../helpers/sytui-version.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { mountFeature } from "../testing.tsx";
@@ -118,7 +117,6 @@ describe("a package's multi-line text field", () => {
 
   it("Tab leaves the field for the next control", async () => {
     const { m, fake } = await mount();
-    await showFocus(m.view.user);
     await m.view.user.keyboard("{Tab}{Tab}");
     await m.settle();
     await m.view.user.keyboard("{Enter}");

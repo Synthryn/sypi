@@ -1,4 +1,3 @@
-import { showFocus } from "../../../../helpers/sytui-version.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { eventually } from "../../../../helpers/eventually.ts";
 import {
@@ -255,7 +254,6 @@ describe("extension manager bundles tab by keyboard", () => {
     expect(m.view.frame()).not.toContain("First kit");
     // Focus starts in the search field and the tab strip follows it in focus order.
     // The strip is one Tab stop, entered at the selected tab.
-    await showFocus(m.view.user);
     await m.view.user.keyboard("{Tab}{ArrowRight}");
     await m.view.user.keyboard("{Enter}");
     await m.settle();

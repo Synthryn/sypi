@@ -1,4 +1,3 @@
-import { showFocus } from "../../../../helpers/sytui-version.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { mountFeature } from "../testing.tsx";
@@ -83,7 +82,6 @@ async function mount() {
 describe("the keyboard after a press that also sent a typed field", () => {
   it("stays on the pressed button, not the panel's first field", async () => {
     const { m, fake, answer } = await mount();
-    await showFocus(m.view.user);
     await m.view.user.keyboard("{Tab}{Tab}");
     await m.view.user.keyboard("urgent");
     await m.view.user.press(m.view.getByRole("button", { name: /^Send it$/u }));

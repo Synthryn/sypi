@@ -1,4 +1,3 @@
-import { showFocus } from "../../../../helpers/sytui-version.ts";
 import {
   existsSync,
   mkdirSync,
@@ -130,7 +129,6 @@ describe("saved prompts", () => {
     expect(readFileSync(path, "utf8")).toBe("$ARGUMENTS\n");
     await m.keys("standup");
     await m.press("Edit");
-    await showFocus(m.view.user);
     await m.keys("{Tab}Daily notes");
     await m.press("Save");
     await eventually(() => m.press("Duplicate"));
