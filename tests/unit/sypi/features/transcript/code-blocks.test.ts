@@ -90,6 +90,29 @@ describe("commandOf", () => {
   });
 });
 
+describe("lines that look like a link definition", () => {
+  const code = "```sh\nls\n```";
+  it.each([
+    "[WARN]: disk nearly full",
+    "[^1]: a footnote",
+    "[^1]: https://a.dev/x",
+    '[note]: "quoted" words',
+  ])("stay where they were written: %s", (line) => {
+    expect(segments(`- [ ] one\n\n${code}\n\n${line}`)[0]).toHaveProperty("text", "- [ ] one");
+  });
+
+  it.each([
+    "[d]: https://a.dev/x",
+    "[d]: <https://a.dev/x y>",
+    '[d]: /docs "The docs"',
+    "[d]: /docs 'The docs'  ",
+    "[d]:/docs (The docs)",
+  ])("reach every part when they define an address: %s", (line) => {
+    const [first] = segments(`See [d].\n\n${code}\n\n${line}`);
+    expect(first).toHaveProperty("text", `See [d].\n\n${line}`);
+  });
+});
+
 describe("segments while streaming", () => {
   const open = "intro\n```ts\nconst a = 1;\nconst b";
   it("keeps an unclosed fence as prose when not streaming", () => {

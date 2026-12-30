@@ -208,8 +208,12 @@ export function proseAndCode(source: string): readonly Stretch[] {
   return out;
 }
 
-/** `[name]: address`, which makes `[name]` a link anywhere in the reply. */
-const DEFINITION = /^ {0,3}\[[^\]\n]+\]:[ \t]*\S.*$/u;
+/**
+ * `[name]: address "title"`, which makes `[name]` a link anywhere in the reply. Any other text after
+ * the colon, or a footnote's `[^1]:`, is a line of the reply that must stay where it is.
+ */
+const DEFINITION =
+  /^ {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*(?:<[^<>\n]*>|[^\s<]\S*)(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*$/u;
 
 /**
  * The text cut into prose and closed fenced blocks. An unclosed fence stays in the prose after the
