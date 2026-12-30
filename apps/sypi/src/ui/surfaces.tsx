@@ -93,7 +93,9 @@ export function Card({
   const edge = line === undefined ? "" : HALF_PAD_Y;
   // A framed card's line is already its row of air on cells.
   const air = line === undefined ? py(1) : EDGE_PAD;
-  const bodyPad = flush ? "" : compact ? `${px(1)} ${py(0)} ${edge}` : `${px(2)} ${air}`;
+  // Compact keeps half a row on pixels; cells take a whole one, which a frame's line already is.
+  const tight = line === undefined ? `${py(1)} ${HALF_PAD_Y}` : `${py(0)} ${edge}`;
+  const bodyPad = flush ? "" : compact ? `${px(1)} ${tight}` : `${px(2)} ${air}`;
   const pad = hasHeader ? "" : bodyPad;
   return (
     <div

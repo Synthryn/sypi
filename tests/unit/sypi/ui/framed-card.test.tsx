@@ -58,3 +58,23 @@ it.each([
     await t.view.unmount();
   }
 });
+
+it("gives a compact card without a line a row above and below on cells", async () => {
+  const t = await mountKit(
+    <div data-route="cell" className="flex flex-col">
+      <span>above</span>
+      <Card compact>body</Card>
+      <span>below</span>
+    </div>,
+    {},
+    { columns: 20, rows: 8 },
+  );
+  try {
+    const rows = t.view.frame().split("\n");
+    const at = (word: string) => rows.findIndex((row) => row.includes(word));
+    expect(at("body") - at("above")).toBe(2);
+    expect(at("below") - at("body")).toBe(2);
+  } finally {
+    await t.view.unmount();
+  }
+});
