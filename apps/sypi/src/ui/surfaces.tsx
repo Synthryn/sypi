@@ -95,7 +95,9 @@ export function Card({
   const air = line === undefined ? py(1) : EDGE_PAD;
   // Compact keeps half a row on pixels; cells take a whole one, which a frame's line already is.
   const tight = line === undefined ? `${py(1)} ${HALF_PAD_Y}` : `${py(0)} ${edge}`;
-  const bodyPad = flush ? "" : compact ? `${px(1)} ${tight}` : `${px(2)} ${air}`;
+  // Flush content keeps off a frame's line all the same, and its fills inside it.
+  const inset = line === undefined ? "" : `pixel:px-col-1 ${HALF_PAD_Y}`;
+  const bodyPad = flush ? inset : compact ? `${px(1)} ${tight}` : `${px(2)} ${air}`;
   const pad = hasHeader ? "" : bodyPad;
   return (
     <div
