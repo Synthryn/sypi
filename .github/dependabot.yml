@@ -8,6 +8,11 @@ updates:
     groups:
       all:
         patterns: ["*"]
+    ignore:
+      # Pinned by hand to SyPi's own version (docs/releasing.md); React moves with SyTUI.
+      - dependency-name: "@synthryn/sytui"
+      - dependency-name: react
+      - dependency-name: "@types/react"
   - package-ecosystem: npm
     directory: /web
     target-branch: dev
