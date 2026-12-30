@@ -35,7 +35,6 @@ import type { PluginTurnBackend } from "./turn-service.ts";
 import type { NestedToolBackend } from "./nested-tools.ts";
 import type { PluginChildBackend } from "./child-service.ts";
 import type { PluginGenerationRegistry } from "./generations.ts";
-import type { InstallReceiptStore } from "./install-receipts.ts";
 import { createDesktopBackend } from "./backends/desktop.ts";
 import { createCommandBackend } from "./backends/command.ts";
 import { pluginDataFolder } from "./host-values.ts";
@@ -285,8 +284,8 @@ export async function createPluginEffectLedger(input: {
   readonly nested?: NestedToolBackend;
   readonly children?: PluginChildBackend;
   readonly generations?: PluginGenerationRegistry;
-  /** Absent: no package is confined, so each command is wrapped by itself. */
-  readonly installs?: Pick<InstallReceiptStore, "isOfficial">;
+  /** Whether this host's process is in the plugin sandbox; absent, each command is wrapped by itself. */
+  readonly confined?: (instanceId: string) => boolean;
   readonly installedTools?: (instance: PluginHostInstance) => readonly string[];
   /** Absent or unknown is `workspaceDirectory`. */
   readonly workspaceRoot?: (instanceId: string) => string | undefined;
@@ -344,7 +343,7 @@ export async function createPluginEffectLedger(input: {
         createCommandBackend(
           root,
           (owner) => pluginDataFolder(input.stateDirectory, owner),
-          input.installs,
+          input.confined,
         ),
       ),
       "session.handoff": createSessionHandoffBackend(input.host?.services ?? {}),

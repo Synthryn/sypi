@@ -48,7 +48,7 @@ export async function managedFixture(
       resources(): Promise<readonly PackageResources[]>;
       hostsOf(
         workspaceIdentity: string,
-      ): readonly { host: ProcessPluginHost; instance: PluginHostInstance }[];
+      ): readonly { host: ProcessPluginHost; instance: PluginHostInstance; confined: boolean }[];
       releaseFolder(workspaceIdentity: string): Promise<void>;
       folderPermission(
         origin: string,

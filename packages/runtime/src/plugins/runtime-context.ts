@@ -105,6 +105,8 @@ export type HostEntry = {
   host: ProcessPluginHost;
   instance: PluginHostInstance;
   folder: HostFolder;
+  /** Whether `plugins.sandbox` held the package when this host started; it stays that way. */
+  confined: boolean;
 };
 
 /** One host per folder, package and profile in a generation. */

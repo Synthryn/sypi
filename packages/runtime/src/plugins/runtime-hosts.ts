@@ -21,7 +21,7 @@ import { managedRuntimeEnvironment } from "../provisioning/catalog.ts";
 import { hostValueEnvironment } from "./host-values.ts";
 import { admittedPackageConfiguration } from "../profiles/plugin-packages.ts";
 import { reviewedKey } from "./reviewed-record.ts";
-import { pluginPlacement } from "./sandbox-placement.ts";
+import { confinesPlugin, pluginPlacement } from "./sandbox-placement.ts";
 import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { realPath } from "../../../protocol/src/real-path.ts";
 
@@ -424,6 +424,8 @@ export function createHostSupervisor(
           portableContributionMode,
           folder.identity,
         );
+        const confined = confinesPlugin(binding.instance.package, ctx.store);
+        const sandbox = pluginPlacement(manifest, binding.instance.package, folder.root, ctx.store);
         const host = await resources.retainHost(
           ProcessPluginHost.start({
             executable,
@@ -457,9 +459,7 @@ export function createHostSupervisor(
               }),
             },
             stateRoot: input.stateDirectory,
-            placement:
-              pluginPlacement(manifest, binding.instance.package, folder.root, ctx.store) ??
-              placement,
+            placement: sandbox ?? placement,
             instance: binding.instance,
             ledger: ctx.state.ledger,
             grants: { revision: randomUUID(), actions: ["handler.invoke", "operation.cancel-own"] },
@@ -527,7 +527,12 @@ export function createHostSupervisor(
           }),
         );
         resources.signal.throwIfAborted();
-        hosts.set(binding.instance.instanceId, { host, instance: binding.instance, folder });
+        hosts.set(binding.instance.instanceId, {
+          host,
+          instance: binding.instance,
+          folder,
+          confined,
+        });
         void host.completed.then(() => {
           endedHosts.add(host);
           jobs?.closeInstance(binding.instance.instanceId);

@@ -1152,6 +1152,69 @@ print(os.read(session, 99))`);
   },
 );
 
+it.runIf(process.platform === "darwin")(
+  "a terminal the command closed is out of its reach once another process has its number",
+  () => {
+    const root = fresh();
+    try {
+      setSandbox("workspace");
+      const command = sandboxed(
+        {
+          executable: "/usr/bin/python3",
+          argv: [
+            "-c",
+            `import os, pty, sys
+def reach(name):
+    try:
+        os.close(os.open(name, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK))
+        return "opened"
+    except PermissionError:
+        return "refused"
+main, side = pty.openpty()
+name = os.ttyname(side)
+print(name, reach(name), flush=True)
+os.close(side)
+os.close(main)
+print("closed", flush=True)
+sys.stdin.readline()
+print(reach(name), flush=True)`,
+          ],
+          cwd: root,
+        },
+        root,
+      );
+      // Takes free terminals until it has that number. Another program may be faster: then it tries
+      // with a new command.
+      const taker = `import os, pty, subprocess, sys
+for attempt in range(20):
+    command = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, universal_newlines=True)
+    name, own = command.stdout.readline().split()
+    command.stdout.readline()
+    held = []
+    while len(held) < 100 and (not held or os.ttyname(held[-1][1]) != name):
+        held.append(pty.openpty())
+    taken = os.ttyname(held[-1][1]) == name
+    if taken:
+        os.close(os.open(name, os.O_RDWR | os.O_NOCTTY))
+    later = command.communicate("go\\n")[0].strip()
+    for main, side in held:
+        os.close(side)
+        os.close(main)
+    if taken:
+        print(own, later)
+        break`;
+      const said = execFileSync(
+        "/usr/bin/python3",
+        ["-c", taker, command.executable, ...command.argv],
+        { encoding: "utf8" },
+      );
+      expect(said).toBe("opened refused\n");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
 it.runIf(available)("block refuses a network connection that allow lets through", async () => {
   const root = fresh();
   const server = createServer((socket) => socket.end());

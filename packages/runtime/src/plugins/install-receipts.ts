@@ -377,18 +377,19 @@ export class InstallReceiptStore {
     });
     return id;
   }
-  /** The packages found official by this process, which keep the way their hosts were started. */
-  private readonly foundOfficial = new Set<string>();
+  /** The contents each recorded package was found to have: its files are read once per process. */
+  private readonly foundContents = new Map<string, string>();
   /**
    * Whether an installed package is an official one: pinned by this version's catalog, or recorded
    * as pinned when it was installed, with its files unchanged since.
    */
   isOfficial(bytes: PackageBytes): boolean {
     const key = packageBytesKey(bytes);
-    if (this.foundOfficial.has(key)) return true;
     const record = this.read().official?.find((item) => packageBytesKey(item) === key);
-    if (record ? !this.holdsContents(record) : !pinsOfficial(bytes)) return false;
-    this.foundOfficial.add(key);
+    if (!record) return pinsOfficial(bytes);
+    if (this.foundContents.get(key) === record.contents) return true;
+    if (!this.holdsContents(record)) return false;
+    this.foundContents.set(key, record.contents);
     return true;
   }
   private holdsContents(record: OfficialInstall): boolean {

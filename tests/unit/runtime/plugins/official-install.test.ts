@@ -130,6 +130,30 @@ it("a replaced or removed package loses its record", async () => {
   });
 });
 
+it("an old archive installed again before a restart is not official from having been so", async () => {
+  await managedFixture(async (fixture) => {
+    const { management, runtime, workspace, sha256 } = fixture;
+    const label = () => management.list().packages[0]?.label;
+    const hosts = () => runtime.hostsOf(workspace).map(({ confined: held }) => held);
+    pinned.add(sha256);
+    await install(fixture, fixture);
+    const running = nextStart(fixture);
+    const bytes = { origin: "fixture", id: "managed", digest: sha256 };
+    expect(running.isOfficial(bytes)).toBe(true);
+    expect(label()).toContain("Full user access");
+    expect(new Set(hosts())).toEqual(new Set([false]));
+
+    pinned.clear();
+    await install(fixture, fixture.replacement());
+    expect(running.isOfficial(bytes)).toBe(false);
+    await install(fixture, fixture);
+    expect(running.isOfficial(bytes)).toBe(false);
+    expect(label()).toContain("choose Update");
+    // The runtime reads the receipts through a store of its own.
+    expect(hosts()).toContain(true);
+  });
+});
+
 it("a package whose installed files changed is confined, also while its archive is still pinned", async () => {
   await managedFixture(async (fixture) => {
     pinned.add(fixture.sha256);

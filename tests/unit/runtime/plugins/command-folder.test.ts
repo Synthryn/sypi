@@ -49,6 +49,25 @@ it("accepts a folder of the package's own data, and no other package's or a link
 });
 
 it.runIf(process.platform === "darwin")(
+  "wraps a command unless the process of the host that asks is already in the sandbox",
+  async () => {
+    const { workspace } = folders(tmpdir());
+    const backend = createCommandBackend(workspace, undefined, (id) => id === "held");
+    setSandbox("workspace");
+    const prepare = async (instanceId: string) => {
+      const context = {
+        occurrence: { instance: { instanceId, package: { origin: "o", id: "p", digest: "d" } } },
+        assertCurrent() {},
+      } as unknown as EffectBackendContext;
+      const effect = { kind: "command.prepare" as const, argv: ["true"], cwd: workspace };
+      return (await backend.prepare(effect, context)).dispatch();
+    };
+    expect(await prepare("held")).toEqual({ executable: "true", argv: [] });
+    expect(await prepare("free")).toMatchObject({ executable: "/usr/bin/sandbox-exec" });
+  },
+);
+
+it.runIf(process.platform === "darwin")(
   "a sandboxed command there writes to its own folder, not to the home folder or the workspace",
   async () => {
     // Not the temp folder: a sandboxed command may always write there.
