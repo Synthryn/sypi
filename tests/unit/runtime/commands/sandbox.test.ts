@@ -189,11 +189,14 @@ function mounts(
   return { argv, at: (args: string) => ` ${argv.join(" ")} `.indexOf(` ${args} `) };
 }
 
-it("gives the command its own process, IPC and user namespaces and an empty /dev/shm", () => {
-  const { at } = mounts(linuxWith(), "/ws");
+it("gives the command its own process, IPC and user namespaces and a /dev of its own", () => {
+  const { argv, at } = mounts(linuxWith(), "/dev/shm/ws");
   for (const flag of ["--unshare-pid", "--unshare-ipc", "--unshare-user-try", "--proc /proc"])
     expect(at(flag)).toBeGreaterThan(-1);
-  expect(at("--tmpfs /dev/shm")).toBeGreaterThan(at("--dev-bind /dev /dev"));
+  // The machine's own holds the person's terminals; a workspace below it is bound back in.
+  expect(at("--dev /dev")).toBeGreaterThan(at("--ro-bind / /"));
+  expect(argv).not.toContain("--dev-bind");
+  expect(at("--bind /dev/shm/ws /dev/shm/ws")).toBeGreaterThan(at("--dev /dev"));
 });
 
 it("covers SyPi's home, its state folder and the secret folders, showing what commands use", () => {
@@ -1084,6 +1087,67 @@ it.runIf(available)(
     } finally {
       rmSync(workspace, { recursive: true, force: true });
       rmSync(temp, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
+  "a command can use terminals it opens itself, and neither read nor write another one",
+  async () => {
+    const root = fresh();
+    // Another terminal in which "typed" waits to be read; says at the end what was written to it.
+    const other = spawn("/usr/bin/python3", [
+      "-c",
+      `import os, pty, select, sys, tty
+main, side = pty.openpty()
+tty.setraw(side)
+os.write(main, b"typed")
+print(os.ttyname(side), flush=True)
+sys.stdin.read()
+print(os.read(main, 99) if select.select([main], [], [], 0)[0] else "nothing")`,
+    ]);
+    let said = "";
+    const named = new Promise<void>((done) => {
+      other.stdout.on("data", (chunk) => {
+        said += String(chunk);
+        done();
+      });
+    });
+    const ended = new Promise((done) => other.on("close", done));
+    const python = (script: string, ...argv: string[]) =>
+      run(root, "/usr/bin/python3", ["-c", `import os, pty, sys\n${script}`, ...argv]);
+    try {
+      await named;
+      const terminal = said.trim();
+      const flags = "os.O_NOCTTY | os.O_NONBLOCK";
+      const read = `print(os.read(os.open(sys.argv[1], os.O_RDONLY | ${flags}), 9))`;
+      const type = `os.write(os.open(sys.argv[1], os.O_WRONLY | ${flags}), b"planted")`;
+      setSandbox("workspace");
+      expect((await python(read, terminal)).stdout.toString()).toBe("");
+      expect((await python(type, terminal)).exitCode).not.toBe(0);
+      const own = await python(`main, side = pty.openpty()
+again = os.open(os.ttyname(side), os.O_RDWR | os.O_NOCTTY)
+os.write(again, b"own")
+print(os.read(main, 9))
+pid, session = pty.fork()
+if pid == 0:
+    os.write(os.open("/dev/tty", os.O_RDWR), b"controlling")
+    os._exit(0)
+print(os.read(session, 99))`);
+      expect(own.stdout.toString()).toBe("b'own'\nb'controlling'\n");
+      expect(own.exitCode).toBe(0);
+      for (const device of ["null", "zero", "random", "urandom"])
+        expect((await run(root, "/usr/bin/head", ["-c1", `/dev/${device}`])).exitCode).toBe(0);
+      // Without the sandbox the same two reach it, and find it as it was.
+      setSandbox("off");
+      expect((await python(read, terminal)).stdout.toString()).toBe("b'typed'\n");
+      expect((await python(type.replace("planted", "later"), terminal)).exitCode).toBe(0);
+      other.stdin.end();
+      await ended;
+      expect(said).toBe(`${terminal}\nb'later'\n`);
+    } finally {
+      other.kill();
+      rmSync(root, { recursive: true, force: true });
     }
   },
 );

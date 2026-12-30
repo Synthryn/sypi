@@ -317,8 +317,10 @@ export function seatbeltProfile(
     "(deny file-write*)",
     `(allow file-write* ${subpaths(folders)}` +
       ` (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper")` +
-      ` (regex #"^/dev/fd/")` +
-      ` (regex #"^/dev/ttys[0-9]+$"))`,
+      ` (literal "/dev/ptmx") (regex #"^/dev/fd/"))`,
+    // The person's terminals. One the command opened through /dev/ptmx carries the extension.
+    '(deny file-read-data file-write* (regex #"^/dev/[pt]ty[a-zA-Z0-9]+$"))',
+    '(allow file-read-data file-write* (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))',
     ...(concealed.length > 0 ? [`(deny file-read* file-write* ${subpaths(concealed)})`] : []),
     ...above.map((path) => `(allow file-read-metadata (literal ${quoted(path)}))`),
     ...(readable.length > 0 ? [`(allow file-read* ${subpaths(readable)})`] : []),
@@ -334,7 +336,7 @@ export function seatbeltProfile(
 }
 
 /**
- * The bubblewrap arguments: its own process, IPC and user namespaces and an empty /dev/shm; the
+ * The bubblewrap arguments: its own process, IPC and user namespaces and a /dev of its own; the
  * whole filesystem read-only, `folders` writable, then read-only binds over `readOnly`. Each
  * `concealed` folder becomes an empty tmpfs, with what is shown below it bound back, and each
  * `hidden` path a mode 000 tmpfs or an empty read-only file (reads give nothing, writes fail).
@@ -375,11 +377,10 @@ export function bwrapArguments(
     "--ro-bind",
     "/",
     "/",
-    "--dev-bind",
+    // Its own, with null, zero, full, random, urandom, tty, ptmx, pts and shm: the machine's holds the
+    // person's terminals.
+    "--dev",
     "/dev",
-    "/dev",
-    "--tmpfs",
-    "/dev/shm",
     "--proc",
     "/proc",
     ...folders.flatMap((path) => ["--bind", path, path]),

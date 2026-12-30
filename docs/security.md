@@ -31,8 +31,10 @@ folder (except pasted files, skills and installed plugins) or the folders in
 lies under one of them, and a listed folder inside the workspace stays hidden.
 `runtime.sandboxGitOverSsh` shows `~/.ssh` again.
 
-- Linux (bubblewrap): the command also gets its own process list, IPC and `/dev/shm`, so `ps` shows
-  only its own processes. Programs that `grants.commandDeny` names outright (`curl`, not
+- Linux (bubblewrap): the command also gets its own process list, IPC and `/dev`, so `ps` shows
+  only its own processes and your other terminals cannot be read or written. That `/dev` holds the
+  standard devices, new terminals and an empty `/dev/shm`, but no others: programs that need a graphics
+  card, `/dev/kvm` or a serial port do not find it. Programs that `grants.commandDeny` names outright (`curl`, not
   `git push`) cannot be run by any route. The per-user socket folder and the Docker, containerd,
   Podman, CRI-O, D-Bus and systemd sockets are hidden, and so are those of running tmux, screen,
   Zellij, WezTerm and kitty servers, and the X server's socket folder `/tmp/.X11-unix` (an X server usually also listens on an
@@ -42,7 +44,7 @@ lies under one of them, and a listed folder inside the workspace stays hidden.
   sockets elsewhere, and ones created after the command started, stay reachable. A command can create
   a `commondir` file in an ordinary repository's `.git` folder; git then reads its configuration from
   the folder named there, and that configuration can start programs outside the sandbox.
-- macOS (Seatbelt): the command cannot read the Keychain, open apps, run Shortcuts, change app
+- macOS (Seatbelt): the command cannot read or write a terminal it did not open itself, read the Keychain, open apps, run Shortcuts, change app
   preferences, attach a debugger to a process outside the sandbox, or connect to the usual Docker,
   Podman, Colima, Lima, OrbStack and Rancher Desktop sockets or to tmux, screen, Zellij, WezTerm,
   kitty and Rex servers, and to the X server's socket folder. A tmux server on a socket path of its own choosing (`tmux -S`) is only
