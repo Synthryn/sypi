@@ -88,7 +88,7 @@ const ASCII_GLYPH_FALLBACKS: Readonly<Record<string, string>> = {
   "\u232b": "x",
   "\u23f3": "~",
   "\u23fb": "z",
-  "\u24c2": "M",
+  "\u24dc": "M",
   "\u2500": "-",
   "\u2501": "#",
   "\u2502": "|",

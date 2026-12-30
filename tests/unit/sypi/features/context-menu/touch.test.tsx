@@ -41,8 +41,8 @@ async function tap(m: Menu, at: { row: number; column: number }): Promise<void> 
   await m.settle();
 }
 
-// The message bar's Markdown button is an icon: Ⓜ.
-const MARKDOWN = "\u24c2";
+// The message bar's Markdown button is an icon: ⓜ.
+const MARKDOWN = "\u24dc";
 const MORE_MARK = "\u2026";
 const MORE = "Actions";
 const ITEMS = [

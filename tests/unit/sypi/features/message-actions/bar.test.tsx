@@ -23,8 +23,8 @@ const press = async (m: Mounted, name: string): Promise<void> => {
   await m.settle();
 };
 
-// The buttons are icons: the Markdown one is Ⓜ, Retry ↻, Fork Ψ, Quote ❝, Pin ⚑.
-const MARKDOWN = "\u24c2";
+// The buttons are icons: the Markdown one is ⓜ, Retry ↻, Fork Ψ, Quote ❝, Pin ⚑.
+const MARKDOWN = "\u24dc";
 const count = (m: Mounted, glyph: string): number => m.view.frame().split(glyph).length - 1;
 const showsBar = (m: Mounted): boolean => count(m, MARKDOWN) > 0;
 const named = (m: Mounted, name: string): boolean =>

@@ -24,6 +24,7 @@ const PATHS: Readonly<Partial<Record<IconId, string>>> = {
   terminal: "m4 17 6-6-6-6M12 19h8",
   edit: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
   copy: "M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2",
+  save: "M12 3v12M7 10l5 5 5-5M5 21h14",
   markdown:
     "M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM6 15V9l3 3 3-3v6M17 9v6M14.5 12.5 17 15l2.5-2.5",
   quote:
