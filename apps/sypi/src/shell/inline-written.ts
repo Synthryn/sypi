@@ -52,6 +52,7 @@ export type Entry =
 /** Everything this run wrote to the terminal's scrollback, in order; it only grows. */
 export interface Written {
   readonly entries: readonly Entry[];
+  /** The messages that are done with: written, or too old to be written any more. */
   readonly seen: ReadonlySet<string>;
   /** The runs whose end has been written. */
   readonly ended: ReadonlySet<string>;
@@ -78,13 +79,17 @@ export function writtenStore(client: ClientStore): Store<Written> {
 
 /**
  * `written` with the session's newly finished messages added, and the end of its last run once
- * that is over and all of it is written; the same object when there is nothing to add.
+ * that is over and all of it is written; the same object when there is nothing to add. A message that
+ * arrives ahead of one already written (an older page of a resumed session) is passed over: rows
+ * cannot be put above those the terminal holds, and below them it would read as new.
  */
 export function withFinished(written: Written, s: ClientState, sessionId: string): Written {
   const session = s.entities.sessions[sessionId];
   if (session === undefined) return written;
   const count = finishedCount(s, sessionId);
-  const fresh = session.messageIds.slice(0, count).filter((id) => !written.seen.has(id));
+  const next = session.messageIds.findLastIndex((id) => written.seen.has(id)) + 1;
+  const passed = session.messageIds.slice(0, next).filter((id) => !written.seen.has(id));
+  const fresh = session.messageIds.slice(next, count);
   const runId = session.runIds.at(-1) ?? "";
   const status = s.entities.runs[runId]?.status;
   const over =
@@ -93,11 +98,14 @@ export function withFinished(written: Written, s: ClientState, sessionId: string
     count === session.messageIds.length &&
     !written.ended.has(runId) &&
     (fresh.length > 0 || (written.session === sessionId && written.entries.at(-1)?.kind !== "end"));
-  if (fresh.length === 0 && !over) return written;
+  if (fresh.length === 0 && !over)
+    return passed.length === 0
+      ? written
+      : { ...written, seen: new Set([...written.seen, ...passed]) };
   const entries = [...written.entries];
   if (written.session !== undefined && written.session !== sessionId)
     entries.push({ kind: "session", title: session.title.trim() || "New session" });
-  const seen = new Set(written.seen);
+  const seen = new Set([...written.seen, ...passed]);
   for (const id of fresh) {
     const last = entries.at(-1);
     const previous = last?.kind === "message" ? last.id : undefined;

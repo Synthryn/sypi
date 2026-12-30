@@ -185,6 +185,28 @@ describe("inline mode", () => {
     );
   });
 
+  it("writes no older message of a resumed session under the newer ones", async () => {
+    const s = session();
+    s.say("one", "u2", "user", "BRAVO");
+    s.say("one", "a2", "assistant", "CHARLIE");
+    s.client.switchSession("one");
+    const t = await mount(s);
+    await eventually(() =>
+      expect(written(t.view.scrollback(), WORDS)).toEqual(["BRAVO", "CHARLIE"]),
+    );
+    // The next read reaches one message further back.
+    s.send(
+      "one",
+      { type: "message.started", messageId: "u1", role: "user", before: "u2" },
+      { type: "block.delta", messageId: "u1", blockId: "u1-b", text: "ALPHA" },
+    );
+    s.say("one", "u3", "user", "DELTA");
+    await eventually(() =>
+      expect(written(t.view.scrollback(), WORDS)).toEqual(["BRAVO", "CHARLIE", "DELTA"]),
+    );
+    expect(t.view.frame()).not.toContain("ALPHA");
+  });
+
   it("writes masked and hostile text as the full view would show it", async () => {
     const s = session();
     // An escape sequence, a bidi override and an invisible tag character.
