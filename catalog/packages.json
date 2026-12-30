@@ -99,9 +99,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Export a session to a styled HTML or Markdown file",
-      "source": "https://github.com/Synthryn/sypi/tree/fabb1f47a4b31563741ea05893b2ee2e287ef0dd/plugins/export",
+      "source": "https://github.com/Synthryn/sypi/tree/cbb3af26d93965ea46ef9114411ea45d7cf5d986/plugins/export",
       "manifestSha256": "sha256:374f5b2fac0da3c06840b732a47e203b738e81b17592f977846a9dbddead542c",
-      "artifactSha256": "sha256:5e7bfe4d2a288257595f2bae8c0219754106317d91e19fc74fe0db67a40f1842"
+      "artifactSha256": "sha256:17757b1fbe44227ccf858ccf6a3854dc73be821be02b8e369ad515749bfaa732"
     },
     {
       "id": "git",
@@ -189,9 +189,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Declarative stream rules: remind, hold or stop on matched replies and tool calls",
-      "source": "https://github.com/Synthryn/sypi/tree/1d5a982793c529859ed469718b45906137c6380c/plugins/stream-rules",
+      "source": "https://github.com/Synthryn/sypi/tree/cbb3af26d93965ea46ef9114411ea45d7cf5d986/plugins/stream-rules",
       "manifestSha256": "sha256:28288d7ed1f176a55af6e72130e38a5647286460d11f631cc07a6585170dd771",
-      "artifactSha256": "sha256:ac8f5b77341d45523e5010e1ab8ebad4e6613d04f3e8218bf7513235a182d549"
+      "artifactSha256": "sha256:f86a8f478bbb69014478a2b4dde2a39162563bfb43e542c59bd926a2d7078942"
     },
     {
       "id": "checkpoints",
@@ -199,9 +199,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Rewind, undo and redo the agent's file edits per turn, never overwriting files you changed since",
-      "source": "https://github.com/Synthryn/sypi/tree/1d5a982793c529859ed469718b45906137c6380c/plugins/checkpoints",
+      "source": "https://github.com/Synthryn/sypi/tree/cbb3af26d93965ea46ef9114411ea45d7cf5d986/plugins/checkpoints",
       "manifestSha256": "sha256:b006a4a38f5e6a7ee06c10406a0b8ad18d394f5421b113087e83142b491e154d",
-      "artifactSha256": "sha256:115f74f256b5f2f3c79aee73fcd014f5b255b7d1c359edf34eddfeb97ff26282"
+      "artifactSha256": "sha256:47f2b1f5a9fa12b1fe509f19321916388417b58f543bc25d6612cb285a704749"
     },
     {
       "id": "shell-hooks",
@@ -309,9 +309,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Look at, query and (with approval) change SQLite, Postgres and MySQL databases; /db panel",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/database",
+      "source": "https://github.com/Synthryn/sypi/tree/cbb3af26d93965ea46ef9114411ea45d7cf5d986/plugins/database",
       "manifestSha256": "sha256:b9226d2ac192899b6554df4e5af83c4aa6050851f0bdb886ba5ef93e4dba502f",
-      "artifactSha256": "sha256:8892434dca7ecb7fb476c56f0e3aa5bbc67f98daa738a4ed7d3bd254a8d4da4c"
+      "artifactSha256": "sha256:bec3d9b1a0bc29a8b7a3adbe08371250f22139133b375f911c749fefd2b1460a"
     },
     {
       "id": "cost-guard",
@@ -339,9 +339,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "kubectl tools, a /k8s panel and a context status segment, with diff-before-apply and a guard on protected contexts",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/kubernetes",
+      "source": "https://github.com/Synthryn/sypi/tree/cbb3af26d93965ea46ef9114411ea45d7cf5d986/plugins/kubernetes",
       "manifestSha256": "sha256:a39946ea4b7a32f729a49c56012d16bf9efe4c80e44fac47f30398768e051594",
-      "artifactSha256": "sha256:98f8f6fa16895ac8537ab3da9b4f814adf93b2cc102dff73c56f7bfc4b97b463"
+      "artifactSha256": "sha256:55ff2ad8570caf5184e332f9be901d315dacedd52fd725d52a5e8261d7f57162"
     },
     {
       "id": "linear",
@@ -409,9 +409,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Terraform/OpenTofu plans as change tables, reviewed-plan applies as jobs, protected workspace guard, /tf",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/terraform",
+      "source": "https://github.com/Synthryn/sypi/tree/cbb3af26d93965ea46ef9114411ea45d7cf5d986/plugins/terraform",
       "manifestSha256": "sha256:15bfa27fcc1504a4c62cfd51ec00739f71e8c7a4f353b066595487b90568adaa",
-      "artifactSha256": "sha256:e54c062c779aaf289f57c37b7dd65efb75f6975d82b56cbd2987a0d0312d47a0"
+      "artifactSha256": "sha256:b8ca951eed9584f17239391e692da9894819b19bed164675bf71275cf104abb5"
     },
     {
       "id": "cloud",
@@ -419,9 +419,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Read-only aws, gcloud and az tools with pinned accounts, allowlisted approved changes and a production guard, /cloud",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/cloud",
+      "source": "https://github.com/Synthryn/sypi/tree/cbb3af26d93965ea46ef9114411ea45d7cf5d986/plugins/cloud",
       "manifestSha256": "sha256:b2767c4662efb2f2e90f3e07eb9d38be95cab4bed850edcb0ccd31554c8901fb",
-      "artifactSha256": "sha256:735d09f83496286cba22ceb50955d17a62fa09dd9fd476b58346c9b198f96304"
+      "artifactSha256": "sha256:b7c3d593024240162cf1a65631ac0eee74bf5f4498e43aa25243ae5ee8a47727"
     },
     {
       "id": "coverage",
@@ -499,9 +499,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Database migrations for 13 tools: status, SQL preview, approved apply/rollback/create with a production guard, /migrate",
-      "source": "https://github.com/Synthryn/sypi/tree/5bae91456e2a9910894bf7102c8eece3981e9eda/plugins/db-migrations",
+      "source": "https://github.com/Synthryn/sypi/tree/cbb3af26d93965ea46ef9114411ea45d7cf5d986/plugins/db-migrations",
       "manifestSha256": "sha256:3ab5a07c07eb6f45ece4b983cec98d59e2ff885deb31a3939bed2e86e2f7c416",
-      "artifactSha256": "sha256:e2872455628b86f891a282b4ed91e392538c8d113a83c694818794e3568cee51"
+      "artifactSha256": "sha256:d7cbd29df6ba73e7837b89c8371f769db1c215734fa77f640f432b5dc45ccbd8"
     },
     {
       "id": "code-tour",
