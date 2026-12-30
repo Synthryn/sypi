@@ -39,7 +39,7 @@ node scripts/version.mjs changelog 0.1.0-alpha.2  # date the Unreleased notes
 ```
 
 `CHANGELOG.md` is written by hand: add what users will notice under `Unreleased`. The GitHub release
-takes its notes from the section for its version, and fails without one.
+takes its notes from the section for its version; publishing a tag fails without one, before npm.
 
 ## Release build
 

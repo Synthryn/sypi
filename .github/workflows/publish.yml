@@ -68,6 +68,8 @@ jobs:
           else
             node scripts/version.mjs check
             test "v$(node scripts/version.mjs current)" = "$GITHUB_REF_NAME"
+            # The GitHub release needs these after npm has the version, too late to add them.
+            node scripts/version.mjs notes "$(node scripts/version.mjs current)" >/dev/null
           fi
           version=$(node scripts/version.mjs current)
           echo "VERSION=$version" >> "$GITHUB_ENV"
