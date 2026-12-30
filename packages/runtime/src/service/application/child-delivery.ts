@@ -2,12 +2,25 @@ import type { ChildWorkSnapshot } from "../../../../protocol/src/child-work-cont
 import { sessionMailbox } from "../../addresses/kinds-session.ts";
 import { wakeSession } from "./agent-wake.ts";
 import type { RuntimeContext } from "./context.ts";
+import type { SessionContext } from "./runtime-state.ts";
 
 /** What the turn a finished background child starts is asked; the result reaches it as a labelled message. */
-export const CHILD_WAKE_PROMPT =
+const CHILD_WAKE_PROMPT =
   "A subagent you started in the background has finished. Read its result, then act on it only as it fits your task.";
 
 const MAX_RESULT = 8192;
+
+/** Starts the turn that reads what a background child of `clientId`'s work left for its session. */
+export function wakeForAgent(
+  ctx: RuntimeContext,
+  session: SessionContext,
+  clientId: string | undefined,
+): void {
+  const { identity, profile } = session;
+  void wakeSession(ctx, identity.sessionId, profile.id, clientId, CHILD_WAKE_PROMPT).catch(
+    () => undefined,
+  );
+}
 
 /**
  * Leaves a finished background child's result in its parent session's mailbox, labelled as the
@@ -38,6 +51,6 @@ export function deliverChildResult(ctx: RuntimeContext, snapshot: ChildWorkSnaps
     (turn) => turn.session.identity.sessionId === sessionId,
   );
   if (open !== undefined && !going && snapshot.outcome !== "interrupted")
-    void wakeSession(ctx, sessionId, open.profile.id, CHILD_WAKE_PROMPT).catch(() => undefined);
+    wakeForAgent(ctx, open, ctx.childFamilies.get(snapshot.parent.execution.runId)?.clientId);
   return true;
 }

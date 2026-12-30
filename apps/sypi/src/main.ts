@@ -13,6 +13,7 @@ import { setFlagsFromString } from "node:v8";
 import { sypiHome } from "./config/home.ts";
 import { settleCompileCache, unsupportedNode, startCompileCache } from "./config/node-runtime.ts";
 import { takeResumeToken } from "./features/terminal-status/resume-token.ts";
+import { takeWindowId } from "./runtime/window-id.ts";
 
 const unsupported = unsupportedNode(process.versions.node);
 if (unsupported !== undefined) {
@@ -20,6 +21,7 @@ if (unsupported !== undefined) {
   process.exit(1);
 }
 takeResumeToken(); // before any child process (the runtime first) can inherit it
+takeWindowId();
 setFlagsFromString("--no-lazy-feedback-allocation");
 setFlagsFromString("--no-memory-reducer"); // no heap-shrinking collections while idle
 process.env["NODE_ENV"] ??= "production";

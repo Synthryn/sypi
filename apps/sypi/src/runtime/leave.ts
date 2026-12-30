@@ -57,11 +57,12 @@ type Row = ReturnType<typeof privateRuntimeQueue>["rows"][number];
 
 /**
  * Quitting a window on someone else's runtime: it asks about and stops only the work this window
- * sent, never a run of someone else's that it shows, and it remembers the choice on this side.
+ * sent or caused, never a run of someone else's that it shows, and it remembers the choice on this side.
  */
 function guestQuit(deps: WindowWork, exit: ExitPeer, choice: QuitChoiceStore): QuitSource {
   const { peer, shown } = deps;
-  const mine = (row: Row): boolean => row.scope.clientId === deps.clientId;
+  // What its agents and commands started by themselves is its own too.
+  const mine = (row: Row): boolean => (row.startedFor ?? row.scope.clientId) === deps.clientId;
   const live = async (): Promise<readonly Row[]> =>
     privateRuntimeQueue(await deps.request("client.queue.snapshot", {})).rows.filter(
       (row) => row.state === "queued" || row.state === "running",

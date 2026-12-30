@@ -814,6 +814,11 @@ it.each(["stopped", "finished"] as const)(
         JSON.stringify(request["messages"]).includes("started in the background has finished"),
       );
       expect(woken.length > 0).toBe(end === "finished");
+      // It is the work of the window whose turn started the agent.
+      const rows = (await f.rpc("client.queue.snapshot"))["rows"] as ControlObject[];
+      expect(rows.flatMap((row) => row["startedFor"] ?? [])).toEqual(
+        end === "finished" ? [(rows[0]?.["scope"] as ControlObject | undefined)?.["clientId"]] : [],
+      );
       expect(f.errors).toEqual([]);
     } finally {
       joinSpy.mockRestore();

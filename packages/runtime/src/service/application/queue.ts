@@ -200,7 +200,12 @@ export function installQueue(ctx: RuntimeContext): void {
       rows: receipts.map((receipt) => {
         const entry = ctx.queue.get(JSON.stringify(receipt.scope));
         const held = receipt.state === "queued" && entry !== undefined && heldByPause(entry);
-        return held ? { ...queueRow(receipt), held } : queueRow(receipt);
+        const startedFor = ctx.wokenFor.get(receipt.scope.submissionId);
+        return {
+          ...queueRow(receipt),
+          ...(held ? { held } : {}),
+          ...(startedFor === undefined ? {} : { startedFor }),
+        };
       }),
     };
   }

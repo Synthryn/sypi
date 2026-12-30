@@ -287,6 +287,8 @@ export interface RuntimeContext {
   queuePolicies: Map<string, QueuePolicy>;
   queueBusy: boolean;
   continueAfterStop: Set<string>;
+  /** The client each turn that no person sent works for, by its submission. */
+  wokenFor: Map<string, string>;
   arbitration: Promise<void>;
   queueLocked: boolean;
   committedPluginEvents: CommittedPluginEvent[];
@@ -647,6 +649,8 @@ export interface RuntimeContext {
       approval: RuntimeCommandApprovalOptions;
       /** The connection the run was admitted on, which its detached children still answer to. */
       connectionId: string;
+      /** The client the run and its children work for. */
+      clientId: string;
       /** The parent's plugin hosts, which its children call and keep in use. */
       scope: HostScope;
     }

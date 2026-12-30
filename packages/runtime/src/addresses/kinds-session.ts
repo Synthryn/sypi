@@ -89,9 +89,13 @@ export interface AgentsPort {
   /**
    * Starts a turn on an idle session so it reads the messages waiting in its mailbox. `not-open`:
    * the runtime can start a turn only on the window's open session; `refused`: it tried and could
-   * not. Either way the messages wait for the session's next turn.
+   * not. Either way the messages wait for the session's next turn. `by` is the run that asks.
    */
-  wake(sessionId: string, profileId: string): Promise<WakeResult>;
+  wake(
+    sessionId: string,
+    profileId: string,
+    by: Pick<AddressRun, "scope" | "runId">,
+  ): Promise<WakeResult>;
 }
 
 /** A message one agent or session left for another. */
@@ -369,7 +373,7 @@ export function agentsKind(port: AgentsPort, inbox: AgentInbox): AddressKindSpec
         : `delivered to ${who}; its running turn reads it at its next step`;
     if (quiet)
       return `progress note left for ${who}; it is idle, so it reads it quietly when its next turn starts`;
-    const woke = await port.wake(peer.id, run.profileId);
+    const woke = await port.wake(peer.id, run.profileId, run);
     if (woke === "woken") return `woken: ${who} was idle and started a turn for it`;
     return woke === "not-open"
       ? `queued for ${who}: it is idle and is not the window's open session, and this runtime starts a turn only on the open session; it reads the message when its next turn starts`

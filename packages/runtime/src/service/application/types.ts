@@ -234,6 +234,8 @@ export interface PrivateRuntimeSnapshot {
       readonly text: string;
       /** Queued, and will not start until the person continues the session's queue. */
       readonly held?: true;
+      /** The client whose agent or command started this turn, which no person sent. */
+      readonly startedFor?: string;
     }[];
   };
   readonly frame: string;

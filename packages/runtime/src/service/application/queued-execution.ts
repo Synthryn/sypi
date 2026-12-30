@@ -1,5 +1,5 @@
-import { wakeSession } from "./agent-wake.ts";
-import { CHILD_WAKE_PROMPT } from "./child-delivery.ts";
+import { wakeForAgent } from "./child-delivery.ts";
+import { clientOfRun } from "./run-window.ts";
 import {
   appendAdmittedUserMessage,
   closeUnknownOutcome,
@@ -662,6 +662,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           tools: mcpTools ?? [],
           approval: approvalSettingsForRequest,
           connectionId,
+          clientId: clientOfRun(ctx, admitted.admission.scope),
           scope: runHostScope(ctx, admitted),
         });
         ctx.childWork.bind(admitted, [
@@ -991,9 +992,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     );
     // A reply finished before Stop still counts as completed, but Stop asked for no more requests.
     if (saved && backgroundWoken && status === "completed" && !activeTurn.controller.signal.aborted)
-      void wakeSession(ctx, sessionKey, current.profile.id, CHILD_WAKE_PROMPT).catch(
-        () => undefined,
-      );
+      wakeForAgent(ctx, current, clientOfRun(ctx, admitted.admission.scope));
   }
   const packageSubmissions: RuntimeContext["packageSubmissions"] = new Map();
   ctx.packageSubmissions = packageSubmissions;

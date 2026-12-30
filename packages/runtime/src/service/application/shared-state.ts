@@ -172,6 +172,7 @@ export function installSharedState(ctx: RuntimeContext): void {
   ctx.queueBusy = false;
   const continueAfterStop = new Set<string>();
   ctx.continueAfterStop = continueAfterStop;
+  ctx.wokenFor = new Map();
   ctx.arbitration = Promise.resolve();
   ctx.queueLocked = false;
   const committedPluginEvents: CommittedPluginEvent[] = [];

@@ -47,6 +47,7 @@ import { routeNotices } from "./notice-routes.ts";
 import { wireExtensions } from "./extensions-wire.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { peerQueue } from "./queue-peer.ts";
+import { windowId } from "./window-id.ts";
 import { leavingRuntime, type QuitChoiceStore } from "./leave.ts";
 import { endRuns } from "./connection-lost.ts";
 import { activeRunTarget, stopAgentRun } from "./stop-run.ts";
@@ -72,8 +73,6 @@ import {
 import { approvalDescriber } from "./describe-approvals.ts";
 import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 export type { RuntimePolicy, RuntimeSession };
-/** This window to the runtime, the same across its reconnects: the queue rows it sends carry it. */
-const WINDOW_ID = randomUUID();
 /**
  * Authenticate to the runtime, open the workspace and keep `client` current: the opening snapshot
  * and every later event frame go through the client projection into the one `UiEvent` adapter. A
@@ -88,7 +87,7 @@ export async function connectRuntime(
   /** Set on someone else's runtime (`--connect`), which is never asked to leave or to remember. */
   guest?: QuitChoiceStore,
 ): Promise<RuntimeSession> {
-  const clientId = extensions?.interactive ? `${INTERFACE_CLIENT_PREFIX}${WINDOW_ID}` : WINDOW_ID;
+  const clientId = extensions?.interactive ? `${INTERFACE_CLIENT_PREFIX}${windowId()}` : windowId();
   const connection = await connectPrivateLocalService({
     socketPath: endpoint.socketPath,
     credentialPath: endpoint.userCredentialPath,

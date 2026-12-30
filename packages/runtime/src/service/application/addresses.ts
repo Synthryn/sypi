@@ -49,6 +49,7 @@ import { sessionIdentity } from "./session-state.ts";
 import { homeOfSession } from "./session-home.ts";
 import type { RuntimeContext } from "./context.ts";
 import { wakeSession } from "./agent-wake.ts";
+import { clientOfRun } from "./run-window.ts";
 import { deliverJobNotice } from "./job-delivery.ts";
 
 const MAX_HISTORY_PAGES = 64;
@@ -460,7 +461,8 @@ export function installAddresses(ctx: RuntimeContext): void {
         ctx.childWork.stop(childRunId);
         return stopped;
       },
-      wake: (sessionId, profileId) => wakeSession(ctx, sessionId, profileId),
+      wake: (sessionId, profileId, by) =>
+        wakeSession(ctx, sessionId, profileId, clientOfRun(ctx, by.scope, by.runId)),
     },
     sessions: {
       search: (profileId, request) =>

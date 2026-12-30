@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import type { ClientStore } from "../../state/client-store.ts";
+import { windowIdEnv } from "../../runtime/window-id.ts";
 import { runtimeFlags, type LaunchArguments } from "../../runtime/launch-args.ts";
 import { resumeTokenEnv } from "../terminal-status/resume-token.ts";
 
@@ -29,7 +30,7 @@ function restartArguments(
 export function relaunch(argv: readonly string[]): Promise<number> {
   const next = spawn(process.execPath, [...process.execArgv, process.argv[1] ?? "", ...argv], {
     stdio: "inherit",
-    env: { ...process.env, ...resumeTokenEnv() },
+    env: { ...process.env, ...resumeTokenEnv(), ...windowIdEnv() },
   });
   return new Promise((done) => next.on("exit", (code) => done(code ?? 1)));
 }

@@ -4,6 +4,7 @@ import type { WakeResult } from "../../addresses/kinds-session.ts";
 import { issueClientSelectionToken } from "../../sessions/client-submit.ts";
 import type { RuntimeContext } from "./context.ts";
 import { folderShowing } from "./folder-owners.ts";
+import { wokenFor } from "./run-window.ts";
 
 /** The prefix of the connection a wake is submitted under: no screen needs to be attached. */
 const WAKE_CONNECTION = "agent-wake";
@@ -24,6 +25,8 @@ export async function wakeSession(
   ctx: RuntimeContext,
   sessionId: string,
   profileId: string,
+  /** The client whose work the turn goes on with, when that is known. */
+  clientId?: string,
   prompt: string = WAKE_PROMPT,
 ): Promise<WakeResult> {
   const current = [...ctx.shownSessions()].find(
@@ -38,6 +41,7 @@ export async function wakeSession(
     generation: ++ctx.historySelectionGeneration,
     workspace: folderShowing(ctx, current),
   });
+  if (clientId !== undefined) wokenFor(ctx, submissionId, clientId);
   let submitted: Uint8Array | undefined;
   try {
     submitted = await ctx.dispatchCore(

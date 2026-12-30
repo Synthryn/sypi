@@ -48,6 +48,8 @@ export interface JobLimits {
 /** What a job tells the agent unprompted: a batch of watched lines, or its ending. */
 export interface JobNotice {
   readonly sessionKey: string;
+  /** The turn that started the job. */
+  readonly scope: { readonly clientId: string; readonly submissionId: string };
   readonly jobId: string;
   readonly kind: "lines" | "ended";
   readonly text: string;
@@ -452,6 +454,7 @@ export class JobManager {
       return (
         this.onNotice?.({
           sessionKey: job.sessionKey,
+          scope: job.scope,
           jobId: job.jobId,
           kind,
           text: text.join("\n"),

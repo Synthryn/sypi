@@ -73,7 +73,8 @@ export interface Fixture {
 
 // The last message, past a note that the user stopped a turn, picks the tool call: "read:<path>", "write:<path>", "edit:<folder>" (that folder's
 // f.txt), "find:<word>", "send:<session>", "call:mcp" (the first MCP tool) or "run:<marker>" (a command
-// that leaves <marker>.txt). A turn ends once a result came back, or at once for "attach:".
+// that leaves <marker>.txt) or "later:<marker>" (a background command that ends once <marker>.go is
+// there). A turn ends once a result came back, or at once for "attach:".
 const API_KEY = "synthetic-folder-key";
 
 function model(body: string, results: string[]): Response {
@@ -108,6 +109,23 @@ function model(body: string, results: string[]): Response {
         ],
         cwd: ".",
         why: "leave a marker",
+      },
+    });
+  const later = /later:(\w+)/.exec(last)?.[1];
+  if (later !== undefined)
+    return reply({
+      type: "tool_use",
+      id: `later-${results.length}`,
+      name: "command",
+      input: {
+        executable: realpathSync(process.execPath),
+        argv: [
+          "-e",
+          `const t = setInterval(() => require("fs").existsSync("${later}.go") && clearInterval(t), 20)`,
+        ],
+        cwd: ".",
+        why: "wait for a file",
+        background: true,
       },
     });
   const peer = /send:([\w-]+)/.exec(last)?.[1];
