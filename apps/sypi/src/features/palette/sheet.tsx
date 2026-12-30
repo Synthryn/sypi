@@ -1,5 +1,19 @@
-import { useEffect, useLayoutEffect, useState, type ReactElement, type ReactNode } from "react";
-import { Header, ListBox, ListBoxItem, ListBoxSection, useRenderContext } from "@synthryn/sytui";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import {
+  Header,
+  ListBox,
+  ListBoxItem,
+  ListBoxSection,
+  useRenderContext,
+  type DirectHandle,
+} from "@synthryn/sytui";
 import { useNarrow } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { clip } from "../../text/graphemes.ts";
@@ -23,6 +37,7 @@ import {
 } from "./results.ts";
 import { splitScopeQuery, toggleScopeQuery } from "./scopes.ts";
 import { hintRows, PaletteHints } from "./hints.tsx";
+import { useCutGroup } from "./cut-heading.ts";
 
 /** Columns of the search box a placeholder cannot use: the sheet padding, borders and the search icon. */
 const SEARCH_CHROME = 9;
@@ -168,6 +183,8 @@ export function PaletteSheet({
           ? 3
           : hintRows(hints, scopeWordsList, innerCols);
   const fieldRows = useSearchRows();
+  const list = useRef<DirectHandle>(null);
+  const { cut, probe } = useCutGroup(list, spaced || airy ? 1 : 0);
   const { rowNav } = useRowHeights();
   // The field and its gap: the sheet takes them off its height before the list gets the rest.
   const chromeRows =
@@ -209,7 +226,7 @@ export function PaletteSheet({
   // Rows are as tall as a tap target on a touch window; dense on a desktop.
   // Airy rows are as tall as a navigable row, their one line centred: SyTUI lifts the highlight half a row on pixels.
   const tall = airy && !short ? rowNav : metrics.touch && !short ? "py-row-1" : "";
-  const row = ({ key, testId, item }: Result): ReactElement => (
+  const row = ({ key, testId, item }: Result, heading?: string): ReactElement => (
     <ListBoxItem
       key={key}
       id={key}
@@ -228,7 +245,10 @@ export function PaletteSheet({
           {item.icon === undefined ? null : <Icon name={item.icon} />}
         </div>
       ) : null}
-      <div className="flex flex-col flex-1 min-w-0">
+      <div
+        className="flex flex-col flex-1 min-w-0"
+        {...(heading === undefined ? {} : { onLayoutChange: probe(heading) })}
+      >
         <span className={aside ? "break-words" : "truncate"}>{item.label}</span>
         {item.description === undefined || aside ? null : (
           // Lists with a details column (models) wrap their details under the name; the others cut them.
@@ -289,6 +309,7 @@ export function PaletteSheet({
       <div className={`flex flex-col ${gapY(1)}`}>
         {headerBar}
         <ListBox
+          ref={list}
           aria-label={title}
           data-testid="palette-list"
           shouldFocusOnHover
@@ -310,7 +331,7 @@ export function PaletteSheet({
         >
           {groups.map((group) =>
             group.title === "" ? (
-              group.results.map(row)
+              group.results.map((result) => row(result))
             ) : (
               <ListBoxSection key={group.title} id={group.title}>
                 <Header
@@ -318,9 +339,11 @@ export function PaletteSheet({
                     `${px(1)} ${spotlight === undefined ? "pt-row-1" : ""} ${spaced || airy ? "pb-row-1" : ""} ${theme.typography.footnote}`
                   }
                 >
-                  {group.title}
+                  {group.title === cut
+                    ? `${group.title} \u00b7 ${config.pluginViews.moreBelow}`
+                    : group.title}
                 </Header>
-                {group.results.map(row)}
+                {group.results.map((result, at) => row(result, at === 0 ? group.title : undefined))}
               </ListBoxSection>
             ),
           )}
