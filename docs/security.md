@@ -209,8 +209,9 @@ For commands the runtime may also offer broader grants, each showing its risk be
 **Always allow these arguments** (the offered argument positions may vary, in this folder) and
 **Always allow this program here** (any arguments, in this folder; high risk). Choices the runtime
 does not allow are disabled with the reason. An answer applies to the request it was shown for; a
-retained control can never decide a replacement request. `approvals.enabled` hides the dock, and
-every button label is a setting (`approvals.*`).
+retained control can never decide a replacement request. `approvals.enabled` hides the dock, not
+the question: the keys above still answer it, so with it off a request can be allowed unseen. Every button
+label is a setting (`approvals.*`).
 
 Some commands always ask a person, in every mode and whatever you have remembered: recursive
 deletes of `/` or a home folder, force pushes and pushes that delete or mirror remote branches, writes to a disk
