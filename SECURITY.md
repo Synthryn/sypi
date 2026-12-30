@@ -15,6 +15,7 @@ Fixes go into the latest release. SyPi is in alpha, so older releases are not pa
 
 ## Security model
 
-The runtime enforces permissions, but this is **not an OS sandbox**: plugins and command servers
-run with your user's access. Install only plugins you trust. See
+The runtime enforces permissions, but these are **not an OS sandbox**: official plugins and command servers
+run with your user's access. On macOS and Linux an operating-system sandbox, on by default, confines the
+other plugins. Install only plugins you trust. See
 [docs/security.md](docs/security.md) and [docs/permissions.md](docs/permissions.md).

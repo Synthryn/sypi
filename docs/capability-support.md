@@ -31,21 +31,22 @@ account, server or terminal behaves the same way.
 
 ## Interface and platforms
 
-| Feature                   | Status        | Limits                                                                                                                                                                                                   |
-| ------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Full, minimal, zen views  | Works         | Switch with `/ui`.                                                                                                                                                                                       |
-| Themes                    | Works         | Built-in and your own; see [themes](themes.md).                                                                                                                                                          |
-| macOS (arm64, x64)        | Partial       | The development platform. Automated CI does not run on macOS.                                                                                                                                            |
-| Linux, glibc (x64, arm64) | Partial       | CI runs on x64. arm64 has less coverage.                                                                                                                                                                 |
-| Windows                   | Not yet       | Planned. No package is released and both installers stop; use WSL2. CI tests parts of SyPi natively, but the terminal app cannot run until SyTUI ships a Windows binary, and no plugin declares Windows. |
-| musl Linux                | Not supported | The installer refuses it.                                                                                                                                                                                |
-| Terminals, SSH, tmux      | Partial       | Not every terminal and multiplexer combination is tested; where graphics are unavailable, text cells are used. See [environment](environment.md).                                                        |
+| Feature                   | Status        | Limits                                                                                                                                                                                                                     |
+| ------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Full, minimal, zen views  | Works         | Switch with `/ui`.                                                                                                                                                                                                         |
+| Themes                    | Works         | Built-in and your own; see [themes](themes.md).                                                                                                                                                                            |
+| macOS (arm64, x64)        | Partial       | The development platform. Automated CI does not run on macOS.                                                                                                                                                              |
+| Linux, glibc (x64, arm64) | Partial       | CI runs on x64. arm64 has less coverage.                                                                                                                                                                                   |
+| Windows                   | Not yet       | Planned. No package is released and both installers stop; use WSL2. CI tests parts of SyPi natively, but the terminal app cannot run until SyTUI ships a Windows binary, and most official plugins do not declare Windows. |
+| musl Linux                | Not supported | The installer refuses it.                                                                                                                                                                                                  |
+| Terminals, SSH, tmux      | Partial       | Not every terminal and multiplexer combination is tested; where graphics are unavailable, text cells are used. See [environment](environment.md).                                                                          |
 
 ## Plugins
 
 The [catalog](../catalog/packages.json) lists 74 official plugins. Each is installed separately, asks
-for its own permissions, and is described in its `plugins/<name>/README.md`. Installed plugins run
-with your user's access; they are not sandboxed. See [installation](plugin-installation.md).
+for its own permissions, and is described in its `plugins/<name>/README.md`. Official plugins run
+with your user's access; on macOS and Linux [`plugins.sandbox`](security.md#plugins-in-a-sandbox),
+on by default, confines every other plugin. See [installation](plugin-installation.md).
 
 | Area and plugins                                                                                                                                                    | Status  | Limits                                                                                                                                          |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
