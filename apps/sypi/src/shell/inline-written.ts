@@ -2,14 +2,28 @@ import type { ClientState, ClientStore } from "../state/client-store.ts";
 import { createStore, type Store } from "../state/create-store.ts";
 import { selectWaiting } from "../state/selectors.ts";
 
+/** Whether the run's saved rows are still on their way; a lost connection brings none. */
+const awaited = (s: ClientState, runId: string): boolean =>
+  s.lost !== true && s.unread?.has(runId) === true;
+
+/** Where the rows still to come of an ended run go: after its request, among what it has shown. */
+function openFrom(s: ClientState, ids: readonly string[], runIds: readonly string[]): number {
+  const run = runIds.find((id) => awaited(s, id));
+  if (run === undefined) return ids.length;
+  const request = ids.indexOf(`user-${run}`);
+  const first = request < 0 ? ids.findIndex((id) => id.includes(run)) : request + 1;
+  return first < 0 ? ids.length : first;
+}
+
 /**
  * How many of the session's messages, from the start, can no longer change: those go to the
- * terminal's scrollback, in order. It stops at the first one that may still change.
+ * terminal's scrollback, in order. It stops at the first one that may still change, or that a
+ * message may still come before.
  */
 export function finishedCount(s: ClientState, sessionId: string): number {
   const session = s.entities.sessions[sessionId];
   if (session === undefined) return 0;
-  const ids = session.messageIds;
+  const ids = session.messageIds.slice(0, openFrom(s, session.messageIds, session.runIds));
   const running = s.entities.runs[session.runIds.at(-1) ?? ""]?.status === "running";
   const reply = running
     ? ids.findLastIndex((id) => s.entities.messages[id]?.role === "assistant")
@@ -95,6 +109,7 @@ export function withFinished(written: Written, s: ClientState, sessionId: string
   const over =
     status !== undefined &&
     status !== "running" &&
+    !awaited(s, runId) &&
     count === session.messageIds.length &&
     !written.ended.has(runId) &&
     (fresh.length > 0 || (written.session === sessionId && written.entries.at(-1)?.kind !== "end"));

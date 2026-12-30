@@ -11,6 +11,10 @@ type RuntimeData = Pick<
   RuntimeClientSnapshot,
   "profile" | "session" | "transcript" | "selectionRevision" | "queue" | "todos" | "asks" | "jobs"
 >;
+/** The submissions of `projection` that have ended. */
+const endedRuns = ({ submissions }: RuntimeClientSnapshot["projection"]): string[] =>
+  submissions.filter((run) => run.terminal !== null).map((run) => run.submissionId);
+
 type ResyncRequest = (reason: string) => void;
 type SnapshotSink = (snapshot: RuntimeClientSnapshot) => void;
 type ActivitySink = (activity: RunActivityView) => void;
@@ -25,6 +29,8 @@ export function createClientSession(
   let snapshot: RuntimeClientSnapshot | undefined;
   let snapshotFrame: Uint8Array | undefined;
   let eventFrames: Uint8Array[] = [];
+  /** The runs that had ended when the transcript was read. */
+  let settled = new Set<string>();
   let activity: RunActivityView = EMPTY_RUN_ACTIVITY;
   let activityCursor = -1n;
   // Question events folded from frames, so a snapshot read before them cannot erase what they showed.
@@ -52,12 +58,14 @@ export function createClientSession(
   };
 
   const publish = (projection: RuntimeClientSnapshot["projection"], data: RuntimeData) => {
+    const unread = endedRuns(projection).filter((id) => !settled.has(id));
     snapshot = {
       connection,
       profile: { ...data.profile },
       session: { ...data.session },
       projection,
       transcript: [...data.transcript],
+      ...(unread.length === 0 ? {} : { unread }),
       ...(data.queue === undefined ? {} : { queue: data.queue }),
       ...(data.todos === undefined ? {} : { todos: data.todos }),
       ...(data.asks === undefined ? {} : { asks: data.asks }),
@@ -122,6 +130,7 @@ export function createClientSession(
       const kept = replayed.status === "applied" ? newer : [];
       const projection = replayed.status === "applied" ? replayed.projection : result.projection;
       snapshotFrame = frame.slice();
+      settled = new Set(endedRuns(result.projection));
       eventFrames = kept;
       // A snapshot already summarizes its history; only later frames are folded as activity.
       activityCursor = BigInt(result.projection.cursor);
@@ -190,6 +199,7 @@ export function createClientSession(
         return resync("snapshot-identity-mismatch");
       }
 
+      settled = new Set(endedRuns(runtime.projection));
       publish(snapshot.projection, runtime);
       return { status: "applied", duplicates: 0 };
     },

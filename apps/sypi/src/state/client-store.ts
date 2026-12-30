@@ -48,6 +48,8 @@ export interface ClientState {
   readonly activeSessionId: string | undefined;
   readonly ui: Readonly<Record<string, SessionUi>>;
   readonly lost?: boolean;
+  /** Runs known to have ended whose last saved rows (the closing reply, why it failed) are still to be read. */
+  readonly unread?: ReadonlySet<string>;
 }
 
 export interface ClientStoreOptions {
@@ -67,6 +69,8 @@ export interface ClientStore extends Store<ClientState> {
   dispose(): void;
   /** Whether the connection to the runtime is gone. */
   setLost(lost: boolean): void;
+  /** Names every run that is `unread` now. One no longer named has its rows applied first. */
+  setUnread(runIds: readonly string[]): void;
   switchSession(sessionId: string | undefined): void;
   /**
    * Makes `messages` (oldest first) the saved history ahead of the session's live messages,
@@ -179,6 +183,13 @@ export function createClientStore(options: ClientStoreOptions = {}): ClientStore
     },
     setLost: (lost) =>
       store.set((state) => ((state.lost ?? false) === lost ? state : { ...state, lost })),
+    setUnread(runIds) {
+      const before = store.get().unread;
+      const gone = [...(before ?? [])].some((id) => !runIds.includes(id));
+      if (!gone && runIds.length === (before?.size ?? 0)) return;
+      if (gone) flush();
+      store.set((state) => ({ ...state, unread: new Set(runIds) }));
+    },
     switchSession: (sessionId) =>
       store.set((state) =>
         state.activeSessionId === sessionId ? state : { ...state, activeSessionId: sessionId },

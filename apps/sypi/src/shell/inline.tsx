@@ -64,12 +64,13 @@ function Conversation({
     const last = s.entities.sessions[shown]?.runIds.at(-1);
     return s.entities.runs[last ?? ""]?.status;
   });
+  const unread = useStore(client, (s) => s.unread);
   const ledger = writtenStore(client);
   const written = useStore(ledger, (state) => state);
   // After the commit: a render that is thrown away must not count as written.
   useLayoutEffect(() => {
     ledger.set((now) => withFinished(now, client.get(), shown));
-  }, [ledger, client, shown, ids, finished, run]);
+  }, [ledger, client, shown, ids, finished, run, unread]);
   // Mounted again, it starts after what is already in scrollback.
   const [skip] = useState(() => ledger.get().entries.length);
   const items = useMemo(() => written.entries.slice(skip), [written.entries, skip]);

@@ -88,6 +88,29 @@ describe("inline mode and the terminal", () => {
     expect(entries().slice(3)).toEqual(["prompt", { end: 1 }]);
   });
 
+  it("keeps a run whose saved rows are not read yet, until they are or the connection is lost", () => {
+    const s = session();
+    const texts = () =>
+      writtenStore(s.client)
+        .get()
+        .entries.map((entry) => (entry.kind === "message" ? entry.id : entry.kind));
+    for (const run of ["r1", "r2"]) {
+      s.say(`user-${run}`, "user", "ALPHA");
+      s.send({ type: "run.started", runId: run });
+      s.say(`assistant-${run}`, "assistant", "BRAVO");
+      s.client.setUnread([run]);
+      s.send({ type: "run.finished", runId: run, status: "done" });
+      s.say(`next-${run}`, "user", "CHARLIE");
+      write(s.client);
+      expect(texts().at(-1)).toBe(`user-${run}`);
+      if (run === "r1") s.client.setUnread([]);
+      else s.client.setLost(true);
+      write(s.client);
+      expect(texts().at(-1)).toBe("end");
+      s.client.withdraw("one", `next-${run}`);
+    }
+  });
+
   it("prints on exit only what the scrollback does not hold", () => {
     const s = session();
     s.say("u1", "user", "ALPHA");

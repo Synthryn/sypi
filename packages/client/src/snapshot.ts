@@ -65,6 +65,8 @@ export interface RuntimeClientSnapshot {
   };
   readonly projection: EventProjection;
   readonly transcript: readonly RuntimeTranscriptEntry[];
+  /** Runs whose end came as an event after the last read, so their closing rows are not in `transcript` yet. */
+  readonly unread?: readonly string[];
   readonly selectionRevision?: string;
   /** The todo list at snapshot time; later `todo.updated` events replace it. */
   readonly todos?: readonly TodoPhase[];

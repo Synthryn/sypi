@@ -135,6 +135,7 @@ export async function connectRuntime(
           ...(pending === undefined ? [] : [pending.approvalId]),
         ]),
       });
+      client.setUnread(snapshot.unread ?? []);
       titles.follow(snapshot.projection.identity.sessionId);
       // A waiting approval the last read did not describe: read again until one does.
       approvals.see(snapshot.projection.waitingApprovals, (id) => details[id] !== undefined);
