@@ -266,6 +266,36 @@ describe("a window on someone else's runtime (--connect)", () => {
     expect(await runtime.leaves()).toBe(false);
   });
 
+  it("takes its queued messages with it, so the runtime is free for its owner", async () => {
+    const runtime = await theirRuntime();
+    runtime.hold();
+    const owner = await runtime.window(newClient());
+    const window = await guest(newClient());
+    expect(await window.control.newSession?.()).toMatchObject({ ok: true });
+    expect(await window.control.send("guest one")).toMatchObject({ ok: true });
+    await eventually(() => expect(runtime.requests).toHaveLength(1));
+    expect(await window.control.send("guest two")).toMatchObject({ ok: true });
+    await window.exit.quit("stop");
+    await window.close();
+    await eventually(async () => expect((await owner.exit.state()).active).toBe(false));
+    expect(runtime.requests).toHaveLength(1);
+  });
+
+  it("lets a message someone else queued behind its run go on when it stops that run", async () => {
+    const runtime = await theirRuntime();
+    const release = runtime.hold();
+    const theirs = newClient();
+    const owner = await runtime.window(theirs);
+    const window = await guest(newClient());
+    expect(await window.control.send("guest task")).toMatchObject({ ok: true });
+    await eventually(() => expect(runtime.requests).toHaveLength(1));
+    expect(await owner.control.send("their task")).toMatchObject({ ok: true });
+    await window.exit.quit("stop");
+    await window.close();
+    release();
+    await eventually(() => expect(textsOf(theirs, owner.sessionId ?? "")).toContain("answer 2"));
+  });
+
   it("leaves the run of the session it shows to the person who started it", async () => {
     const runtime = await theirRuntime();
     const theirs = newClient();

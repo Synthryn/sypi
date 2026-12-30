@@ -43,14 +43,17 @@ export function homeQuitChoice(home: string): QuitChoiceStore {
 
 /** What tells this window's own work from everyone else's. */
 interface WindowWork {
-  readonly peer: Pick<RemoteProfilePeer, "openWorkspace" | "stopSession" | "mutateQueue">;
+  readonly peer: Pick<
+    RemoteProfilePeer,
+    "openWorkspace" | "stopSession" | "stopAndContinue" | "mutateQueue"
+  >;
   readonly request: (method: string, params: ControlObject) => Promise<unknown>;
   readonly clientId: string;
   /** The run of the session on screen, if one is active. */
   readonly shown: () => ReturnType<typeof activeRunTarget>;
 }
 
-type Queue = ReturnType<typeof privateRuntimeQueue>;
+type Row = ReturnType<typeof privateRuntimeQueue>["rows"][number];
 
 /**
  * Quitting a window on someone else's runtime: it asks about and stops only the work this window
@@ -58,33 +61,36 @@ type Queue = ReturnType<typeof privateRuntimeQueue>;
  */
 function guestQuit(deps: WindowWork, exit: ExitPeer, choice: QuitChoiceStore): QuitSource {
   const { peer, shown } = deps;
-  const sent = async (): Promise<Queue["rows"]> => {
-    const queue = privateRuntimeQueue(await deps.request("client.queue.snapshot", {}));
-    return queue.rows.filter(
-      (row) =>
-        row.scope.clientId === deps.clientId && (row.state === "queued" || row.state === "running"),
+  const mine = (row: Row): boolean => row.scope.clientId === deps.clientId;
+  const live = async (): Promise<readonly Row[]> =>
+    privateRuntimeQueue(await deps.request("client.queue.snapshot", {})).rows.filter(
+      (row) => row.state === "queued" || row.state === "running",
     );
-  };
   const stopOwn = async (): Promise<void> => {
-    const rows = await sent();
-    const running = rows.filter((row) => row.state === "running");
+    const rows = await live();
+    const running = rows.filter((row) => mine(row) && row.state === "running");
     // The runtime names the run that is live now; the screen may still show an earlier step of it.
     const target = [(await peer.openWorkspace()).activeStop, shown()].find((run) =>
       running.some((row) => row.scope.identity.sessionId === run?.identity.sessionId),
     );
-    const elsewhere = (row: Queue["rows"][number]): boolean =>
-      row.scope.identity.sessionId !== target?.identity.sessionId;
-    if (running.some(elsewhere))
+    const here = (row: Row): boolean => row.scope.identity.sessionId === target?.identity.sessionId;
+    if (!running.every(here))
       throw new Error("a task you started runs in another session; open it and stop it there");
-    // The stop holds back what waits in its own session; anywhere else it would start next.
+    // Before the stop, or the next one would start; one left behind keeps the runtime busy for its owner.
     for (const row of rows)
-      if (row.state === "queued" && elsewhere(row)) await peer.mutateQueue?.("remove", row);
-    if (target !== undefined)
-      await peer.stopSession(target.identity, target.submissionId, target.execution);
+      if (mine(row) && row.state === "queued") await peer.mutateQueue?.("remove", row);
+    if (target === undefined) return;
+    // A stop holds what waits behind it in the session; what someone else sent there goes on.
+    const others = rows.some(
+      (row) => !mine(row) && row.state === "queued" && row.held !== true && here(row),
+    );
+    const at = [target.identity, target.submissionId, target.execution] as const;
+    if (others && peer.stopAndContinue !== undefined) await peer.stopAndContinue(...at);
+    else await peer.stopSession(...at);
   };
   return {
     async state() {
-      const active = (await sent()).length > 0;
+      const active = (await live()).some(mine);
       return {
         active,
         choice: choice.read(),
