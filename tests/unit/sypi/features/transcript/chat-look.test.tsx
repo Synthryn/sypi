@@ -154,8 +154,10 @@ describe("chat.markdownSpacing and chat.headingStyle", () => {
     expect(gap()).toBeGreaterThan(tight);
   });
 
-  it("maps the heading style to classes and leaves the library's own when sized", () => {
-    expect(markdownClasses(chat({}))).toEqual({});
+  it("maps the heading style to classes, with the accent colour only when asked for", () => {
+    const sized = markdownClasses(chat({}));
+    expect(sized?.["heading1"]).toMatch(/^text-3xl .*text-foreground$/u);
+    expect(sized?.["heading2"]).toMatch(/^text-2xl .*text-foreground$/u);
     expect(markdownClasses(chat({ headingStyle: "bold" }))?.["heading1"]).toBe(
       "text-base font-bold text-foreground",
     );

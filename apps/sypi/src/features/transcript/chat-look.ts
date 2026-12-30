@@ -1,5 +1,10 @@
 import { domainToUnicode } from "node:url";
-import { CODE_BLOCK_CLASSES, type CodeBlockProps, type MarkdownProps } from "@synthryn/sytui";
+import {
+  CODE_BLOCK_CLASSES,
+  MARKDOWN_CLASSES,
+  type CodeBlockProps,
+  type MarkdownProps,
+} from "@synthryn/sytui";
 import type { ChatConfig } from "../../config/domains/chat.ts";
 import type { Theme } from "../../theme/tokens.ts";
 
@@ -27,10 +32,12 @@ export function markdownClasses(chat: ChatConfig): MarkdownProps["classes"] {
   if (chat.markdownSpacing !== "normal") {
     classes["root"] = `flex flex-col ${markdownGap(chat)}`;
   }
-  if (chat.headingStyle !== "sized") {
-    const tone =
-      chat.headingStyle === "accent" && chat.markdownColors ? "text-primary" : "text-foreground";
-    for (const heading of HEADINGS) classes[heading] = `text-base font-bold ${tone}`;
+  const tone =
+    chat.headingStyle === "accent" && chat.markdownColors ? "text-primary" : "text-foreground";
+  for (const heading of HEADINGS) {
+    // Named for "sized" too: on cells SyTUI may tell its levels apart by the accent colour.
+    classes[heading] =
+      chat.headingStyle === "sized" ? MARKDOWN_CLASSES[heading] : `text-base font-bold ${tone}`;
   }
   if (!chat.markdownColors) {
     classes["inlineCode"] = "font-mono rounded-block px-1";
