@@ -133,6 +133,53 @@ describe("sypi --screen-reader", () => {
     expect(existsSync(join(runtime.workspace, "long.txt"))).toBe(false);
   });
 
+  it("never takes a line typed before an approval was said as its answer", async () => {
+    const runtime = await start({ files: true });
+    const { out } = await talk(runtime, [["please write it", "2"], "1", "/quit"]);
+    expect(out).toContain("Not used as an answer, it was typed before the question: 2\n");
+    expect(existsSync(join(runtime.workspace, "made.txt"))).toBe(false);
+  });
+
+  it("asks the second of two approvals afresh", async () => {
+    let asked = 0;
+    const runtime = await start({
+      files: true,
+      fetcher: () => {
+        const at = asked++;
+        return Promise.resolve(
+          at < 2 ? write(`${at}.txt`, "x", `call-${at}`) : sse({ content: "All done." }, "stop"),
+        );
+      },
+    });
+    const { out } = await talk(runtime, ["please write both", ["2", "2"], "1", "/quit"]);
+    expect(out).toContain("typed before the question: 2\n");
+    expect(existsSync(join(runtime.workspace, "0.txt"))).toBe(true);
+    expect(existsSync(join(runtime.workspace, "1.txt"))).toBe(false);
+  });
+
+  it("never takes a line typed before a question was said as its answer", async () => {
+    const runtime = await start();
+    const { out } = await talk(runtime, [["please ask me", "1"], "2", "/quit"]);
+    expect(out).toContain("typed before the question: 1\n");
+    expect(runtime.bodies.at(-1)).toContain("teal");
+    expect(runtime.bodies.at(-1)).not.toContain('selected\\":[\\"crimson');
+  });
+
+  it("answers piped lines in the order given", async () => {
+    const runtime = await start({ files: true });
+    const streams = io("");
+    await runHeadless(
+      ["--screen-reader"],
+      streams,
+      {},
+      runtime.open,
+      (async function* () {
+        yield* ["please write it", "2", "/quit"];
+      })(),
+    );
+    expect(existsSync(join(runtime.workspace, "made.txt"))).toBe(true);
+  });
+
   it("marks hidden characters in the question about an MCP tool", async () => {
     const runtime = await start();
     let raise: ((approval: ControlObject) => void) | undefined;

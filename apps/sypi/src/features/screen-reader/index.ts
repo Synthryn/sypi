@@ -23,6 +23,61 @@ type Event =
 /** Reads one typed line; `undefined` once the input has ended. */
 type Ask = (question: string) => Promise<string | undefined>;
 
+/** Long enough for what the terminal already holds to reach us. */
+const SETTLE_MS = 20;
+
+export interface TypedInput {
+  /** The next line in the order typed: a message may be written ahead. */
+  message(question: string): Promise<string | undefined>;
+  /**
+   * The next line typed after `question` was said. A person at a terminal cannot have meant an
+   * earlier line as its answer, so those are dropped, and said to be; piped lines are a script.
+   */
+  answer(question: string): Promise<string | undefined>;
+}
+
+export function typedInput(
+  lines: AsyncIterator<string>,
+  terminal: boolean,
+  say: (line: string) => void,
+): TypedInput {
+  const waiting: string[] = [];
+  let ended = false;
+  let failure: unknown;
+  let wake: (() => void) | undefined;
+  // Read as they arrive, so that what was there before a question is known when it is asked.
+  void (async () => {
+    try {
+      for (let next = await lines.next(); next.done !== true; next = await lines.next()) {
+        waiting.push(next.value.trim());
+        wake?.();
+      }
+    } catch (error) {
+      failure = error;
+    }
+    ended = true;
+    wake?.();
+  })();
+  const message = async (question: string): Promise<string | undefined> => {
+    say(question);
+    const none = () => waiting.length === 0 && !ended;
+    while (none()) await new Promise<void>((resolve) => (wake = resolve));
+    if (failure !== undefined) throw failure;
+    return waiting.shift();
+  };
+  return {
+    message,
+    async answer(question) {
+      if (terminal) {
+        await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+        for (const early of waiting.splice(0))
+          say(`Not used as an answer, it was typed before the question: ${showForApproval(early)}`);
+      }
+      return message(question);
+    },
+  };
+}
+
 /** The numbers typed (`2`, or `1, 3` with `many`), asked again until they name choices. */
 async function choose(
   ask: Ask,
@@ -50,16 +105,12 @@ export async function runScreenReader(
   session: RuntimeSession,
   client: ClientStore,
   options: HeadlessOptions,
-  lines: AsyncIterator<string>,
+  input: TypedInput,
   out: Output,
 ): Promise<number> {
   const { control } = session;
   const say = (line: string) => out.stdout(`${line}\n`);
-  const ask: Ask = async (question) => {
-    say(question);
-    const next = await lines.next();
-    return next.done === true ? undefined : next.value.trim();
-  };
+  const ask: Ask = (question) => input.answer(question);
   const prepared = await prepareSession(session, client, options);
   for (const warning of prepared.warnings) say(`Warning: ${warning}`);
   say("SyPi, screen-reader mode. /quit leaves; Control C stops at once.");
@@ -215,7 +266,7 @@ export async function runScreenReader(
   let message = options.prompt.trim();
   for (;;) {
     if (message === "") {
-      const typed = await ask("Your message:");
+      const typed = await input.message("Your message:");
       if (typed === undefined) break;
       message = typed;
     }

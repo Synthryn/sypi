@@ -17,7 +17,7 @@ import { connectRuntimeFor, stateDirectoryFor } from "../runtime/open.ts";
 import { runtimePolicy } from "../runtime/policy.ts";
 import { resolveWorkspace, runtimeArguments } from "../runtime/launch-args.ts";
 import { createClientStore, type ClientStore } from "../state/client-store.ts";
-import { runScreenReader } from "../features/screen-reader/index.ts";
+import { runScreenReader, typedInput, type TypedInput } from "../features/screen-reader/index.ts";
 import { parseHeadless, unknownAllowed, type HeadlessOptions } from "./args.ts";
 import type { HostToolsGate } from "./host-tools.ts";
 import { runNdjson } from "./ndjson.ts";
@@ -182,7 +182,14 @@ export async function runHeadless(
   const client = createClientStore();
   let session: (RuntimeSession & HostToolsGate) | undefined;
   let erase: (() => Promise<void>) | undefined;
+  // The iterator is made at once: a line read before it exists is lost.
+  const callerLines = () => lines ?? createInterface({ input: io.stdin })[Symbol.asyncIterator]();
+  let typed: TypedInput | undefined;
   try {
+    if (options.mode === "linear")
+      typed = typedInput(callerLines()[Symbol.asyncIterator](), io.stdin.isTTY === true, (line) =>
+        io.stdout(`${line}\n`),
+      );
     session = await open({ ...options, settings: overrides }, env, client);
     const { control, stop } = stopsWhatItSent(session.control, client);
     session = Object.assign(session, { control });
@@ -203,11 +210,8 @@ export async function runHeadless(
       await erase();
     });
     if (options.mode === "print") return await runPrint(session, client, options, prompt, io);
-    // The iterator is made at once: a line read before it exists is lost.
-    const input = lines ?? createInterface({ input: io.stdin })[Symbol.asyncIterator]();
-    if (options.mode === "ndjson")
-      return await runNdjson(session, client, options, input, io.stdout);
-    return await runScreenReader(session, client, options, input[Symbol.asyncIterator](), io);
+    if (typed !== undefined) return await runScreenReader(session, client, options, typed, io);
+    return await runNdjson(session, client, options, callerLines(), io.stdout);
   } catch (error) {
     io.stderr(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
