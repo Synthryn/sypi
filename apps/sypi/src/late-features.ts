@@ -241,7 +241,7 @@ export function lateFeatures(deps: {
         ? {}
         : { profile: { source: session.pluginProfile, views: session.pluginViews } }),
     }),
-    bundlesFeature({ host: bundles, settings }),
+    bundlesFeature({ host: bundles, settings, guest: deps.args?.connectOnly === true }),
     mcpFeature({
       source: session.mcp,
       ...(session.mcpContext === undefined ? {} : { context: session.mcpContext }),

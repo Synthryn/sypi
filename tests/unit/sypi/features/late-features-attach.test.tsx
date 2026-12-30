@@ -64,7 +64,7 @@ const SKILL: SkillEntry = {
 };
 
 /** The shipped late features over a session whose runtime attaches when the test says so. */
-function lateApp() {
+function lateApp(connectOnly = false, servers = [SERVER]) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-late-attach-"));
   const home = join(root, "home");
   const workspace = join(root, "work");
@@ -79,7 +79,7 @@ function lateApp() {
     workspace,
     {},
     {
-      mcp: inMemoryMcp([SERVER]),
+      mcp: inMemoryMcp(servers),
       skills: () => inMemorySkills([SKILL]),
       admin: {
         ...lateRuntime(workspace).real.admin,
@@ -96,6 +96,7 @@ function lateApp() {
     effortOnce: createEffortOnce(),
     config: createStore(configFrom(settings, home)),
     profiles: () => [],
+    args: { stateDirectory: join(root, "state"), connectOnly },
   });
   const feature = (id: string) => {
     const found = features.find((candidate) => candidate.id === id);
@@ -104,6 +105,25 @@ function lateApp() {
   };
   return { runtime, feature };
 }
+
+/** A server a bundle added, whose bundle this client's settings do not know. */
+const BUNDLE_SERVER: McpServerView = { ...SERVER, id: "bundle-0123456789ab-files" };
+
+it.each([
+  { runtime: "its own", connectOnly: false, kept: [] },
+  { runtime: "someone else's", connectOnly: true, kept: [BUNDLE_SERVER.id] },
+])(
+  "on $runtime runtime, attached before the features are in, unknown bundle servers left: $kept",
+  async ({ connectOnly, kept }) => {
+    const { runtime, feature } = lateApp(connectOnly, [BUNDLE_SERVER]);
+    await runtime.attach();
+    const m = await mountFeature(feature("plugin-bundles"), [], { columns: 80, rows: 20 });
+    cleanups.push(() => m.view.unmount());
+    await m.settle();
+    const listed = await runtime.switched.mcp.list();
+    expect(listed.ok && listed.servers.map((server) => server.id)).toEqual(kept);
+  },
+);
 
 describe("late features and a runtime that attaches after the screen is up", () => {
   it.each([
