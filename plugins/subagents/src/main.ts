@@ -24,10 +24,11 @@ import {
   parseTasks,
   reviveAgent,
   settleWorktree,
-  type DelegateHost,
 } from "./delegate.ts";
+import { ChildWaits, takingTurns } from "./waits.ts";
 
-const cancelledInvocations = new Set<string>();
+const invocations = new Map<string, AbortController>();
+const waits = new ChildWaits();
 let serial = 0;
 let instance: PluginHostInstance;
 let mode: ContributionMode | undefined;
@@ -98,10 +99,12 @@ async function publish(occurrenceId: string, scope: PluginHostScope, full: strin
   })) as { revision: string };
   presentationRevisions.set(occurrenceId, published.revision);
 }
-const host: DelegateHost = { effect, publish };
 async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
-  await initialized;
   const p = frame.params;
+  const call = new AbortController();
+  invocations.set(p.invocationId, call);
+  await initialized;
+  const host = takingTurns({ effect, publish }, waits, call.signal);
   try {
     if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
     let text: string;
@@ -136,7 +139,7 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
         p.scope,
         p.invocationId,
         parseTasks(p.input as Record<string, unknown>, configuration(given).autoParallel),
-        () => cancelledInvocations.has(p.invocationId),
+        () => call.signal.aborted,
         given,
       );
     } else if (p.handler.id === "delegate-apply") {
@@ -181,7 +184,7 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
       },
     });
   } finally {
-    cancelledInvocations.delete(p.invocationId);
+    invocations.delete(p.invocationId);
     tracker.finish(p.occurrenceId);
     if (p.occurrenceId) presentationRevisions.delete(p.occurrenceId);
   }
@@ -225,7 +228,7 @@ lines.on("line", (line) => {
         result: { instanceId: frame.params.instanceId, nonce: frame.params.nonce, status: "alive" },
       });
     else if (frame.method === "plugin.cancel") {
-      cancelledInvocations.add(frame.params.invocationId);
+      invocations.get(frame.params.invocationId)?.abort();
       send({
         jsonrpc: "2.0",
         id: frame.id,

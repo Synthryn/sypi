@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import {
   collectAgents,
   delegate,
@@ -75,36 +75,6 @@ it("an unknown role still lists the roles that are offered", async () => {
     () => false,
   );
   expect(text).toContain("Role not offered: scout. Offered roles: general");
-});
-
-it("a child whose wait is refused because all wait slots are taken is waited for, not failed", async () => {
-  let refused = 0;
-  vi.useFakeTimers();
-  const done = delegate(
-    {
-      effect: async (_occurrence, spec) => {
-        switch (spec.kind) {
-          case "child.roles":
-            return offer([role("general", "General")]);
-          case "child.await":
-            if (refused++ < 12) throw new Error("limit-exceeded");
-            return snapshot({});
-          default:
-            return snapshot({ lifecycle: "running", outcome: null, result: null });
-        }
-      },
-      publish: async () => {},
-    },
-    "occ",
-    scope,
-    "inv",
-    [{ role: "general", task: "look", isolate: false, context: [], background: false }],
-    () => false,
-  );
-  await vi.runAllTimersAsync();
-  vi.useRealTimers();
-  await expect(done).resolves.not.toContain("limit-exceeded");
-  expect(refused).toBe(13);
 });
 
 it("an isolated child whose diff cannot be read says so instead of dropping its worktree section", async () => {

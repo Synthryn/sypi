@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import { parseAnswer, schemaProblem, validate } from "./schema.ts";
 import { configuration, type Configuration } from "./config.ts";
 import { clipBytes, fitParts, RESULT_BYTES } from "./clip.ts";
@@ -51,8 +50,6 @@ const MAX_TASKS = 16;
 const PATCH_PREVIEW = 3000;
 const RESULT_PREVIEW = 6000;
 const AWAITS = 10;
-/** The host holds 16 waits at once for one instance; a refused one is tried again after this. */
-const WAIT_FULL_MS = 500;
 const GUIDANCE = "One level; parent joins; Stop cascades; no automatic resume.";
 /** Tells every child how to answer; kept short because it rides in every spawn. */
 const BRIEF =
@@ -342,11 +339,6 @@ async function settle(
       if (reply === undefined) throw error;
       const status = expectChildSnapshot(reply);
       if (status.lifecycle === "terminal") return status;
-      if (/limit-exceeded/u.test(String(error))) {
-        // Not a failed try: the child is still running and a slot frees when another wait ends.
-        attempt--;
-        await sleep(WAIT_FULL_MS);
-      }
     }
   }
   throw failure;
