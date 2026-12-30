@@ -270,13 +270,26 @@ export interface Call {
   readonly what: string;
 }
 
-const relative = (path: string, workspace: string | undefined): string => {
-  const rest =
-    workspace && path.startsWith(`${workspace}/`) ? path.slice(workspace.length + 1) : path;
-  return rest.replace(/^\.\//u, "");
+const slashed = (path: string) => path.replaceAll("\\", "/");
+
+/**
+ * `path` as path rules see it. On Windows both separators work and names ignore case; elsewhere a
+ * backslash is a file-name character and stays.
+ */
+const relative = (path: string, workspace: string | undefined, windows: boolean): string => {
+  const file = windows ? slashed(path) : path;
+  const root = windows && workspace ? slashed(workspace).replace(/\/$/u, "") : workspace;
+  const prefix = root ? `${root}/` : "";
+  const head = file.slice(0, prefix.length);
+  const inside = windows ? head.toLowerCase() === prefix.toLowerCase() : head === prefix;
+  return (inside ? file.slice(prefix.length) : file).replace(/^\.\//u, "");
 };
 
-export function callOf(tool: PluginHookTool, workspace: string | undefined): Call {
+export function callOf(
+  tool: PluginHookTool,
+  workspace: string | undefined,
+  windows = process.platform === "win32",
+): Call {
   switch (tool.kind) {
     case "command":
       return {
@@ -289,7 +302,7 @@ export function callOf(tool: PluginHookTool, workspace: string | undefined): Cal
     case "search":
     case "edit":
     case "write": {
-      const path = relative(tool.path, workspace);
+      const path = relative(tool.path, workspace, windows);
       const query = tool.kind === "search" ? ` ${tool.query}` : "";
       return {
         kind: tool.kind,
@@ -358,13 +371,17 @@ export function matchesCall({ rule: entry, regex, paths, outside }: Compiled, ca
 }
 
 /** The file a streamed tool call names so far: the last `"path": "…"` in its arguments. */
-export function streamedPath(text: string, workspace: string | undefined): string | undefined {
+export function streamedPath(
+  text: string,
+  workspace: string | undefined,
+  windows = process.platform === "win32",
+): string | undefined {
   let found: string | undefined;
   for (const match of text.matchAll(/"(?:path|file_path)"\s*:\s*"((?:[^"\\]|\\.)*)"/gu))
     found = match[1];
   if (found === undefined) return undefined;
   try {
-    return relative(JSON.parse(`"${found}"`) as string, workspace);
+    return relative(JSON.parse(`"${found}"`) as string, workspace, windows);
   } catch {
     return undefined;
   }

@@ -1,6 +1,14 @@
 import { expect, it } from "vitest";
 import type { PluginHookTool } from "@synthryn/sypi/sdk/hooks";
-import { callOf, compile, glob, matchesCall, settings, type Compiled } from "../src/rules.ts";
+import {
+  callOf,
+  compile,
+  glob,
+  matchesCall,
+  settings,
+  streamedPath,
+  type Compiled,
+} from "../src/rules.ts";
 
 const write = (path: string): PluginHookTool => ({
   kind: "write",
@@ -63,4 +71,18 @@ it("settings are refused as a whole when a rule is malformed, never guessed", ()
   expect(refused({ repeatMode: "twice" })).toThrow("repeatMode");
   expect(refused({ repeatGap: 51 })).toThrow("repeatGap");
   expect(refused({ rules: [{ ...rule, description: "x".repeat(161) }] })).toThrow("description");
+});
+
+it("matches path rules against Windows paths, on Windows only", () => {
+  const rule = only({ paths: ["db/**"] });
+  const on = (path: string, workspace: string, windows: boolean) =>
+    matchesCall(rule.at(0) as Compiled, callOf(write(path), workspace, windows));
+  for (const path of ["C:\\ws\\db\\a.sql", "c:/ws/db/a.sql", "db\\a.sql", ".\\db\\a.sql"])
+    for (const workspace of ["C:\\ws", "c:\\ws", "C:\\ws\\"])
+      expect(on(path, workspace, true), `${path} in ${workspace}`).toBe(true);
+  expect(on("C:\\other\\db\\a.sql", "C:\\ws", true)).toBe(false);
+  expect(streamedPath('{"path":"C:\\\\ws\\\\db\\\\a.sql"', "c:\\ws", true)).toBe("db/a.sql");
+  // A backslash is a file-name character elsewhere.
+  expect(on("db\\a.sql", "/w", false)).toBe(false);
+  expect(on("/W/db/a.sql", "/w", false)).toBe(false);
 });
