@@ -358,7 +358,7 @@ export function maskedPatch(
   const path = (patch.split("\n", 1)[0]?.replace(/^--- /u, "") ?? "").split(" · ")[0] ?? "";
   const shown = maskPatchForDisplay(patch, path, config);
   return {
-    lines: shown.split("\n").map((line) => showForApproval(line, "\t\r")),
+    lines: shown.split("\n").map((line) => showForApproval(line, "\t")),
     masked: shown !== patch,
   };
 }

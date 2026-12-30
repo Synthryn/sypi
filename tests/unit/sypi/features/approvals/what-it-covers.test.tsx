@@ -39,6 +39,18 @@ describe("what a lasting answer covers", () => {
   });
 });
 
+describe("a change that touches line endings", () => {
+  it("marks the carriage returns it adds", async () => {
+    const t = await mount({}, 30, 100);
+    try {
+      await t.ask("a1", changed("old\r\n"));
+      expect(t.view.frame()).toContain("old⟨U+000D⟩");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
 describe("a change that creates very many folders", () => {
   it("leaves room for the change, which is still read to its end", async () => {
     const t = await mount(quick, 24, 100);
