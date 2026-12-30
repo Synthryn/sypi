@@ -46,7 +46,7 @@ void test("finds installed packages that would run a script at install", () => {
   }
 });
 
-test("the SDK is not published with a script that runs on install", () => {
+void test("the SDK is not published with a script that runs on install", () => {
   assert.throws(
     () => sdkManifest({ name: "@synthryn/sypi-plugin-sdk", scripts: { postinstall: "node x.js" } }),
     /runs package scripts: postinstall/u,
