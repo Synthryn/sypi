@@ -91,7 +91,10 @@ function BundleCard({
   };
   const { done, total } = bundleCoverage(bundle, installed);
   const glyph = bundleGlyph(text, bundle.icon);
-  const count = fill(text["bundleCount"] ?? "", { count: total });
+  const count =
+    total === 1
+      ? (text["bundleCountOne"] ?? "")
+      : fill(text["bundleCount"] ?? "", { count: total });
   const review = (
     <Button
       testId={`bundle-plugins-${bundle.id}`}
@@ -244,9 +247,9 @@ export function BundleGrid({
   const rows = Array.from({ length: Math.ceil(state.bundles.length / perRow) }, (_, at) =>
     state.bundles.slice(at * perRow, (at + 1) * perRow),
   );
-  // No gap: each card's rounded edge leaves half a row, so rows already sit one row apart.
+  // Half a row between cards on pixels; on cells their borders part them.
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col pixel:gap-y-[0.5rem]">
       {rows.map((row) => (
         <div key={row.map(({ id }) => id).join()} className="flex flex-row">
           {row.map((bundle, at) => (

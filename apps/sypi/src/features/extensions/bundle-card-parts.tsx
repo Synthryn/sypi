@@ -70,7 +70,8 @@ export function BundleMarker({
 }): ReactElement {
   const { config } = useEnvironment();
   const text = config.onboarding.text;
-  if (done === total) return <Chip tone="success" text={text["bundleInstalled"] ?? ""} />;
+  if (total > 0 && done === total)
+    return <Chip tone="success" text={text["bundleInstalled"] ?? ""} />;
   if (done > 0)
     return <Chip tone="warning" text={fill(text["bundlePartial"] ?? "", { done, total })} />;
   return (

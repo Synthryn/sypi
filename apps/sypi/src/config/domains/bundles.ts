@@ -37,6 +37,7 @@ const labels = labelSettings("onboarding", "Plugin bundles", {
   bundlesTab: ["Bundles tab", "Bundles", "Tab of the plugin manager that lists bundles."],
   extensionsTab: ["Plugins tab", "Plugins", "Tab of the plugin manager that lists plugins."],
   bundleCount: ["Bundle size text", "{count} plugins", "Under a bundle; {count} is its plugins."],
+  bundleCountOne: ["Bundle of one text", "1 plugin", "Under a bundle with a single plugin."],
   bundleInstalled: ["Bundle installed badge", "Installed", "Badge of a bundle fully installed."],
   bundlePartial: [
     "Bundle partial badge",

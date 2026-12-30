@@ -284,7 +284,7 @@ export function createOnboardingPage(deps: {
         busy: false,
         sandbox: sandboxOn(settings),
       });
-      bundles.clear();
+      bundles.clear(true);
       if (steps[0] === "import") void flow.scan();
       if (steps[0] === "bundles") void bundles.load(!deps.config().onboarding.done);
       app.set((now) => {

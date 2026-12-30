@@ -56,7 +56,7 @@ export interface BundlesState {
 
 export interface Bundles {
   readonly state: Store<BundlesState>;
-  /** `firstRun` picks {@link PRESELECTED}, once until `clear`, so unpicking it sticks. */
+  /** `firstRun` picks {@link PRESELECTED}, once until a reopening `clear`, so unpicking it sticks. */
   readonly load: (firstRun?: boolean) => Promise<void>;
   /** Read the manifests of catalog packages whose permissions are not known yet, for the preview. */
   readonly learn: (ids: readonly string[]) => Promise<void>;
@@ -73,7 +73,8 @@ export interface Bundles {
   /** Remove a bundle's packages, after a yes when removal asks; packages another whole bundle needs stay. */
   readonly remove: (id: string) => Promise<void>;
   readonly cancelRemove: () => void;
-  readonly clear: () => void;
+  /** Drop the picks; `reopened` also lets the first run's preselection happen again. */
+  readonly clear: (reopened?: boolean) => void;
 }
 
 const START: BundlesState = {
@@ -370,8 +371,8 @@ export function createBundles(
       await settled({ kind: "remove", done, failed, total: targets.length }, {});
     },
     cancelRemove: () => patch({ confirming: undefined }),
-    clear() {
-      preselected = false;
+    clear(reopened = false) {
+      if (reopened) preselected = false;
       patch({
         chosen: [],
         custom: [],
