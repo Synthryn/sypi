@@ -176,7 +176,7 @@ overrides:
   fast-uri: ^3.1.5
   nanoid: ^3.3.17
   postcss: ^8.5.26
-  tar: 8.1.12
+  tar: 8.2.3
 
 importers:
 
@@ -195,8 +195,8 @@ importers:
         specifier: 1.9.1
         version: 1.9.1
       tar:
-        specifier: 8.1.12
-        version: 8.1.12
+        specifier: 8.2.3
+        version: 8.2.3
       yaml:
         specifier: 2.9.0
         version: 2.9.0
@@ -1086,8 +1086,8 @@ packages:
   tailwindcss@4.3.5:
     resolution: {integrity: sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ==}
 
-  tar@8.1.12:
-    resolution: {integrity: sha512-4XjYPYgLAbjmPxcXv/3CNUO3aNJ17yVhYGbGLlI7ZUnT9BU8Jy24Vs1+6IhLzx3DGPdTom1SNkuvvXblX4CH2w==}
+  tar@8.2.3:
+    resolution: {integrity: sha512-we+Kl9CewW7UKfWyucbG0RaTM19pAroyV7nb1+/nW39rv04rj3Re08IAdsSACxGDbQLWbwTDuToWT0nWVJHBeQ==}
     engines: {node: '>=22'}
 
   tinybench@2.9.0:
@@ -1813,7 +1813,7 @@ snapshots:
 
   tailwindcss@4.3.5: {}
 
-  tar@8.1.12: {}
+  tar@8.2.3: {}
 
   tinybench@2.9.0: {}
 

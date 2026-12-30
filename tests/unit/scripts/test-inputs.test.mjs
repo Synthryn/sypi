@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 
 const SCRIPT = new URL("../../../scripts/test-inputs.mjs", import.meta.url).pathname;
-const TAR_STORE = "node_modules/.pnpm/tar@8.1.12/node_modules";
+const TAR_STORE = "node_modules/.pnpm/tar@8.2.3/node_modules";
 
 // Selects notifications' own tests, which read its packed archive, and a core test that
 // imports reader directly and installs reader's catalog archive.

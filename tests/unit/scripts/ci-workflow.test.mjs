@@ -207,7 +207,7 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
       await file(selected, readFileSync(new URL(`../../../${selected}`, import.meta.url), "utf8"));
     await file("node_modules/vitest/dist/index.js");
     // pnpm layout: the top-level tar is a link into its store directory.
-    const tarStore = "node_modules/.pnpm/tar@8.1.12/node_modules";
+    const tarStore = "node_modules/.pnpm/tar@8.2.3/node_modules";
     for (const name of [
       "node_modules/yaml",
       "node_modules/eventsource-parser",
