@@ -821,3 +821,24 @@ it.each(["stopped", "finished"] as const)(
     }
   },
 );
+
+it("stop and continue sends the next message when the finished reply only waited for its agent", async () => {
+  const f = await fixture("background");
+  try {
+    const first = await f.submit();
+    await eventually(() => expect(f.childRequests).toBe(1));
+    await eventually(() => expect(JSON.stringify(f.requests)).toContain("background-started"));
+    const next = await f.submit("Hello again");
+    const opened = await f.rpc("client.runtime.open");
+    const { status: _status, ...exact } = opened["activeStop"] as ControlObject;
+    await f.rpc("client.session.stopAndContinue", exact);
+    expect((await first.terminal).params).toMatchObject({ status: "completed" });
+    expect((await next.terminal).params).toMatchObject({ status: "completed" });
+    // The stopped agent's own session stays held; the person's goes on.
+    expect((await f.rpc("client.queue.snapshot"))["pausedSessions"]).not.toContainEqual(
+      exact["identity"],
+    );
+  } finally {
+    await f.close();
+  }
+});

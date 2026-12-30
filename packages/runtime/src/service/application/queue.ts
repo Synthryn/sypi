@@ -425,9 +425,10 @@ export function installQueue(ctx: RuntimeContext): void {
               ctx.indexQueue(head.receipt);
               const stopKey =
                 JSON.stringify(head.receipt.scope.identity) + head.receipt.scope.submissionId;
+              // A reply that was finished and only waited for an agent ends as completed when stopped.
               if (
                 ctx.continueAfterStop.delete(stopKey) &&
-                view?.status === "stopped" &&
+                (view?.status === "stopped" || view?.status === "completed") &&
                 ctx.controllingUsers.size > 0
               )
                 ctx.queuePauses.delete(pauseKey(head.receipt.scope.identity));
