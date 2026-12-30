@@ -29,13 +29,13 @@ describe.each(Object.entries(LIBRARY))("Cancel and Close on %s", (_version, clas
 describe("keyboard focus on a button whose library fills it", () => {
   // What the renamed SyTUI build adds to a one-row button on a character grid.
   const kit =
-    "h-4 data-[focus-visible]:bg-ring data-[focus-visible]:text-ring-foreground data-[selected]:data-[focus-visible]:bg-ring data-[selected]:data-[focus-visible]:text-ring-foreground data-[focus-visible]:underline";
+    "h-4 data-[focus-visible]:bg-ring data-[focus-visible]:text-ring-foreground data-[focus-visible]:**:text-ring-foreground data-[focus-visible]:**:data-[slot=keyboard]:bg-ring data-[selected]:data-[focus-visible]:bg-ring data-[selected]:data-[focus-visible]:text-ring-foreground data-[focus-visible]:underline";
 
   it.each(["primary", "secondary", "destructive", "quiet", "cancel", "close"] as const)(
     "%s keeps the app's focus colours, not the library's",
     (variant) => {
       const names = recolor(kit, variant).split(/\s+/u);
-      expect(names.filter((name) => /focus-visible\]:(?:bg|text)-/u.test(name))).toEqual([]);
+      expect(names.filter((name) => /focus-visible\]:.*(?:bg|text)-/u.test(name))).toEqual([]);
       expect(names).toContain("h-4");
       expect(names).toContain("data-[focus-visible]:underline");
     },

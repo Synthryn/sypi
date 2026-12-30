@@ -33,11 +33,12 @@ export function contentSized(classes = ""): string {
 /**
  * A button's default classes without the kit's focus colours, for a button that paints its own focus.
  * The kit's fill wins over ours, and an icon or key cap with a colour of its own is unreadable on it.
+ * Its colours for the children (`**:`) go too: they win over the ink our fill needs.
  */
 export const withoutFocusColors = (classes = ""): string =>
   classes
     .split(/\s+/u)
-    .filter((name) => !/\[focus-visible\]:(?:bg|text)-/u.test(name))
+    .filter((name) => !/\[focus-visible\]:(?:\S+:)?(?:bg|text)-/u.test(name))
     .join(" ");
 
 /** The focus states of the kit's button, without its sizes and fills. */
