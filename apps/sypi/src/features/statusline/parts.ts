@@ -7,7 +7,7 @@ import { useHostFacts } from "./host-facts.ts";
 import type { StatuslineConfig } from "../../config/domains/statusline.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { UiMode } from "../../slots/registry.ts";
-import { fitSegments, type Placed, type SegmentTone } from "./layout.ts";
+import { fitSegments, keepingOverHost, type Placed, type SegmentTone } from "./layout.ts";
 import { separatorOf } from "./placement.ts";
 import { probes, useProbes } from "./probes.ts";
 import { latestRun, workspaceLabel, type SegmentData, type SegmentRender } from "./segments.ts";
@@ -139,12 +139,12 @@ export function useStatusParts(
           ];
         });
     });
-  const [fl = [], fc = [], fr = []] = fitSegments(
+  const budget = Math.max(1, room - (sc.chips ? 4 : 0));
+  const [fl = [], fc = [], fr = []] = keepingOverHost<Part>(
     placed.map(build),
-    sc.priority,
-    separator,
-    Math.max(1, room - (sc.chips ? 4 : 0)),
-    true,
+    (all) => fitSegments(all, sc.priority, separator, budget, true),
+    sc.hostJoin,
+    sc.ellipsis,
   );
   return { left: fl, center: fc, right: fr, separator, gap: sc.gap };
 }

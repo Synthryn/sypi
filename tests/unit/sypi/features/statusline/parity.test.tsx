@@ -89,7 +89,7 @@ describe("the default statusline is the same in every interface", () => {
     it(`${mode}: runtime, workspace, then git, model, clock and profile, with no placeholder`, async () => {
       mounted = await mountShell(
         [createStatusline({ sources })],
-        { ui: { mode }, turns: { clock: "24h" } },
+        { ui: { mode }, turns: { clock: "24h" }, statusline: { localHost: "mbp" } },
         { columns: 160, rows: 34 },
       );
       const row = () =>
@@ -156,6 +156,33 @@ describe("the Full status line's room", () => {
     // 100 cells centred in 160 columns start at 30.
     expect(drawn.indexOf("runtime")).toBeGreaterThanOrEqual(30);
   });
+});
+
+describe("a long machine name gives way", () => {
+  for (const mode of ["full", "zen", "minimal"]) {
+    it(`${mode}: the folder, branch and model stay`, async () => {
+      mounted = await mountShell(
+        [createStatusline({ sources })],
+        { ui: { mode }, statusline: { localHost: "jarods-development-MacBook-Pro" } },
+        { columns: 90, rows: 34 },
+      );
+      mounted.app.set((state) => ({
+        ...state,
+        runtime: { profile: "Default", workspace: `${homedir()}/work/app`, model: "acme/fast-1" },
+      }));
+      const row = () =>
+        mounted?.view
+          .frame()
+          .split("\n")
+          .find((line) => line.includes("runtime")) ?? "";
+      await eventually(async () => {
+        await mounted?.settle();
+        expect(row()).toContain("\u2191");
+      });
+      for (const kept of ["~/work/app", "feat/x", "fast-1"]) expect(row()).toContain(kept);
+      expect(row()).not.toContain("jarods-development-MacBook-Pro");
+    });
+  }
 });
 
 describe("context and host read alike in every interface", () => {

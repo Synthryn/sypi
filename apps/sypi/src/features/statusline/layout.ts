@@ -1,4 +1,4 @@
-import { cells as width } from "../../text/graphemes.ts";
+import { graphemes, cells as width } from "../../text/graphemes.ts";
 
 /** Cells a pressable segment's button adds around its text on a desktop (none: the separator alone spaces segments). */
 export const PRESS_PAD = 0;
@@ -120,4 +120,54 @@ export function fitSegments<T extends Placed>(
     fit = fit.map((group) => group.filter((item) => item !== worst));
   }
   return fit;
+}
+
+/** `text` cut to `max` cells with `ellipsis` as the last one(s). */
+export function clip(text: string, max: number, ellipsis: string): string {
+  if (width(text) <= max) return text;
+  let room = max - width(ellipsis);
+  let kept = "";
+  for (const part of graphemes(text)) {
+    room -= width(part);
+    if (room < 0 && kept !== "") break;
+    kept += part;
+  }
+  return `${kept}${ellipsis}`;
+}
+
+/** What a long machine name may not push off the bar. */
+const OVER_HOST = ["workspace", "git", "model"];
+/** Cells a machine name is cut to before the host segment goes. */
+const SHORT_HOST = 8;
+
+/**
+ * `fit` over the groups; where that drops the folder, branch or model, the machine name is cut
+ * short, and where that is not enough the host segment goes, before any of them does.
+ */
+export function keepingOverHost<T extends Placed>(
+  groups: readonly (readonly T[])[],
+  fit: (all: readonly (readonly T[])[]) => T[][],
+  hostJoin: string,
+  ellipsis: string,
+): T[][] {
+  const present = OVER_HOST.filter((id) => groups.some((g) => g.some((item) => item.id === id)));
+  const kept = (result: readonly (readonly T[])[]): number =>
+    present.filter((id) => result.some((g) => g.some((item) => item.id === id))).length;
+  const full = fit(groups);
+  if (kept(full) === present.length || !groups.some((g) => g.some((item) => item.id === "host")))
+    return full;
+  const short = fit(
+    groups.map((g) =>
+      g.map((item) => {
+        if (item.id !== "host") return item;
+        const [name = "", ...rest] = hostJoin === "" ? [item.text] : item.text.split(hostJoin);
+        const { cells: _drawn, ...plain } = item;
+        const text = [clip(name, SHORT_HOST, ellipsis), ...rest].join(hostJoin);
+        return { ...(plain as T), text };
+      }),
+    ),
+  );
+  if (kept(short) === present.length) return short;
+  const gone = fit(groups.map((g) => g.filter((item) => item.id !== "host")));
+  return kept(gone) > kept(full) ? gone : full;
 }

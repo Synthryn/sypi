@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitSegments } from "../../../../../apps/sypi/src/features/statusline/layout.ts";
-import { clip } from "../../../../../apps/sypi/src/features/statusline/view-parts.tsx";
+import { clip, fitSegments } from "../../../../../apps/sypi/src/features/statusline/layout.ts";
 import { cells } from "../../../../../apps/sypi/src/text/graphemes.ts";
 
 describe("status line with wide text", () => {

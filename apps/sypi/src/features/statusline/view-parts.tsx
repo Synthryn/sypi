@@ -1,6 +1,5 @@
 import type { ReactElement } from "react";
 import { Prose } from "../../text/prose.tsx";
-import { cells, graphemes } from "../../text/graphemes.ts";
 import { StatusDot, gap, px } from "../../ui/index.ts";
 import type { Placed, PlacedDot } from "./layout.ts";
 import type { SegmentData } from "./segments.ts";
@@ -125,17 +124,4 @@ export function Draw({
   ) : (
     <Prose text={items.map((item) => item.text).join(separator)} />
   );
-}
-
-/** `text` cut to `max` cells with `ellipsis` as the last one(s). */
-export function clip(text: string, max: number, ellipsis: string): string {
-  if (cells(text) <= max) return text;
-  let room = max - cells(ellipsis);
-  let kept = "";
-  for (const part of graphemes(text)) {
-    room -= cells(part);
-    if (room < 0 && kept !== "") break;
-    kept += part;
-  }
-  return `${kept}${ellipsis}`;
 }

@@ -13,7 +13,9 @@ import { BRACKET_CELLS, useNoColor } from "../../ui/no-color.ts";
 import type { StatuslineConfig } from "../../config/domains/statusline.ts";
 import {
   centres,
+  clip,
   fitSegments,
+  keepingOverHost,
   PRESS_PAD,
   TOUCH_PRESS_PAD,
   type Placed,
@@ -38,7 +40,6 @@ import { useProportionalText } from "../../shell/pixel-text.ts";
 import { cells as textCells } from "../../text/graphemes.ts";
 import { fill as fillTemplate } from "../../text/template.ts";
 import {
-  clip,
   CORE_OVERFLOW_ID,
   dotFor,
   Draw,
@@ -193,7 +194,8 @@ export function StatusLine({
     fitOf(groups, columnRoom).flat().length >= fitOf(groups, barRoom).flat().length;
   const [pad, padClass] = onColumn ? [page, px(page)] : [barPad, barPadClass];
   const room = onColumn ? columnRoom : barRoom;
-  const fitIn = (budget: number): Placed[][] => fitOf(groups, budget);
+  const fitIn = (budget: number): Placed[][] =>
+    keepingOverHost(groups, (all) => fitOf(all, budget), sc.hostJoin, sc.ellipsis);
 
   const extraSet = new Set(extra);
   const extraPlacedCount = [...leftItems, ...rightItems].filter((item) =>

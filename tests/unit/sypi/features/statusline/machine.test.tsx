@@ -344,7 +344,10 @@ describe("centre group", () => {
     const run = async (columns: number, left: string, right: string) => {
       const t = await mount(
         machine(),
-        { statusline: { left, center: "clock", right }, turns: { clock: "24h" } },
+        {
+          statusline: { left, center: "clock", right, localHost: "mbp" },
+          turns: { clock: "24h" },
+        },
         undefined,
         columns,
       );
