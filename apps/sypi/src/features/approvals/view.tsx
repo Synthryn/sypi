@@ -141,8 +141,10 @@ export function ApprovalDock({
   const clipped = cut && !revealed;
   const whole = !clipped && hidden === 0 && (reviewing || !diffClipped);
   const bodied = detail !== undefined && (lines.length > 0 || change !== undefined || !asCommand);
-  const read = reading(bodied ? request : undefined, whole);
-  const bodyKey = `${request} ${whole}`;
+  // A resized window is laid out once with the old height: what that showed was not read.
+  const subject = `${request} ${maxRows}`;
+  const read = reading(bodied ? subject : undefined, whole);
+  const bodyKey = `${subject} ${whole}`;
   // Masked, left out or cut: "Show all" comes before any Allow, by key as by click.
   const unseen =
     !revealed &&
@@ -250,6 +252,7 @@ export function ApprovalDock({
       track={read.track}
       moreBelow={read.moreBelow}
       bodyKey={bodyKey}
+      crowded={read.crowded}
       title={settings.fullCommandTitle}
       waiting={settings.waiting}
       maxRows={maxRows}
@@ -276,7 +279,7 @@ export function ApprovalDock({
       }
     />
   ) : (
-    <DockCard key={current.id} maxRows={maxRows} oneRow={read.crowded}>
+    <DockCard key={current.id} maxRows={maxRows} oneRow={read.crowded} crowded={read.crowded}>
       <DockHeader
         icon="warning"
         tone="warning"

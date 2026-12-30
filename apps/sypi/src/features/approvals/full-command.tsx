@@ -27,6 +27,7 @@ export function FullCommandCard({
   maxRows,
   scrollBox,
   body,
+  crowded,
   bodyKey,
   track,
   moreBelow,
@@ -38,6 +39,8 @@ export function FullCommandCard({
   readonly maxRows: number;
   readonly scrollBox: Approvals["scrollBox"];
   readonly body: ReactNode;
+  /** The body has not fitted. */
+  readonly crowded: boolean;
   /** Another one draws the body afresh, so that it is measured again. */
   readonly bodyKey: string;
   /** Measures the body, so the card knows when its end has been in sight. */
@@ -54,7 +57,7 @@ export function FullCommandCard({
   const rule = maxRows < 10 ? "" : "border-t border-hair";
   return (
     // The answers are one row each, like the transcript card's, so every button of this card is.
-    <DockCard maxRows={maxRows} flush oneRow>
+    <DockCard maxRows={maxRows} flush oneRow crowded={crowded}>
       {!bare && (
         <div
           className={`flex flex-row items-center shrink-0 ${gap(1)} ${px(2)} ${py(0)} ${HALF_PAD_Y}`}

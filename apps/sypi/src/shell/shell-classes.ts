@@ -1,5 +1,5 @@
 import type { SypiConfig } from "../config/schema.ts";
-import { dockAir } from "../ui/metrics.ts";
+import { dockAir, dockRows } from "../ui/metrics.ts";
 
 /** Classes whose numbers come from layout settings; the build precompiles those of the defaults. */
 export const transcriptClass = (rows: number): string =>
@@ -9,7 +9,7 @@ export const transcriptClass = (rows: number): string =>
 export const CHROME_ROWS = 8;
 
 /** The most rows a waiting card may take: the message box and the bars keep theirs. */
-export const cardRows = (rows: number): number => Math.max(4, rows - CHROME_ROWS - dockAir(rows));
+export const cardRows = (rows: number): number => Math.max(4, rows - CHROME_ROWS);
 
 /** The most rows a waiting card grows to once "Show all" opened it: half the window where its setting is lower. */
 export const openedCardRows = (rows: number, max: number): number =>
@@ -32,17 +32,17 @@ export const waitingRows = (rows: number, max: number, opened: boolean, inSheet:
 export const isShortCard = (rows: number): boolean => rows < 12;
 
 /** Whether a waiting card has too few rows for its hints and its framed field beside its answers. */
-export const cardIsShort = (rows: number): boolean => isShortCard(rows - CHROME_ROWS);
+export const cardIsShort = (rows: number): boolean => isShortCard(cardRows(rows));
 
-/** Rows the conversation always keeps: a short window gives them to the message box. */
-export const conversationRows = (rows: number, wanted: number): number =>
-  Math.min(wanted, rows < 14 ? 0 : rows < 30 ? 1 : wanted);
+/** Rows the conversation always keeps: a short window gives them to the message box, or to a card that is `waiting`. */
+export const conversationRows = (rows: number, wanted: number, waiting = false): number =>
+  Math.min(wanted, rows < (waiting ? 30 : 14) ? 0 : rows < 30 ? 1 : wanted);
 
 /** The height of a waiting card's wrapper: its settings, held to what the window can give. */
 export const cardClass = (min: number, max: number, rows: number): string =>
   cappedClass(
     Math.min(min, cardRows(rows)),
-    Math.min(max, cardRows(rows)) + dockAir(rows),
+    dockRows(Math.min(max, cardRows(rows)), rows),
     false,
     true,
   );
@@ -107,15 +107,12 @@ export function layoutClasses(
     ...Array.from({ length: Math.max(0, pluginMaxRows - 3) }, (_, i) =>
       cappedClass(1, i + 3, false),
     ),
-    // One for each window height, up to the first that gives both cards their full size.
+    // One for each window height: an opened approval grows with the window.
     ...new Set(
-      Array.from(
-        { length: Math.max(askMaxRows, layout.dockMaxRows) + CHROME_ROWS + 1 },
-        (_, rows) => [
-          cardClass(askMinRows, askMaxRows, rows),
-          cardClass(layout.dockMinRows, layout.dockMaxRows, rows),
-        ],
-      ).flat(),
+      Array.from({ length: 200 }, (_, rows) => [
+        cardClass(askMinRows, askMaxRows, rows),
+        cardClass(layout.dockMinRows, openedCardRows(rows, layout.dockMaxRows), rows),
+      ]).flat(),
     ),
     sidebarClass(layout.leftSidebarWidth, "left"),
     sidebarClass(layout.rightSidebarWidth, "right"),

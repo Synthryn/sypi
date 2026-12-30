@@ -36,6 +36,13 @@ export const AIRY_MIN_ROWS = 16;
 /** Rows of air a docked card holds: above its answers and under itself. They are not its content's. */
 export const dockAir = (rows: number): number => (rows < AIRY_MIN_ROWS ? 0 : 2);
 
+/** Rows the header, the message box with its buttons and the status bar keep beside a docked card. */
+const BESIDE_DOCK_ROWS = 7;
+
+/** The most rows a docked card of `max` content rows takes with its air. */
+export const dockRows = (max: number, rows: number): number =>
+  Math.min(max + dockAir(rows), Math.max(4, rows - BESIDE_DOCK_ROWS, Math.ceil(rows / 2)));
+
 export function metricsFor(config: SypiConfig, columns: number, rows: number): Metrics {
   const { ui, responsive } = config;
   const narrow = columns < responsive.narrowColumns;

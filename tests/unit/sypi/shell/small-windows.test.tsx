@@ -77,6 +77,10 @@ describe("a draft typed while an approval waits in a short window", () => {
   it.each([
     [80, 16, 0],
     [80, 17, 0],
+    [80, 18, 0],
+    [80, 20, 0],
+    [80, 24, 0],
+    [80, 25, 0],
     [40, 16, 0],
     [80, 16, 2],
     [80, 18, 20],
