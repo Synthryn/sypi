@@ -25,7 +25,7 @@ const messageText = (state: ClientState, id: string): string => {
     .trim();
 };
 
-function firstExchange(state: ClientState, sessionId: string) {
+export function firstExchange(state: ClientState, sessionId: string) {
   let user = "";
   let reply = "";
   for (const id of selectMessageIds(state, sessionId)) {

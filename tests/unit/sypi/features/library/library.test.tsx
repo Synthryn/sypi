@@ -70,6 +70,17 @@ describe("session library", () => {
     expect(m.rows()[0]).toContain("Release notes");
   });
 
+  it("says a refused rename once, with the reason it was refused for", async () => {
+    const m = await mountLibrary(new FakeLibrary(fixture(3)));
+    m.client.switchSession("unlisted");
+    const result = await m.actions.run("session.rename", "Release notes");
+    expect(result).toEqual({
+      ok: false,
+      reason: expect.stringContaining("does not list this session"),
+      noted: true,
+    });
+  });
+
   it("archives out of the active view and opens a session with Enter", async () => {
     const library = new FakeLibrary(fixture(3));
     const m = await mountLibrary(library);

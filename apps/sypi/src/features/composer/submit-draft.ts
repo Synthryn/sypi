@@ -105,7 +105,7 @@ export async function submitDraft(deps: SubmitDeps, taken?: string): Promise<boo
     id === CONNECTING_SESSION;
   // A taken message stays in the stand-in: the screen leaves it for the session that has it.
   const withdraw = held ? holdMessage(client, text) : undefined;
-  const refuse = (reason: string, fix?: string): boolean => {
+  const refuse = (reason: string | undefined, fix?: string): boolean => {
     withdraw?.();
     setNotice(reason, fix);
     // Words typed since keep the composer to themselves; the refused message waits in the history.
@@ -130,7 +130,7 @@ export async function submitDraft(deps: SubmitDeps, taken?: string): Promise<boo
               invoked?.text ?? text,
             )
           : await actions.run(command.id, slash?.argument === "" ? undefined : slash?.argument);
-    if (!result.ok) return refuse(result.reason, result.fix);
+    if (!result.ok) return refuse(result.noted === true ? undefined : result.reason, result.fix);
     said = result.message;
     if (invoked?.ok === true) {
       sources.skillsUsed?.(deps.appStore.get().runtime?.profile ?? "Default", invoked.used);

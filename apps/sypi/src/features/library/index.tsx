@@ -8,7 +8,7 @@ import type { SwitchingConfig } from "../../config/domains/switching.ts";
 import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
 import type { SavedItem } from "./recorded.ts";
-import { titleSession, watchTitles } from "./model-title.ts";
+import { firstExchange, titleSession, watchTitles } from "./model-title.ts";
 import { createPacking } from "./pack.ts";
 import { createLibrary } from "./state.ts";
 import { LibraryView } from "./view.tsx";
@@ -129,7 +129,7 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
       );
       const fail = (template: string, reason: string): ActionResult => {
         postNotice(client, fill(template, { reason }));
-        return { ok: false, reason };
+        return { ok: false, reason, noted: true };
       };
       const rename = async (name: string | undefined): Promise<ActionResult> => {
         const ui = config.get().library;
@@ -138,7 +138,7 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
           return fail(ui.renameFailed, "this runtime has no session library");
         const nothing = (): ActionResult => {
           postNotice(client, ui.renameNothing);
-          return { ok: false, reason: ui.renameNothing };
+          return { ok: false, reason: ui.renameNothing, noted: true };
         };
         if (id === undefined) return nothing();
         try {
@@ -157,12 +157,16 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
                 )
               : await (async () => {
                   const session = (await control.library?.list())?.find((item) => item.id === id);
-                  if (session === undefined) return undefined;
+                  if (session === undefined)
+                    throw new Error("the library does not list this session");
                   const result = await control.library?.update(session, { title: name });
                   if (result !== undefined && !result.ok) throw new Error(result.reason);
                   return name;
                 })();
-          if (title === undefined) return nothing();
+          if (title === undefined) {
+            if (name === undefined && firstExchange(client.get(), id).user === "") return nothing();
+            return fail(ui.renameFailed, "the runtime did not take the new name");
+          }
           postNotice(client, fill(ui.renamed, { title }));
           return { ok: true };
         } catch (error) {

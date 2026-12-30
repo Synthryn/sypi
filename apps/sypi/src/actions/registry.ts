@@ -9,6 +9,8 @@ export type ActionResult =
       readonly reason: string;
       /** An action that resolves the refusal; the composer keeps the message and offers it. */
       readonly fix?: string;
+      /** The action has already said why in the conversation: the composer does not say it again. */
+      readonly noted?: boolean;
     };
 
 export interface ActionContext {
