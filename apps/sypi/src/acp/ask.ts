@@ -38,6 +38,28 @@ function selection(answer: unknown): string | undefined {
     : undefined;
 }
 
+/** Asks whether to compact the conversation; anything but a clear yes is a no. */
+export async function askCompaction(
+  sessionId: string,
+  planId: string,
+  send: (params: ReturnType<typeof request>) => Promise<unknown>,
+): Promise<"once" | "decline"> {
+  const title = "The conversation is nearly too long. Compact it?";
+  try {
+    const answer = selection(
+      await send(
+        request(sessionId, `compaction-${planId}`, title, [
+          { optionId: "compact", name: "Compact", kind: "allow_once" },
+          { optionId: "keep", name: "Do not compact", kind: "reject_once" },
+        ]),
+      ),
+    );
+    return answer === "compact" ? "once" : "decline";
+  } catch {
+    return "decline";
+  }
+}
+
 /**
  * `session/request_permission` is the protocol's only prompt: a multiple choice asks once per
  * option and free text cannot be typed. `null` means skipped.

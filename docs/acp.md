@@ -62,6 +62,11 @@ the choices, plus **Skip**. A multiple-choice question asks about each choice in
 the question. A free-text question cannot be typed into that dialog and is skipped; answer it in
 SyPi. With `acp.askQuestions` off every question is skipped.
 
+When the conversation is nearly too long and the profile's `compaction` is `ask`, the editor is asked
+whether to compact it (**Compact** or **Do not compact**). Anything but Compact declines, and a turn
+that cannot go on without it then ends with an error. With `acp.askQuestions` off SyPi compacts and
+says so in the chat.
+
 Questions travel as permission requests: choices are `allow_once` options (the protocol's only
 kinds are `allow_once`, `allow_always`, `reject_once`, `reject_always`, and a choice must not be
 `allow_always`). An editor that auto-approves permission requests will therefore pick the first

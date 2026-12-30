@@ -1,10 +1,11 @@
-/** What the editor is asked while a run waits: approvals, MCP tool consent and questions. */
+/** What the editor is asked while a run waits: approvals, MCP tool consent, questions and compaction. */
 import type { RpcPeer } from "../../../../packages/runtime/src/acp/rpc.ts";
+import { compactedUnasked, onCompactionQuestion } from "../headless/compaction.ts";
 import { decideMcp, mcpPrompts, type McpPrompt } from "../headless/mcp-consent.ts";
 import type { HeadlessEvent } from "../headless/watch.ts";
 import type { ApprovalChoice, ControlResult, RuntimeControl } from "../runtime/control.ts";
 import type { ClientStore } from "../state/client-store.ts";
-import { askQuestion, pluginNotice, type AskEvent } from "./ask.ts";
+import { askCompaction, askQuestion, pluginNotice, type AskEvent } from "./ask.ts";
 import { permissionRequest, picked } from "./permission.ts";
 import type { toolReporter } from "./tools.ts";
 
@@ -28,6 +29,7 @@ export function editorConsent(io: {
   const { client, control, peer, tools } = io;
   const awaiting = new Map<string, Answer>(); // approval id -> how it is answered
   const asking = new Set<string>(); // questions the editor has been asked about
+  let keepLong: (() => void) | undefined; // declines the compaction the editor is being asked about
 
   /** Asks the editor; anything but a clear yes, including no answer, is a no. */
   async function permit(
@@ -77,6 +79,33 @@ export function editorConsent(io: {
     );
   });
 
+  // The run waits until this is decided, whatever the editor does with the question.
+  const stopCompaction = onCompactionQuestion(control, async (view) => {
+    const id = io.sessionId();
+    if (id === undefined || view.planId === undefined) return;
+    let choice: "once" | "decline" = io.cancelled() ? "decline" : "once";
+    if (io.askQuestions && choice === "once") {
+      const withdrawn = new Promise<"decline">((resolve) => {
+        keepLong = () => resolve("decline");
+      });
+      const send = (params: object) => peer.request("session/request_permission", params);
+      choice = await Promise.race([askCompaction(id, view.planId, send), withdrawn]);
+      keepLong = undefined;
+    }
+    const decided = await control.decideCompaction?.(choice);
+    if (decided?.ok === true) {
+      if (choice === "once" && !io.askQuestions)
+        io.update(id, {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: `[sypi] ${compactedUnasked(view)}\n` },
+        });
+      return;
+    }
+    // Another client may have answered first; a question still open would hold the run for ever.
+    const now = await control.context?.().catch(() => undefined);
+    if (now?.planId === view.planId) await control.stop();
+  });
+
   return {
     async approval(id: string, event: Approval): Promise<void> {
       client.flush();
@@ -108,17 +137,21 @@ export function editorConsent(io: {
       if (asking.delete(event.askId))
         await control.answerAsk?.(event.askId, io.cancelled() ? null : answer);
     },
-    /** Denies every approval and skips every question still waiting on the editor. */
+    /** Denies every approval, skips every question and declines a compaction still waiting on the editor. */
     async refuseAll(): Promise<void> {
       const waiting = [...awaiting.values()];
       const questions = [...asking];
       awaiting.clear();
       asking.clear();
+      keepLong?.();
       await Promise.all([
         ...waiting.map((answer) => answer("deny")),
         ...questions.map((askId) => control.answerAsk?.(askId, null)),
       ]);
     },
-    stop: stopMcp,
+    stop: () => {
+      stopMcp();
+      stopCompaction();
+    },
   };
 }

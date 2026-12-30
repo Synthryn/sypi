@@ -3,8 +3,8 @@ import type { ModelRole } from "../../../../packages/protocol/src/model-controls
 import type { TurnsControl } from "./turns-control.ts";
 import type { AddressControl } from "./address-types.ts";
 import type {
+  CompactionState,
   ContextControl,
-  ContextPhase,
   ContextTrigger,
   LibraryRemoval,
 } from "./context-control.ts";
@@ -312,8 +312,7 @@ export interface HistoryControl {
 }
 
 /** The context readback of the latest request, reduced to what the surfaces show. */
-export interface ContextView {
-  readonly phase: ContextPhase;
+export interface ContextView extends CompactionState {
   /** Share of the window the request used (1 = full); `null` when the model's limits are unknown. */
   readonly ratio: number | null;
   /** Why the runtime would compact this request: `none`, or the threshold or limit it reached. */

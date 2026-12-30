@@ -3,6 +3,7 @@ import type { SessionUsage } from "../runtime/control.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { SubagentView } from "../runtime/subagents.ts";
 import { allows, type HeadlessOptions } from "./args.ts";
+import { compactedUnasked, onCompactionQuestion } from "./compaction.ts";
 import { codeOfError, exitStatusOf, headlessReason, type FailureCode } from "./failure-code.ts";
 import { prepareSession } from "./session.ts";
 import { createGuard, spendOf } from "./limits.ts";
@@ -250,28 +251,18 @@ export async function runPrint(
     );
   });
   // --print has nobody to ask, and the run waits until the question is answered: compact once, say so.
-  let answering = false;
-  const stopCompaction = control.onContextChanged?.(() => {
-    if (answering || stopped) return;
-    answering = true;
-    void (async () => {
-      const view = await control.context?.();
-      if (view?.phase !== "awaiting-consent") return;
-      const decided = await control.decideCompaction?.("once");
-      if (decided?.ok === true) {
-        out.stderr(
-          `sypi: warning: compacted the conversation without asking (${view.trigger?.replaceAll("-", " ") ?? "context limit"})\n`,
-        );
-        return;
-      }
-      stopped = true;
-      await control.stop();
-      settle({
-        ok: false,
-        error: `the runtime asked to compact the conversation and could not be answered${decided === undefined ? "" : `: ${decided.reason}`}; set the profile's Context compaction to auto`,
-      });
-    })().finally(() => {
-      answering = false;
+  const stopCompaction = onCompactionQuestion(control, async (view) => {
+    if (stopped) return;
+    const decided = await control.decideCompaction?.("once");
+    if (decided?.ok === true) {
+      out.stderr(`sypi: warning: ${compactedUnasked(view)}\n`);
+      return;
+    }
+    stopped = true;
+    await control.stop();
+    settle({
+      ok: false,
+      error: `the runtime asked to compact the conversation and could not be answered${decided === undefined ? "" : `: ${decided.reason}`}; set the profile's Context compaction to auto`,
     });
   });
   const earlier = new Set(session.subagents.agents.get().map((agent) => agent.id));
@@ -304,7 +295,7 @@ export async function runPrint(
   watch.stop();
   stopMcp();
   stopHeld();
-  stopCompaction?.();
+  stopCompaction();
   if (thinking) out.stderr("\n");
   if (!options.json && text !== "" && !text.endsWith("\n")) out.stdout("\n");
   return finish(out, options, {

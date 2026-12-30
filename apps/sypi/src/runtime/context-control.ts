@@ -17,6 +17,13 @@ export type ContextPhase =
 /** What the runtime says would make it compact: `none`, or the threshold or limit reached. */
 export type ContextTrigger = ContextCapacity["trigger"];
 
+/** Where the session's compaction stands. */
+export interface CompactionState {
+  readonly phase: ContextPhase;
+  /** The compaction the run waits for an answer to; absent unless `phase` is `awaiting-consent`. */
+  readonly planId?: string;
+}
+
 interface ContextBlocksControl {
   /** The saved conversation as the next request would carry it, oldest first. */
   list(): Promise<readonly ContextBlock[]>;

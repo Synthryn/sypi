@@ -33,6 +33,9 @@ export function contextViewOf(state: ContextReadback): ContextView {
     trigger: state.capacity.trigger,
     reason: state.reason,
     requestId: state.requestId,
+    ...(state.state === "awaiting-consent" && state.offer !== null
+      ? { planId: state.offer.plan.id }
+      : {}),
     summary: state.summary,
     replaced: state.offer?.plan.sourceSequences.length,
     input: {
