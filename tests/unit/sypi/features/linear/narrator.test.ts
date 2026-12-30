@@ -93,6 +93,25 @@ describe("linear mode narration", () => {
     expect(lines(narrate, { run: "done", reply: `${head}\n# **keep**\n` })[0]).toBe("# **keep**");
   });
 
+  it("says how to answer a question with the number keys", () => {
+    const narrate = createNarrator(() => configWith({}));
+    const asked = state({ run: "running" });
+    Object.assign(asked.entities.asks, {
+      q: {
+        id: "q",
+        callId: "call-q",
+        sessionId: "s",
+        status: "pending",
+        mode: "single",
+        question: "Which?",
+        options: [{ label: "pnpm" }, { label: "npm" }],
+      },
+    });
+    expect(narrate(asked)[0]?.text).toBe(
+      "Question: Which? 1. pnpm. 2. npm. Press a number from 1 to 2 to choose, or use the arrow keys, then Enter to send. In the answer field, press Escape first.",
+    );
+  });
+
   it("asks for an approval after the reply and the call it belongs to, then says the answer", () => {
     const narrate = createNarrator(() => configWith({}));
     narrate(state({ run: "running" }));

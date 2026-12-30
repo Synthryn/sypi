@@ -9,6 +9,7 @@ import type { SypiConfig } from "../../config/schema.ts";
 import { px } from "../../ui/space.ts";
 import { useUiMode } from "../../slots/slot.tsx";
 import { CliCompletionList } from "./completion-cli.tsx";
+import { CompletionOption } from "./completion-option.tsx";
 import { slashCandidates, type Candidate, type ProviderKind, type Trigger } from "./providers.ts";
 
 /** The rows of the popover for `trigger`: commands at once, files and skills once loaded. */
@@ -76,28 +77,37 @@ function FullCompletionList({
   return (
     <FloatingSurface>
       {matches.slice(first, first + rows).map((item, offset) => (
-        <ListRow
+        <CompletionOption
           key={item.key}
-          title={item.label}
-          testId={`completion-item-${item.key}`}
-          plain="inset"
-          tabStop={false}
-          reveal={false}
-          className={`${tall} items-center`}
+          item={item}
+          index={first + offset}
+          total={matches.length}
           selected={first + offset === selected}
-          onPress={() => onPick(first + offset)}
         >
-          {item.replacement.startsWith(config.composer.slashPrefix) ? null : (
-            <span className="w-[2ch] shrink-0 text-center text-primary">{glyphOf(item.icon)}</span>
-          )}
-          <span className="shrink-0 max-w-full truncate font-bold">{item.label}</span>
-          {item.aliases.length > 0 ? (
-            <span className="min-w-0 shrink truncate text-subtle">{item.aliases.join(" ")}</span>
-          ) : null}
-          <span className="flex-1 text-right text-subtle overflow-hidden whitespace-nowrap text-ellipsis">
-            {item.detail}
-          </span>
-        </ListRow>
+          <ListRow
+            title={item.label}
+            testId={`completion-item-${item.key}`}
+            plain="inset"
+            tabStop={false}
+            reveal={false}
+            className={`${tall} items-center`}
+            selected={first + offset === selected}
+            onPress={() => onPick(first + offset)}
+          >
+            {item.replacement.startsWith(config.composer.slashPrefix) ? null : (
+              <span className="w-[2ch] shrink-0 text-center text-primary">
+                {glyphOf(item.icon)}
+              </span>
+            )}
+            <span className="shrink-0 max-w-full truncate font-bold">{item.label}</span>
+            {item.aliases.length > 0 ? (
+              <span className="min-w-0 shrink truncate text-subtle">{item.aliases.join(" ")}</span>
+            ) : null}
+            <span className="flex-1 text-right text-subtle overflow-hidden whitespace-nowrap text-ellipsis">
+              {item.detail}
+            </span>
+          </ListRow>
+        </CompletionOption>
       ))}
     </FloatingSurface>
   );

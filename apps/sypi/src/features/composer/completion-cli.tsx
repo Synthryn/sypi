@@ -3,6 +3,7 @@ import { Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { asciiSafe } from "../tool-cards/card.tsx";
 import type { Candidate } from "./providers.ts";
+import { CompletionOption } from "./completion-option.tsx";
 import { SMALL_CONTROL, contentSized } from "../../ui/control-size.ts";
 
 const bare = (label: string): string => (label.startsWith("/") ? label.slice(1) : label);
@@ -38,41 +39,50 @@ export function CliCompletionList({
       {shown.map((item, offset) => {
         const chosen = top + offset === selected;
         return (
-          <Pressable
+          <CompletionOption
             key={item.key}
-            aria-label={item.label}
-            data-testid={`completion-item-${item.key}`}
-            variant="quiet"
-            size={SMALL_CONTROL}
-            excludeFromTabOrder
-            onPress={() => onPick(top + offset)}
-            className={({ defaultClassName }) =>
-              `${contentSized(defaultClassName)} flex flex-row items-center w-full px-0 ${
-                chosen ? "bg-selected text-ink" : "text-ink"
-              }`
-            }
+            item={item}
+            index={top + offset}
+            total={matches.length}
+            selected={chosen}
           >
-            <span className="shrink-0 whitespace-pre text-primary">
-              {chosen ? ` ${bar}` : "  "}
-            </span>
-            <span
-              className={`w-[2ch] shrink-0 whitespace-pre ${chosen ? "text-primary" : "text-subtle"}`}
+            <Pressable
+              aria-label={item.label}
+              data-testid={`completion-item-${item.key}`}
+              variant="quiet"
+              size={SMALL_CONTROL}
+              excludeFromTabOrder
+              onPress={() => onPick(top + offset)}
+              className={({ defaultClassName }) =>
+                `${contentSized(defaultClassName)} flex flex-row items-center w-full px-0 ${
+                  chosen ? "bg-selected text-ink" : "text-ink"
+                }`
+              }
             >
-              {`${glyphOf(item.icon)} `}
-            </span>
-            <span
-              className={`shrink-0 whitespace-pre ${chosen ? theme.typography.strong : ""}`}
-              style={{ width: `${wide}ch` }}
-            >
-              {bare(item.label)}
-            </span>
-            <span className="flex-1 min-w-0 text-subtle overflow-hidden whitespace-pre text-ellipsis">
-              {` ${item.detail}`}
-            </span>
-            {more ? (
-              <span className={`shrink-0 ${offset === thumb ? "bg-primary" : "bg-subtle"}`}> </span>
-            ) : null}
-          </Pressable>
+              <span className="shrink-0 whitespace-pre text-primary">
+                {chosen ? ` ${bar}` : "  "}
+              </span>
+              <span
+                className={`w-[2ch] shrink-0 whitespace-pre ${chosen ? "text-primary" : "text-subtle"}`}
+              >
+                {`${glyphOf(item.icon)} `}
+              </span>
+              <span
+                className={`shrink-0 whitespace-pre ${chosen ? theme.typography.strong : ""}`}
+                style={{ width: `${wide}ch` }}
+              >
+                {bare(item.label)}
+              </span>
+              <span className="flex-1 min-w-0 text-subtle overflow-hidden whitespace-pre text-ellipsis">
+                {` ${item.detail}`}
+              </span>
+              {more ? (
+                <span className={`shrink-0 ${offset === thumb ? "bg-primary" : "bg-subtle"}`}>
+                  {" "}
+                </span>
+              ) : null}
+            </Pressable>
+          </CompletionOption>
         );
       })}
     </div>

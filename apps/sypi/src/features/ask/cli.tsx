@@ -5,7 +5,7 @@ import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 import { useStore } from "../../state/store.ts";
-import type { Asks, KeyEvent } from "./model.ts";
+import { askOptionId, optionName, type Asks, type KeyEvent } from "./model.ts";
 import { KeyCatcher } from "../key-catcher.tsx";
 
 /** The minimal question: a plain list in the transcript's column, one answer key before each option. */
@@ -19,7 +19,9 @@ export function CliAsk({
   multiple,
   onChoiceKey,
   onFieldKey,
+  onNumber,
   completion,
+  activeCompletion,
 }: {
   readonly ask: AskEntity;
   readonly asks: Asks;
@@ -31,8 +33,11 @@ export function CliAsk({
   readonly multiple: boolean;
   readonly onChoiceKey: (event: KeyEvent) => void;
   readonly onFieldKey: (event: KeyEvent) => void;
+  /** A number key chose (or ticked) this option. */
+  readonly onNumber: (index: number) => void;
   /** The `@` file rows for the field, drawn above it. */
   readonly completion: ReactNode;
+  readonly activeCompletion: string | undefined;
 }): ReactElement {
   const { config } = useEnvironment();
   const settings = config.ask;
@@ -44,7 +49,7 @@ export function CliAsk({
     event.preventDefault();
     event.stopPropagation();
     if (!ready) return;
-    asks.pick(digit);
+    onNumber(digit);
     if (!multiple) void asks.submit();
   };
   return (
@@ -54,7 +59,16 @@ export function CliAsk({
         <span className="font-bold text-ink break-words">{ask.question}</span>
       </div>
       {ask.options.map((option, index) => (
-        <div key={option.label} className="flex flex-row gap-1 shrink-0">
+        <div
+          key={option.label}
+          id={askOptionId(ask.id, index)}
+          role="option"
+          aria-label={optionName(option, "", settings.showDescriptions)}
+          aria-posinset={index + 1}
+          aria-setsize={ask.options.length}
+          aria-selected={ui.chosen.includes(index)}
+          className="flex flex-row gap-1 shrink-0"
+        >
           <span className={"text-primary"}>
             {fill(settings.cliChord, { n: String(index + 1) })}
           </span>
@@ -83,12 +97,23 @@ export function CliAsk({
               if (ready) asks.setText(value);
             }}
             onKeyDown={onFieldKey}
+            {...(activeCompletion === undefined
+              ? {}
+              : { "aria-activedescendant": activeCompletion })}
           />
         </FieldFrame>
       )}
       <span className="text-subtle">{settings.cliSkip}</span>
       <div style={{ width: "1rem", height: "1rem" }}>
-        <KeyCatcher testId="ask-keys" catcherRef={keys} onKeyDown={answer} />
+        <KeyCatcher
+          testId="ask-keys"
+          role="listbox"
+          label={ask.question}
+          active={askOptionId(ask.id, ui.cursor)}
+          multiselectable={multiple}
+          catcherRef={keys}
+          onKeyDown={answer}
+        />
       </div>
     </div>
   );

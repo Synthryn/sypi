@@ -4,16 +4,15 @@ import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AskEntity } from "../../state/entities.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
-import { testIdKey } from "../../ui/test-id.ts";
 import { Button } from "../../ui/button.tsx";
 import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
-import { useMetrics } from "../../ui/metrics.ts";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { revealIn } from "../extensions/reveal.ts";
 import { KeyHints } from "../key-hints.tsx";
 import { PermissionCard, useGuard } from "./permission.tsx";
+import { AskOption } from "./option.tsx";
 import { SettingChangeCard } from "./setting-card.tsx";
 import { fill } from "../../text/template.ts";
 import { useNarrow } from "../../shell/responsive.ts";
@@ -21,6 +20,7 @@ import { cardIsShort } from "../../shell/shell-classes.ts";
 import {
   isDialog,
   cardLimit,
+  askOptionId,
   sameQueue,
   selectAskQueue,
   timeLeft,
@@ -35,6 +35,7 @@ import type { ComposerSources } from "../composer/sources.ts";
 import { useUiMode } from "../../slots/slot.tsx";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 import { KeyCatcher } from "../key-catcher.tsx";
+import { announce } from "../linear/announce.ts";
 
 /**
  * The question card above the composer: the oldest question the model asked and is waiting on,
@@ -117,13 +118,11 @@ function AskCard({
     settings.showCountdown;
   useTicker(counting, 1000);
   const now = Date.now();
-  const { gap } = theme.spacing[config.density];
   // The card never takes more than its share of the screen: the options scroll inside it.
   const { rows: screenRows } = useRenderContext().viewport;
   const limit = cardLimit(settings, screenRows);
   const short = cardIsShort(screenRows);
   const list = useRef<DirectHandle>(null);
-  const metrics = useMetrics();
   const narrow = useNarrow();
   const more = useMoreBelow();
   const options = useRef<(DirectHandle | null)[]>([]);
@@ -163,6 +162,16 @@ function AskCard({
       handled(() => field.current?.focus());
     }
   };
+  /** A number key names its row: linear mode, which shows no tick, says what it did. */
+  const pickByNumber = (at: number): void => {
+    const option = ask.options[at];
+    if (option === undefined) return;
+    asks.pick(at);
+    if (!config.appearance.linear) return;
+    const ticked = asks.ui.get().chosen.includes(at);
+    const done = multiple ? (ticked ? "ticked" : "unticked") : "chosen";
+    announce(`${at + 1}, ${option.label}: ${done}.`);
+  };
   const onChoiceKey = (event: KeyEvent): void => {
     if (event.modifiers.length > 0) return;
     const digit = /^[1-9]$/u.test(event.key) ? Number(event.key) - 1 : undefined;
@@ -175,7 +184,7 @@ function AskCard({
             ? () => asks.pickCursor()
             : digit === undefined
               ? undefined
-              : () => asks.pick(digit);
+              : () => pickByNumber(digit);
     if (run === undefined) return onKeyDown(event);
     event.preventDefault();
     event.stopPropagation();
@@ -232,8 +241,10 @@ function AskCard({
         typing={typing}
         multiple={multiple}
         onChoiceKey={onChoiceKey}
+        onNumber={pickByNumber}
         onFieldKey={onFieldKey}
         completion={mentions.list}
+        activeCompletion={mentions.active}
       />
     );
   return (
@@ -279,51 +290,20 @@ function AskCard({
               reveal();
             }}
           >
-            {ask.options.map((option, index) => {
-              const chosen = ui.chosen.includes(index);
-              const marker = multiple
-                ? chosen
-                  ? settings.checkOn
-                  : settings.checkOff
-                : chosen
-                  ? settings.radioOn
-                  : settings.radioOff;
-              const ring = index === ui.cursor ? "bg-selected" : "bg-surface";
-              return (
-                <button
-                  key={option.label}
-                  data-testid={`ask-option-${testIdKey(option.label)}`}
-                  ref={(node) => {
-                    options.current[index] = node;
-                  }}
-                  // The arrows and digits drive the list from the card's key field, so Tab passes it by.
-                  tabIndex={-1}
-                  aria-pressed={chosen}
-                  className={`flex flex-row items-start text-left shrink-0 ${gap} px-2 ${ring} rounded-control ${
-                    metrics.touch ? "py-row-1" : ""
-                  } ${tall ? "min-h-[2rem]" : ""}`}
-                  onClick={press(() => asks.pick(index))}
-                >
-                  <span className={chosen ? "text-primary" : "text-subtle"}>{marker}</span>
-                  <div className="flex flex-col flex-1 min-w-0">
-                    <div className={`flex flex-row items-center ${gap}`}>
-                      <span
-                        className={`${theme.typography.strong} ${chosen ? "text-primary" : "text-ink"}`}
-                      >
-                        {option.label}
-                      </span>
-                      {ask.recommended.includes(option.label) && (
-                        <Chip tone="success" text={settings.recommended} />
-                      )}
-                    </div>
-                    {settings.showDescriptions && option.description !== null && (
-                      <span className="text-subtle break-words">{option.description}</span>
-                    )}
-                  </div>
-                  {index < 9 && <span className="text-subtle">{String(index + 1)}</span>}
-                </button>
-              );
-            })}
+            {ask.options.map((option, index) => (
+              <AskOption
+                key={option.label}
+                ask={ask}
+                index={index}
+                chosen={ui.chosen.includes(index)}
+                highlighted={index === ui.cursor}
+                tall={tall}
+                handle={(node) => {
+                  options.current[index] = node;
+                }}
+                onPress={press(() => asks.pick(index))}
+              />
+            ))}
           </div>
           <MoreBelow below={more.below} scroller={list} />
         </div>
@@ -347,6 +327,7 @@ function AskCard({
               if (ready) asks.setText(value);
             }}
             onKeyDown={onFieldKey}
+            {...(mentions.active === undefined ? {} : { "aria-activedescendant": mentions.active })}
           />
         </FieldFrame>
       )}
@@ -358,7 +339,15 @@ function AskCard({
       <DockActions>
         {!text && (
           <div className="mr-auto" style={{ width: "1rem", height: "1rem" }}>
-            <KeyCatcher testId="ask-keys" catcherRef={keys} onKeyDown={onChoiceKey} />
+            <KeyCatcher
+              testId="ask-keys"
+              role="listbox"
+              label={ask.question}
+              active={askOptionId(ask.id, ui.cursor)}
+              multiselectable={multiple}
+              catcherRef={keys}
+              onKeyDown={onChoiceKey}
+            />
           </div>
         )}
         <Button

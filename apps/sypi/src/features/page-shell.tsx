@@ -113,7 +113,12 @@ export function PageShell(props: PageShellProps): ReactElement {
           {props.prompt !== undefined && <span className="text-primary">{props.prompt}</span>}
           <div className="flex-1" style={{ height: "1rem" }}>
             {props.field === undefined ? (
-              <KeyCatcher testId="page-keys" catcherRef={field} onKeyDown={onKey} />
+              <KeyCatcher
+                testId="page-keys"
+                label={props.title}
+                catcherRef={field}
+                onKeyDown={onKey}
+              />
             ) : (
               <TextArea
                 data-testid="page-keys"

@@ -222,3 +222,23 @@ describe("composer prefix completion", () => {
     });
   });
 });
+
+describe("completion and a screen reader", () => {
+  it("names the highlighted row on the message box, and nothing once the menu closes", async () => {
+    const mounted = await mount({});
+    try {
+      await mounted.view.user.keyboard("/");
+      const first = mounted.view.getByRole("option", { posInSet: 1, selected: true });
+      const second = mounted.view.getByRole("option", { posInSet: 2, selected: false });
+      const box = (name: string) => mounted.view.queryByRole("textbox", { activeDescendant: name });
+      expect(box(first.name ?? "")).not.toBeNull();
+      await mounted.view.user.keyboard("{ArrowDown}");
+      expect(box(second.name ?? "")).not.toBeNull();
+      await mounted.view.user.keyboard("{Escape}");
+      expect(mounted.view.queryByRole("option")).toBeNull();
+      expect(mounted.view.queryByRole("textbox", { activeDescendant: /./u })).toBeNull();
+    } finally {
+      await mounted.view.unmount();
+    }
+  });
+});

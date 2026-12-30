@@ -6,6 +6,7 @@ import { maskForApproval, maskPatchForDisplay } from "../../redaction.ts";
 import { spokenChange, unshownChange } from "../../runtime/approval-details.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import type { ApprovalEntity, AskEntity } from "../../state/entities.ts";
+import { isDialog } from "../ask/model.ts";
 import { spokenText } from "./spoken-text.ts";
 import { sentences } from "../../text/sentences.ts";
 
@@ -57,10 +58,20 @@ function approvalLines(approval: ApprovalEntity, config: SypiConfig): Spoken {
   };
 }
 
+/** The card holds the focus on its choices, where the number keys and the arrows act. */
+function howToAnswer(ask: AskEntity): string {
+  if (ask.mode === "text") return "Type an answer, then Enter.";
+  // Only the first nine have a number.
+  const last = Math.min(9, ask.options.length);
+  const numbers = last > 1 ? `a number from 1 to ${last}` : "1";
+  const pick = ask.mode === "multiple" ? "to tick or untick a choice" : "to choose";
+  const field = isDialog(ask) ? "" : " In the answer field, press Escape first.";
+  return `Press ${numbers} ${pick}, or use the arrow keys, then Enter to send.${field}`;
+}
+
 function askLine(ask: AskEntity): Spoken {
   const options = ask.options.map((option, at) => `${at + 1}. ${option.label}.`).join(" ");
-  const how = ask.mode === "text" ? "Type an answer." : "Tab to a choice, then Enter.";
-  return { text: `Question: ${ask.question} ${options} ${how}`, urgent: true };
+  return { text: `Question: ${ask.question} ${options} ${howToAnswer(ask)}`, urgent: true };
 }
 
 /**

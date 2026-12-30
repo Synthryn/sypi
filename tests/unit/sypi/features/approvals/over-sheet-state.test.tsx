@@ -40,7 +40,7 @@ describe("the review across an open sheet", () => {
       await t.ask("a1", THREE);
       await t.view.findByText(/Change 1 of 3/u);
       // The card starts on the sheet's keys: a click on a change hands them to the review.
-      await t.view.user.press(t.view.getByRole("button", { name: /Change 2 of 3/u }));
+      await t.view.user.press(t.view.getByRole("option", { name: /Change 2 of 3/u }));
       await t.view.user.keyboard("{Escape}");
       await t.view.findByText(/Allow once/u);
       sheet.open.set(true);
@@ -124,7 +124,7 @@ describe("keys while a card floats above a sheet", () => {
       expect(t.control.answers).toEqual([]);
       expect(t.approvals.review.state.get()).toEqual(before);
       // A deliberate click on a change moves the keys to the review.
-      await t.view.user.press(t.view.getByRole("button", { name: /Change 2 of 3/u }));
+      await t.view.user.press(t.view.getByRole("option", { name: /Change 2 of 3/u }));
       expect(t.approvals.review.state.get().cursor).toBe(1);
       const picked = t.approvals.review.state.get().kept;
       await t.view.user.keyboard("j");
@@ -221,7 +221,7 @@ describe("leaving a review above a sheet", () => {
       await t.ask("a1", THREE);
       await t.view.findByText(/Change 1 of 3/u);
       // The card starts on the sheet's keys: a click on a change hands them to the review.
-      await t.view.user.press(t.view.getByRole("button", { name: /Change 2 of 3/u }));
+      await t.view.user.press(t.view.getByRole("option", { name: /Change 2 of 3/u }));
       await t.view.user.keyboard("{Escape}");
       await t.view.findByText(/Allow once/u);
       await t.view.user.press(t.view.getByRole("button", { name: /Allow once/u }));

@@ -28,6 +28,8 @@ import {
   popoverEmpty,
   useCompletionRows,
 } from "./completion-list.tsx";
+import { ArgumentHint } from "./argument-hint.tsx";
+import { completionRowId } from "./completion-option.tsx";
 import { ComposerFrame } from "./frame.tsx";
 import { CliFrame } from "./cli.tsx";
 import { useCatalog } from "./use-catalog.ts";
@@ -107,6 +109,7 @@ export function Composer(props: ComposerProps): ReactElement {
   const selected = Math.min(picked, Math.max(0, matches.length - 1));
   const completionRows = useCompletionRows();
   const first = Math.max(0, selected - (completionRows - 1));
+  const activeRow = open ? matches[selected] : undefined;
   const setDraft = (value: string, target = shownSession(client, sessionId)): void => {
     setPicked(0);
     setDismissedFor(undefined); // Esc hides the menu for that text only; any edit reopens it
@@ -356,6 +359,9 @@ export function Composer(props: ComposerProps): ReactElement {
             ref={input}
             data-testid="composer-input"
             wordWrap
+            {...(activeRow === undefined
+              ? {}
+              : { "aria-activedescendant": completionRowId(activeRow) })}
             {...fieldFocus(config.autoFocus)}
             className={() => `h-full w-full ${theme.typography.body} ${fieldInk(draft)}`}
             placeholder={placeholder}
@@ -382,17 +388,7 @@ export function Composer(props: ComposerProps): ReactElement {
             {...wholePaste.fieldProps}
             onKeyDown={onKeyDown}
           />
-          {argumentHint === undefined ? null : (
-            <div
-              data-testid="composer-argument-hint"
-              className="absolute top-0 left-0 flex flex-row"
-            >
-              <span className="shrink-0" style={{ width: `${draft.length}ch` }} />
-              <span className={`whitespace-pre text-subtle ${theme.typography.body}`}>
-                {argumentHint}
-              </span>
-            </div>
-          )}
+          <ArgumentHint hint={argumentHint} after={draft.length} />
         </div>
       }
     />

@@ -78,6 +78,8 @@ function RewriteField({
   );
 }
 
+const hunkId = (at: number): string => `approval-review-option-${at}`;
+
 /** Each change of an edit as a card: a checkbox, its diff and, once rewritten, the text typed for it. */
 export function ReviewList({
   hunks,
@@ -121,6 +123,11 @@ export function ReviewList({
             className={`flex flex-col shrink-0 ${here ? "bg-selected" : "bg-surface"} rounded-row`}
           >
             <button
+              id={hunkId(at)}
+              role="option"
+              aria-posinset={at + 1}
+              aria-setsize={hunks.length}
+              aria-selected={kept}
               data-testid={`approval-review-hunk-${at}`}
               className={`flex flex-row items-center shrink-0 px-2 ${gap} rounded-row ${ROW_SURFACE}`}
               onClick={() => review.pick(at)}
@@ -249,7 +256,15 @@ export function ReviewKeys({
         className={short ? "absolute top-0 left-0" : ""}
         style={{ width: "1rem", height: "1rem" }}
       >
-        <KeyCatcher testId="approval-review-keys" catcherRef={keys} onKeyDown={onKeyDown} />
+        <KeyCatcher
+          testId="approval-review-keys"
+          role="listbox"
+          label="Changes to keep"
+          active={hunkId(state.cursor)}
+          multiselectable
+          catcherRef={keys}
+          onKeyDown={onKeyDown}
+        />
       </div>
     </div>
   );

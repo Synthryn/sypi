@@ -239,3 +239,19 @@ describe("the review's settings", () => {
     }
   });
 });
+
+describe("the review and a screen reader", () => {
+  it("names the change under the cursor on the element that holds the keys", async () => {
+    const t = await reviewing();
+    try {
+      const list = (name: RegExp) =>
+        t.view.queryByRole("listbox", { name: "Changes to keep", activeDescendant: name });
+      expect(list(/Change 1 of 3/u)).not.toBeNull();
+      await t.view.user.keyboard("{ArrowDown}");
+      await t.view.findByText(/Change 2 of 3/u);
+      expect(list(/Change 2 of 3/u)).not.toBeNull();
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});

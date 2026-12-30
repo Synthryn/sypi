@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { CHECKS, NAME, PACKAGE_MANAGER, mount } from "./harness.tsx";
 import { configWith } from "../testing.tsx";
+import { announced } from "../../../../../apps/sypi/src/features/linear/announce.ts";
 
 describe("question card", () => {
   it("is absent until the model asks, then shows the question, options, descriptions and the recommendation", async () => {
@@ -318,6 +319,41 @@ describe("question card settings", () => {
       expect(t.view.frame()).not.toContain("Submit");
     } finally {
       await t.view.unmount();
+    }
+  });
+});
+
+describe("question card and a screen reader", () => {
+  it("names the highlighted choice on the element that holds the keys", async () => {
+    const t = await mount();
+    try {
+      await t.ask("q1", PACKAGE_MANAGER);
+      const list = { name: PACKAGE_MANAGER.question };
+      expect(t.view.getByRole("listbox", { ...list, activeDescendant: /^pnpm/u })).toBeDefined();
+      await t.keys("{ArrowDown}");
+      expect(t.view.getByRole("listbox", { ...list, activeDescendant: /^npm/u })).toBeDefined();
+      expect(
+        t.view.getByRole("option", { name: /^npm/u, posInSet: 2, setSize: 3, selected: true }),
+      ).toBeDefined();
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("confirms a number key in linear mode, and only there", async () => {
+    for (const [linear, said] of [
+      [true, "3, Tests: ticked."],
+      [false, undefined],
+    ] as const) {
+      announced.set(undefined);
+      const t = await mount({ appearance: { linear } });
+      try {
+        await t.ask("q2", CHECKS);
+        await t.keys("3");
+        expect(announced.get()?.text).toBe(said);
+      } finally {
+        await t.view.unmount();
+      }
     }
   });
 });

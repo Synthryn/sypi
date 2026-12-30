@@ -184,7 +184,12 @@ export function TourView({
       <HintLine hints={text["hints"] ?? ""} width={cardColumns - 4} align="text-left" />
       <div className={`flex flex-row flex-wrap items-center justify-end ${gap}`}>
         <div style={{ width: "1rem", height: "1rem" }}>
-          <KeyCatcher testId="tour-keys" catcherRef={field} onKeyDown={onKeyDown} />
+          <KeyCatcher
+            testId="tour-keys"
+            label={text[`${id}Title`] ?? ""}
+            catcherRef={field}
+            onKeyDown={onKeyDown}
+          />
         </div>
         <div className="flex-1" />
         <Button testId="tour-back" label={text["back"] ?? ""} onPress={press(() => tour.back())} />

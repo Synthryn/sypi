@@ -3,6 +3,7 @@ import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { CompletionList, useCompletionRows } from "../composer/completion-list.tsx";
+import { completionRowId } from "../composer/completion-option.tsx";
 import { findTrigger, type Candidate } from "../composer/providers.ts";
 import type { ComposerSources } from "../composer/sources.ts";
 import { useRemoteCandidates } from "../composer/use-remote-candidates.ts";
@@ -17,7 +18,12 @@ export function useAskMentions(view: {
   readonly sources: ComposerSources;
   readonly text: string;
   readonly setText: (text: string) => void;
-}): { readonly list: ReactNode; readonly key: (event: KeyEvent) => boolean } {
+}): {
+  readonly list: ReactNode;
+  readonly key: (event: KeyEvent) => boolean;
+  /** The highlighted row's id while the list is open, for the field to name. */
+  readonly active: string | undefined;
+} {
   const { app, sources, text, setText } = view;
   const { config } = useEnvironment();
   const composer = config.composer;
@@ -66,8 +72,10 @@ export function useAskMentions(view: {
       return take(accept);
     return false;
   };
+  const current = open ? matches[selected] : undefined;
   return {
     key,
+    active: current === undefined ? undefined : completionRowId(current),
     list: open ? (
       <CompletionList
         matches={matches}

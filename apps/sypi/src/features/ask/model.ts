@@ -35,6 +35,18 @@ export function selectAskQueue(state: ClientState): AskQueue {
 /** A plugin or MCP dialog (select, confirm, input): the runtime marks its call id, and it renders as a question with its origin named. */
 export const isDialog = (ask: AskEntity): boolean => ask.callId.startsWith("dialog-");
 
+export const askOptionId = (askId: string, index: number): string => `ask-${askId}-${index}`;
+
+/** What a screen reader calls an option: its words, without the marks drawn beside them. */
+export const optionName = (
+  option: AskEntity["options"][number],
+  recommended: string,
+  described: boolean,
+): string =>
+  [option.label, recommended, described ? (option.description ?? "") : ""]
+    .filter(Boolean)
+    .join(", ");
+
 export const sameQueue = (a: AskQueue, b: AskQueue): boolean =>
   a.current === b.current && a.queued === b.queued;
 
