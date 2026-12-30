@@ -933,6 +933,55 @@ it("a panel can redraw once a second for five minutes, but a flood still reaches
   expect(delivered).toBe(428);
 });
 
+it("helpers that run for a long time leave room for other effects, but a flood of questions does not", async () => {
+  let now = 0;
+  const ledger = new PluginEffectLedger(
+    { current: () => ({ epoch: 0, allowed: true }) },
+    Object.fromEntries(
+      (["child.await", "child.status"] as const).map((kind) => [
+        kind,
+        {
+          capMs: 120_000,
+          prepare: async () => ({ dispatch: async () => ({}), release() {} }),
+        } satisfies EffectBackend,
+      ]),
+    ),
+    () => now,
+  );
+  const issue = () =>
+    ledger.issue({
+      ...input,
+      deadline: 10_000_000,
+      requestedCapabilities: ["child.await", "child.status"],
+      permissionCeiling: ["child.await", "child.status"],
+    });
+  const ask = (occurrenceId: string, kind: "child.await" | "child.status", childRunId: string) =>
+    ledger.admit({
+      instanceId: "instance",
+      occurrenceId,
+      effect: { kind, parentRunId: "run", childRunId },
+      remainingMs: 1000,
+    });
+  const waiting = issue();
+  const first = ask(waiting, "child.await", "child-0");
+  await ledger.execute(first);
+  // The host ends each wait after two minutes at most; the plugin then asks and waits again.
+  for (let round = 1; round <= 10; round++) {
+    now = round * 115_000;
+    for (let child = 0; child < 16; child++)
+      for (const kind of ["child.status", "child.await"] as const)
+        expect(await ledger.execute(ask(waiting, kind, `child-${child}`))).toMatchObject({
+          status: "completed",
+        });
+  }
+  await expect(ledger.execute(first)).rejects.toThrow("stale-scope");
+  ledger.close(waiting);
+  const flood = issue();
+  for (let index = 0; index < 128; index++)
+    await ledger.execute(ask(flood, "child.status", "child-0"));
+  expect(() => ask(flood, "child.status", "child-0")).toThrow("limit-exceeded");
+});
+
 it("generic presentation and network ports retain exact destinations and refuse credential overrides", async () => {
   const published: PluginHostEffectSpec[] = [];
   const posted: PluginHostEffectSpec[] = [];

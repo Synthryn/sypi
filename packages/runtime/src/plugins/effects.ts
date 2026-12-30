@@ -170,8 +170,16 @@ interface Action {
   result?: Execute["result"];
 }
 
-/** A replaced panel update counts this long, so a flood still reaches the limit. */
-const REPLACED_UPDATE_MS = 60_000;
+/** A replaced action counts this long, so a flood still reaches the limit. */
+const REPLACED_MS = 60_000;
+
+/** What a panel update, or a question about a child, is about: a newer one replaces it. */
+function subjectOf(effect: PluginHostEffectSpec): string | undefined {
+  if (effect.kind === "presentation.publish") return effect.registrationId;
+  if (effect.kind === "child.await" || effect.kind === "child.status")
+    return JSON.stringify([effect.kind, effect.parentRunId, effect.childRunId]);
+  return undefined;
+}
 
 type EffectSettlementSink = (owner: EffectOccurrenceInput, outcome: Execute["result"]) => void;
 
@@ -570,17 +578,17 @@ export class PluginEffectLedger {
     this.forgetReplaced(record, action);
     return settled;
   }
-  /** Old panel updates stop counting once a newer one settles; a forgotten id cannot run again. */
+  /** Old actions stop counting once one that replaces them settles; a forgotten id cannot run again. */
   private forgetReplaced(record: Occurrence, latest: Action): void {
-    if (latest.effect.kind !== "presentation.publish" || latest.running || record.closed) return;
+    const subject = subjectOf(latest.effect);
+    if (subject === undefined || latest.running || record.closed) return;
     for (const [id, action] of record.actions) {
       if (
         action === latest ||
         action.running ||
         action.settledAt === undefined ||
-        this.now() - action.settledAt < REPLACED_UPDATE_MS ||
-        action.effect.kind !== "presentation.publish" ||
-        action.effect.registrationId !== latest.effect.registrationId
+        this.now() - action.settledAt < REPLACED_MS ||
+        subjectOf(action.effect) !== subject
       )
         continue;
       this.actionCount--;
