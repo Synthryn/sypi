@@ -88,13 +88,14 @@ async function mount(plugin: string, columns: number, without: readonly string[]
   /** The cell of `text` in the field headed `label`: below its label and above the next field's. */
   const within = (label: string, text: string) => {
     const lines = m.view.frame().split("\n");
-    // The first match is the heading: an empty text field below it repeats the label as its placeholder.
-    const start = m.view.getAllByText(label)[0]?.row ?? null;
-    if (start === null) throw new Error(`${label} is not on screen`);
+    // The heading is the label alone on its row: an empty text field below repeats it as its placeholder.
+    const headed = (words: string) => lines.findIndex((line) => line.trim() === words);
+    const start = headed(label);
+    if (start < 0) throw new Error(`${label} is not on screen`);
     const fields = details.settings ?? [];
     const next = fields[fields.findIndex((f) => f.label === label) + 1];
-    const end =
-      next === undefined ? lines.length : (m.view.getAllByText(next.label)[0]?.row ?? lines.length);
+    const found = next === undefined ? -1 : headed(next.label);
+    const end = found < 0 ? lines.length : found;
     for (let row = start + 1; row < end; row += 1) {
       const column = lines[row]?.indexOf(text) ?? -1;
       if (column >= 0) return { row, column };
