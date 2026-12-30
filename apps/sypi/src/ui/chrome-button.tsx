@@ -47,8 +47,9 @@ export function ChromeButton(props: ChromeButtonProps): ReactElement {
       onPress={props.onPress}
       className={({ defaultClassName, isHovered }) =>
         `${withoutFocusColors(contentSized(defaultClassName))} ${graphics ? INSET_RING : ROW_FOCUS} flex flex-row items-center ${size} rounded-button ring-1 ring-inset ring-hair ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
-          isHovered ? "bg-mist" : "bg-raised"
-        } data-[pressed]:bg-mist`
+          // Lighter than rest under the pointer, and the accent's tint while held.
+          isHovered ? "bg-overlay" : "bg-raised"
+        } data-[hovered]:bg-overlay data-[pressed]:bg-selected`
       }
     >
       <IconSlot>
