@@ -27,7 +27,7 @@ export function FullCommandCard({
   maxRows,
   scrollBox,
   body,
-  whole,
+  bodyKey,
   track,
   moreBelow,
   status,
@@ -38,8 +38,8 @@ export function FullCommandCard({
   readonly maxRows: number;
   readonly scrollBox: Approvals["scrollBox"];
   readonly body: ReactNode;
-  /** Nothing of the body is left out or cut. */
-  readonly whole: boolean;
+  /** Another one draws the body afresh, so that it is measured again. */
+  readonly bodyKey: string;
   /** Measures the body, so the card knows when its end has been in sight. */
   readonly track: ScrollTrack;
   /** The line saying the body goes on. */
@@ -68,7 +68,7 @@ export function FullCommandCard({
         </div>
       )}
       <div
-        key={String(whole)}
+        key={bodyKey}
         ref={scrollBox}
         className={`flex flex-col min-h-[1rem] shrink overflow-y-auto ${rule} ${px(2)} ${py(0)}`}
         {...track}
@@ -213,7 +213,7 @@ export function DockAnswers({
   approvalId,
 }: {
   readonly minimal: boolean;
-  /** The details have not arrived: allowing then takes the menu. */
+  /** The details have not arrived: the request can only be denied. */
   readonly loading: boolean;
   /** The line above says the request goes on, so no air is kept there. */
   readonly flush: boolean;
@@ -241,7 +241,6 @@ export function DockAnswers({
             })
             .join(" \u00b7 ")}
         </span>
-        {loading && <MoreMenu items={more} approvals={approvals} />}
       </div>
     );
   return (

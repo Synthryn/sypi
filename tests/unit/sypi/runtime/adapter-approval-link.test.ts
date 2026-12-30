@@ -50,4 +50,24 @@ describe("an approval waiting for an edit", () => {
     show([read, edit]);
     expect(client.get().entities.approvals["ap-1"]?.toolCallId).toBe("tool-2");
   });
+
+  it("shows the details the runtime gives now, not only the first ones", () => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    const adapter = createRuntimeAdapter(client);
+    const empty = projection();
+    const show = (text: string) => {
+      adapter.ingest({
+        profile: { label: "P" },
+        projection: empty,
+        transcript: [],
+        waitingElsewhere: ["ap-1"],
+        approvalDetails: { "ap-1": { tool: "edit", arguments: text, scope: "" } },
+      });
+      client.flush();
+      return client.get().entities.approvals["ap-1"];
+    };
+    const first = show("path: a.ts");
+    expect(show("path: a.ts")).toBe(first);
+    expect(show("path: b.ts")?.detail?.arguments).toBe("path: b.ts");
+  });
 });

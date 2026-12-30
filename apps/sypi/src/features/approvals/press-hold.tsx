@@ -4,18 +4,18 @@ import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { useGuard } from "../ask/permission.tsx";
 import type { Approvals } from "./model.ts";
 
-/** Lets `approvalId` be allowed once its card has been on screen for the guard's time. */
+/** Lets `request` (a `requestKey`) be allowed once its card has been on screen for the guard's time. */
 export function Arm({
   approvals,
-  approvalId,
+  request,
   millis,
 }: {
   readonly approvals: Approvals;
-  readonly approvalId: string;
+  readonly request: string;
   readonly millis: number;
 }): null {
   const ready = useGuard(millis);
-  approvals.armed.current = millis > 0 ? (ready ? approvalId : "") : undefined;
+  approvals.armed.current = millis > 0 ? (ready ? request : "") : undefined;
   return null;
 }
 
@@ -38,8 +38,8 @@ interface Reading {
  * Whether the scrolling part of a request has had its end in sight, measured from the rows the card
  * really has. The returned function takes the `subject` that names what is in it (undefined:
  * nothing); a new one starts unread. While the card is not `whole` (lines left out or cut), what is
- * in sight says nothing about the end: the caller keys the scrolling element by `whole`, so that
- * opening it is always measured afresh.
+ * in sight says nothing about the end: the caller keys the scrolling element by the subject and
+ * `whole`, so that another subject and an opened card are always measured afresh.
  */
 export function useReadToEnd(
   scrollBox: Approvals["scrollBox"],

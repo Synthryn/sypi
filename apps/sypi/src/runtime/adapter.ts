@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type { RunActivityView } from "../../../../packages/client/src/run-activity.ts";
 import type { ApprovalDetail, ToolCallEntity } from "../state/entities.ts";
@@ -336,7 +337,7 @@ export function createRuntimeAdapter(
           known !== undefined &&
           linked &&
           known.runId === runId &&
-          (known.detail !== undefined || detail === undefined)
+          (detail === undefined || isDeepStrictEqual(known.detail, detail))
         ) {
           continue;
         }

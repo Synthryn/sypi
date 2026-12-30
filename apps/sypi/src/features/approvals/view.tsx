@@ -13,6 +13,7 @@ import {
   APPROVAL_ACTIONS,
   CHOICES,
   sameQueue,
+  requestKey,
   selectApprovalQueue,
   withCount,
   wrappedRows,
@@ -81,25 +82,25 @@ export function ApprovalDock({
   const plan = useMemo(() => planReview(current?.detail, config), [current?.detail, config]);
   const reviewing = plan !== undefined && current !== undefined && wholeId !== current.id;
   const { review } = approvals;
-  const currentId = current?.id;
+  const request = current === undefined ? undefined : requestKey(current);
   const reading = useReadToEnd(approvals.scrollBox);
   // Only the copy on screen drives the shared review: the other one is mounted but draws nothing.
   const visible = floating === overSheet;
   useEffect(() => {
     if (!visible) return;
-    if (reviewing && currentId !== undefined && plan !== undefined)
+    if (reviewing && request !== undefined && plan !== undefined)
       review.open(
-        currentId,
+        request,
         plan.hunks.map((hunk) => hunk.newText),
         settings.reviewDefault === "all",
       );
     else review.close();
-  }, [visible, reviewing, currentId, plan, review, settings.reviewDefault]);
+  }, [visible, reviewing, request, plan, review, settings.reviewDefault]);
   const shownAbove = floating && overSheet && current !== undefined && settings.enabled;
   useRaised(shownAbove);
   // With no card to read or to wait for, the keys answer on their own.
   if (!settings.enabled) approvals.read.current = approvals.armed.current = undefined;
-  if (!settings.enabled || current === undefined || !visible) return null;
+  if (!settings.enabled || current === undefined || request === undefined || !visible) return null;
   const leave = (): void => approvals.whole.set(current.id);
 
   const chords = new Map(defaultCatalog(config).actions.map((action) => [action.id, action.keys]));
@@ -113,7 +114,7 @@ export function ApprovalDock({
   // Minimal reads a command as a shell line and its folder, like its transcript does.
   const asCommand = detail?.tool === "command";
   const fullCommand = mode === "full" && asCommand;
-  const revealed = ui.revealed === current.id;
+  const revealed = ui.revealed === request;
   const shown = (revealed ? lines : lines.slice(0, settings.maxArgumentLines)).map(
     asCommand ? shellLine : (l) => l,
   );
@@ -147,8 +148,8 @@ export function ApprovalDock({
   const cut = wrappedRows(shown, wrapWidth) > settings.codeRows;
   const clipped = cut && !revealed;
   const whole = !clipped && hidden === 0 && (reviewing || !diffClipped);
-  // The details arrive after the request: what was measured before them says nothing about them.
-  const read = reading(lines.length > 0 || change !== undefined ? current.id : undefined, whole);
+  const read = reading(lines.length > 0 || change !== undefined ? request : undefined, whole);
+  const bodyKey = `${request} ${whole}`;
   // Masked, left out or cut: "Show all" comes before any Allow, by key as by click.
   const unseen =
     !revealed &&
@@ -158,9 +159,9 @@ export function ApprovalDock({
       (detail !== undefined && maskForApproval(detail.arguments, config) !== detail.arguments) ||
       patch.masked ||
       (!reviewing && change?.truncated === true));
-  approvals.held.current = unseen || (!reviewing && diffClipped) ? current.id : undefined;
-  approvals.read.current = read.unread ? "" : current.id;
-  const turn = (): void => (revealed ? approvals.fold() : approvals.reveal(current.id));
+  approvals.held.current = unseen || (!reviewing && diffClipped) ? request : undefined;
+  approvals.read.current = read.unread ? "" : request;
+  const turn = (): void => (revealed ? approvals.fold() : approvals.reveal(request));
   const toggle = (unseen || cut) && <DetailToggle open={revealed} onPress={turn} />;
   const chordLabel = (choice: ApprovalChoice): string => {
     const chord = hintKey(chords.get(APPROVAL_ACTIONS[choice]) ?? []);
@@ -169,12 +170,12 @@ export function ApprovalDock({
       : settings[choice];
   };
   const fits = wide && fit(choices, chordLabel, fullCommand);
-  // Until the details arrive the card cannot say what it asks for: allowing it takes the menu.
+  // Until the details arrive the card cannot say what it asks for: it can only be denied.
   const loading = detail === undefined;
   const inline = (choice: ApprovalChoice): boolean =>
     choice === "deny" || (!loading && (fits || choice === "once"));
   const inlineChoices = choices.filter(([choice]) => inline(choice));
-  const menuChoices = choices.filter(([choice]) => !inline(choice));
+  const menuChoices = loading ? [] : choices.filter(([choice]) => !inline(choice));
   const more: MoreItem[] = [
     ...menuChoices.map(([choice]) => ({
       id: choice,
@@ -253,7 +254,7 @@ export function ApprovalDock({
       key={current.id}
       track={read.track}
       moreBelow={read.moreBelow}
-      whole={whole}
+      bodyKey={bodyKey}
       title={settings.fullCommandTitle}
       waiting={settings.waiting}
       maxRows={maxRows}
@@ -313,7 +314,7 @@ export function ApprovalDock({
         : !short && scope}
       {!short && <ApprovalNotes detail={detail} />}
       <div
-        key={String(whole)}
+        key={bodyKey}
         ref={approvals.scrollBox}
         className={`flex flex-col shrink overflow-y-auto ${lines.length > 0 || change !== undefined ? "min-h-[1rem]" : "min-h-0"}`}
         {...read.track}
@@ -342,6 +343,7 @@ export function ApprovalDock({
       {reviewing && plan !== undefined ? (
         <>
           <ReviewKeys
+            key={request}
             approvalId={current.id}
             masked={plan.masked}
             approvals={approvals}
@@ -373,13 +375,13 @@ export function ApprovalDock({
     </DockCard>
   );
   // Behind an open sheet the inline dock would be hidden and out of reach: this copy is drawn in the sheet.
-  // Opening the card starts the guard again: a key still held down must not answer what it just showed.
+  // Opening the card, or other details on it, starts the guard again: a key still held down must not answer what just appeared.
   const armed = (
     <>
       <Arm
-        key={`guard-${current.id}-${revealed}`}
+        key={`guard-${request}-${revealed}`}
         approvals={approvals}
-        approvalId={current.id}
+        request={request}
         millis={config.ask.permissionGuardMillis}
       />
       {panel}

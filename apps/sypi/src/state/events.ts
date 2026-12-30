@@ -257,9 +257,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
         } else {
           const approval = edit("approvals", event.approvalId);
           if (approval !== undefined && approval.status === "pending") {
-            if (approval.detail === undefined && event.detail !== undefined) {
-              approval.detail = event.detail;
-            }
+            if (event.detail !== undefined) approval.detail = event.detail;
             if (event.toolCallId !== undefined) approval.toolCallId = event.toolCallId;
             if (event.runId !== undefined) approval.runId = event.runId;
           }

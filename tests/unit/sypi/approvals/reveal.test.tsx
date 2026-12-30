@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createApprovals } from "../../../../apps/sypi/src/features/approvals/model.ts";
+import { createApprovals, requestKey } from "../../../../apps/sypi/src/features/approvals/model.ts";
 import type { RuntimeControl } from "../../../../apps/sypi/src/runtime/control.ts";
 import { describeApproval } from "../../../../apps/sypi/src/runtime/approval-details.ts";
 import type { ClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
@@ -14,20 +14,22 @@ const setup = (detail: { readonly hidden?: true }) => {
     get: () => ({ activeSessionId: "s", entities: { approvals: { a1: approval } } }),
   } as unknown as ClientStore;
   const approvals = createApprovals({ client, control: { approve } as unknown as RuntimeControl });
-  return { approvals, approve };
+  return { approvals, approve, request: requestKey(approval as never) };
 };
 
 describe("allowing a request that hides part of itself", () => {
   it.each(["masked by the runtime", "cut by the card"])(
     'takes "Show all" first when %s',
     async (how) => {
-      const { approvals, approve } = setup(how === "cut by the card" ? {} : { hidden: true });
-      if (how === "cut by the card") approvals.held.current = "a1";
+      const { approvals, approve, request } = setup(
+        how === "cut by the card" ? {} : { hidden: true },
+      );
+      if (how === "cut by the card") approvals.held.current = request;
       const first = await approvals.handlers.once();
       expect(first).toMatchObject({ ok: false });
       expect(approve).not.toHaveBeenCalled();
       // The refused answer itself opened the card; answering again allows it.
-      expect(approvals.ui.get().revealed).toBe("a1");
+      expect(approvals.ui.get().revealed).toBe(request);
       expect(await approvals.decide("a1", "once")).toMatchObject({ ok: true });
       expect(approve).toHaveBeenCalledTimes(1);
     },

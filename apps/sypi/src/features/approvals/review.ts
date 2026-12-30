@@ -44,8 +44,8 @@ export function planReview(
 
 /** One edit approval being reviewed change by change. */
 interface ReviewState {
-  /** The approval under review; `undefined` when none is. */
-  readonly approvalId: string | undefined;
+  /** The request under review, by its `requestKey`; `undefined` when none is. */
+  readonly request: string | undefined;
   /** The new text each change has in the model's edit, to tell a rewrite from an untouched change. */
   readonly originals: readonly string[];
   readonly kept: readonly boolean[];
@@ -56,7 +56,7 @@ interface ReviewState {
 }
 
 const CLOSED: ReviewState = {
-  approvalId: undefined,
+  request: undefined,
   originals: [],
   kept: [],
   typed: {},
@@ -66,8 +66,8 @@ const CLOSED: ReviewState = {
 
 export interface Review {
   readonly state: Store<ReviewState>;
-  /** Starts reviewing `approvalId` (once; asking again for the open one changes nothing). */
-  open(approvalId: string, originals: readonly string[], keepAll: boolean): void;
+  /** Starts reviewing `request` (once; asking again for the open one changes nothing). */
+  open(request: string, originals: readonly string[], keepAll: boolean): void;
   close(): void;
   move(delta: 1 | -1): void;
   toggle(): void;
@@ -79,8 +79,8 @@ export interface Review {
   type(text: string): void;
   /** Puts the model's text back into the change under the cursor. */
   undoTyped(): void;
-  /** What to answer with: the kept changes and the rewrites among them; `undefined` when no review is open for `approvalId`. */
-  selection(approvalId: string): ApprovalReview | undefined;
+  /** What to answer with: the kept changes and the rewrites among them; `undefined` when no review is open for `request`. */
+  selection(request: string): ApprovalReview | undefined;
 }
 
 export function createReview(): Review {
@@ -89,12 +89,12 @@ export function createReview(): Review {
     state.set({ ...state.get(), ...change(state.get()) });
   return {
     state,
-    open(approvalId, originals, keepAll) {
-      if (state.get().approvalId === approvalId) return;
-      state.set({ ...CLOSED, approvalId, originals, kept: originals.map(() => keepAll) });
+    open(request, originals, keepAll) {
+      if (state.get().request === request) return;
+      state.set({ ...CLOSED, request, originals, kept: originals.map(() => keepAll) });
     },
     close() {
-      if (state.get().approvalId !== undefined) state.set(CLOSED);
+      if (state.get().request !== undefined) state.set(CLOSED);
     },
     move: (delta) =>
       update(({ cursor, kept }) => ({
@@ -117,9 +117,9 @@ export function createReview(): Review {
       update(({ typed, cursor }) => ({
         typed: Object.fromEntries(Object.entries(typed).filter(([at]) => Number(at) !== cursor)),
       })),
-    selection(approvalId) {
-      const { approvalId: open, kept, typed, originals } = state.get();
-      if (open !== approvalId) return undefined;
+    selection(request) {
+      const { request: open, kept, typed, originals } = state.get();
+      if (open !== request) return undefined;
       const accepted = kept.flatMap((on, at) => (on ? [at] : []));
       const edits = accepted.flatMap((hunk) => {
         const text = typed[hunk];

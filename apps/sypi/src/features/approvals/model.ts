@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import type { DirectHandle } from "@synthryn/sytui";
 import type { ActionHandler } from "../../actions/defaults.ts";
 import type { ApprovalChoice, RuntimeControl } from "../../runtime/control.ts";
-import type { ApprovalEntity } from "../../state/entities.ts";
+import type { ApprovalDetail, ApprovalEntity } from "../../state/entities.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { createReview, type Review } from "./review.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
@@ -46,13 +47,29 @@ export const CHOICES = [
 export const sameQueue = (a: ApprovalQueue, b: ApprovalQueue): boolean =>
   a.current === b.current && a.queued === b.queued;
 
+const digests = new WeakMap<ApprovalDetail, string>();
+
+/**
+ * Names a request by what it says now. Details that arrive after it, or change under the same id,
+ * give it another key, so whatever was seen, opened or waited for before counts for nothing.
+ */
+export function requestKey({ id, detail }: Pick<ApprovalEntity, "id" | "detail">): string {
+  if (detail === undefined) return id;
+  let digest = digests.get(detail);
+  if (digest === undefined) {
+    digest = createHash("sha256").update(JSON.stringify(detail)).digest("hex");
+    digests.set(detail, digest);
+  }
+  return `${id} ${digest}`;
+}
+
 /** The user's in-flight and failed answers, keyed by the approval they were about. */
 interface ApprovalUi {
   /** The approval being denied with a note, and the words typed so far. */
   readonly note: { readonly approvalId: string; readonly text: string } | undefined;
   readonly sending: string | undefined;
   readonly failure: { readonly approvalId: string; readonly reason: string } | undefined;
-  /** The approval whose hidden or cut part the person asked to see; only then can it be allowed. */
+  /** The {@link requestKey} whose hidden or cut part the person asked to see; only then can it be allowed. */
   readonly revealed: string | undefined;
 }
 
@@ -74,20 +91,20 @@ export interface Approvals {
   startNote(approvalId: string): void;
   setNote(text: string): void;
   cancelNote(): void;
-  /** Opens everything the card holds back about `approvalId`. */
-  reveal(approvalId: string): void;
+  /** Opens everything the card holds back about the request `key` names. */
+  reveal(key: string): void;
   /** Cuts the opened card short again; it has to be opened again before it can be allowed. */
   fold(): void;
-  /** The approval whose card the view currently cuts short, set by the view while it is drawn. */
+  /** The {@link requestKey} whose card the view currently cuts short, set by the view while it is drawn. */
   readonly held: { current: string | undefined };
   /**
-   * Set by the view while a press guard is configured: the one approval that may be allowed, "" while
-   * its card is too new; undefined with no guard.
+   * Set by the view while a press guard is configured: the {@link requestKey} that may be allowed, ""
+   * while its card is too new; undefined with no guard.
    */
   readonly armed: { current: string | undefined };
   /**
-   * Set by the view while it draws: the one approval whose end has been in sight, "" while it has
-   * not; undefined with no view.
+   * Set by the view while it draws: the {@link requestKey} whose end has been in sight, "" while it
+   * has not; undefined with no view.
    */
   readonly read: { current: string | undefined };
   /** The waiting approval, and whether it came while the command palette was open; shared by both docks. */
@@ -123,10 +140,10 @@ export function createApprovals(deps: {
   const held: { current: string | undefined } = { current: undefined };
   const armed: { current: string | undefined } = { current: undefined };
   const read: { current: string | undefined } = { current: undefined };
-  const reveal = (approvalId: string): void => {
+  const reveal = (key: string): void => {
     // The key that opened it is not an answer to what it shows, however long it is held.
     if (armed.current !== undefined) armed.current = "";
-    ui.set({ ...ui.get(), revealed: approvalId, failure: undefined });
+    ui.set({ ...ui.get(), revealed: key, failure: undefined });
   };
   const whole = createStore<string | undefined>(undefined);
   const review = createReview();
@@ -149,27 +166,31 @@ export function createApprovals(deps: {
       (choice === "always" && approval.detail?.everyCall === true)
     )
       return { ok: false, reason: "this request can only be allowed once" } as const;
+    // Nothing on the card says yet what would be allowed.
+    if (choice !== "deny" && approval.detail === undefined)
+      return { ok: false, reason: "the request's details are still loading" } as const;
+    const key = requestKey(approval);
     // A press meant for what was there before (a double click, a held key) allows nothing.
-    if (choice !== "deny" && armed.current !== undefined && armed.current !== approvalId)
+    if (choice !== "deny" && armed.current !== undefined && armed.current !== key)
       return { ok: false, reason: "this request has just appeared; answer again" } as const;
     // Nothing is allowed unseen: the first try at a masked or cut request only opens it.
     if (
       choice !== "deny" &&
-      ui.get().revealed !== approvalId &&
-      (approval.detail?.hidden === true || held.current === approvalId)
+      ui.get().revealed !== key &&
+      (approval.detail?.hidden === true || held.current === key)
     ) {
-      reveal(approvalId);
+      reveal(key);
       const reason = "part of this request was hidden; look at it, then answer again";
       ui.set({ ...ui.get(), failure: { approvalId, reason } });
       return { ok: false, reason } as const;
     }
     // Opening the card does not show what its height cuts off: only scrolling there does.
-    if (choice !== "deny" && read.current !== undefined && read.current !== approvalId) {
+    if (choice !== "deny" && read.current !== undefined && read.current !== key) {
       const reason = "part of this request is out of sight; scroll to its end, then answer again";
       ui.set({ ...ui.get(), failure: { approvalId, reason } });
       return { ok: false, reason } as const;
     }
-    const selection = choice === "deny" ? undefined : review.selection(approvalId);
+    const selection = choice === "deny" ? undefined : review.selection(key);
     const refusal =
       selection === undefined
         ? undefined
@@ -198,9 +219,6 @@ export function createApprovals(deps: {
     () => {
       const { current } = selectApprovalQueue(client.get());
       if (current === undefined) return { ok: false, reason: "no approval is waiting" };
-      // A key must not allow what the card cannot name yet; the card's menu still can, on purpose.
-      if (choice !== "deny" && current.detail === undefined)
-        return { ok: false, reason: "the request's details are still loading" };
       return decide(current.id, choice);
     };
 
