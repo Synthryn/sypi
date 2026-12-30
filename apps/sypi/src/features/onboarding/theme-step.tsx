@@ -245,7 +245,8 @@ export function ThemeColumns({
   return (
     <div className={`flex flex-col ${cards ? "flex-1 min-h-0" : ""} ${gapY(1)}`}>
       <ThemePreview />
-      <div className={`flex ${narrow ? "flex-col" : "flex-row items-center"} ${gap(1)}`}>
+      {/* One above the other: a field is taller than a row of choices, and side by side their edges would not meet. */}
+      <div className={`flex flex-col ${gapY(1)}`}>
         <Segmented
           testId="onboarding-theme-scheme"
           label="Theme type"
@@ -257,7 +258,7 @@ export function ThemeColumns({
             { id: "light", label: text["themeLightHeading"] ?? "Light" },
           ]}
         />
-        <div className="flex-1 min-w-0">
+        <div className="min-w-0">
           <SearchField
             testId="onboarding-theme-search"
             label="Search themes"

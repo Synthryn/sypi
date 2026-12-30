@@ -36,7 +36,8 @@ function lines(segments: readonly Segment[], width: number, minColumns: number):
 }
 
 /**
- * A few exclusive choices side by side; the chosen one is filled. One is always chosen. Choices
+ * A few exclusive choices side by side, one row tall and marked like a `TabStrip`'s tab: the chosen
+ * one has the selected fill. One is always chosen. Choices
  * that do not fit the window's width go on further lines, never off its edge.
  */
 export function Segmented({
@@ -47,6 +48,7 @@ export function Segmented({
   sunk = false,
   compact = false,
   testId,
+  width,
 }: {
   readonly segments: readonly Segment[];
   readonly value: string;
@@ -54,16 +56,22 @@ export function Segmented({
   readonly label: string;
   /** On a card (surface tone): the control sinks to the canvas colour like a field, so it reads as one control. */
   readonly sunk?: boolean;
-  /** A toolbar tab strip: a text row whose fill hugs the label (a cell inset on pixels, a cap on cells), not a full button's height. */
+  /** A toolbar tab strip: its fill hugs the label (a cell inset on pixels, a cap on cells). */
   readonly compact?: boolean;
   /** `<area>-<thing>`: the segments are `<testId>-<segment id>`; defaults to `segment-<label>`. */
   readonly testId?: string;
+  /** Cells the choices have, where that is less than the window: a column of a dialog. */
+  readonly width?: number;
 }): ReactElement {
   const metrics = useMetrics();
   const { columns } = useRenderContext().viewport;
-  const rows = lines(segments, columns - 2 * metrics.page, compact ? 0 : metrics.minColumns);
+  const rows = lines(
+    segments,
+    width ?? columns - 2 * metrics.page,
+    compact ? 0 : metrics.minColumns,
+  );
   const inset = px(compact ? 1 : 2);
-  const segmentClass = `flex flex-row items-center justify-center ${gap(1)} ${inset} ${compact ? "" : `min-w-[${metrics.minColumns}ch]`} ${metrics.buttonRows > 1 && !compact ? "py-row-1" : ""} rounded-control text-ink ${compact ? "data-[selected]:bg-selected" : "data-[selected]:bg-primary data-[selected]:text-on-accent"} data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`;
+  const segmentClass = `flex flex-row items-center justify-center ${gap(1)} ${inset} ${compact ? "" : `min-w-[${metrics.minColumns}ch]`} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] rounded-control text-ink data-[selected]:bg-selected data-[selected]:font-semibold data-[hovered]:bg-raised data-[focus-visible]:ring-2 data-[focus-visible]:ring-ring`;
   const track = sunk ? "bg-canvas" : "bg-surface";
   return (
     <div className={`flex flex-col ${gapY(0)}`}>

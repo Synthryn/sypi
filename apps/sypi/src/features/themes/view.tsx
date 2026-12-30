@@ -36,7 +36,7 @@ function Editor({
   const split = columns < config.responsive.narrowColumns;
   // The field fits the editor column (the sheet less the preview beside it), less its label and padding.
   const sheet = sheetWidth(columns, config);
-  const column = sheet >= config.studio.stackBelow ? sheet - PREVIEW_COLUMNS - 6 : sheet - 4;
+  const column = sheet >= config.studio.stackBelow ? sheet - PREVIEW_COLUMNS - 7 : sheet - 4;
   const fileFit = Math.max(16, column - 19);
   const text = config.studio.text;
   const state = useStore(studio.state, (s) => s);
@@ -71,11 +71,8 @@ function Editor({
   };
   return (
     <Refocus.Provider value={() => hexField.current?.focus()}>
-      <div
-        className={`flex flex-col ${gapY(1)} pt-row-1 min-w-0`}
-        style={{ flexBasis: `${PREVIEW_COLUMNS}ch`, flexGrow: 1 }}
-      >
-        <GroupTabs studio={studio} current={group?.id ?? ""} split={split} />
+      <div className={`flex flex-col ${gapY(1)} pt-row-1 min-w-0 flex-1`}>
+        <GroupTabs studio={studio} current={group?.id ?? ""} split={split} width={column} />
         <div className="flex flex-col">
           {group?.entries.map((entry) => {
             const index = FLAT.findIndex(
@@ -284,12 +281,12 @@ export function StudioView({ studio }: { readonly studio: Studio }): ReactElemen
           {count === 0 ? text.contrastOk : fill(text.contrastCount, { n: count })}
         </span>
       </div>
-      <div className={`flex ${side ? `flex-row ${gap(1)}` : `flex-col ${gapY(1)}`}`}>
+      <div className={`flex ${side ? `flex-row ${gap(2)}` : `flex-col ${gapY(1)}`}`}>
         <Editor studio={studio} hexField={hexField} />
         {state.theme !== undefined && (
           <div
-            className={`flex flex-col ${gapY(1)} pt-row-1 min-w-0`}
-            style={{ flexBasis: `${PREVIEW_COLUMNS}ch`, flexGrow: 1 }}
+            className={`flex flex-col ${side ? "shrink-0" : ""} ${gapY(1)} pt-row-1 min-w-0`}
+            {...(side ? { style: { width: `${PREVIEW_COLUMNS}ch` } } : {})}
           >
             <span className={`${chrome.typography.headline} text-ink`}>{text.previewTitle}</span>
             <Preview theme={state.theme} selected={row?.role ?? "canvas"} />

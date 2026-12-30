@@ -98,10 +98,13 @@ export function GroupTabs({
   studio,
   current,
   split,
+  width,
 }: {
   readonly studio: Studio;
   readonly current: string;
   readonly split: boolean;
+  /** Cells of the editor column: the groups that do not fit it go on a further line. */
+  readonly width: number;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.studio.text;
@@ -111,6 +114,7 @@ export function GroupTabs({
     return (
       <div className="flex flex-row">
         <Segmented
+          width={width}
           label={text.title}
           value={current}
           onChange={go}
