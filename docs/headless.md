@@ -49,6 +49,10 @@ newline. Exit status: `0` the run completed, `1` the run or the setup failed (on
 `sypi: <reason>` on stderr), `2` bad command line. If the continued session's queue is paused, the
 message is withdrawn and the run exits with `1`; continue the queue with `/continue-queue` first.
 
+When the conversation is nearly too long, `--print` compacts it itself, whether the profile's
+`compaction` is `ask` or `auto`, and writes a warning on stderr when it was `ask`. No setting refuses
+it; to decide for yourself, use `--mode ndjson` and answer with `compaction_answer`.
+
 `--json` prints one object (and, on failure, still prints it, with `ok: false`):
 
 ```json
