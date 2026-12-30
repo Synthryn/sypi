@@ -41,6 +41,8 @@ type RuntimeTranscriptEntry = (
   readonly reason?: string;
   /** The call never ran: a package, a permission rule or the person refused it. */
   readonly refused?: true;
+  /** `content` is the runtime's own line for a call whose output it has not, not the tool's. */
+  readonly noResult?: true;
   /** A command's exit code. */
   readonly exitCode?: number;
   readonly durationMs?: number;

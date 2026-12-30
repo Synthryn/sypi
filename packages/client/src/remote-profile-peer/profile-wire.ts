@@ -101,11 +101,13 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
       const exitCode = entry["exitCode"];
       const durationMs = entry["durationMs"];
       const refused = entry["refused"];
+      const noResult = entry["noResult"];
       if (
         (status === "running" && kind !== "tool" && kind !== "assistant") ||
         (tool !== undefined && (!text(tool) || kind !== "tool")) ||
         (input !== undefined && (typeof input !== "string" || kind !== "tool")) ||
         (refused !== undefined && (refused !== true || kind !== "tool")) ||
+        (noResult !== undefined && (noResult !== true || kind !== "tool")) ||
         (exitCode !== undefined &&
           (typeof exitCode !== "number" || !Number.isSafeInteger(exitCode) || kind !== "tool")) ||
         (durationMs !== undefined &&
@@ -160,6 +162,7 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
         ...(tool === undefined ? {} : { tool }),
         ...(input === undefined ? {} : { input }),
         ...(refused === true ? { refused: true as const } : {}),
+        ...(noResult === true ? { noResult: true as const } : {}),
         ...(exitCode === undefined ? {} : { exitCode }),
         ...(durationMs === undefined ? {} : { durationMs }),
         ...(isRecord(original)

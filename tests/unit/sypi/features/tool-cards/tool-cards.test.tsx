@@ -53,6 +53,7 @@ describe("tool cards", () => {
           name: "read",
           input: "read b.ts",
           output: "Tool result \u00b7 completed",
+          noResult: true,
           ok: true,
         },
       ],

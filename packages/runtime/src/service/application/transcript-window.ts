@@ -81,6 +81,7 @@ const cardRow = (
   status: card.status,
   title: effectId,
   content: card.content,
+  ...(card.noResult === undefined ? {} : { noResult: card.noResult }),
   ...(card.tool === undefined ? {} : { tool: card.tool }),
   ...(card.input === undefined ? {} : { input: card.input }),
   ...(card.exitCode === undefined ? {} : { exitCode: card.exitCode }),
@@ -370,7 +371,8 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       if (tool.kind === "tool" && tool.original !== undefined)
         cards.set(tool.original.effectId, {
           status: tool.status === "running" ? "unknown" : tool.status,
-          content: tool.noResult === true ? "" : tool.content,
+          content: tool.content,
+          ...(tool.noResult === undefined ? {} : { noResult: tool.noResult }),
           ...(tool.tool === undefined ? {} : { tool: tool.tool }),
           ...(tool.input === undefined ? {} : { input: tool.input }),
           ...(tool.exitCode === undefined ? {} : { exitCode: tool.exitCode }),
@@ -402,7 +404,11 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     }
     return turns;
   }
-  async function refreshUserText(scope: ConversationScope, generation: number): Promise<void> {
+  async function refreshUserText(
+    scope: ConversationScope,
+    generation: number,
+    ending = false,
+  ): Promise<void> {
     try {
       const page = await withinDisplayDeadline(
         ctx.journal.pageConversationText({
@@ -418,6 +424,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       else userText.set(assistantDisplayKey(scope), shown.slice(0, MAX_HISTORY_TEXT));
       // A saved turn shows its closing reply as its own row; a running one has none yet.
       const saved =
+        ending ||
         ctx.views.readSessionView(scope.identity, scope.clientId, scope.submissionId) !== undefined;
       const results = await roundEntries(scope, saved);
       if (isCurrent(scope, generation)) toolResults.set(assistantDisplayKey(scope), results);
@@ -599,12 +606,12 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       }));
   }
   /** Reads what a run in flight has shown so far, so a client that attaches mid-run sees it. */
-  async function refreshRunningWindow(current: SessionContext): Promise<void> {
+  async function refreshRunningWindow(current: SessionContext, ending = false): Promise<void> {
     if (!ctx.isShown(current)) return;
     const generation = windowGenerations.get(current.identity.sessionId) ?? 0;
     windowGenerations.set(current.identity.sessionId, generation);
     for (const scope of runningScopes(current)) {
-      await refreshUserText(scope, generation);
+      await refreshUserText(scope, generation, ending);
     }
   }
   /** The transcript rows of the runs in flight: the prompt and the tool calls so far (the reply streams as progress). */

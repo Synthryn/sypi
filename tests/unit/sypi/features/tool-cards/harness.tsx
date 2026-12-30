@@ -17,6 +17,8 @@ export interface Tool {
   readonly input: string;
   readonly output?: string;
   readonly ok?: boolean;
+  /** `output` is the runtime's own line for a call whose output it did not keep. */
+  readonly noResult?: true;
   /** The runtime could not confirm the outcome. */
   readonly unknown?: boolean;
   readonly exitCode?: number;
@@ -75,6 +77,7 @@ export async function mount(
         seq: ++seq,
         toolCallId: tool.id,
         text: tool.output,
+        ...(tool.noResult === true ? { noResult: true } : {}),
       });
     }
     if (tool.ok !== undefined) {

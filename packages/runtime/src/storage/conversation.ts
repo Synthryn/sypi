@@ -73,6 +73,8 @@ export const IMPORTED_BINDING = "imported-pack";
 export interface ToolCard {
   readonly status: "completed" | "failed" | "cancelled" | "unknown";
   readonly content: string;
+  /** `content` is the runtime's own line for a call whose output it has not. */
+  readonly noResult?: true;
   readonly tool?: string;
   readonly input?: string;
   readonly exitCode?: number;
@@ -85,7 +87,12 @@ const CARD_STATUSES = new Set(["completed", "failed", "cancelled", "unknown"]);
 /** `value` as a tool card, or undefined when it is not exactly one. */
 export function decodeToolCard(value: unknown): ToolCard | undefined {
   if (
-    !exactKeys(value, ["status", "content"], ["tool", "input", "exitCode", "durationMs"]) ||
+    !exactKeys(
+      value,
+      ["status", "content"],
+      ["tool", "input", "exitCode", "durationMs", "noResult"],
+    ) ||
+    (value["noResult"] !== undefined && value["noResult"] !== true) ||
     !CARD_STATUSES.has(value["status"] as string) ||
     typeof value["content"] !== "string" ||
     (value["tool"] !== undefined && typeof value["tool"] !== "string") ||
