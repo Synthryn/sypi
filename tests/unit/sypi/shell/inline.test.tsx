@@ -8,6 +8,7 @@ import { App } from "../../../../apps/sypi/src/app.tsx";
 import { approvalsFeature } from "../../../../apps/sypi/src/features/approvals/index.ts";
 import { FEATURES } from "../../../../apps/sypi/src/features/all.ts";
 import type { Feature } from "../../../../apps/sypi/src/features/feature.ts";
+import { terminalHandoffFeature } from "../../../../apps/sypi/src/features/terminal-handoff/index.tsx";
 import { installFeatures } from "../../../../apps/sypi/src/features/index.ts";
 import { createSlotRegistry } from "../../../../apps/sypi/src/slots/registry.ts";
 import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
@@ -300,6 +301,22 @@ describe("inline mode", () => {
     });
     await eventually(() => expect(t.view.frame()).toContain("Synthryn Dark"));
     expect(t.view.frame()).not.toContain("DarkL");
+  });
+
+  it("refuses to write the conversation to the scrollback a second time", async () => {
+    const s = session();
+    s.say("one", "u1", "user", "ALPHA");
+    s.client.switchSession("one");
+    const copies: string[] = [];
+    const handoff = terminalHandoffFeature({
+      control: {},
+      useHandoff: () => async (work) => work(),
+      write: (text) => void copies.push(text),
+    });
+    const t = await mount(s, [handoff]);
+    await eventually(() => expect(t.actions.get("session.scrollback")).toBeDefined());
+    expect(await t.actions.run("session.scrollback")).toMatchObject({ ok: false });
+    expect(copies).toEqual([]);
   });
 
   it("refuses full-screen actions with the way back", async () => {
