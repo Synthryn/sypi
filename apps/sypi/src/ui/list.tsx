@@ -96,8 +96,9 @@ export function ListRow({
   const { theme, graphics } = useEnvironment();
   const metrics = useMetrics();
   const self = useRevealSelf(selected && reveal);
+  const noColor = useNoColor();
   // With no fill to show the choice, a mark does.
-  const chosen = useNoColor() && selected;
+  const chosen = noColor && selected;
   const bleed = useInSheet() && !card;
   const wide = bleed ? SHEET_BLEED : "w-full";
   const look = plain ?? (onPress === undefined ? "flush" : undefined);
@@ -183,7 +184,11 @@ export function ListRow({
         const focus = graphics ? INSET_RING : ROW_FOCUS;
         // The library's focus marks stay; a plain row's sizes and fills are its own.
         if (look !== undefined) {
-          return `${focusClasses(kit)} ${plainClasses} ${focus} text-left`;
+          // Two cells for each of SyTUI's brackets, the width the words around the row allow for.
+          const brackets = noColor
+            ? "[&>[aria-hidden]]:w-col-2 [&>[aria-hidden]:last-child]:text-right"
+            : "";
+          return `${focusClasses(kit)} ${plainClasses} ${focus} ${brackets} text-left`;
         }
         // The kit's hover (`mist`) would paint over the selected fill: a chosen row keeps it under the pointer.
         const states = selected
