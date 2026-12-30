@@ -148,8 +148,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
       ? undefined
       : stageLayout(stage, columns, rows, show.left || rows <= layout.condenseRows);
   const place = placement(config.statusline, columns);
+  const pageOpen = usePageOpen();
   // A narrow window gives a page the header's rows: the page's own title row has its close button.
-  const paged = usePageOpen() && columns < config.responsive.narrowColumns;
+  const paged = pageOpen && columns < config.responsive.narrowColumns;
   const arrival = useArrival(app, "full");
   const bar = (!focus || config.focus.statusline) && (
     <div
@@ -159,9 +160,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
       {place === "side" ? (
         <Slot id="statusline" />
       ) : (
-        <Column>
-          <Slot id="statusline" props={{ column: true }} />
-        </Column>
+        <Slot id="statusline" props={{ column: !pageOpen && !covered }} />
       )}
     </div>
   );

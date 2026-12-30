@@ -115,6 +115,49 @@ describe("the default statusline is the same in every interface", () => {
   }
 });
 
+describe("the Full status line's room", () => {
+  const LONG = "a-rather-long-profile-name";
+
+  async function row(statusline: Record<string, unknown>): Promise<string> {
+    mounted = await mountShell(
+      [createStatusline({ sources })],
+      { ui: { mode: "full" }, statusline: { localHost: "mbp", ...statusline } },
+      { columns: 160, rows: 34 },
+    );
+    mounted.app.set((state) => ({
+      ...state,
+      runtime: { profile: "Default", workspace: "/work/project" },
+    }));
+    await mounted.settle();
+    return (
+      mounted.view
+        .frame()
+        .split("\n")
+        .find((line) => line.includes("runtime")) ?? ""
+    );
+  }
+
+  it("takes the window rather than drop a segment at the edge of the text column", async () => {
+    // Together these pass the 100-cell text column and fit the 160-column window.
+    const drawn = await row({
+      left: "runtime,workspace",
+      right: "theme,profile,version",
+      segmentIcons: `profile=${LONG},theme=${LONG}`,
+    });
+    expect(drawn).toContain("/work/project");
+    expect(drawn).toContain("Default");
+    expect(drawn).not.toContain("\u2026");
+    // The window here starts at the sidebar's edge.
+    expect(drawn.indexOf("runtime") - drawn.indexOf("\u2502")).toBeLessThan(8);
+  });
+
+  it("starts on the text column while everything fits there", async () => {
+    const drawn = await row({ left: "runtime,workspace", right: "theme" });
+    // 100 cells centred in 160 columns start at 30.
+    expect(drawn.indexOf("runtime")).toBeGreaterThanOrEqual(30);
+  });
+});
+
 describe("context and host read alike in every interface", () => {
   for (const mode of ["full", "zen", "minimal"]) {
     it(`${mode}: the context share (a meter in minimal) and this machine plus the remote host`, async () => {

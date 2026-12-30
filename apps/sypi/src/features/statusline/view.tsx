@@ -7,7 +7,8 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useMetrics } from "../../ui/index.ts";
+import { px, useMetrics } from "../../ui/index.ts";
+import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { BRACKET_CELLS, useNoColor } from "../../ui/no-color.ts";
 import type { StatuslineConfig } from "../../config/domains/statusline.ts";
 import {
@@ -54,7 +55,7 @@ export function StatusLine({
   client,
   settings,
   width,
-  column = false,
+  column,
 }: {
   readonly app: AppStore;
   readonly client: ClientStore;
@@ -62,7 +63,11 @@ export function StatusLine({
   readonly settings?: StatuslineConfig;
   /** Columns the bar has when it is not the window's width: a preview inside a page fits to its own room. */
   readonly width?: number;
-  /** The bar sits on the conversation's column: the column pads it, and it fits what it measures. */
+  /**
+   * The shell's own bar, which fits the room it measures. `true` under a conversation: it starts on
+   * the text column while everything fits there, and takes the whole room otherwise, as a page's
+   * bar (`false`) always does.
+   */
   readonly column?: boolean;
 }): ReactElement {
   const { theme, config, actions } = useEnvironment();
@@ -82,7 +87,8 @@ export function StatusLine({
   const readings = useStore(probes.readings, (all) => all);
   const owner = useRef(Symbol("statusline")).current;
   const { viewport } = useRenderContext();
-  const { touch } = useMetrics();
+  const { touch, page } = useMetrics();
+  const { columnWidth } = useTranscriptLayout();
   const noColor = useNoColor();
   const now = useNow((appState.subscription?.length ?? 0) > 0, config.subscription.tickMs);
   const proportional = useProportionalText();
@@ -142,14 +148,17 @@ export function StatusLine({
     : separatorOf(sc.separatorStyle, sc.separator, config.appearance.ascii);
   const joint = drawnCells(SEPARATOR_ID).cells ?? textCells(separator);
   const side = (settings === undefined ? placement(sc, columns) : sc.position) === "side";
-  const [pad, padClass] = column ? [0, ""] : barPadding(sc.density, config.density);
-  const [measured, setMeasured] = useState<number>();
-  const measure = column
-    ? (event: DirectLayoutEvent) => {
-        const cells = event.contentRect.width;
-        if (cells > 0) setMeasured(cells);
-      }
-    : undefined;
+  const [measured, setMeasured] = useState<{ readonly area: number; readonly columns: number }>();
+  const measure = (event: DirectLayoutEvent) => {
+    const area = event.contentRect.width;
+    if (area > 0) setMeasured({ area, columns: viewport.columns });
+  };
+  // The measure arrives after the window has changed: a window that shrank since takes that much
+  // off it at once, or the old, wider bar would wrap for a frame.
+  const area =
+    measured === undefined
+      ? columns
+      : measured.area - Math.max(0, measured.columns - viewport.columns);
   const narrow =
     columns < sc.narrowBelow &&
     sc.narrowLeft.length + sc.narrowCenter.length + sc.narrowRight.length > 0;
@@ -164,26 +173,34 @@ export function StatusLine({
         .filter((id) => !lists.some((ids) => ids.includes(id)))
     : [];
   const pressPad = (touch ? TOUCH_PRESS_PAD : PRESS_PAD) + (noColor ? BRACKET_CELLS : 0);
-  const room = (measured ?? columns) - 2 * pad - (chips ? 4 : 0);
 
   const leftItems = group(sc.unlisted === "left" ? [...left, ...extra] : left);
   const centerItems = group(center);
   const rightItems = group(sc.unlisted === "right" ? [...right, ...extra] : right);
+
+  const groups = [leftItems, centerItems, rightItems];
+  // Wide bars keep the centre in the middle and the sides give way; a phone's flow side by side.
+  const centre = columns >= sc.narrowBelow;
+  const fitOf = (all: readonly (readonly Placed[])[], budget: number): Placed[][] =>
+    fitSegments(all, sc.priority, joint, budget, centre, pressPad);
+  const chipPad = chips ? 4 : 0;
+  const [barPad, barPadClass] = barPadding(sc.density, config.density);
+  const barRoom = area - 2 * barPad - chipPad;
+  const columnRoom = Math.min(columnWidth, area) - 2 * page - chipPad;
+  // The text column, unless the whole window holds segments the column would cut.
+  const onColumn =
+    column === true &&
+    fitOf(groups, columnRoom).flat().length >= fitOf(groups, barRoom).flat().length;
+  const [pad, padClass] = onColumn ? [page, px(page)] : [barPad, barPadClass];
+  const room = onColumn ? columnRoom : barRoom;
+  const fitIn = (budget: number): Placed[][] => fitOf(groups, budget);
 
   const extraSet = new Set(extra);
   const extraPlacedCount = [...leftItems, ...rightItems].filter((item) =>
     extraSet.has(item.id),
   ).length;
 
-  let fit = fitSegments(
-    [leftItems, centerItems, rightItems],
-    sc.priority,
-    joint,
-    room,
-    // Wide bars keep the centre in the middle and the sides give way; a phone's flow side by side.
-    columns >= sc.narrowBelow,
-    pressPad,
-  );
+  let fit = fitIn(room);
 
   // When unlisted plugin segments are clipped on a narrow width, surface the overflow chip.
   const keptExtraCount = fit.flat().filter((item) => extraSet.has(item.id)).length;
@@ -196,14 +213,7 @@ export function StatusLine({
       joint +
       (overflowAction === undefined ? 0 : pressPad);
     if (room > overflowReserve + 4) {
-      fit = fitSegments(
-        [leftItems, centerItems, rightItems],
-        sc.priority,
-        joint,
-        room - overflowReserve,
-        columns >= sc.narrowBelow,
-        pressPad,
-      );
+      fit = fitIn(room - overflowReserve);
       const afterExtra = fit.flat().filter((item) => extraSet.has(item.id)).length;
       hiddenPlugins = Math.max(0, extraPlacedCount - afterExtra);
       if (hiddenPlugins > 0) {
@@ -226,14 +236,9 @@ export function StatusLine({
   const keptCore = fit.flat().filter((item) => !extraSet.has(item.id) && item.id !== OVERFLOW_ID);
   if (placed.length > keptCore.length && !fit.flat().some((item) => item.id === OVERFLOW_ID)) {
     const ellipsis = { id: CORE_OVERFLOW_ID, text: sc.ellipsis, ...drawnCells(CORE_OVERFLOW_ID) };
-    const marked = fitSegments(
-      [leftItems, centerItems, rightItems],
-      sc.priority,
-      joint,
-      room - joint - (ellipsis.cells ?? textCells(sc.ellipsis)),
-      columns >= sc.narrowBelow,
-      pressPad,
-    );
+    // Around a centred group both sides keep the mark's room, or the centre leaves the middle.
+    const sides = centre && centerItems.length > 0 ? 2 : 1;
+    const marked = fitIn(room - sides * (joint + (ellipsis.cells ?? textCells(sc.ellipsis))));
     // The mark takes only free room: it never costs a segment its place.
     if (marked.flat().length === fit.flat().length)
       fit = marked.map((items, index) => (index === 2 ? [...items, ellipsis] : items));
@@ -265,8 +270,9 @@ export function StatusLine({
     ...(sc.foreground === "" ? {} : { color: sc.foreground }),
     ...(sc.background === "" || sc.transparent ? {} : { backgroundColor: sc.background }),
   };
-  // On the column the bar is part of the page; a strip of its own would miss the composer's edges.
-  const ground = column || sc.transparent || sc.background !== "" ? "" : "bg-surface ";
+  // The shell's bar is part of the page; a strip of its own would miss the composer's edges.
+  const ground =
+    column !== undefined || sc.transparent || sc.background !== "" ? "" : "bg-surface ";
   const barClass = `${ground}${padClass} ${theme.typography.chrome} text-subtle`;
   if (side) {
     const cut = sc.sideWidth - 2 * pad - (chips ? 4 : 0);
@@ -291,11 +297,10 @@ export function StatusLine({
       </div>
     );
   }
-  return (
+  const bar = (
     <div
-      className={`flex flex-row items-center ${barClass}`}
-      style={barStyle}
-      {...(measure === undefined ? {} : { onLayoutChange: measure })}
+      className={`flex flex-row items-center overflow-hidden ${onColumn ? "w-full self-center " : ""}${barClass}`}
+      style={onColumn ? { ...barStyle, maxWidth: `${columnWidth}ch` } : barStyle}
     >
       {proportional && (
         <Ruler
@@ -330,6 +335,13 @@ export function StatusLine({
           {draw(fitRight)}
         </>
       )}
+    </div>
+  );
+  return column === undefined ? (
+    bar
+  ) : (
+    <div className="flex flex-col w-full" onLayoutChange={measure}>
+      {bar}
     </div>
   );
 }

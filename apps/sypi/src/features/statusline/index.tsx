@@ -23,7 +23,11 @@ export function createStatusline(
         slots.declare(`statusline.segment.${id}`, render);
       }
       slots.declare("statusline", (props?: { readonly column?: boolean }) => (
-        <StatusLine app={app} client={client} column={props?.column === true} />
+        <StatusLine
+          app={app}
+          client={client}
+          {...(props?.column === undefined ? {} : { column: props.column })}
+        />
       ));
       slots.declare("statusline", () => <CliStatusLine app={app} client={client} />, "minimal");
       const detach = probes.attach({
