@@ -12,6 +12,7 @@ import {
 } from "./sandbox-git.ts";
 import { deniedFolders } from "../tools/denied-paths.ts";
 import { nonInteractiveEnvironment } from "./command-env.ts";
+import { noForkFilter } from "./no-fork-filter.ts";
 import { realPath } from "../../../protocol/src/real-path.ts";
 
 /**
@@ -564,7 +565,12 @@ export function sandboxedEnvironment(
 export interface SandboxedCommand {
   readonly executable: string;
   readonly argv: readonly string[];
+  /** What the wrapped command has to be given on file descriptor 3. */
+  readonly fd3?: Uint8Array;
 }
+
+/** bubblewrap's options, and the filter they read, for a process that starts no other. */
+export const noForkInBwrap = () => ({ options: ["--seccomp", "3"], fd3: noForkFilter() });
 
 /**
  * The folders holding a hidden path that a command could rename: the hidden path is known by name,
@@ -602,7 +608,7 @@ export function sandboxed(
     readonly gitWrites?: boolean;
     /** The caller's own folders, usable though SyPi's home and state are hidden. */
     readonly own?: { readonly readable: readonly string[]; readonly writable: readonly string[] };
-    /** No child processes (Seatbelt only). */
+    /** No child processes. */
     readonly noFork?: boolean;
   },
   root: string,
@@ -705,5 +711,8 @@ export function sandboxed(
     isFolder: on.isFolder,
     ...concealment,
   });
-  return { executable: tool, argv: [...prefix, command.executable, ...command.argv] };
+  const argv = [...prefix, command.executable, ...command.argv];
+  if (!command.noFork) return { executable: tool, argv };
+  const { options, fd3 } = noForkInBwrap();
+  return { executable: tool, argv: [...options, ...argv], fd3 };
 }

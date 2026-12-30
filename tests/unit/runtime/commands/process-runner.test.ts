@@ -321,6 +321,35 @@ it("owned session pipes stdin and reports exit promptly", async () => {
 // A container without a reaping init keeps a killed server's children as zombies. They can run no
 // code, so they must not hold the group open. Perl leaves one behind: its parent quits the group
 // and never waits for it.
+it("hands bytes over on file descriptor 3, and only when there are some", async () => {
+  const read = `let said; try { said = require("node:fs").readFileSync(3).toString("hex") } catch { said = "none" }
+    process.stdout.write(said)`;
+  const input = {
+    executable: node,
+    argv: ["-e", read],
+    cwd,
+    env: {},
+    ...unhurried,
+    maxStdoutBytes: 100,
+    maxStderrBytes: 100,
+  };
+  const said = async (fd3?: Uint8Array) => {
+    const given = fd3 === undefined ? input : { ...input, fd3 };
+    const heard: string[] = [];
+    const session = startOwnedSession({
+      ...given,
+      maxPendingStdinBytes: 1,
+      onStdout: (chunk) => heard.push(chunk.toString()),
+    });
+    await session.completed;
+    return [(await runOwnedCommand(given)).stdout.toString(), heard.join("")];
+  };
+  expect(await said(new Uint8Array([0, 255, 10]))).toEqual(["00ff0a", "00ff0a"]);
+  expect(await said()).toEqual(["none", "none"]);
+  const ignored = await runOwnedCommand({ ...input, argv: ["-e", ""], fd3: Buffer.alloc(1 << 24) });
+  expect(ignored).toMatchObject({ status: "exited", exitCode: 0 });
+});
+
 it("a dead member nobody has reaped does not keep the group open", async () => {
   const result = await runOwnedCommand({
     executable: realpathSync("/usr/bin/perl"),

@@ -32,9 +32,11 @@ import {
   pinsOfficial,
   readBundledPackageCatalog,
 } from "../../../../packages/runtime/src/plugins/catalog.ts";
+import { noForkFilter } from "../../../../packages/runtime/src/commands/no-fork-filter.ts";
 import {
   setSandbox,
   setSandboxStateDirectory,
+  systemHost,
 } from "../../../../packages/runtime/src/commands/sandbox.ts";
 import { runDeclaredStateMigration } from "../../../../packages/runtime/src/plugins/state-migration.ts";
 
@@ -178,11 +180,10 @@ describe("the plugin sandbox", () => {
       swapFolder: "stopped",
       writeOutside: "stopped",
       signalOther: "stopped",
+      child: "stopped",
       readOwn: "done",
       writeState: "done",
     });
-    // Linux lets it fork inside its own process namespace, which ends with it.
-    expect(inside["child"]).toBe(process.platform === "darwin" ? "stopped" : "done");
     // Linux gives it a /dev of its own; on macOS the person's terminals are there.
     expect(inside["listDevices"]).toBe(process.platform === "darwin" ? "stopped" : "done");
     expect(readFileSync(join(root, "state", "kept"), "utf8")).toBe("yes");
@@ -271,15 +272,57 @@ describe("the plugin sandbox", () => {
       if (placement === undefined) throw new Error("not confined");
       return attempts(placement);
     };
-    const network = await declared("network");
-    expect(network).toMatchObject({
+    expect(await declared("network")).toMatchObject({
       network: "done",
       readOwn: "done",
       writeState: "done",
       readPrivate: "stopped",
+      child: "stopped",
     });
-    expect(network["child"]).toBe(process.platform === "darwin" ? "stopped" : "done");
     expect(await declared("programs")).toMatchObject({ network: "stopped", child: "done" });
+  });
+
+  it("on Linux, gives bubblewrap the filter that stops programs unless they are declared", () => {
+    setPluginSandbox(true);
+    setSandbox("off", {
+      ...systemHost,
+      platform: "linux",
+      tool: () => "/usr/bin/bwrap",
+      probe: () => undefined,
+    });
+    const start = vi
+      .spyOn(processPlacement, "start")
+      .mockReturnValue({} as ReturnType<HostPlacement["start"]>);
+    const launched = (machineUse: Record<string, string[]>, capabilities: ["command.prepare"?]) => {
+      const identity = { origin: "https://example.com", id: "sample", digest: "a" };
+      pluginPlacement(
+        { requestedCapabilities: capabilities as never, machineUse },
+        identity,
+        root,
+        installs,
+      )?.start({
+        executable: realpathSync(process.execPath),
+        argv: ["main.mjs"],
+        cwd: join(root, "package"),
+        env: {},
+        stateRoot: root,
+        onStdout: () => {},
+      });
+      const launch = start.mock.lastCall?.[0];
+      const options = launch?.argv.slice(0, launch.argv.indexOf("--")) ?? [];
+      return { filter: launch?.fd3, option: options.indexOf("--seccomp") };
+    };
+    try {
+      for (const machineUse of [{}, { network: ["x"] }, { workspaceWrites: ["x"] }]) {
+        const { filter, option } = launched(machineUse, []);
+        expect(filter).toEqual(noForkFilter());
+        expect(option).toBeGreaterThan(-1);
+      }
+      expect(launched({ programs: ["x"] }, [])).toEqual({ filter: undefined, option: -1 });
+      expect(launched({}, ["command.prepare"])).toEqual({ filter: undefined, option: -1 });
+    } finally {
+      setSandbox("off");
+    }
   });
 
   it("with runtime.sandbox on, holds a program-starting official plugin as the command tool", () => {

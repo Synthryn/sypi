@@ -224,7 +224,7 @@ ends only that plugin. Permissions apply the same way in both.
 
 Unless it is an official plugin, [`plugins.sandbox`](security.md#plugins-in-a-sandbox) (on by default on
 macOS and Linux) runs it in a sandboxed process of its own instead: with nothing declared, no network,
-no child processes on macOS, and no files but its package and the folders the host gives it. Declare
+no child processes, and no files but its package and the folders the host gives it. Declare
 what you use in `machineUse`, or the plugin fails for the people who install it.
 
 What differs in a thread:

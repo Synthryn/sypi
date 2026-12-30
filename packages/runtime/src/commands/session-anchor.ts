@@ -16,11 +16,15 @@ process.once("message", message => {
   }
   const env = message.env;
   const child = spawn(process.argv[1], process.argv.slice(2), {
-    stdio: [0, 1, 2], env,
+    stdio: [0, 1, 2, ...(message.fd3 ? ["pipe"] : [])], env,
     ...(message.quoted && {
       windowsVerbatimArguments: true, argv0: '"' + process.argv[1] + '"'
     })
   });
+  if (message.fd3 && child.pid !== undefined) {
+    child.stdio[3].on("error", () => {});
+    child.stdio[3].end(Buffer.from(message.fd3, "base64"));
+  }
   child.on("error", error => process.send({error: error.message}));
   child.on("exit", (code, signal) => process.send({code, signal}));
 });

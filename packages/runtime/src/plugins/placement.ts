@@ -10,6 +10,8 @@ export interface PluginLaunch {
   /** Exact allowlist values; the parent environment is never inherited. */
   readonly env: Readonly<Record<string, string>>;
   readonly stateRoot: string;
+  /** What the process reads from file descriptor 3. */
+  readonly fd3?: Uint8Array;
   readonly onStdout: (chunk: Buffer) => void;
 }
 
@@ -43,5 +45,6 @@ export const processPlacement: HostPlacement = {
       maxPendingStdinBytes: 131072,
       registry: sessionRegistryDirectory(launch.stateRoot),
       onStdout: launch.onStdout,
+      ...(launch.fd3 && { fd3: launch.fd3 }),
     }),
 };

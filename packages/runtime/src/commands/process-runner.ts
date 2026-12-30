@@ -4,6 +4,7 @@ import { accessSync, constants as fsConstants, realpathSync, statSync } from "no
 import { isAbsolute, resolve } from "node:path";
 import { constants as osConstants } from "node:os";
 import { performance } from "node:perf_hooks";
+import type { Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import {
@@ -16,6 +17,7 @@ import {
 import { registerSession } from "./session-registry.ts";
 import { heldStdin, processJobs, type ProcessJob, type ProcessJobs } from "./windows-job.ts";
 import { SESSION_ANCHOR } from "./session-anchor.ts";
+import { StreamCapture } from "./stream-capture.ts";
 
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 const DEFAULT_TERM_GRACE_MS = 150;
@@ -51,6 +53,8 @@ export interface OwnedCommandInput {
   // Synchronous observers receive every byte; retained output remains separately capped.
   readonly onStdout?: (chunk: Buffer) => void;
   readonly onStderr?: (chunk: Buffer) => void;
+  /** What the process reads from file descriptor 3, for `bwrap --seccomp`; otherwise it has none. */
+  readonly fd3?: Uint8Array;
   /** Opens a stdin pipe (otherwise none) and hands over its writer and closer; writes after the process ends are dropped. */
   readonly onStdin?: (write: (text: string) => void, end: () => void) => void;
 }
@@ -113,6 +117,13 @@ export interface OwnedCommandResult extends OwnedCommandOutput {
   readonly error?: string;
   readonly platform?: string;
   readonly cause?: StopCause;
+}
+
+/** A process that ended without reading it says so by how it ended. */
+function giveFd3(child: ChildProcess, bytes: Uint8Array): void {
+  const pipe = child.stdio[3] as Writable;
+  pipe.on("error", () => {});
+  pipe.end(bytes);
 }
 
 type GroupState = "empty" | "present" | "unknown";
@@ -360,54 +371,6 @@ async function waitForClose(
   return (await wait(waitMs)) ?? wait(CLOSE_GRACE_MS);
 }
 
-/** One stream's capture: the first half of the cap and a rolling last half, so a flood keeps its start and its end. */
-class StreamCapture {
-  readonly #head: Buffer[] = [];
-  readonly #tail: Buffer[] = [];
-  #headBytes = 0;
-  #tailBytes = 0;
-  #dropped = 0;
-  readonly #headCap: number;
-  readonly #tailCap: number;
-
-  constructor(cap: number) {
-    this.#headCap = Math.ceil(cap / 2);
-    this.#tailCap = cap - this.#headCap;
-  }
-
-  get truncated(): boolean {
-    return this.#dropped > 0;
-  }
-
-  push(chunk: Buffer): void {
-    const head = chunk.subarray(0, Math.max(0, this.#headCap - this.#headBytes));
-    if (head.length > 0) {
-      this.#head.push(Buffer.from(head));
-      this.#headBytes += head.length;
-    }
-    const rest = chunk.subarray(head.length);
-    if (rest.length === 0) return;
-    this.#tail.push(Buffer.from(rest));
-    this.#tailBytes += rest.length;
-    while (this.#tailBytes > this.#tailCap) {
-      const first = this.#tail[0] as Buffer;
-      const drop = Math.min(first.length, this.#tailBytes - this.#tailCap);
-      this.#dropped += drop;
-      this.#tailBytes -= drop;
-      if (drop === first.length) this.#tail.shift();
-      else this.#tail[0] = first.subarray(drop);
-    }
-  }
-
-  bytes(): Buffer {
-    const marker =
-      this.#dropped > 0 && this.#tailCap > 0
-        ? [Buffer.from(`\n[output truncated: ${this.#dropped} bytes omitted]\n`)]
-        : [];
-    return Buffer.concat([...this.#head, ...marker, ...this.#tail]);
-  }
-}
-
 // A census that timed out or listed nothing under host load is transient; a definite answer
 // ("present"/"empty") is never retried here.
 async function retryUnknownGroup(pid: number, until: number): Promise<GroupState> {
@@ -563,6 +526,7 @@ async function runProcess(
         readonly env: Record<string, string>;
         /** The arguments are already quoted for the program that reads them. */
         readonly quoted: boolean;
+        readonly fd3?: string;
       }
     | undefined;
   if (session) {
@@ -586,6 +550,7 @@ async function runProcess(
       type: "sypi.anchor.bootstrap",
       env: quoted?.env ? { ...validation.env, ...quoted.env } : validation.env,
       quoted: quoted !== undefined,
+      ...(input.fd3 && { fd3: Buffer.from(input.fd3).toString("base64") }),
     };
   if (session && Buffer.byteLength(JSON.stringify(bootstrap)) > MAX_BOOTSTRAP_BYTES)
     return notStartedResult("rejected", { reason: "bootstrap exceeds 65536 bytes" });
@@ -620,14 +585,22 @@ async function runProcess(
         shell: false,
         stdio: anchored
           ? [session || input.onStdin ? "pipe" : "ignore", "pipe", "pipe", "ipc"]
-          : [input.onStdin ? "pipe" : "ignore", "pipe", "pipe"],
+          : [
+              input.onStdin ? "pipe" : "ignore",
+              "pipe",
+              "pipe",
+              ...(input.fd3 ? ["pipe" as const] : []),
+            ],
         windowsHide: true,
       },
     );
   } catch (error) {
     return notStartedResult("spawn_error", { error: errorMessage(error) });
   }
-  if (child.pid !== undefined) spawned(child.pid);
+  if (child.pid !== undefined) {
+    spawned(child.pid);
+    if (!anchored && input.fd3) giveFd3(child, input.fd3);
+  }
   const stdin = session ? undefined : child.stdin;
   if (stdin) {
     // A write to a process that already ended is not an error the job has to answer for.

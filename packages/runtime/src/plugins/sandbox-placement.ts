@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import {
+  noForkInBwrap,
   platformSandbox,
   quoted,
   sandboxed,
@@ -154,29 +155,30 @@ export function confined(launch: Launch, writable: readonly string[]) {
   const packaged = !relative(cwd, executable).startsWith("..");
   const readable = [...SYSTEM[name], ...(packaged ? [] : runtimeFiles(executable)), cwd];
   const command = [executable, ...runtimeArgv(executable, launch.argv)];
-  const prefix =
-    name === "sandbox-exec"
-      ? ["-p", seatbelt(readable, own)]
-      : [
-          // The plugin is in a process namespace of its own, so all it started ends with it.
-          "--unshare-all",
-          // Run as root, the plugin would otherwise keep the capability to remount folders writable.
-          "--cap-drop",
-          "ALL",
-          "--die-with-parent",
-          "--proc",
-          "/proc",
-          "--dev",
-          "/dev",
-          "--tmpfs",
-          "/tmp",
-          ...readable.flatMap((path) => ["--ro-bind-try", path, path]),
-          ...own.flatMap((path) => ["--bind", path, path]),
-          "--chdir",
-          cwd,
-          "--",
-        ];
-  return { executable: tool, argv: [...prefix, ...command] };
+  if (name === "sandbox-exec")
+    return { executable: tool, argv: ["-p", seatbelt(readable, own), ...command] };
+  const { options, fd3 } = noForkInBwrap();
+  const argv = [
+    ...options,
+    "--unshare-all",
+    // Run as root, the plugin would otherwise keep the capability to remount folders writable.
+    "--cap-drop",
+    "ALL",
+    "--die-with-parent",
+    "--proc",
+    "/proc",
+    "--dev",
+    "/dev",
+    "--tmpfs",
+    "/tmp",
+    ...readable.flatMap((path) => ["--ro-bind-try", path, path]),
+    ...own.flatMap((path) => ["--bind", path, path]),
+    "--chdir",
+    cwd,
+    "--",
+    ...command,
+  ];
+  return { executable: tool, argv, fd3 };
 }
 
 const paths = (list: readonly string[]) =>
