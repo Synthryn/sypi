@@ -3,7 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { installScripts, publishOrder, sytuiDependency } from "../../../scripts/release-pack.mjs";
+import {
+  installScripts,
+  publishOrder,
+  sdkManifest,
+  sytuiDependency,
+} from "../../../scripts/release-pack.mjs";
 
 void test("pinning SyTUI needs a version", () => {
   const dependencies = { sytui: "file:x.tgz" };
@@ -39,4 +44,12 @@ void test("finds installed packages that would run a script at install", () => {
   } finally {
     rmSync(modules, { recursive: true, force: true });
   }
+});
+
+test("the SDK is not published with a script that runs on install", () => {
+  assert.throws(
+    () => sdkManifest({ name: "@synthryn/sypi-plugin-sdk", scripts: { postinstall: "node x.js" } }),
+    /runs package scripts: postinstall/u,
+  );
+  assert.equal(sdkManifest({ scripts: { build: "tsc" } }).private, undefined);
 });

@@ -191,6 +191,22 @@ async function stagePlugins(root, release) {
   return directories;
 }
 
+/**
+ * The SDK manifest npm sees. The smoke test installs only the app, so an install script here is
+ * refused before anything is packed.
+ */
+export function sdkManifest(manifest) {
+  const hooks = installHooks(manifest);
+  if (hooks.length > 0) throw new Error(`the SDK runs package scripts: ${hooks.join(", ")}`);
+  return {
+    ...manifest,
+    private: undefined,
+    repository: { ...REPOSITORY, directory: "packages/plugin-sdk" },
+    files: ["*.js", "*.d.ts"],
+    publishConfig: { access: "public" },
+  };
+}
+
 /** The SDK package is a manifest in the tree plus one re-export of the app per entry point. */
 function stageSdk(root, release) {
   const source = join(ROOT, "packages", "plugin-sdk", "package.json");
@@ -212,13 +228,7 @@ function stageSdk(root, release) {
     writeFileSync(join(directory, `${name}.js`), body);
     writeFileSync(join(directory, `${name}.d.ts`), body);
   }
-  writeJson(join(directory, "package.json"), {
-    ...manifest,
-    private: undefined,
-    repository: { ...REPOSITORY, directory: "packages/plugin-sdk" },
-    files: ["*.js", "*.d.ts"],
-    publishConfig: { access: "public" },
-  });
+  writeJson(join(directory, "package.json"), sdkManifest(manifest));
   return directory;
 }
 
@@ -239,6 +249,10 @@ os.kill(pid, signal.SIGKILL)
 sys.stdout.buffer.write(drawn)
 `;
 
+/** The scripts of a manifest that npm would run when a user installs the package. */
+const installHooks = ({ scripts = {} }) =>
+  ["preinstall", "install", "postinstall"].filter((hook) => scripts[hook]);
+
 /** The packages under `modules` that would run a script of their own when a user installs them. */
 export function installScripts(modules) {
   const found = [];
@@ -250,9 +264,8 @@ export function installScripts(modules) {
     if (own.length !== (own[0]?.startsWith("@") ? 2 : 1)) continue;
     if (name === "binding.gyp") found.push(`${parts.join("/")} (binding.gyp)`);
     if (name !== "package.json") continue;
-    const { scripts = {} } = readJson(join(modules, file));
-    for (const hook of ["preinstall", "install", "postinstall"])
-      if (scripts[hook]) found.push(`${parts.join("/")} (${hook})`);
+    for (const hook of installHooks(readJson(join(modules, file))))
+      found.push(`${parts.join("/")} (${hook})`);
   }
   return found;
 }
