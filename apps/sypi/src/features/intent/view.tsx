@@ -7,7 +7,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { gap, px, type Cols } from "../../ui/space.ts";
+import { gap, px, type Cols, HALF_PAD_BOTTOM } from "../../ui/space.ts";
 import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { useTicker } from "../ticker.ts";
 import { formatElapsed, intentText, sameIntent, selectIntent } from "./model.ts";
@@ -78,7 +78,7 @@ export function IntentLine({
   // One row: what is happening, and at the right how to stop it (a phone has the Stop button).
   return (
     <div
-      className={`flex flex-row items-center w-full self-center ${zen ? (quiet ? "pt-row-1 pl-col-4 pr-col-2" : "px-col-2") : px((page + 2) as Cols)} ${gap(1)} ${theme.typography.chrome} text-subtle`}
+      className={`flex flex-row items-center w-full self-center ${zen ? (quiet ? "pt-row-1 pl-col-4 pr-col-2" : "px-col-2") : px((page + 2) as Cols)} ${HALF_PAD_BOTTOM} ${gap(1)} ${theme.typography.chrome} text-subtle`}
       style={{ maxWidth: `${layout.columnWidth}ch` }}
     >
       {glyph !== "" && <span className="shrink-0 text-primary">{glyph}</span>}

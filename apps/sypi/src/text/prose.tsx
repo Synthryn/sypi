@@ -30,8 +30,12 @@ export function Prose({
   if (!parts.some((part) => part.graphic)) return <span className={className}>{text}</span>;
   return (
     <div className="flex flex-row min-w-0">
+      {/* The space between a sign and its words is one of these parts' own. */}
       {parts.map((part, index) => (
-        <span key={index} className={part.graphic ? className : `${className} truncate`}>
+        <span
+          key={index}
+          className={part.graphic ? className : `${className} truncate whitespace-pre`}
+        >
           {part.text}
         </span>
       ))}
