@@ -60,6 +60,49 @@ describe("critical commands", () => {
   });
 });
 
+describe("plain ways to delete root or home or to write a disk", () => {
+  it.each([
+    'rm -rf "${HOME:?}"',
+    'rm -rf "${HOME:?unset}"/*',
+    "rm -rf ${HOME:-/tmp}",
+    "rm -rf ~root",
+    "rm -rf ~ann/*",
+    "rm -rf /{bin,etc}",
+    "rm -rf /{tmp/x,{usr,var}}",
+    'for d in /*; do rm -rf "$d"; done',
+    'for d in /tmp/a /etc; do rm -rf "${d}"; done',
+    "mv image /dev/sda",
+    "install image /dev/nvme0n1",
+    "blkdiscard /dev/sda",
+    "rsync -a --delete empty/ ~/",
+    "rsync -a --delete-after empty/ /usr",
+    "git push --mirror backup",
+    "git push --delete origin main",
+    "git push -d origin v1",
+    "git push origin :main",
+    "git push --prune origin",
+  ])("%s is critical", (script) => {
+    expect(scripted(script)).toBeTypeOf("string");
+  });
+
+  it.each([
+    'rm -rf "${HOME:?}/project/build"',
+    "rm -rf ~ann/project/build",
+    "rm -rf ./{dist,coverage}",
+    'for d in ./build/*; do rm -rf "$d"; done',
+    'for d in /*; do echo "$d"; done',
+    "mv image.iso backup/",
+    "install -m 755 tool /usr/local/bin/tool",
+    "rsync -a --delete dist/ deploy/site/",
+    "rsync -a src/ ~/",
+    "git push -u origin dev",
+    "git push -o ci.variable=debug origin main",
+    "git push --dry-run origin main:main",
+  ])("%s is not", (script) => {
+    expect(scripted(script)).toBeUndefined();
+  });
+});
+
 describe("targets named from the working folder", () => {
   it.each([
     "cd / && rm -rf *",

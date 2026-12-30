@@ -209,7 +209,8 @@ retained control can never decide a replacement request. `approvals.enabled` hid
 every button label is a setting (`approvals.*`).
 
 Some commands always ask a person, in every mode and whatever you have remembered: recursive
-deletes of `/` or your home folder, force pushes, writes to a disk device, formatting commands.
+deletes of `/` or a home folder, force pushes and pushes that delete or mirror remote branches, writes to a disk
+device, formatting commands.
 `grants.commandDeny` refuses commands outright, `grants.commandAsk` always sends the commands you list to a person, `runtime.sandboxNetwork` can cut the network from sandboxed commands, `permissions.deniedPaths` keeps listed folders and
 globs out of every file tool, search and command folder, `runtime.gitGuard` protects uncommitted changes
 in a main checkout, and `runtime.commandSplitAnd` lets a remembered grant cover each piece of an

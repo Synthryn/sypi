@@ -120,7 +120,7 @@ export const commandApproval = sensitive(
       "approve-all": "Approve all",
     },
     description:
-      "A command runs unasked only when you have saved a permission for it (Always allow); every other command waits for you, in all three modes. With a saved permission, Always ask and Approve all run it, and Auto-approve lets the runtime's reviewer check it first. Approve all also answers the permission requests of a provider's own agent without asking. Critical commands (deleting a system or home folder, wiping a disk, force-pushing, shutting down) always ask. Read when the runtime starts.",
+      "A command runs unasked only when you have saved a permission for it (Always allow); every other command waits for you, in all three modes. With a saved permission, Always ask and Approve all run it, and Auto-approve lets the runtime's reviewer check it first. Approve all also answers the permission requests of a provider's own agent without asking. Critical commands (deleting a system or home folder, wiping a disk, force-pushing, deleting remote branches, shutting down) always ask. Read when the runtime starts.",
     ui: { tab: access.tab, group: access.group, label: "Command approval" },
     scopes: [...access.scopes, "live"], // only a launch flag sets it live: it is read when the runtime starts
     hot: access.hot,
