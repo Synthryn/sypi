@@ -113,7 +113,7 @@ export function PluginDetailDialog({
           }}
           footer={
             <>
-              <Button variant="cancel" label={labels.closeLabel} onPress={onClose} />
+              <Button label={labels.closeLabel} onPress={onClose} />
               <Button
                 testId={`extension-detail-install-${offer.id}`}
                 variant="primary"
@@ -135,7 +135,6 @@ export function PluginDetailDialog({
           <MetaRow label="Package" value={offer.id} />
           <MetaRow label="Version" value={fill(labels.versionLabel, { version: offer.version })} />
           <MetaRow label="Source" value="SyPi catalog" />
-          <span className="text-subtle">Permissions preview</span>
           <OfferPermissions id={offer.id} extensions={extensions} />
         </ModalSheet>
       </Reveal.Provider>

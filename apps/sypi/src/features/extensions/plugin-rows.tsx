@@ -59,7 +59,9 @@ export function PluginGroup({
     <div data-testid={testId} className={`flex flex-col ${gapY(tight ? 0 : 1)}`}>
       <span className={`${theme.typography.strong} text-ink`}>{`${heading} ${count}`}</span>
       <Card compact>
-        <List label={heading}>{children}</List>
+        <List label={heading} className={gapY(tight ? 0 : 1)}>
+          {children}
+        </List>
       </Card>
     </div>
   );

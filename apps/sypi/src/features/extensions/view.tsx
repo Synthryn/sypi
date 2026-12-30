@@ -224,7 +224,7 @@ export function ExtensionsManager({
             open={showPathBox}
             onToggle={setPathOpen}
           >
-            <Row wrap>
+            <Row wrap className="pt-row-1">
               <Field
                 testId="extensions-path"
                 autoFocus={pathOpen}
