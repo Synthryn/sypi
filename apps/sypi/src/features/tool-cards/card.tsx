@@ -98,9 +98,16 @@ interface CardProps extends ToolCardProps {
   readonly client: ClientStore;
   /** Fixed by the slot the card was declared for; the generic family card derives it from the name. */
   readonly kind: ToolKind | undefined;
+  /** Starts closed whatever the settings say: a call made inside another one. */
+  readonly closed?: boolean;
 }
 
-export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactElement {
+export function ToolCard({
+  client,
+  toolCallId,
+  kind: fixed,
+  closed = false,
+}: CardProps): ReactElement {
   const { theme, config, actions } = useEnvironment();
   const metrics = useMetrics();
   const t = config.tools;
@@ -138,7 +145,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
     config.images.startOpen && hasPicture(config.images, kind === "read", file, call.output);
   // A call whose output the runtime did not keep has only its own line: no preview to open.
   const bare = call.noResult === true;
-  const startFolded = startsFolded(config, kind, { bare, pictured, failed });
+  const startFolded = closed || startsFolded(config, kind, { bare, pictured, failed });
   // Concise keeps the header row only, except a failed call, whose reason is what the card is for.
   const open = config.chat.toolActivity === "concise" && !failed ? false : startFolded === toggled;
   const status =
@@ -178,8 +185,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const editable =
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
   return (
-    // On cells a row of air follows an open card, so the next one's frame does not run into it.
-    <div {...target} className={`flex flex-col w-full ${open ? "cell:mb-row-1" : ""}`}>
+    <div {...target} className="flex flex-col w-full">
       <FramedCard square={ascii} className="w-full">
         <div
           className={`flex flex-row flex-nowrap items-center w-full ${padX} ${headerPad} ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] data-[hovered]:bg-mist`}

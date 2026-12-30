@@ -153,7 +153,7 @@ describe("nested tool calls", () => {
       ])
     ).view.frame();
     const row = frame.split("\n").find((line) => line.includes("secret.txt")) ?? "";
-    expect(row).toMatch(/\bplugin +Denied · Read secret\.txt/iu);
+    expect(row).toMatch(/\bDenied +Read secret\.txt/u);
     expect(row).not.toMatch(/\bread +Denied/iu);
   });
 
@@ -184,7 +184,7 @@ describe("nested tool calls", () => {
       m.view
         .frame()
         .split("\n")
-        .some((row) => row.replaceAll(/[\u2580-\u259F]/gu, " ").trim() === "hi"),
+        .some((row) => row.replaceAll(/[\u2500-\u259F]/gu, " ").trim() === "hi"),
     ).toBe(true);
   });
 });
