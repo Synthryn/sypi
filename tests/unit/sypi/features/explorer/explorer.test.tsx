@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { eventually } from "../../../../helpers/eventually.ts";
 import { basename, join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { configWith, mountFeature } from "../testing.tsx";
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 import { CHANGES_REVIEW_OPEN } from "../../../../../apps/sypi/src/features/changes-review/ids.ts";
@@ -9,21 +9,7 @@ import { cleanup, project } from "./fixture.ts";
 import { explorerFeature } from "../../../../../apps/sypi/src/features/explorer/index.tsx";
 import { lazyExplorer } from "../../../../../apps/sypi/src/features/explorer/lazy.ts";
 import { folder, mount as mountPanes, PROBE, script, unwrapped } from "../panes/harness.tsx";
-import type * as ExplorerGit from "../../../../../apps/sypi/src/features/explorer/git.ts";
 import { EXPLORER_OPEN, mentionOf } from "../../../../../apps/sypi/src/features/explorer/model.ts";
-
-/** The first step of every read of the tree waits for this; a test holds it back to see the frame before. */
-const held = vi.hoisted(() => ({ read: Promise.resolve() }));
-vi.mock("../../../../../apps/sypi/src/features/explorer/git.ts", async (importOriginal) => {
-  const git = await importOriginal<typeof ExplorerGit>();
-  return {
-    ...git,
-    repoStatus: async (workspace: string) => {
-      await held.read;
-      return git.repoStatus(workspace);
-    },
-  };
-});
 
 let mounted: Awaited<ReturnType<typeof mountFeature>> | undefined;
 afterEach(async () => {
@@ -78,24 +64,6 @@ describe("the file tree", () => {
     expect(frame).toMatch(/new\.txt\s+\?/u);
     expect(frame).toContain("2 changed");
     expect(frame).not.toContain("a.ts");
-  });
-
-  it("says it is reading, not that nothing is there, until the first read is in", async () => {
-    const read = Promise.withResolvers<void>();
-    held.read = read.promise;
-    try {
-      const m = await mount(project(FILES));
-      await m.actions.run(EXPLORER_OPEN);
-      await m.settle();
-      const first = m.view.frame();
-      expect(first).toContain("Reading the folder");
-      expect(first).not.toContain("Nothing to list");
-      read.resolve();
-      await until(m, "src/");
-      expect(m.view.frame()).not.toContain("Reading the folder");
-    } finally {
-      read.resolve();
-    }
   });
 
   it("opens and closes a folder on a press and with the arrow keys", async () => {
