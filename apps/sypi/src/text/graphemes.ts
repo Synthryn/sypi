@@ -20,8 +20,9 @@ export function graphemes(text: string): string[] {
 // East Asian Wide and Fullwidth blocks plus emoji: two terminal cells each.
 const WIDE =
   /^[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1f64f}\u{1f900}-\u{1f9ff}\u{20000}-\u{3fffd}]/u;
-// Emoji drawn as pictures: by default (✅ ⭐ flags) or asked for by the variation selector (⚠️).
-const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/u;
+// Emoji drawn as pictures: by default (✅ ⭐ flags), asked for by the variation selector (⚠️), or a
+// digit, # or * made into a keycap (1️⃣).
+const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F|\uFE0F\u20E3/u;
 
 /** Terminal cells one grapheme takes: 2 for CJK and emoji, 0 for a bare combining mark, else 1. */
 function graphemeCells(grapheme: string): number {

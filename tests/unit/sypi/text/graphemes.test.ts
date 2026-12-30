@@ -20,6 +20,10 @@ describe("cells", () => {
     expect(cells("\u26A0\uFE0F")).toBe(2);
     expect(cells("\u26A0")).toBe(1);
   });
+
+  it("counts a keycap as two cells", () => {
+    expect(cells("1\uFE0F\u20E3")).toBe(2);
+  });
 });
 
 describe("clip", () => {
