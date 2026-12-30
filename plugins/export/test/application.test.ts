@@ -217,7 +217,9 @@ it("installs, previews and, only after approval, writes redacted Markdown and HT
     expect(html).not.toMatch(/<script|src=|href="https?:|@import|url\(/u);
     expect(html).not.toContain(SECRET);
 
-    expect(await command("--format md")).toContain("Ready to write sypi-exports/session-");
+    expect(await command("--format md")).toContain(
+      `Ready to write ${JSON.stringify(join("sypi-exports", "session-")).slice(1, -1)}`,
+    );
     await press("write");
     expect(await command("../escape.md")).toContain("must stay inside the workspace");
     expect(existsSync(join(root, "escape.md"))).toBe(false);
