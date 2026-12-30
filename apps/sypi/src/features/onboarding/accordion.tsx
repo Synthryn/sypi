@@ -1,7 +1,7 @@
 import { useContext, type ReactElement, type ReactNode } from "react";
 import { useGraphics } from "../../shell/graphics.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Card, Icon, ListRow, Refocus, gapY, px } from "../../ui/index.ts";
+import { Card, Icon, ListRow, Refocus, gap, gapY, px } from "../../ui/index.ts";
 
 /** The height of a closed row: name over its line (3.5 rows with pixels). */
 const ROW_HEIGHT = "3rem";
@@ -42,18 +42,18 @@ export function Accordion({
             }}
           >
             <div
-              className="flex flex-row flex-1 min-w-0 items-center"
+              className={`flex flex-row flex-1 min-w-0 items-center ${gap(1)}`}
               style={{ minHeight: graphics ? ROW_HEIGHT_PIXELS : ROW_HEIGHT }}
             >
-              <Icon
-                name={open ? "chevronDown" : "chevronRight"}
-                className={`text-subtle ${graphics ? "self-start mt-[0.75rem]" : ""}`}
-              />
-              <div className="flex flex-col flex-1 min-w-0">
-                <span className={`truncate text-ink ${theme.typography.strong}`}>{title}</span>
-                {sub !== undefined && (
-                  <span className={`truncate ${theme.typography.footnote}`}>{sub}</span>
-                )}
+              {/* The chevron stands on the name's line, a column before it. */}
+              <div className={`flex flex-row flex-1 min-w-0 items-start ${gap(1)}`}>
+                <Icon name={open ? "chevronDown" : "chevronRight"} className="text-subtle" />
+                <div className="flex flex-col flex-1 min-w-0">
+                  <span className={`truncate text-ink ${theme.typography.strong}`}>{title}</span>
+                  {sub !== undefined && (
+                    <span className={`truncate ${theme.typography.footnote}`}>{sub}</span>
+                  )}
+                </div>
               </div>
               {right}
             </div>

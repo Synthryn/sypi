@@ -46,7 +46,7 @@ describe("the provider step", () => {
     const m = await open();
     await m.keys("openrouter");
     await m.settle();
-    await m.view.user.press(m.view.getByText("OpenRouter"));
+    await m.view.user.press(m.view.getByText(/› OpenRouter/u));
     await m.settle();
     await m.view.user.press(m.view.getByText("Sign in"));
     await m.settle();

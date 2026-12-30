@@ -28,6 +28,10 @@ export function CatalogsRow({
   return (
     <div data-testid="onboarding-catalogs" className="flex flex-col items-start">
       <Checkbox
+        // The library fills an empty box with the hairline colour, which is lost on a dark page.
+        className={({ defaultClassName }) =>
+          `${defaultClassName ?? ""} [--color-border:var(--color-border-solid)]`
+        }
         aria-label={text["catalogsLabel"] ?? ""}
         isSelected={count === CATALOGS.length}
         isIndeterminate={partial}
