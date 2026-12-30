@@ -34,6 +34,21 @@ export function useWindowWidth(columns: number): void {
   }, [columns]);
 }
 
+/**
+ * Marks the right panel as docked whenever it is drawn beside the conversation, however it got
+ * there: narrowing the window then leaves the conversation, not a drawer over it.
+ */
+export function useDockMark(app: AppStore, docked: boolean): void {
+  useEffect(() => {
+    if (!docked) return;
+    app.set((state) =>
+      state.sidebars?.rightDocked === true
+        ? state
+        : { ...state, sidebars: { ...state.sidebars, rightDocked: true } },
+    );
+  }, [app, docked]);
+}
+
 /** Whether anything draws in the slot right now. */
 export function useDrawn(id: string): boolean {
   const registry = useSlots();

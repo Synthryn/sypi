@@ -98,8 +98,8 @@ export function SessionSidebar({
   const proportional = useProportionalText();
   const { rowNav } = useRowHeights();
   const { columns, rows } = useRenderContext().viewport;
-  // A short drawer keeps its rows for the sessions; the docked sidebar has the panels.
-  const panelsShown = onClose === undefined || rows >= 24;
+  // A short window keeps its rows for the sessions, docked or drawn over the conversation.
+  const panelsShown = rows >= 24;
   const narrow = columns < config.responsive.narrowColumns;
   const notifications = config.notifications;
   const newKey = useShortcut("session.new") ?? formatChord("ctrl+n");

@@ -21,7 +21,7 @@ import { panesBeside } from "./responsive.ts";
 import { RightRail } from "./right-rail.tsx";
 import { SessionSidebar } from "./session-sidebar.tsx";
 import { useShellClient } from "./shell-client.ts";
-import { Drawer, useDrawn, useWindowWidth } from "./sidebars.tsx";
+import { Drawer, useDockMark, useDrawn, useWindowWidth } from "./sidebars.tsx";
 import { placement } from "../features/statusline/placement.ts";
 import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
 import { useMetrics } from "../ui/metrics.ts";
@@ -116,6 +116,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const hasClient = useShellClient(app) !== undefined;
   useWindowWidth(columns);
   const show = regionsFor(layout, columns, rows, focus, prefs, config.ui.mode === "zen");
+  useDockMark(app, show.right);
   const todos =
     show.dock &&
     !show.todosInSidebar &&
