@@ -52,11 +52,11 @@ export const NOT_DECLARED: Readonly<Record<string, string>> = {
 };
 
 const NAME_ONLY = "looks programs up on PATH without `.exe` or PATHEXT, so finds none";
-const PATH_COLON = "splits PATH on `:`, which cuts every Windows drive letter off";
+const USER_COMMAND =
+  "runs a command you set without a shell, so a `.cmd` file such as `npm` does not start";
 
 export const WILL_NOT_WORK: Readonly<Record<string, string>> = {
   "auto-format": NAME_ONLY,
-  autoresearch: PATH_COLON,
   browser: NAME_ONLY,
   cloud: NAME_ONLY,
   "code-intelligence": NAME_ONLY,
@@ -67,7 +67,6 @@ export const WILL_NOT_WORK: Readonly<Record<string, string>> = {
   "eval-kernel": `${NAME_ONLY}; the Python driver's shell is /bin/sh`,
   "keep-awake": "has a macOS and a Linux program only",
   "logs-search": NAME_ONLY,
-  loop: PATH_COLON,
   "port-manager": `reads ports with lsof, ss or Linux netstat; ${NAME_ONLY}`,
   screenshot: "has macOS and Linux capture programs only",
   "task-runner":
@@ -79,13 +78,15 @@ export const WILL_NOT_WORK: Readonly<Record<string, string>> = {
 };
 
 export const UNKNOWN: Readonly<Record<string, string>> = {
+  autoresearch: `${USER_COMMAND}; a timed-out run stops only its first process`,
   "custom-tools": "runs commands the user wrote; scripts and `.cmd` files will not start",
   database: "needs psql or mysql as `.exe` on PATH",
   "db-migrations": "project tools are often `.cmd` files",
   "dep-updates": "package managers are often `.cmd` files",
-  "docs-lookup": "splits GOPATH on `:`, so a set GOPATH is read wrongly",
+  "docs-lookup": "its tests have not run on Windows",
   github: "`gh` must be found from a POSIX default PATH plus the inherited one",
   kubernetes: "needs kubectl as `.exe` on PATH",
+  loop: USER_COMMAND,
   notifications: "desktop delivery has no Windows test",
   "shell-hooks": "a timed-out hook stops only its first process; hooks are usually shell scripts",
   "skills-registry": "clones with Git into folders whose links and file modes are untested",

@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { delimiter } from "node:path";
 
 interface Run {
   /** Stdout of a run that exited 0 (the last 64 KiB). */
@@ -26,7 +27,7 @@ export function argvOf(text: string): string[] {
 
 /** The only environment a user-set command gets: a search path and HOME. */
 export const childEnv = () => ({
-  PATH: [...(process.env["PATH"] ?? "").split(":").filter(Boolean), ...PATH].join(":"),
+  PATH: [...(process.env["PATH"] ?? "").split(delimiter).filter(Boolean), ...PATH].join(delimiter),
   HOME: process.env["HOME"] ?? "",
 });
 

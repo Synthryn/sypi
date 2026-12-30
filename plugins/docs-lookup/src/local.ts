@@ -1,5 +1,5 @@
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { delimiter, dirname, join, relative, sep } from "node:path";
 import type { Ecosystem } from "./manifests.ts";
 import type { Doc } from "./sections.ts";
 
@@ -169,7 +169,7 @@ function goInstalled(subject: Subject, workspace: string, env: Env): Installed |
   const vendored = vendoredDir(subject, workspace);
   const cache =
     env.vars["GOMODCACHE"] ??
-    join((env.vars["GOPATH"] ?? join(env.home, "go")).split(":")[0] as string, "pkg", "mod");
+    join((env.vars["GOPATH"] ?? join(env.home, "go")).split(delimiter)[0] as string, "pkg", "mod");
   const cached = join(cache, `${escapeModule(subject.name)}@${subject.range}`);
   return { version: subject.range, dir: isDir(cached) ? cached : vendored };
 }
