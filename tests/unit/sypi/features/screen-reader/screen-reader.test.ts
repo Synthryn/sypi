@@ -72,6 +72,34 @@ describe("sypi --screen-reader", () => {
     expect(out).not.toContain("\x1b");
   });
 
+  it("says the text before a refused call apart from the answer after it", async () => {
+    let asked = 0;
+    const runtime = await start({
+      files: true,
+      fetcher: async () =>
+        asked++ > 0
+          ? sse({ content: "The answer is four." }, "stop")
+          : sse(
+              {
+                content: "Let me read it",
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "c1",
+                    type: "function",
+                    function: { name: "read", arguments: "{}" },
+                  },
+                ],
+              },
+              "tool_calls",
+            ),
+    });
+    const { out } = await talk(runtime, ["go", "/quit"]);
+    expect(out).toContain("Let me read it\n");
+    expect(out).toContain("read failed: Not run:");
+    expect(out).toContain("\nThe answer is four.\n");
+  });
+
   it("offers an approval as numbered choices and runs the tool only when allowed", async () => {
     const runtime = await start({ files: true });
     const made = join(runtime.workspace, "made.txt");

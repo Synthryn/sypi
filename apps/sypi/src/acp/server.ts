@@ -57,6 +57,7 @@ export async function runAcp(
   let turn: Turn | undefined;
   let pending: Turn | undefined; // the prompt being admitted, until `turn` takes it
   let prompting = false; // a prompt is being admitted: `turn` is not set yet
+  let unended = false; // the answer text sent last did not end its line
   let watch: ReturnType<typeof watchRun> | undefined;
   let armedFor: string | undefined;
   let finish!: () => void;
@@ -115,12 +116,19 @@ export async function runAcp(
     watch = watchRun(client, onEvent, session.readback, true);
   }
 
-  function onEvent(event: HeadlessEvent): void {
+  function onEvent(event: HeadlessEvent, isNew?: boolean): void {
     const id = session.sessionId;
     if (id === undefined) return;
     switch (event.type) {
-      case "text":
-        return update(id, { sessionUpdate: "agent_message_chunk", content: text(event.text) });
+      case "text": {
+        // Another block or round: an editor joins chunks, so it must not run into the one before.
+        const lead = isNew && unended ? "\n" : "";
+        unended = !event.text.endsWith("\n");
+        return update(id, {
+          sessionUpdate: "agent_message_chunk",
+          content: text(lead + event.text),
+        });
+      }
       case "thinking":
         if (options.thoughts)
           update(id, { sessionUpdate: "agent_thought_chunk", content: text(event.text) });
@@ -143,6 +151,7 @@ export async function runAcp(
       case "done": {
         const waiting = turn;
         turn = undefined;
+        unended = false;
         writer.clear();
         sendUsageThen(session, id, update, () => waiting?.finish(event));
       }

@@ -121,8 +121,12 @@ export async function* replayOf(
       };
     }
     // A step that only called a tool saves a reply with no text.
-    for (const { role, text: said } of messages)
-      if (role !== "user" && said !== "") yield chunk(role, said);
+    let unended = false;
+    for (const { role, text: said } of messages) {
+      if (role === "user" || said === "") continue;
+      yield chunk(role, unended ? `\n${said}` : said);
+      unended = !said.endsWith("\n");
+    }
   }
 }
 

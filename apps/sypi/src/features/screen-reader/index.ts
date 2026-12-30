@@ -15,7 +15,8 @@ import { prepareSession } from "../../headless/session.ts";
 import { watchRun, type HeadlessEvent } from "../../headless/watch.ts";
 
 type Event =
-  | HeadlessEvent
+  /** `isNew`: a text that starts a block or a round. */
+  | (HeadlessEvent & { readonly isNew?: boolean })
   | { readonly type: "mcp"; readonly consent: McpPrompt }
   | { readonly type: "compact" }
   | { readonly type: "held"; readonly id: string };
@@ -150,7 +151,11 @@ export async function runScreenReader(
       return true;
     });
     const ask: Ask = (question) => input.answer(question, stopped.signal);
-    const watch = watchRun(client, push, session.readback);
+    const watch = watchRun(
+      client,
+      (event, isNew) => push(isNew === true ? { ...event, isNew } : event),
+      session.readback,
+    );
     const stopMcp = mcpPrompts(control, watch.owns, (consent) => push({ type: "mcp", consent }));
     const stopCompaction = control.onContextChanged?.(() => push({ type: "compact" }));
     const stopHeld = session.queue.view.subscribe(() => {
@@ -186,6 +191,8 @@ export async function runScreenReader(
           continue;
         }
         if (event.type === "text") {
+          // What the block before left unsaid is its own line.
+          if (event.isNew === true) speak();
           text += event.text;
           speak(sentences(text));
           continue;
