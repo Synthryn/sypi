@@ -9,3 +9,9 @@ const OnCard = createContext<boolean | "sheet">(false);
 export const OnCardProvider = OnCard.Provider;
 export const useOnCard = (): boolean => useContext(OnCard) !== false;
 export const useInSheet = (): boolean => useContext(OnCard) === "sheet";
+
+/**
+ * A rule's colour. On cells the hairline is mixed for the page and cannot be seen on a dialog's
+ * floating ground, where the dialog's own frame colour draws it.
+ */
+export const RULE_ON_FLOATING = "cell:border-input";

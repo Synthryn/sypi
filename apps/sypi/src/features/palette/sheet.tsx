@@ -364,6 +364,7 @@ export function PaletteSheet({
             scopes={scopeWordsList}
             quiet={spotlight !== undefined}
             apart={clearOfRule}
+            framed={!fullscreen}
           />
         )}
         {footer}
