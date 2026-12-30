@@ -3,7 +3,7 @@ import { sendableKeys } from "../../actions/legacy-keys.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Card, Chip } from "../../ui/surfaces.tsx";
 import { gap, gapY } from "../../ui/space.ts";
-import { formatChord } from "../../ui/shortcut.ts";
+import { formatChord } from "../../actions/chord-text.ts";
 import { useEnhancedKeys } from "../environment/host.ts";
 import type { OnboardingPage } from "./page.ts";
 

@@ -27,6 +27,7 @@ import { matchesChord } from "../composer/model.ts";
 import { HintLine } from "../hint-line.tsx";
 import { SearchField } from "../../ui/list.tsx";
 import { DeleteConfirm } from "./delete-view.tsx";
+import { keyHints } from "./hint-keys.ts";
 import { drawn } from "./order.ts";
 import { SessionPreviewPane } from "./preview-view.tsx";
 import { GroupHeader, LibraryRow } from "./row-view.tsx";
@@ -70,11 +71,14 @@ export function LibraryView({
   const deleting = state.deleting;
   const footer =
     notice ??
-    (saved !== undefined
-      ? ui.hintsRecorded
-      : state.marked.size > 0
-        ? fill(ui.hintsMarked, { count: state.marked.size })
-        : ui.hints);
+    keyHints(
+      saved !== undefined
+        ? ui.hintsRecorded
+        : state.marked.size > 0
+          ? fill(ui.hintsMarked, { count: state.marked.size })
+          : ui.hints,
+      ui,
+    );
   // Rows left for the list after the header and status lines, title row, search field, toolbar,
   // summary and footer.
   const minimal = useUiMode() === "minimal";

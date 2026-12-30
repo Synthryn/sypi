@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { expect, it } from "vitest";
 import { shippedCatalog } from "../../../../apps/sypi/src/actions/defaults.ts";
 import { defaultConfig } from "../../../../apps/sypi/src/config/schema.ts";
-import { formatChord } from "../../../../apps/sypi/src/ui/shortcut.ts";
+import { formatChord } from "../../../../apps/sypi/src/actions/chord-text.ts";
 
 const PAGE = new URL("../../../../docs/keyboard.md", import.meta.url);
 const START = "<!-- default keys: start -->";

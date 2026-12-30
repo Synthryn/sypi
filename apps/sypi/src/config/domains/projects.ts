@@ -64,7 +64,7 @@ const PROJECTS_TEXT = textTable("projects", UI, {
   ],
   all: ["All projects", "All button", "Name of the home card button that opens the switcher."],
   hints: [
-    "↵ open · alt+t new tab · alt+p pin · alt+x remove",
+    "↵ open · Alt+T new tab · Alt+P pin · Alt+X remove",
     "Hint line",
     "Key hints under the switcher's list; empty hides them.",
   ],

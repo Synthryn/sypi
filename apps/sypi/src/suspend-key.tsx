@@ -1,10 +1,12 @@
 import { useEffect } from "react";
 import { useApp } from "@synthryn/sytui";
+import { formatChord } from "./actions/chord-text.ts";
 import type { ActionRegistry } from "./actions/registry.ts";
 import { hasJobControlShell } from "./job-control.ts";
 
 export const APP_SUSPEND = "app.suspend";
-export const UNDO_HINT = "Ctrl+Z undid. It stops SyPi only while the message box is empty.";
+export const undoHint = (chord: string): string =>
+  `${formatChord(chord)} undid. It stops SyPi only while the message box is empty.`;
 const STOPPED_LINE = "\nSyPi is stopped. Type fg to return.\n";
 export const NO_SHELL =
   "SyPi was not suspended: no shell is here to bring it back. Start it from a shell to suspend it.";

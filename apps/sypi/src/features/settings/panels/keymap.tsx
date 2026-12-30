@@ -3,6 +3,7 @@ import { useRenderContext } from "@synthryn/sytui";
 import { useMetrics } from "../../../ui/metrics.ts";
 import { buildKeymap } from "../../../actions/keymap.ts";
 import { equal } from "../../../config/files.ts";
+import { formatChord } from "../../../actions/chord-text.ts";
 import type { SypiConfig } from "../../../config/schema.ts";
 import { useStore } from "../../../state/store.ts";
 import { createStore } from "../../../state/create-store.ts";
@@ -78,11 +79,11 @@ export function createKeymapPanel(ctx: PanelContext): Panel {
       return;
     }
     const message = editors.conflict
-      .replace("{keys}", chord)
+      .replace("{keys}", formatChord(chord))
       .replace("{action}", result.holder.title);
     patch({
       conflict: { chord, holder: result.holder },
-      notice: `${message}; ${editors.swapHint.replace("{swap}", editors.keySwap)}`,
+      notice: `${message}; ${editors.swapHint.replace("{swap}", formatChord(editors.keySwap))}`,
     });
   };
 
@@ -108,13 +109,13 @@ export function createKeymapPanel(ctx: PanelContext): Panel {
               : action.keySource === "preset"
                 ? editors.fromPreset
                 : "";
-          const lost = action.lostKeys.join(" / ");
+          const lost = action.lostKeys.map(formatChord).join(" / ");
           const keys =
             current.capturing && index === at
               ? editors.capture
               : action.keys.length === 0
                 ? editors.unbound
-                : action.keys.join(" / ");
+                : action.keys.map(formatChord).join(" / ");
           const text = `${action.title}  ${action.id}${source === "" ? "" : `  ${source}`}`;
           return (
             <ListRow

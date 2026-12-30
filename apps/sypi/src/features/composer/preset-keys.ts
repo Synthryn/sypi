@@ -7,7 +7,8 @@ import type { FeatureContext } from "../feature.ts";
 import { composerShortcut, FIND_OPEN } from "../find-bar/shortcut.ts";
 import { COMPOSER_EOF, COMPOSER_INTERRUPT } from "./exit-keys.ts";
 import { COMPOSER_PASTE_IMAGE } from "./use-paste-image.ts";
-import { APP_SUSPEND, UNDO_HINT } from "../../suspend-key.tsx";
+import { chordOf } from "../settings/panels/chords.ts";
+import { APP_SUSPEND, undoHint } from "../../suspend-key.tsx";
 import { postNotice } from "../../state/notice.ts";
 import { matchesChord } from "./model.ts";
 
@@ -85,7 +86,7 @@ export function composerKey(
   // With a draft it undoes instead: say why the first time.
   if (isSuspendChord(event, catalog)) {
     if (draft === "") return APP_SUSPEND;
-    if (!undoHinted) postNotice(context.client, UNDO_HINT);
+    if (!undoHinted) postNotice(context.client, undoHint(chordOf(event) ?? ""));
     undoHinted = true;
   }
   const { preset, vimNormal } = config.keyPresets;

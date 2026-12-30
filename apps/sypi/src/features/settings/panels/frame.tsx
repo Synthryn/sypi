@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import type { SypiConfig } from "../../../config/schema.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
-import { formatChord } from "../../../ui/shortcut.ts";
+import { formatChord } from "../../../actions/chord-text.ts";
 import { useMetrics } from "../../../ui/metrics.ts";
 import { px } from "../../../ui/space.ts";
 import { HintLine } from "../../hint-line.tsx";

@@ -27,13 +27,13 @@ describe("key binding editor with a key preset", () => {
     await openKeys(m, "transcript.lineDown");
     const row = lineWith(m.frame(), "transcript.lineDown");
     expect(row).toContain("preset");
-    expect(row).toContain("ctrl+n");
+    expect(row).toContain("Ctrl+N");
     await m.keys("{Enter}");
     await m.keys(CTRL("y"));
     const changed = lineWith(m.frame(), "transcript.lineDown");
     expect(changed).toContain("changed");
     expect(changed).not.toContain("preset");
-    expect(changed).toContain("ctrl+y");
+    expect(changed).toContain("Ctrl+Y");
   });
 
   it("names the preset's action when a chord is taken and stages nothing", async () => {
@@ -41,7 +41,7 @@ describe("key binding editor with a key preset", () => {
     await openKeys(m, "theme.next");
     await m.keys("{Enter}");
     await m.keys(CTRL("n"));
-    expect(m.frame()).toContain("ctrl+n already runs Scroll down");
+    expect(m.frame()).toContain("Ctrl+N already runs Scroll down");
     await m.keys("{Escape}");
     await m.keys(CTRL_S);
     expect(m.config.get().actions.keymap["theme.next"]).toBeUndefined();
@@ -50,13 +50,13 @@ describe("key binding editor with a key preset", () => {
   it("resetting an action returns to the preset's keys, not the shipped ones", async () => {
     const m = await mountEditors({ global: EMACS });
     await openKeys(m, "session.new");
-    expect(lineWith(m.frame(), "session.new")).toContain("ctrl+alt+n");
+    expect(lineWith(m.frame(), "session.new")).toContain("Ctrl+Alt+N");
     await m.keys("{Enter}");
     await m.keys(CTRL("y"));
-    expect(lineWith(m.frame(), "session.new")).toContain("ctrl+y");
+    expect(lineWith(m.frame(), "session.new")).toContain("Ctrl+Y");
     await m.keys(CTRL("r"));
     const row = lineWith(m.frame(), "session.new");
-    expect(row).toContain("ctrl+alt+n");
+    expect(row).toContain("Ctrl+Alt+N");
     expect(row).toContain("preset");
     await m.keys(CTRL_S);
     expect(m.saved()).not.toContain("session.new");
@@ -67,8 +67,8 @@ describe("key binding editor with a key preset", () => {
     const m = await mountEditors({ global: mine });
     await openKeys(m, "transcript.lineDown");
     const row = lineWith(m.frame(), "transcript.lineDown");
-    expect(row).toContain("conflict: ctrl+n");
-    expect(row).not.toContain("ctrl+n  ctrl+n");
+    expect(row).toContain("conflict: Ctrl+N");
+    expect(row).not.toContain("Ctrl+N  Ctrl+N");
     expect(
       buildKeymap(m.config.get())
         .inspection.legend.find((i) => i.commandId === "session.new")

@@ -154,7 +154,7 @@ describe("key binding editor", () => {
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Press the new keys");
     await m.keys(CTRL("n"));
-    expect(m.frame()).toContain("ctrl+n already runs New session");
+    expect(m.frame()).toContain("Ctrl+N already runs New session");
     await m.keys("{Escape}");
     await m.keys(CTRL_S);
     expect(m.saved()).not.toContain("keymap");
@@ -198,10 +198,10 @@ describe("key binding editor", () => {
     await m.keys(DOWN(keymapRow(m, "theme.next")));
     await m.keys("{Enter}");
     await m.keys(CTRL("y"));
-    expect(m.frame()).toContain("ctrl+y");
+    expect(m.frame()).toContain("Ctrl+Y");
     await m.keys(CTRL("r"));
-    expect(m.frame()).not.toContain("ctrl+y");
-    expect(m.frame()).toContain("ctrl+t");
+    expect(m.frame()).not.toContain("Ctrl+Y");
+    expect(m.frame()).toContain("Ctrl+T");
     await m.keys(CTRL_S);
     expect(m.saved()).not.toContain("keymap");
   });

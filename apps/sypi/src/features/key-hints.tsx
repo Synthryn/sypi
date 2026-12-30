@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { Kbd } from "../ui/kbd.tsx";
-import { formatChord } from "../ui/shortcut.ts";
+import { formatChord } from "../actions/chord-text.ts";
 
 export type Hint = readonly [key: string, meaning: string];
 
@@ -64,7 +64,7 @@ export function hintRows(hints: string, width: number, oneRow: boolean): number 
 }
 
 /** A hint's key in the app's spelling; a bare character stays as typed (`n` and `N` differ). */
-const capOf = (key: string): string =>
+export const capOf = (key: string): string =>
   key
     .split("/")
     .map((part) => (part.length > 1 ? formatChord(part) : part))

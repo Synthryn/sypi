@@ -18,7 +18,7 @@ import type { Feature } from "../feature.ts";
 import { RECENT, choose } from "./choose.ts";
 import { testIdKey } from "../../ui/test-id.ts";
 import { actionIconId, actionIconOf } from "../../actions/action-icons.ts";
-import { formatChord } from "../../ui/shortcut.ts";
+import { formatChord } from "../../actions/chord-text.ts";
 import type { PaletteItem, PaletteSource } from "./results.ts";
 import { PaletteSheet } from "./sheet.tsx";
 import { useUiMode } from "../../slots/slot.tsx";

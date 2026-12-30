@@ -226,7 +226,6 @@ export function HomeView(props: HomeViewProps): ReactElement {
               columns - (sidebarDocked ? config.layout.leftSidebarWidth : 0) - 4,
               config.hero.composerWidth + 2 * page,
             )}
-            capitalize
             separator={text.hintSeparator}
           />
         </div>

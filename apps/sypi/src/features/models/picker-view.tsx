@@ -6,7 +6,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { EffortRow } from "./effort-row.tsx";
 import { ErrorState, Loading, Skeleton } from "../../ui/feedback.tsx";
-import { formatChord } from "../../ui/shortcut.ts";
+import { formatChord } from "../../actions/chord-text.ts";
 import { gapY } from "../../ui/space.ts";
 import { useMetrics } from "../../ui/metrics.ts";
 import { ModalSheet } from "../modal-sheet.tsx";

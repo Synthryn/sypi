@@ -3,6 +3,7 @@ import { showForApproval } from "../../../../../packages/runtime/src/redaction/h
 import { maskPatchForDisplay } from "../../redaction.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { ReactElement, ReactNode } from "react";
+import { formatChord } from "../../actions/chord-text.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { ApprovalChoice } from "../../runtime/control.ts";
 import type { ApprovalDetail } from "../../state/entities.ts";
@@ -236,7 +237,7 @@ export function DockAnswers({
           {(loading ? inline : choices)
             .map((choice) => {
               const chord = hintKey(chords.get(APPROVAL_ACTIONS[choice]) ?? []);
-              return chord === undefined ? choice : `${chord.toLowerCase()} ${choice}`;
+              return chord === undefined ? choice : `${formatChord(chord)} ${choice}`;
             })
             .join(" \u00b7 ")}
         </span>

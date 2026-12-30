@@ -72,12 +72,12 @@ const LIBRARY_TEXT = textTable("library", UI, {
   ],
   renaming: ["Rename", "Rename prompt", "Shown before the field while renaming a session."],
   hints: [
-    "Enter open  alt+p preview  ctrl+t pin  ctrl+d archive  ctrl+x delete  alt+x delete all  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  alt+shift+s profiles  Tab view  Esc close",
+    "Enter open  {preview} preview  {pin} pin  {archive} archive  {delete} delete  {deleteAll} delete all  {rename} rename  {sort} sort  {mark} mark  {admissions} admissions  {find} find  {scope} profiles  Tab view  Esc close",
     "Hints",
-    "Key hints at the bottom of the library.",
+    "Key hints at the bottom of the library; {preview}, {pin} and the other names become the keys set for them.",
   ],
   hintsZen: [
-    "Enter open  alt+p preview  ctrl+t pin  ctrl+d archive  ctrl+x delete  alt+x delete all  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  alt+shift+s profiles  Tab view",
+    "Enter open  {preview} preview  {pin} pin  {archive} archive  {delete} delete  {deleteAll} delete all  {rename} rename  {sort} sort  {mark} mark  {admissions} admissions  {find} find  {scope} profiles  Tab view",
     "Hints, Zen",
     "Key hints at the bottom of Zen's session list; its header already says esc close.",
   ],
@@ -128,9 +128,9 @@ const LIBRARY_TEXT = textTable("library", UI, {
   marked: ["☑", "Marked mark", "Checkbox before a session marked for a change to several."],
   unmarked: ["☐", "Unmarked mark", "Checkbox before a session that is not marked."],
   hintsMarked: [
-    "{count} marked  ctrl+t pin  ctrl+d archive  ctrl+x delete  ctrl+r name  ctrl+b mark  alt+shift+a clear  Esc close",
+    "{count} marked  {pin} pin  {archive} archive  {delete} delete  {rename} name  {mark} mark  {markAll} clear  Esc close",
     "Hints while marking",
-    "Key hints while sessions are marked; {count} is how many.",
+    "Key hints while sessions are marked; {count} is how many, the other names the keys set for them.",
   ],
   bulkResult: [
     "{done} updated, {failed} failed",
@@ -170,7 +170,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
     "Shown when an admission's metadata cannot be read.",
   ],
   hintsRecorded: [
-    "Enter open  alt+p preview  PageDown more  Esc back",
+    "Enter open  {preview} preview  PageDown more  Esc back",
     "Hints for saved lists",
     "Key hints in the admission browser and saved-message search.",
   ],

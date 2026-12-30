@@ -5,25 +5,11 @@ import {
 } from "@synthryn/sytui";
 import { useMemo } from "react";
 import { buildCatalog, type ActionCatalog } from "../actions/catalog.ts";
+import { formatChord } from "../actions/chord-text.ts";
 import { hintKey } from "../actions/hint-keys.ts";
 import type { ActionRegistry, ActionSpec } from "../actions/registry.ts";
 import type { SypiConfig } from "../config/schema.ts";
 import { useEnvironment } from "../theme/context.tsx";
-
-const NAMES: Readonly<Record<string, string>> = {
-  escape: "Esc",
-  pageup: "PgUp",
-  pagedown: "PgDn",
-  arrowup: "Up",
-  arrowdown: "Down",
-};
-
-/** The one spelling of a key on screen: `ctrl+shift+p` as `Ctrl+Shift+P`. */
-export const formatChord = (chord: string): string =>
-  chord
-    .split("+")
-    .map((part) => NAMES[part] ?? `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
-    .join("+");
 
 const built = new WeakMap<
   ActionRegistry,

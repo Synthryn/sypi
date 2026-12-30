@@ -43,9 +43,9 @@ describe("the composer card", () => {
     const custom = await mount({ ui: { hintText: "{send} sends" } }, { columns: 120 });
     const phone = await mount({}, { columns: 50 });
     try {
-      expect(hinted.view.frame()).toContain("shift+enter newline");
+      expect(hinted.view.frame()).toContain("Shift+Enter newline");
       expect(hidden.view.frame()).not.toContain("new line");
-      expect(custom.view.frame()).toContain("enter sends");
+      expect(custom.view.frame()).toContain("Enter sends");
       expect(phone.view.frame()).not.toContain("new line");
     } finally {
       for (const t of [hinted, hidden, custom, phone]) await t.view.unmount();
@@ -56,7 +56,7 @@ describe("the composer card", () => {
     vi.stubEnv("TERM_PROGRAM", "vscode");
     const { view } = await mount({}, { columns: 120 });
     try {
-      expect(view.frame()).toContain("alt+enter newline");
+      expect(view.frame()).toContain("Alt+Enter newline");
     } finally {
       await view.unmount();
     }

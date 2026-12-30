@@ -1730,7 +1730,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `models.checkingKey` (string, default `"Checking the key with {provider}..."`): Shown while the provider is asked whether a pasted key works; {provider} is its name.
 - `models.tiersBadge` (string, default `""`): Shown when a model takes service tiers (left out by default); {count} is how many, {tiers} lists them each with its price against standard where known, for example tiers: {count}.
 - `models.urlLabel` (string, default `"Endpoint URL"`): Label of the address field of an endpoint sign-in.
-- `models.catalogHintKeys` (string, default `"alt+l Turn on catalogs  alt+q Hide"`): Key hints under the catalog hint: the first word of each is the key; Turn on enables every catalog, Hide dismisses the hint for good.
+- `models.catalogHintKeys` (string, default `"Alt+L Turn on catalogs  Alt+Q Hide"`): Key hints under the catalog hint: the first word of each is the key; Turn on enables every catalog, Hide dismisses the hint for good.
 - `models.intelligenceBadge` (string, default `""`): Said of a model that reasons, e.g. "intelligence {level}"; {level} is the highest reasoning level it takes, or the thinking text when it only switches thinking. Empty leaves it out.
 
 ### Approval and permission text: Approvals
@@ -3347,8 +3347,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `library.profileDeletedMark` (default `"profile deleted"`): Deleted-profile mark
 - `library.profileGone` (default `"{title} ran under a profile that was deleted. It stays listed to read, but cannot be opened."`): Deleted-profile refusal
 - `library.renaming` (default `"Rename"`): Rename prompt
-- `library.hints` (default `"Enter open  alt+p preview  ctrl+t pin  ctrl+d archive  ctrl+x delete  alt+x delete all  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  alt+shift+s profiles  Tab view  Esc close"`): Hints
-- `library.hintsZen` (default `"Enter open  alt+p preview  ctrl+t pin  ctrl+d archive  ctrl+x delete  alt+x delete all  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  alt+shift+s profiles  Tab view"`): Hints, Zen
+- `library.hints` (default `"Enter open  {preview} preview  {pin} pin  {archive} archive  {delete} delete  {deleteAll} delete all  {rename} rename  {sort} sort  {mark} mark  {admissions} admissions  {find} find  {scope} profiles  Tab view  Esc close"`): Hints
+- `library.hintsZen` (default `"Enter open  {preview} preview  {pin} pin  {archive} archive  {delete} delete  {deleteAll} delete all  {rename} rename  {sort} sort  {mark} mark  {admissions} admissions  {find} find  {scope} profiles  Tab view"`): Hints, Zen
 - `library.capNew` (default `"New"`): Zen new cap
 - `library.capAdmissions` (default `"Admissions"`): Zen admissions cap
 - `library.capFind` (default `"Find"`): Zen find cap
@@ -3358,7 +3358,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `library.previewEmpty` (default `"This session has no stored messages"`): Preview empty
 - `library.marked` (default `"☑"`): Marked mark
 - `library.unmarked` (default `"☐"`): Unmarked mark
-- `library.hintsMarked` (default `"{count} marked  ctrl+t pin  ctrl+d archive  ctrl+x delete  ctrl+r name  ctrl+b mark  alt+shift+a clear  Esc close"`): Hints while marking
+- `library.hintsMarked` (default `"{count} marked  {pin} pin  {archive} archive  {delete} delete  {rename} name  {mark} mark  {markAll} clear  Esc close"`): Hints while marking
 - `library.bulkResult` (default `"{done} updated, {failed} failed"`): Several-change result
 - `library.filtering` (default `"Filtering saved sessions"`): Filtering text
 - `library.bulkFailure` (default `"{title}: {reason}"`): Several-change failure
@@ -3368,7 +3368,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `library.incomplete` (default `"incomplete"`): Incomplete name
 - `library.admissionsEmpty` (default `"This session has no saved admissions"`): No admissions
 - `library.previewUnavailable` (default `"The runtime has no metadata for this admission"`): Preview unavailable
-- `library.hintsRecorded` (default `"Enter open  alt+p preview  PageDown more  Esc back"`): Hints for saved lists
+- `library.hintsRecorded` (default `"Enter open  {preview} preview  PageDown more  Esc back"`): Hints for saved lists
 - `library.searchTitle` (default `"Saved messages"`): Search heading
 - `library.searchPlaceholder` (default `"Search saved messages"`): Message search hint
 - `library.searchEmpty` (default `"No saved message matches"`): No message matches
@@ -3606,7 +3606,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `prompts.bodyLabel` (default `"Prompt text"`): Text field
 - `prompts.scopeLabel` (default `"Where"`): Scope choice
 - `prompts.copySuffix` (default `"-copy"`): Copy suffix
-- `prompts.hints` (default `"enter use  alt+n new  alt+e edit  alt+d duplicate  alt+x delete  esc close"`): Key hints
+- `prompts.hints` (default `"Enter use  Alt+N new  Alt+E edit  Alt+D duplicate  Alt+X delete  Esc close"`): Key hints
 
 ### Session text: Stats
 
@@ -3818,7 +3818,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `projects.remove` (default `"Remove from list"`): Remove label
 - `projects.actions` (default `"Actions for"`): Actions label
 - `projects.all` (default `"All projects"`): All button
-- `projects.hints` (default `"↵ open · alt+t new tab · alt+p pin · alt+x remove"`): Hint line
+- `projects.hints` (default `"↵ open · Alt+T new tab · Alt+P pin · Alt+X remove"`): Hint line
 
 ### Session text: Receipt counts
 

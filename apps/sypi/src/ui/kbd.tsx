@@ -1,7 +1,8 @@
 import type { ReactElement, ReactNode } from "react";
 import { useProportionalText } from "../shell/pixel-text.ts";
 import { useEnvironment } from "../theme/context.tsx";
-import { formatChord, useShortcut } from "./shortcut.ts";
+import { formatChord } from "../actions/chord-text.ts";
+import { useShortcut } from "./shortcut.ts";
 import { px } from "./space.ts";
 
 interface KbdProps {

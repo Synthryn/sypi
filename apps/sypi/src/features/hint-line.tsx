@@ -1,14 +1,9 @@
 import { useState, type ReactElement } from "react";
 import { useRenderContext, type DirectLayoutEvent } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
-import { fitHints, parseHints, type Hint } from "./key-hints.tsx";
+import { capOf, fitHints, parseHints, type Hint } from "./key-hints.tsx";
 
 const plain = ([key, meaning]: Hint): string => `${key} ${meaning}`.trim();
-const caps = ([key, meaning]: Hint): Hint => [
-  key.replace(/(^|\+)([a-z])/gu, (_all, lead: string, c: string) => lead + c.toUpperCase()),
-  meaning,
-];
-
 /**
  * One line of `key meaning` hints, cut with an ellipsis unless `layout.hintsOneRow` is off. Hidden on
  * a narrow window (a phone has no keys) or when `ui.pageHints` is off.
@@ -18,7 +13,6 @@ export function HintLine({
   align = "text-center",
   width,
   onNarrow = false,
-  capitalize = false,
   separator: own,
 }: {
   readonly hints: string;
@@ -27,8 +21,6 @@ export function HintLine({
   readonly width?: number;
   /** Keep the line on a narrow window too, for a page whose actions have no other cue. */
   readonly onNarrow?: boolean;
-  /** Write each key cap with capitals (`Ctrl+K`), as the landing does. */
-  readonly capitalize?: boolean;
   /** Text between the hints; `ui.hintSeparator` by default. */
   readonly separator?: string;
 }): ReactElement | null {
@@ -42,7 +34,7 @@ export function HintLine({
   const size = (hint: Hint): number => plain(hint).length + separator.length;
   const room = (width ?? measured ?? columns - 4) + separator.length;
   const line = (oneRow ? fitHints(hints, room, size) : parseHints(hints))
-    .map((hint) => plain(capitalize ? caps(hint) : hint))
+    .map(([key, meaning]) => plain([capOf(key), meaning]))
     .join(separator);
   const narrow = columns < config.responsive.narrowColumns && !onNarrow;
   if (line === "" || !config.ui.pageHints || narrow) return null;

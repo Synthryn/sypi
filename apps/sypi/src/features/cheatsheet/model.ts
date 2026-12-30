@@ -4,7 +4,7 @@ import type { ActionSpec } from "../../actions/registry.ts";
 import type { CheatsheetConfig } from "../../config/domains/cheatsheet.ts";
 import { rank } from "../palette/scopes.ts";
 import { tableArea, tablePosition } from "./order.ts";
-import { formatChord } from "../../ui/shortcut.ts";
+import { formatChord } from "../../actions/chord-text.ts";
 
 export const AREAS = ["global", "composer", "transcript", "approvals", "panes", "plugins"] as const;
 export type AreaId = (typeof AREAS)[number];

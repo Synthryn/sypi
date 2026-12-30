@@ -6,7 +6,7 @@ import {
   CHEATSHEET_OPEN,
 } from "../../../../../apps/sypi/src/features/cheatsheet/index.tsx";
 import { sections } from "../../../../../apps/sypi/src/features/cheatsheet/model.ts";
-import { formatChord } from "../../../../../apps/sypi/src/ui/shortcut.ts";
+import { formatChord } from "../../../../../apps/sypi/src/actions/chord-text.ts";
 import { opensCheatsheet } from "../../../../../apps/sypi/src/features/cheatsheet/trigger.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 

@@ -143,7 +143,7 @@ const PROMPTS_TABLE = textTable("prompts", UI, {
   scopeLabel: ["Where", "Scope choice", "Accessible name of the global or project choice."],
   copySuffix: ["-copy", "Copy suffix", "Added to a duplicate's name."],
   hints: [
-    "enter use  alt+n new  alt+e edit  alt+d duplicate  alt+x delete  esc close",
+    "Enter use  Alt+N new  Alt+E edit  Alt+D duplicate  Alt+X delete  Esc close",
     "Key hints",
     "Footnote of the manager; empty hides it.",
   ],

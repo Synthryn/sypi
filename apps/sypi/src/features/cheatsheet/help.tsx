@@ -8,7 +8,7 @@ import { SearchSheet } from "../../ui/search-sheet.tsx";
 import { List, ListHeading } from "../../ui/list-item.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { gapY } from "../../ui/space.ts";
-import { formatChord } from "../../ui/shortcut.ts";
+import { formatChord } from "../../actions/chord-text.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { useStore } from "../../state/store.ts";
 import { rank } from "../palette/scopes.ts";

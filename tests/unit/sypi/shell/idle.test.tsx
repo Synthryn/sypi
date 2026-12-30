@@ -129,7 +129,7 @@ async function drawsNothing(t: Awaited<ReturnType<typeof mountCounted>>): Promis
 describe("an idle screen draws nothing", () => {
   it("on Home", async () => {
     const t = await mountCounted(false);
-    expect(t.view.frame()).toContain("shift+enter newline");
+    expect(t.view.frame()).toContain("Shift+Enter newline");
     await drawsNothing(t);
   });
 

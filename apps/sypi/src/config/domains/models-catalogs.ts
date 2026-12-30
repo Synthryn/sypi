@@ -29,7 +29,7 @@ const CATALOG_TEXT = textTable(
       "Shown at the foot of the model picker while the public model catalogs are off.",
     ],
     catalogHintKeys: [
-      "alt+l Turn on catalogs  alt+q Hide",
+      "Alt+L Turn on catalogs  Alt+Q Hide",
       "Catalog hint keys",
       "Key hints under the catalog hint: the first word of each is the key; Turn on enables every catalog, Hide dismisses the hint for good.",
     ],
