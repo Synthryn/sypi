@@ -499,7 +499,7 @@ export function processEvent(
   if (
     logprobs !== undefined &&
     logprobs !== null &&
-    !(local && isObject(logprobs) && Object.values(logprobs).every((item) => item === null))
+    !(local && Object.values(object(logprobs) ?? [logprobs]).every((item) => item === null))
   ) {
     protocolError("unsupported-logprobs");
   }
