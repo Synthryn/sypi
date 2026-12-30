@@ -9,6 +9,8 @@ import type { ApprovalChoice } from "../../runtime/control.ts";
 import type { ApprovalDetail } from "../../state/entities.ts";
 import { Button } from "../../ui/button.tsx";
 import { DockActions, DockCard } from "../../ui/dock-card.tsx";
+import { cutLine } from "../../ui/long-text.ts";
+import { GOES_ON } from "../tool-cards/diff-fit.ts";
 import { Icon } from "../../ui/icon.tsx";
 import { Kbd } from "../../ui/kbd.tsx";
 import { gap, HALF_PAD_Y, px, py } from "../../ui/space.ts";
@@ -137,7 +139,13 @@ export function RequestNotes({
   return (
     <>
       {detail?.unshown !== undefined && (
-        <span className="text-warning shrink-0 break-words">{detail.unshown}</span>
+        <div className="flex flex-col shrink-0 text-warning">
+          {cutLine(detail.unshown).map((piece, at) => (
+            <span key={at} className="shrink-0 break-words">
+              {piece}
+            </span>
+          ))}
+        </div>
       )}
       {detail?.createsFolders !== undefined && (
         <span className="text-warning shrink-0 break-words">
@@ -339,14 +347,17 @@ export function ArgumentLines({
       // The lines never shrink: the card's own scroll is what measures them.
       className={`flex flex-col overflow-y-auto shrink-0 ${clipped ? `max-h-[${config.approvals.codeRows}rem]` : ""}`}
     >
-      {lines.map((line, index) => (
-        <span
-          key={index}
-          className={`${theme.typography.mono} break-words ${command && line.startsWith("in ") ? "text-subtle" : "text-ink"} ${indent ? "pl-col-2" : ""}`}
-        >
-          {line}
-        </span>
-      ))}
+      {lines.map((line, index) =>
+        // SyTUI refuses a frame that holds a text over 64 KiB, so a very long line is several.
+        cutLine(line).map((piece, at) => (
+          <span
+            key={`${index}-${at}`}
+            className={`${theme.typography.mono} break-words shrink-0 ${command && line.startsWith("in ") ? "text-subtle" : "text-ink"} ${indent ? "pl-col-2" : ""}`}
+          >
+            {at === 0 ? piece : `${GOES_ON}${piece}`}
+          </span>
+        )),
+      )}
     </div>
   );
 }

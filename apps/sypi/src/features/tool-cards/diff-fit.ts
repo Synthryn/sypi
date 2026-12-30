@@ -43,6 +43,8 @@ export function ellipsize(patch: string, columns: number): string {
 
 /** Characters of one drawn text: SyTUI refuses a frame that holds a text over 64 KiB. */
 const PIECE = 8_000;
+/** Before each later part of a line laid out as several rows, so none reads as a line of its own. */
+export const GOES_ON = "\u27E8line goes on\u27E9 ";
 
 /**
  * The patch with each code line over {@link PIECE} characters laid out as several rows, the later
@@ -78,7 +80,7 @@ export function splitOverlong(patch: string): string {
     for (let at = 0; at < code.length;) {
       // Never between the two halves of one character.
       const end = at + PIECE + (/[\uD800-\uDBFF]/u.test(code[at + PIECE - 1] ?? "") ? 1 : 0);
-      out.push(`${mark}${at === 0 ? "" : "\u27E8line goes on\u27E9 "}${code.slice(at, end)}`);
+      out.push(`${mark}${at === 0 ? "" : GOES_ON}${code.slice(at, end)}`);
       if (at > 0 && mark !== "+") more.before += 1;
       if (at > 0 && mark !== "-") more.after += 1;
       at = end;

@@ -1,8 +1,9 @@
 import { expect, it } from "vitest";
 import { ModalSheet } from "../../../../../apps/sypi/src/features/modal-sheet.tsx";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
+import type { ApprovalDetail } from "../../../../../apps/sypi/src/state/entities.ts";
 import { useStore } from "../../../../../apps/sypi/src/state/store.ts";
-import { EDIT, mount, type Mounted } from "./harness.tsx";
+import { allowedAfter, EDIT, mount, type Mounted } from "./harness.tsx";
 
 const wide = createStore(false);
 const Alone = () =>
@@ -47,6 +48,31 @@ it("allows nothing on a window with no row for the request", async () => {
     await t.ask("a1", EDIT);
     await everyKey(t);
     expect(t.control.answers).toEqual([]);
+  } finally {
+    await t.view.unmount();
+  }
+});
+
+const byKey = (t: Mounted) => t.actions.run("approval.allowOnce");
+it.each([
+  ["one word", `${"QUJD".repeat(18_000)}THE-END`],
+  ["words", `${"word ".repeat(16_000)}THE-END`],
+])("draws an argument line longer than one text may be, to its end (%s)", async (_name, text) => {
+  const detail: ApprovalDetail = {
+    tool: "files.upload",
+    session: true,
+    scope: "tool.invoke for files",
+    arguments: `name: a.bin\ncontent: ${text}\nafter: LAST`,
+  };
+  const t = await mount(
+    { approvals: { smoothScroll: false }, layout: { dockMaxRows: 60 } },
+    70,
+    100,
+  );
+  try {
+    await t.ask("a1", detail);
+    expect(t.view.frame()).toContain("name: a.bin");
+    expect(await allowedAfter(t, ["THE-END", "after: LAST"], byKey, "pageDown")).toBe(true);
   } finally {
     await t.view.unmount();
   }
