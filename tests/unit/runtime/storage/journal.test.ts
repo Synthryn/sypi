@@ -244,6 +244,8 @@ it.each(["completed", "timed out"] as const)(
       const blockedIntent = journal
         .recordIntent(scope, "blocked-by-writer", { kind: "lock-control" })
         .catch((error: unknown) => error);
+      const timedOut =
+        'journal worker close acknowledgement timed out during "intent" (2 unanswered)';
       vi.useFakeTimers();
       closing = journal.close();
       const closeFailure = closing.catch((error: unknown) => error);
@@ -251,7 +253,7 @@ it.each(["completed", "timed out"] as const)(
       // Expire the ACK before yielding to native worker messages, independent of host load.
       vi.advanceTimersByTime(5_000);
       expect(await blockedIntent).toMatchObject({
-        message: "journal worker close acknowledgement timed out",
+        message: timedOut,
       });
       await terminationStarted;
       let settled = false;
@@ -265,8 +267,8 @@ it.each(["completed", "timed out"] as const)(
       expect(await closeFailure).toMatchObject({
         message:
           terminationOutcome === "completed"
-            ? "journal worker close acknowledgement timed out"
-            : "journal worker close acknowledgement timed out; journal worker termination timed out",
+            ? timedOut
+            : `${timedOut}; journal worker termination timed out`,
       });
       expect(settled).toBe(true);
     } finally {

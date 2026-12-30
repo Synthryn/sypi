@@ -41,10 +41,17 @@ export class RequestCutLimitError extends RangeError {
   }
 }
 
-export function bounded<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+export function bounded<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  message: string | (() => string),
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    timer = setTimeout(
+      () => reject(new Error(typeof message === "string" ? message : message())),
+      timeoutMs,
+    );
   });
   return Promise.race([promise, timeout]).finally(() => {
     if (timer !== undefined) clearTimeout(timer);

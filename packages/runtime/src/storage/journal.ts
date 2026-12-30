@@ -364,7 +364,11 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
   });
   const pending = new Map<
     number,
-    { readonly resolve: (value: unknown) => void; readonly reject: (error: Error) => void }
+    {
+      readonly type: JournalCommand["type"];
+      readonly resolve: (value: unknown) => void;
+      readonly reject: (error: Error) => void;
+    }
   >();
   // This reader-local MAC binds pagination metadata; it grants no journal authority.
   const sessionPageCursorKey = randomBytes(32);
@@ -426,7 +430,11 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
       closeAcknowledged = false;
     }
     return new Promise<T>((resolveRequest, rejectRequest) => {
-      pending.set(id, { resolve: (value) => resolveRequest(value as T), reject: rejectRequest });
+      pending.set(id, {
+        type: command.type,
+        resolve: (value) => resolveRequest(value as T),
+        reject: rejectRequest,
+      });
       try {
         send({ ...command, id } satisfies JournalRequest);
       } catch (error) {
@@ -816,7 +824,9 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
           await bounded(
             request<void>({ type: "close" }),
             CLOSE_ACK_TIMEOUT_MS,
-            "journal worker close acknowledgement timed out",
+            // The worker answers in order, so the oldest unanswered request is the one it is on.
+            () =>
+              `journal worker close acknowledgement timed out during "${pending.values().next().value?.type}" (${pending.size} unanswered)`,
           );
           const code = await bounded(
             exited,
