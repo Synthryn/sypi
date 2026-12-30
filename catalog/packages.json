@@ -199,9 +199,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Rewind, undo and redo the agent's file edits per turn, never overwriting files you changed since",
-      "source": "https://github.com/Synthryn/sypi/tree/cbb3af26d93965ea46ef9114411ea45d7cf5d986/plugins/checkpoints",
+      "source": "https://github.com/Synthryn/sypi/tree/65aa29c69f19b676be8bf36b239a130d4637c688/plugins/checkpoints",
       "manifestSha256": "sha256:b006a4a38f5e6a7ee06c10406a0b8ad18d394f5421b113087e83142b491e154d",
-      "artifactSha256": "sha256:47f2b1f5a9fa12b1fe509f19321916388417b58f543bc25d6612cb285a704749"
+      "artifactSha256": "sha256:72d4f0eca2d8b789b4e5352f7d0d46d31e2ef496c35d630c5c6db0f3fe324d16"
     },
     {
       "id": "shell-hooks",
