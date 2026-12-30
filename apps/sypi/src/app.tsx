@@ -90,10 +90,7 @@ export function App({
   );
   return (
     <ThemeProvider theme={themeVariables(theme, { cell: !graphics })} mode={theme.scheme}>
-      <div
-        data-route={graphics ? "pixel" : "cell"}
-        className={inline ? "flex flex-col w-full" : "flex flex-col h-full w-full"}
-      >
+      <div className={inline ? "flex flex-col w-full" : "flex flex-col h-full w-full"}>
         <SlotsProvider value={slotRegistry}>
           {/* Zen draws every surface as Full does, inline as Minimal does. */}
           <UiModeProvider value={drawnAs(config.ui.mode)}>

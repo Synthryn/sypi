@@ -43,7 +43,12 @@ async function focusedColumn(control: () => ReactElement, graphics: boolean): Pr
     <EnvironmentProvider value={environment}>
       <div className="flex flex-col items-start">{control()}</div>
     </EnvironmentProvider>,
-    { columns: 40, rows: 6, tailwind: { theme: tailwindThemeCss(theme) } },
+    {
+      columns: 40,
+      rows: 6,
+      renderer: graphics ? "kitty" : "cell",
+      tailwind: { theme: tailwindThemeCss(theme) },
+    },
   );
   await view.user.keyboard("{Tab}");
   const line =

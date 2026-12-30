@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { render } from "@synthryn/sytui/testing";
+import { render, type RenderOptions } from "@synthryn/sytui/testing";
 import { registerDefaultActions } from "../../../../apps/sypi/src/actions/defaults.ts";
 import { App } from "../../../../apps/sypi/src/app.tsx";
 import type { SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";
@@ -31,7 +31,7 @@ export const lines = (name: string, count: number) => (): ReactElement => (
 export async function mountShell(
   features: readonly Feature[],
   settings: Record<string, Record<string, unknown>> = {},
-  size: { columns: number; rows: number } = { columns: 120, rows: 36 },
+  size: Pick<RenderOptions, "columns" | "rows" | "renderer"> = { columns: 120, rows: 36 },
   /** Which sidebars were asked for; the right one is closed until it is. */
   sidebars?: AppState["sidebars"],
   /** What the entry point mounts round the app. */

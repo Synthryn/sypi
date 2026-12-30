@@ -22,7 +22,7 @@ async function drawn(textFont: string) {
   const t = await mountShell(
     [composerFeature, sidebarsFeature],
     { environment: { textFont } },
-    { columns: 160, rows: 40 },
+    { columns: 160, rows: 40, renderer: "kitty" },
   );
   mounted = t;
   t.client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "Refactor shell" });

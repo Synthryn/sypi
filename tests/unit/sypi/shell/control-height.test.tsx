@@ -47,7 +47,12 @@ async function header(columns: number, rows: number, graphics: boolean): Promise
         </div>
       </EnvironmentProvider>
     </SlotsProvider>,
-    { columns, rows, tailwind: { theme: tailwindThemeCss(theme) } },
+    {
+      columns,
+      rows,
+      renderer: graphics ? "kitty" : "cell",
+      tailwind: { theme: tailwindThemeCss(theme) },
+    },
   );
   const frame = view.frame();
   await view.unmount();

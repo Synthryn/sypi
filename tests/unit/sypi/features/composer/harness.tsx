@@ -71,7 +71,7 @@ function Root({ configStore, slots, actions, graphics, menus }: RootProps) {
       <SlotsProvider value={slots}>
         <UiModeProvider value={drawnAs(config.ui.mode)}>
           <EnvironmentProvider value={{ theme, config, actions, graphics }}>
-            <div data-route="cell" className="flex flex-col h-full w-full bg-canvas text-ink">
+            <div className="flex flex-col h-full w-full bg-canvas text-ink">
               <div className="flex-1" />
               <Slot id="composer" />
               {menus && <Slot id="palette" />}
@@ -170,6 +170,7 @@ export async function mount(
       menus={options.contextMenu === true}
     />,
     {
+      ...(options.graphics === true ? ({ renderer: "kitty" } as const) : {}),
       columns: options.columns ?? 50,
       rows: options.rows ?? 34,
       tailwind: { theme: tailwindThemeCss(theme) },

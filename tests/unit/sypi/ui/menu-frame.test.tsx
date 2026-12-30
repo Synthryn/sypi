@@ -25,7 +25,7 @@ it.each([
   { columns: 120, rows: 36 },
 ])("a menu is one intact frame around one row per entry at %o", async (size) => {
   const { view } = await mountKit(
-    <div data-route="cell" className="flex flex-col">
+    <div className="flex flex-col">
       <Menu />
     </div>,
     { progress: { reduceMotion: true } },
@@ -45,13 +45,13 @@ it.each([
 });
 
 it.each([
-  { route: "cell", count: 1 },
-  { route: "cell", count: 3 },
-  { route: "pixel", count: 1 },
-  { route: "pixel", count: 3 },
-])(
+  { renderer: "cell", count: 1 },
+  { renderer: "cell", count: 3 },
+  { renderer: "kitty", count: 1 },
+  { renderer: "kitty", count: 3 },
+] as const)(
   "the completion card has the same air above and below its entries: %o",
-  async ({ route, count }) => {
+  async ({ renderer, count }) => {
     const matches = ["one", "two", "three"].slice(0, count).map((name) => ({
       key: name,
       label: `@${name}`,
@@ -63,7 +63,7 @@ it.each([
       folder: false,
     }));
     const { view } = await mountKit(
-      <div data-route={route} className="flex flex-col">
+      <div className="flex flex-col">
         <span>before</span>
         <CompletionList
           matches={matches}
@@ -76,6 +76,7 @@ it.each([
       </div>,
       // One row per entry, so its words stand for the whole entry on both routes.
       { layout: { density: "compact" } },
+      { columns: 80, rows: 24, renderer },
     );
     try {
       const lines = view.frame().split("\n");
@@ -93,7 +94,7 @@ it.each([
 function Sheeted({ onClose }: { readonly onClose: () => void }): ReactElement {
   const [query, setQuery] = useState("");
   return (
-    <div data-route="cell" className="flex flex-col">
+    <div className="flex flex-col">
       <SearchSheet
         label="Models"
         title="Models"
@@ -125,7 +126,7 @@ it("a full-screen sheet in a short window starts its results under a one-row sea
 it("Escape closes a menu over a sheet first, and focus goes back to the menu's box", async () => {
   const onClose = vi.fn<() => void>();
   const { view } = await mountKit(
-    <div data-route="cell" className="flex flex-col">
+    <div className="flex flex-col">
       <ModalSheet label="Models" title="Models" onClose={onClose} width={40}>
         <Menu />
       </ModalSheet>

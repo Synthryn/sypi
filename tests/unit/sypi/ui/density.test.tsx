@@ -17,7 +17,7 @@ vi.mock("../../../../apps/sypi/src/ui/surfaces.tsx", async (original) => ({
 /** Rows a block chrome button takes: the line a marker under it lands on. */
 async function blockRows(density: string, columns = 120): Promise<number> {
   const t = await mountKit(
-    <div className="flex flex-col" data-route="cell">
+    <div className="flex flex-col">
       <ChromeButton block icon="plus" testId="new" label="New session" onPress={() => undefined} />
       <span>MARK</span>
     </div>,

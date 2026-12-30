@@ -5,7 +5,7 @@ import { mountKit } from "./testing.tsx";
 
 it("frames two stacked cards with one row of border above and below each on cells", async () => {
   const t = await mountKit(
-    <div data-route="cell" className="flex flex-col">
+    <div className="flex flex-col">
       <FramedCard>first</FramedCard>
       <FramedCard>second</FramedCard>
     </div>,
@@ -32,7 +32,7 @@ it.each([
   [120, 36],
 ])("closes the one frame round every framed part at %ix%i on cells", async (columns, rows) => {
   const t = await mountKit(
-    <div data-route="cell" className="flex flex-col">
+    <div className="flex flex-col">
       <Card bordered compact>
         card-body
       </Card>

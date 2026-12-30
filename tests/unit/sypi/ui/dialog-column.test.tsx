@@ -21,9 +21,9 @@ it.each([
   { columns: 120, rows: 36 },
 ])("a dialog card keeps the same inner room on pixels as on cells at %o", async (size) => {
   const places = [];
-  for (const route of ["cell", "pixel"]) {
+  for (const renderer of ["cell", "kitty"] as const) {
     const { view } = await mountKit(
-      <div data-route={route} className="flex flex-col w-full h-full">
+      <div className="flex flex-col w-full h-full">
         <ModalSheet
           label="Pick"
           title="Pick one"
@@ -35,7 +35,7 @@ it.each([
         </ModalSheet>
       </div>,
       settings,
-      size,
+      { ...size, renderer },
     );
     try {
       places.push([at(view.frame(), "Pick one"), at(view.frame(), "footer words")]);
@@ -108,7 +108,7 @@ it.each([
   { columns: 60, rows: 20 },
 ])("a long dialog stays inside its card on pixels at %o", async (size) => {
   const { view } = await mountKit(
-    <div data-route="pixel" className="flex flex-col w-full h-full">
+    <div className="flex flex-col w-full h-full">
       <SearchSheet
         label="Help"
         title="Help title"
@@ -122,7 +122,7 @@ it.each([
       </SearchSheet>
     </div>,
     settings,
-    size,
+    { ...size, renderer: "kitty" },
   );
   try {
     const lines = view.frame().split("\n");

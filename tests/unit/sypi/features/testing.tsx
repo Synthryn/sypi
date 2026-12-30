@@ -115,10 +115,7 @@ export async function mountFeature(
         <SlotsProvider value={slots}>
           <UiModeProvider value={drawnAs(current.ui.mode)}>
             <EnvironmentProvider value={environment}>
-              <div
-                data-route={options.graphics === true ? "pixel" : "cell"}
-                className="flex flex-col h-full w-full bg-canvas text-ink"
-              >
+              <div className="flex flex-col h-full w-full bg-canvas text-ink">
                 {options.shellRows === true && <span>HEADER</span>}
                 {slotIds.map((id) => (
                   <Slot key={id} id={id} />
@@ -136,6 +133,7 @@ export async function mountFeature(
     columns: options.columns ?? 100,
     rows: options.rows ?? 24,
     tailwind: { theme: tailwindThemeCss(theme) },
+    ...(options.graphics === true ? ({ renderer: "kitty" } as const) : {}),
     ...(options.style === undefined ? {} : { styleEnvironment: options.style }),
     ...(options.inline === true
       ? ({ screenMode: "split-footer", footerHeight: "auto" } as const)

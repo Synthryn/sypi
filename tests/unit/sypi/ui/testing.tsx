@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { ThemeProvider, type StyleEnvironment } from "@synthryn/sytui";
-import { render } from "@synthryn/sytui/testing";
+import { render, type RenderOptions } from "@synthryn/sytui/testing";
 import { shippedActionRegistry } from "../../../helpers/shipped-actions.ts";
 import { applyAppearance } from "../../../../apps/sypi/src/theme/appearance.ts";
 import { applyIconPack } from "../../../../apps/sypi/src/theme/icons/apply.ts";
@@ -16,7 +16,7 @@ const catalog = buildCatalog(builtinThemes());
 export async function mountKit(
   node: ReactElement,
   settings: Record<string, Record<string, unknown>> = {},
-  size: { columns: number; rows: number } = { columns: 80, rows: 24 },
+  size: Pick<RenderOptions, "columns" | "rows" | "renderer"> = { columns: 80, rows: 24 },
   overrides: Parameters<typeof applyOverrides>[1] = {},
   style?: StyleEnvironment,
 ) {
@@ -31,7 +31,7 @@ export async function mountKit(
   const actions = shippedActionRegistry();
   const wrap = (child: ReactElement) => (
     <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
-      <EnvironmentProvider value={{ theme, config, actions, graphics: false }}>
+      <EnvironmentProvider value={{ theme, config, actions, graphics: size.renderer === "kitty" }}>
         {child}
       </EnvironmentProvider>
     </ThemeProvider>
