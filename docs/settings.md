@@ -4403,6 +4403,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `onboarding.bundlesTab` (default `"Bundles"`): Bundles tab
 - `onboarding.extensionsTab` (default `"Plugins"`): Plugins tab
 - `onboarding.bundleCount` (default `"{count} plugins"`): Bundle size text
+- `onboarding.bundleCountOne` (default `"1 plugin"`): Bundle of one text
 - `onboarding.bundleInstalled` (default `"Installed"`): Bundle installed badge
 - `onboarding.bundlePartial` (default `"{done} of {total} installed"`): Bundle partial badge
 - `onboarding.bundleReview` (default `"Review {count} plugins"`): Bundle review button

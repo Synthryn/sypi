@@ -70,7 +70,7 @@ const KEY_NAMES: ReadonlySet<string> = new Set(
   ),
 );
 const isKeyName = (key: string): boolean =>
-  [...key].length === 1 || KEY_NAMES.has(key) || /^f(?:[1-9]|[12]\d|3[0-5])$/u.test(key);
+  /^.$/su.test(key) || KEY_NAMES.has(key) || /^f(?:[1-9]|[12]\d|3[0-5])$/u.test(key);
 
 /**
  * A normalized chord spelled with SyTUI's key names (`esc` is `escape`), or `undefined` when a
