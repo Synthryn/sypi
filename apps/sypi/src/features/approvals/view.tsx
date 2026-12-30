@@ -43,7 +43,7 @@ import { planReview } from "./review.ts";
 import type { MoreItem } from "./more-menu.tsx";
 import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
-import { cardIsShort, cardRows, isShortCard, sheetCardRows } from "../../shell/shell-classes.ts";
+import { cardIsShort, isShortCard, sheetCardRows, waitingRows } from "../../shell/shell-classes.ts";
 import { Arm, useReadToEnd } from "./press-hold.tsx";
 
 /** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
@@ -68,10 +68,6 @@ export function ApprovalDock({
   // The card sits beside any docked sidebar, so the answers fit the width left to it, not the window's.
   const { room, fit } = useCardRoom(app, columns, rows);
   const narrow = columns < config.responsive.narrowColumns;
-  const maxRows = Math.min(
-    config.layout.dockMaxRows,
-    floating ? sheetCardRows(rows) : cardRows(rows),
-  );
   const short = floating ? isShortCard(sheetCardRows(rows)) : cardIsShort(rows);
   const wide = !narrow && room >= config.approvals.inlineColumns;
   // The approval whose change-by-change review the person left for the whole diff (shared by both docks).
@@ -116,6 +112,7 @@ export function ApprovalDock({
   const asCommand = detail?.tool === "command";
   const fullCommand = mode === "full" && asCommand;
   const revealed = ui.revealed === request;
+  const maxRows = waitingRows(rows, config.layout.dockMaxRows, revealed, floating);
   const shown = (revealed ? lines : lines.slice(0, settings.maxArgumentLines)).map(
     asCommand ? shellLine : (l) => l,
   );

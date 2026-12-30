@@ -99,7 +99,8 @@ export const dockMaxRows = intSetting({
   default: 16,
   min: 3,
   max: 100,
-  description: "Tallest the approval panel grows before it scrolls.",
+  description:
+    "Tallest the approval panel grows before it scrolls; opened with Show all, it may take half the window.",
   ui: ui("Heights", "Approval panel max height"),
 });
 

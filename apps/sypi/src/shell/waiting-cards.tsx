@@ -4,7 +4,7 @@ import { regionRef } from "../features/tour/regions.ts";
 import { Slot } from "../slots/slot.tsx";
 import { createStore } from "../state/create-store.ts";
 import { useEnvironment } from "../theme/context.tsx";
-import { cardClass } from "./shell-classes.ts";
+import { cardClass, openedCardRows } from "./shell-classes.ts";
 
 /** Rows the waiting cards take now; a draft typed under them gets what is left. */
 export const waitingCardRows = createStore(0);
@@ -23,7 +23,8 @@ export function WaitingCards(): ReactElement {
       </div>
       <div
         ref={regionRef("approvals")}
-        className={cardClass(layout.dockMinRows, layout.dockMaxRows, rows)}
+        // The card holds itself to its setting until it is opened.
+        className={cardClass(layout.dockMinRows, openedCardRows(rows, layout.dockMaxRows), rows)}
       >
         <Slot id="approval" />
       </div>

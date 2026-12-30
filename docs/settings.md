@@ -1551,7 +1551,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Layout: Heights
 
-- `layout.dockMaxRows` (integer, default `16`; 3 to 100): Tallest the approval panel grows before it scrolls.
+- `layout.dockMaxRows` (integer, default `16`; 3 to 100): Tallest the approval panel grows before it scrolls; opened with Show all, it may take half the window.
 - `layout.dockMinRows` (integer, default `6`; 1 to 100): Rows the approval panel always keeps (it scrolls inside), so its answers stay reachable.
 - `layout.minTranscriptRows` (integer, default `4`; 1 to 100): Rows the transcript always keeps; the todo stack and the approval panel shrink (and scroll) first.
 - `layout.todoMaxRows` (integer, default `12`; 1 to 100): Tallest the todo stack above the composer grows before it scrolls.
