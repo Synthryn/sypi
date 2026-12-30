@@ -21,7 +21,7 @@ import type { RuntimeSession } from "./connect.ts";
 import { postNoticeWhenOpen } from "./pending.ts";
 import { openCurrent, runtimeStaleness, staleNotice, type Staleness } from "./upgrade.ts";
 import type { ExtensionsOptions } from "./extensions-peer.ts";
-import { runtimeArguments, type Arguments, type ToolAccess } from "./launch-args.ts";
+import { requireApart, runtimeArguments, type Arguments, type ToolAccess } from "./launch-args.ts";
 import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 /** The runtime state lives in the SyPi home, shared with `pnpm run start`, so both clients attach to one runtime. */
@@ -70,6 +70,7 @@ export async function connectRuntimeFor(
   notice: (text: string) => void = (text) => postNoticeWhenOpen(client, text),
 ): Promise<RuntimeSession> {
   const stateDirectory = stateDirectoryFor(args);
+  if (!args.connectOnly) requireApart(stateDirectory, workspace);
   const runtimeArgs = runtimeArguments(
     stateDirectory,
     workspace,

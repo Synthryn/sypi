@@ -130,6 +130,19 @@ it("refuses a workspace that is not an existing folder", async () => {
   });
 });
 
+it("refuses a folder that holds the runtime's own state and says where to go instead", async () => {
+  await withRuntime(async (f) => {
+    const rpc = await f.window("binding-window");
+    expect(await rpc("client.runtime.open", { workspace: f.root })).toEqual({
+      error: {
+        code: -32013,
+        message: `SyPi cannot work in ${f.root} because that folder holds its own data (${join(f.root, "state")}); go into a project folder and start it there`,
+      },
+    });
+    expect(await rpc("client.runtime.open", { workspace: f.folders.b })).toHaveProperty("result");
+  });
+});
+
 const changed = { error: { code: -32004, message: "runtime workspace identity changed" } };
 const answered = (reply: Reply) => expect(reply).toHaveProperty("result");
 const contextRefusal = "MCP context profile or workspace is unavailable";

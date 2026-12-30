@@ -71,6 +71,22 @@ function onDisk(path: string): string {
   }
 }
 
+/**
+ * Why SyPi cannot work in `workspace`: the state directory lies inside it, where the agent could
+ * read and change it. Undefined when the two are apart. Both must be absolute paths.
+ */
+export function stateInsideWorkspace(
+  stateDirectory: string,
+  workspaceDirectory: string,
+): string | undefined {
+  // The native realpath spells each name as the disk does: on a case-insensitive disk `~/proj/.x`
+  // is inside `~/Proj`, and a plain string compare would let secrets land in the workspace.
+  const workspace = realpathSync.native(workspaceDirectory);
+  return inside(workspace, onDisk(stateDirectory))
+    ? `SyPi cannot work in ${workspace} because that folder holds its own data (${stateDirectory}); go into a project folder and start it there`
+    : undefined;
+}
+
 function privateDirectory(path: string): void {
   const stat = lstatSync(path);
   if (!stat.isDirectory() || stat.isSymbolicLink())
@@ -106,11 +122,8 @@ export function openPrivateSubdirectory(
   name: string,
 ): string {
   const state = absolute(stateDirectory, "state directory");
-  // The native realpath spells each name as the disk does: on a case-insensitive disk `~/proj/.x`
-  // is inside `~/Proj`, and a plain string compare would let secrets land in the workspace.
-  const workspace = realpathSync.native(absolute(workspaceDirectory, "workspace directory"));
-  if (inside(workspace, onDisk(state)))
-    throw new TypeError("private state directory must be outside the workspace");
+  const refusal = stateInsideWorkspace(state, absolute(workspaceDirectory, "workspace directory"));
+  if (refusal !== undefined) throw new TypeError(refusal);
   if (!/^[a-z][a-z0-9-]*$/u.test(name)) throw new TypeError("invalid private state area");
   ensureDirectories(state);
   const area = join(state, name);

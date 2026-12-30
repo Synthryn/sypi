@@ -54,7 +54,7 @@ it("refuses a state directory inside the workspace and opens one beside it", () 
     mkdirSync(join(workspace, "home"), { recursive: true, mode: 0o700 });
     mkdirSync(join(root, "state"), { mode: 0o700 });
     expect(() => openPrivateSubdirectory(join(workspace, "home"), workspace, "auth")).toThrow(
-      "outside the workspace",
+      "because that folder holds its own data",
     );
     expect(openPrivateSubdirectory(join(root, "state"), workspace, "auth")).toBe(
       join(root, "state", "auth"),
@@ -74,10 +74,10 @@ it.skipIf(!caseInsensitiveTmp())(
       mkdirSync(join(workspace, "home"), { recursive: true, mode: 0o700 });
       const respelled = join(root, "workspace", "home");
       expect(() => openPrivateSubdirectory(respelled, workspace, "auth")).toThrow(
-        "outside the workspace",
+        "because that folder holds its own data",
       );
       expect(() => openPrivateSubdirectory(join(respelled, "new"), workspace, "auth")).toThrow(
-        "outside the workspace",
+        "because that folder holds its own data",
       );
       expect(readdirSync(join(workspace, "home"))).toEqual([]);
     } finally {

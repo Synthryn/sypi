@@ -19,7 +19,7 @@ import { bindSettings } from "./config/bind.ts";
 import { SETTINGS } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
 import { cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
-import { parseArguments, resolveWorkspace } from "./runtime/launch-args.ts";
+import { parseArguments, requireApart, resolveWorkspace } from "./runtime/launch-args.ts";
 import { openLaunchSettings } from "./cli/launch-settings.ts";
 import { confirmFoldersTrusted } from "./config/trust.ts";
 import { loadStately } from "./ui/stately.ts";
@@ -80,10 +80,11 @@ async function main(): Promise<void> {
   const env = process.env;
   const fixture = args.fixture === undefined ? undefined : await fixtureName(args.fixture);
   const workspace = resolveWorkspace(args, env);
+  const state = fixture === undefined ? stateDirectoryFor(args) : undefined;
+  if (state !== undefined && !args.connectOnly) requireApart(state, workspace);
   const home = sypiHome(env);
   const { settings, config, problems } = await openLaunchSettings(args, home, workspace);
   const loadingThemes = loadUserThemes(config.theme.directory); // overlaps the runtime's start; a failure later cancels it
-  const state = fixture === undefined ? stateDirectoryFor(args) : undefined;
   if (state !== undefined) {
     publishThemesDirectory(state, config.theme.directory); // the runtime hands it to plugins that draw in a user theme
     beginRuntime(args, state, workspace, config.runtime);
@@ -139,8 +140,10 @@ async function main(): Promise<void> {
       pending: ready,
       open,
       // Refused, never asked.
-      admit: (to) =>
-        confirmFoldersTrusted(configStore.get().projectConfig.requireTrust, home, [to]),
+      admit: async (to) => {
+        if (state !== undefined && !args.connectOnly) requireApart(state, to);
+        await confirmFoldersTrusted(configStore.get().projectConfig.requireTrust, home, [to]);
+      },
       released: () => waitForRuntimeExit(stateDirectoryFor(args)),
       notices: client,
     });

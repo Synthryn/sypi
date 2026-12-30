@@ -15,7 +15,7 @@ import { beginEarlyLaunch, runtimeAlive } from "../runtime/attach.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import { connectRuntimeFor, stateDirectoryFor } from "../runtime/open.ts";
 import { runtimePolicy } from "../runtime/policy.ts";
-import { resolveWorkspace, runtimeArguments } from "../runtime/launch-args.ts";
+import { requireApart, resolveWorkspace, runtimeArguments } from "../runtime/launch-args.ts";
 import { createClientStore, type ClientStore } from "../state/client-store.ts";
 import { runScreenReader, typedInput, type TypedInput } from "../features/screen-reader/index.ts";
 import { parseHeadless, unknownAllowed, type HeadlessOptions } from "./args.ts";
@@ -89,6 +89,7 @@ export async function openRuntime(
   const hostToolsEnabled = settings.get(headlessHostTools);
   settings.close();
   const state = stateDirectoryFor(args);
+  requireApart(state, workspace);
   // What a runtime reads only when it starts would be silently ignored by one that already runs.
   if (options.settings !== undefined && options.settings.size > 0 && runtimeAlive(state)) {
     const plain = load();

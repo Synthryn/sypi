@@ -247,7 +247,7 @@ it("private state reopens profiles and session views without replay", async () =
         stateDirectory: join(workspaceDirectory, ".private-state"),
         workspaceDirectory,
       }),
-    ).toThrow(/outside the workspace/u);
+    ).toThrow(/because that folder holds its own data/u);
 
     journal = await openJournal(databasePath);
     const catalog = openPrivateProfileCatalog({

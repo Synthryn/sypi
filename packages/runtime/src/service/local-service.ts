@@ -3,7 +3,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { constants, lstatSync, unlinkSync } from "node:fs";
 import { chmod, lstat, open, readFile, realpath, unlink } from "node:fs/promises";
 import { createServer, type Server, type Socket, createConnection } from "node:net";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { resolve } from "node:path";
 import { promisify } from "node:util";
 import {
   MAX_CONTROL_FRAME_BYTES,
@@ -33,6 +33,7 @@ import {
   acquirePrivateFileLock,
   PrivateFileBusyError,
   type PrivateFileLease,
+  stateInsideWorkspace,
   writePrivateJsonAtomic,
 } from "../storage/private-files.ts";
 import { buildStamp, clearRuntimeWorkspace, recordRuntimeWorkspace } from "./runtime-workspace.ts";
@@ -84,14 +85,6 @@ interface OwnedCredential {
   readonly inode: number;
 }
 
-function ownsPath(root: string, path: string): boolean {
-  const pathFromRoot = relative(root, path);
-  return (
-    pathFromRoot === "" ||
-    (!pathFromRoot.startsWith(`..${sep}`) && pathFromRoot !== ".." && !isAbsolute(pathFromRoot))
-  );
-}
-
 async function resolveDirectories(stateDirectory: string, workspaceDirectory: string) {
   requireAccessChecks(); // refuse an unsupported system before touching the disk
   const canonicalWorkspace = await realpath(resolve(workspaceDirectory));
@@ -103,9 +96,8 @@ async function resolveDirectories(stateDirectory: string, workspaceDirectory: st
   if (!stateInfo.isDirectory() || accessProblem(statePath, stateInfo, 0o700) !== undefined) {
     throw new Error("private runtime state directory must be user-owned and owner-only");
   }
-  if (ownsPath(canonicalWorkspace, statePath)) {
-    throw new Error("private runtime state directory must be outside the model workspace");
-  }
+  const refusal = stateInsideWorkspace(statePath, canonicalWorkspace);
+  if (refusal !== undefined) throw new Error(refusal);
   return { statePath, canonicalWorkspace };
 }
 

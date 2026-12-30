@@ -1,5 +1,6 @@
 import type { GrantDecision } from "../../../runtime/src/service/grants.ts";
 import type { McpContextApproval } from "../../../runtime/src/mcp/context-consent.ts";
+import { FOLDER_REFUSED } from "../../../protocol/src/private-stream.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import {
   type McpApproval,
@@ -334,7 +335,9 @@ export function installRpcCall(ctx: PeerContext): void {
           ctx.savedSidebar.clear();
       }
       throw new PrivateRuntimeRpcError(
-        workspaceRequest ? "private runtime workspace unavailable" : envelope.error.message,
+        workspaceRequest && envelope.error.code !== FOLDER_REFUSED
+          ? "private runtime workspace unavailable"
+          : envelope.error.message,
         envelope.error.code,
       );
     }

@@ -1,6 +1,8 @@
 import { statSync } from "node:fs";
 import { canonicalSkillProjectIdentity } from "../../skills/settings.ts";
 import { workspaceProfileSelection } from "../../profiles/workspace-selection.ts";
+import { FOLDER_REFUSED } from "../../../../protocol/src/private-stream.ts";
+import { stateInsideWorkspace } from "../../storage/private-files.ts";
 import type { RuntimeContext } from "./context.ts";
 
 /** One folder the runtime serves windows in. */
@@ -64,6 +66,8 @@ export function bindWorkspace(
     return bound.identity === identity
       ? undefined
       : { code: -32004, message: `this window already works in ${bound.directory}` };
+  const refusal = stateInsideWorkspace(ctx.stateDirectory, identity);
+  if (refusal !== undefined) return { code: FOLDER_REFUSED, message: refusal };
   let workspace = ctx.workspaces.get(identity);
   if (workspace === undefined) {
     workspace = workspaceContext(directory, identity);

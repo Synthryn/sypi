@@ -3,6 +3,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { allOf, has, parse, textOf } from "../cli/parse.ts";
 import { UsageError } from "../cli/usage.ts";
 import { realPath } from "../../../../packages/protocol/src/real-path.ts";
+import { stateInsideWorkspace } from "../../../../packages/runtime/src/storage/private-files.ts";
 
 export interface Arguments {
   readonly stateDirectory: string | undefined;
@@ -232,6 +233,12 @@ export function runtimeArguments(
         ]),
     ...(access?.tuning === undefined ? [] : ["--tuning", JSON.stringify(access.tuning)]),
   ];
+}
+
+/** Refuses a folder that holds the runtime's own state, such as the home folder. */
+export function requireApart(stateDirectory: string, workspace: string): void {
+  const refusal = stateInsideWorkspace(stateDirectory, workspace);
+  if (refusal !== undefined) throw new Error(refusal);
 }
 
 /** The folder this launch works in, as its physical path. */

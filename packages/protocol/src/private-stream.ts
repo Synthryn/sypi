@@ -2,6 +2,9 @@ import { MAX_CONTROL_FRAME_BYTES } from "./session-contract.ts";
 
 /** Sent in the authentication reply; raise it when an older client cannot use a newer runtime. */
 export const PRIVATE_PROTOCOL_VERSION = 1;
+
+/** The runtime will not work in the folder a window named; the error's message is for the person. */
+export const FOLDER_REFUSED = -32013;
 /** Starts the instance id of a window a person looks at; its queue waits while none is attached. */
 export const INTERFACE_CLIENT_PREFIX = "ui:";
 
