@@ -104,6 +104,8 @@ export interface ApprovalDetail {
   readonly session?: true;
   /** The tool asks on every call: no session or lasting grant is offered. */
   readonly everyCall?: true;
+  /** A configured MCP server's tool: a client without the dock answers it from the prompt itself. */
+  readonly mcp?: true;
   /** Part of what it asks for is masked or left out: it must be revealed before it can be allowed. */
   readonly hidden?: true;
   /** Why the runtime treats this command as critical: it asks even when every command is approved. */

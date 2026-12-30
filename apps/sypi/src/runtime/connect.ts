@@ -41,7 +41,7 @@ import {
 import { promptControl } from "./prompts.ts";
 import { createResync } from "./resync.ts";
 import { readToolsFirst } from "./tool-reads.ts";
-import { createPluginConsent, delegationPackage } from "./plugin-consent.ts";
+import { createDockConsent } from "./mcp-tool-consent.ts";
 import { pluginOpenFeed } from "./open-file.ts";
 import { routeNotices } from "./notice-routes.ts";
 import { wireExtensions } from "./extensions-wire.ts";
@@ -96,13 +96,13 @@ export async function connectRuntime(
   });
   try {
     const peer = createRemoteProfilePeer(connection);
-    const consent = createPluginConsent({
+    const consent = createDockConsent({
       connection,
       peer,
       sessionId: () => session.snapshot?.projection.identity.sessionId ?? "",
       changed: () => session.snapshot !== undefined && feed(session.snapshot),
       autoApprove: extensions?.autoApprove,
-      delegationPin: delegationPackage(extensions?.checkout?.catalog.packages),
+      packages: extensions?.checkout?.catalog.packages,
     });
     const titles = sessionTitles(client);
     const adapter = createRuntimeAdapter(client, systemText === undefined ? {} : { systemText });

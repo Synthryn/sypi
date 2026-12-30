@@ -208,8 +208,10 @@ export function watchRun(
           ? continuous && approval.sessionId === sessionId
           : ownRuns.has(approval.runId);
       if (!isOurs) continue;
-      // The tool is named once the runtime has described the request.
-      if (approval.status !== "pending" || approval.detail === undefined) continue;
+      // The tool is named once the runtime has described the request. An MCP tool's prompt is
+      // answered where it arrives (mcp-consent.ts).
+      if (approval.status !== "pending" || approval.detail === undefined || approval.detail.mcp)
+        continue;
       if (announced.has(approval.id)) continue;
       announced.add(approval.id);
       emit({

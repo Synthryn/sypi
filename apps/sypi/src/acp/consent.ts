@@ -58,7 +58,7 @@ export function editorConsent(io: {
     }
   }
 
-  // An MCP tool's prompt carries no approval detail, so the watcher never reports it.
+  // The watcher never reports an MCP tool's prompt: it is answered from here.
   const stopMcp = mcpPrompts(control, io.owns, (prompt: McpPrompt) => {
     const id = io.sessionId();
     if (id === undefined) return;
