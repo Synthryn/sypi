@@ -27,9 +27,10 @@ const library = vi.hoisted(() => ({ prints: false }));
 // A terminal proven to draw pictures, under a library of either kind.
 vi.mock("@synthryn/sytui", async (original) => {
   const actual = await original<typeof Sytui>();
+  // Read by the app where the library has it; a mock without the name refuses the look.
+  const missing = { useProgramStatusSupport: undefined };
   return {
-    // Read by the app where the library has it; a mock without the name refuses the look.
-    useProgramStatusSupport: undefined,
+    ...missing,
     ...actual,
     useEnvironment: () => ({
       ...actual.useEnvironment(),
