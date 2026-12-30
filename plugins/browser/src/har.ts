@@ -23,8 +23,16 @@ const MASK = "[redacted]";
 /** Parameter names that carry a secret only in an address: a sign-in code, a short password, a session, a signature. */
 const ADDRESS_SECRET =
   /^(?:assertion|code|code_verifier|jwt|key|nonce|otp|pass|passphrase|passwd|pwd|relaystate|samlrequest|samlresponse|sid|sig|state|ticket)$/iu;
-/** A long mixed-case piece with digits and no dot: a token in a path, such as a magic link. */
-const RANDOM = /^(?=[^A-Z]*[A-Z])(?=[^a-z]*[a-z])(?=\D*\d)[\w~-]{24,}$/u;
+/**
+ * A token in a path, such as a magic or reset link: a long mixed-case piece with digits, 32 or more
+ * hex digits, or 24 or more letters and digits with four digits among them.
+ */
+const RANDOM =
+  /^(?:(?=[^A-Z]*[A-Z])(?=[^a-z]*[a-z])(?=\D*\d)[\w~-]{24,}|[\dA-Fa-f]{32,}|(?=(?:[A-Za-z]*\d){4})[A-Za-z\d]{24,})$/u;
+/** A file name, or a host name: its dots are no part of a token. */
+const EXTENSION = /\.[a-z][a-z\d]{0,4}$/iu;
+/** A token may be written in parts joined by dots. */
+const random = (piece: string) => !EXTENSION.test(piece) && RANDOM.test(piece.replaceAll(".", ""));
 const USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)[^/?#\s]*@/iu;
 /** A `name=value`, or a piece without one that may be an encoded address itself. */
 const PIECE = /((?:^|[?&#;])([^=&#?;\s]*)=)([^&#\s]+)|[^?&#;=/\s]+/gu;
@@ -42,7 +50,7 @@ const clean = (value: string, depth = 0): string =>
       .replace(USERINFO, `$1${MASK}@`)
       .replace(PIECE, (piece: string, prefix?: string, name = "", inner = "") => {
         if (prefix === undefined) {
-          if (RANDOM.test(piece)) return MASK;
+          if (random(piece)) return MASK;
           return piece.includes("%") ? cleanInner(piece, depth) : piece;
         }
         const lead = prefix.slice(0, prefix.length - name.length - 1);

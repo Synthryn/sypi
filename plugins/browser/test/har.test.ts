@@ -93,3 +93,27 @@ it.each([
   expect(text).not.toContain("S1");
   expect(text).toContain("id.example.test");
 });
+
+const address = (path: string) => {
+  const url = `https://id.example.test${path}`;
+  const har = new HarRecorder().build({ url, title: url }, "0");
+  return JSON.stringify(har);
+};
+
+it.each([
+  ["40 hex digits", "4f2a9c1e8b7d6a5f3e2c1b0a9f8e7d6c5b4a3f2e"],
+  ["32 lower-case letters and digits", "k3j9x2m7q4w8z1r6t5y0u3i8o2p7a4s9"],
+  ["parts joined by dots", "k3j9x2m7q4w8.z1r6t5y0u3i8.o2p7a4s9d1f6"],
+])("keeps no token of %s in a path", (_name, token) => {
+  expect(address(`/reset/${token}/go`)).not.toContain(token.slice(-8));
+});
+
+it.each([
+  "550e8400-e29b-41d4-a716-446655440000",
+  "main.4f2a9c1e8b7d6a5f3e2c1b0a9f8e7d6c.js",
+  "how-to-upgrade-to-version-3-2026-12-30",
+  "getting-started",
+  "api.eu-west-1.amazonaws.com",
+])("keeps the path part %s", (part) => {
+  expect(address(`/docs/${part}`)).toContain(part);
+});
