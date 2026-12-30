@@ -317,7 +317,7 @@ any stale or unreadable lock and whether a runtime is running. It also checks th
 integrity, its format version, turns left running by a crash and sessions this folder cannot open.
 With no runtime running it reads a temporary copy; with one running it reads the journal in place,
 read-only, and running turns are no fault. It exits 0 when nothing is wrong and 1 otherwise (a stale
-lock counts). `sypi --doctor --fix` removes stale locks, closes the cut-off turns and replaces a
+lock counts). `sypi --doctor --fix` removes stale locks but not unreadable ones, closes the cut-off turns and replaces a
 damaged journal with what can be read from it, keeping the old file beside it, as a start does. It
 changes nothing while a runtime is running.
 

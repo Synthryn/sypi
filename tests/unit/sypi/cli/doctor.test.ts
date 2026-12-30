@@ -122,6 +122,19 @@ test("--fix passes over a lock it cannot take and still repairs the rest", async
   expect(fixed.code).toBe(1);
 });
 
+test("an unreadable lock is named with its way out, not with a repair that leaves it", async () => {
+  const directory = await newHome();
+  writeFileSync(join(directory, "broken.lock"), "rubbish", { mode: 0o600 });
+
+  const report = await doctor(directory);
+  expect(report.code).toBe(1);
+  expect(report.text).toContain("unreadable lock: broken.lock (--fix leaves it; delete ");
+  expect(report.text).not.toContain("to repair.");
+
+  lock(directory, 2 ** 30);
+  expect((await doctor(directory)).text).toContain("--fix` to repair.");
+});
+
 test("names the graphics route and the colour depth with what they were read from", async () => {
   const directory = await newHome();
   let text = "";
@@ -134,6 +147,7 @@ test("names the graphics route and the colour depth with what they were read fro
   await run(["--state-directory", directory], io as never);
 
   expect(text).toMatch(/graphics: \w+, route ssh \(\w+, from [^)]+\)/);
+  expect(text).toContain("the environment.renderer setting can override it");
   expect(text).toContain("colour depth: truecolor (from COLORTERM=truecolor");
   expect((await doctor(directory)).text).toContain("colour depth: monochrome (from TERM=;");
 });

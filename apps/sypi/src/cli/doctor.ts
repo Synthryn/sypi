@@ -90,8 +90,8 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
     }
   }
   io.out(found.lines.map((line) => `${line}\n`).join(""));
-  if (running === undefined && (found.fixable || (lockProblems > 0 && !parsed.on.has("--fix"))))
-    io.out("Run `sypi --doctor --fix` to repair.\n");
+  const repairable = found.fixable || (locks.stale.length > 0 && !parsed.on.has("--fix"));
+  if (running === undefined && repairable) io.out("Run `sypi --doctor --fix` to repair.\n");
   return found.healthy && lockProblems === 0 ? 0 : 1;
 }
 
@@ -99,7 +99,7 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
 function terminal(env: Readonly<Record<string, string | undefined>>): string {
   const { renderer, route } = detectEnvironment({ environment: env }).graphics;
   const [depth, why] = colorDepth(env);
-  return `graphics: ${renderer.value}, route ${route.value} (${route.confidence}, from ${route.source})\ncolour depth: ${depth} (from ${why}; the environment.colorDepth setting can lower it)\n`;
+  return `graphics: ${renderer.value}, route ${route.value} (${route.confidence}, from ${route.source}; the environment.renderer setting can override it)\ncolour depth: ${depth} (from ${why}; the environment.colorDepth setting can lower it)\n`;
 }
 
 // shortcut: mirrors how SyTUI reads these variables; take its own value once SyTUI publishes one.
@@ -271,7 +271,7 @@ function staleLocks(state: string): {
       report += `stale lock: ${name}\n`;
     } catch {
       unreadable += 1;
-      report += `unreadable lock: ${name}\n`;
+      report += `unreadable lock: ${name} (--fix leaves it; delete ${join(state, name)} once no SyPi uses this folder)\n`;
     }
   }
   return { report, stale, unreadable };
