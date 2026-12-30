@@ -23,9 +23,9 @@ const LEADING_KEYWORDS = new Set(
 );
 /** Words after which `case` is still the reserved word. */
 const RESERVED_WORDS = new Set("if then elif else while until do ! coproc time".split(" "));
-/** Programs that run code they are given, under any version suffix. */
 /** A redirection target that can name a disk, from `/` or from inside `/dev`. */
 const DISK_NAME = /(?:^|\/)(?:r?disk|sd|hd|vd|xvd|nvme|mmcblk|md|dm-|loop|k?mem|mapper\/)/u;
+/** Programs that run code they are given, under any version suffix. */
 const INTERPRETER =
   /^(?:(?:ba|da|z|k|mk|c|tc)?sh|fish|python|pypy|node(?:js)?|deno|bun|ruby|perl|php|lua(?:jit)?|[gmn]?awk|osascript|pwsh|powershell|tclsh|Rscript|julia)(?:-?\d[\d.]*)?$/iu;
 /** Programs that take a heredoc as text or as code that is not shell. */
