@@ -37,9 +37,9 @@ const row = (t: Mounted): string =>
 
 describe("status line room", () => {
   it("keeps the folder when the branch arrives into a full bar, with no mark where none fits", async () => {
-    const git = Promise.withResolvers<Git>();
+    const git: { answer?: (read: Git) => void } = {};
     const sources: Sources = {
-      git: () => git.promise,
+      git: () => new Promise((resolve) => (git.answer = resolve)),
       battery: async () => null,
       versions: async () => ({}),
       load: () => ({ load1: 0, cpus: 1 }),
@@ -52,7 +52,7 @@ describe("status line room", () => {
     const t = mounted;
     await t.settle();
     expect(row(t)).toContain(WORKSPACE);
-    git.resolve({
+    git.answer?.({
       branch: "feature/a-long-branch-name",
       dirty: 0,
       staged: 0,
