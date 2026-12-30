@@ -156,34 +156,37 @@ describe("sypi --screen-reader", () => {
             : sse({ content: "All done." }, "stop"),
         ),
     });
-    const { out } = await talk(runtime, ["please write it", "1", "1", "2", "/quit"]);
+    const { out } = await talk(runtime, ["please write it", "2", "2", "2", "2", "2", "3", "/quit"]);
     const [first = "", second = "", third = ""] = out.split("Type a number, then Enter:");
     expect(first).toContain("adds 45 lines and removes 0 lines.\nChanged lines 1 to 20 of 45:");
-    expect(first).toContain("row 20\n1. Hear more of the change\n2. Deny");
+    expect(first).toContain("row 20\n1. Deny\n2. Hear more of the change\n");
     expect(first).not.toContain("row 21");
     expect(`${first}${second}`).not.toContain("Allow once");
     expect(second).toContain("Changed lines 21 to 40 of 45:\nAdded, line 21: row 21");
     expect(third).toContain(
-      "Added, line 45: row 45\nApproval needed for create.\n1. Deny\n2. Allow once",
+      "Added, line 45: row 45\nApproval needed for create.\n1. Deny\n2. Hear the change again\n3. Allow once",
     );
     expect(third).not.toContain("Hear more");
     expect(existsSync(join(runtime.workspace, "long.txt"))).toBe(true);
   });
 
-  it("denies a long change before all of it was said", async () => {
-    let asked = 0;
-    const runtime = await start({
-      files: true,
-      fetcher: () =>
-        Promise.resolve(
-          asked++ === 0
-            ? write("long.txt", "row\n".repeat(45), "call-1")
-            : sse({ content: "All done." }, "stop"),
-        ),
-    });
-    await talk(runtime, ["please write it", "2", "/quit"]);
-    expect(existsSync(join(runtime.workspace, "long.txt"))).toBe(false);
-  });
+  it.each([[["1"]], [["2", "1"]], [["2", "2", "1"]]])(
+    "denies a long change with 1 after any part (%j)",
+    async (answers) => {
+      let asked = 0;
+      const runtime = await start({
+        files: true,
+        fetcher: () =>
+          Promise.resolve(
+            asked++ === 0
+              ? write("long.txt", "row\n".repeat(45), "call-1")
+              : sse({ content: "All done." }, "stop"),
+          ),
+      });
+      await talk(runtime, ["please write it", ...answers, "/quit"]);
+      expect(existsSync(join(runtime.workspace, "long.txt"))).toBe(false);
+    },
+  );
 
   it("never takes a line typed before an approval was said as its answer", async () => {
     const runtime = await start({ files: true });

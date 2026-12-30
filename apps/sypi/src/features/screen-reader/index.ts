@@ -232,20 +232,20 @@ export async function runScreenReader(
             let question = pages.length === 0 ? needed : `${needed}\n${pages[0]}`;
             let picked: readonly number[] | undefined;
             for (;;) {
-              // Allowing is offered only once the last of the change was said. The choice to hear more has
-              // the number of Deny then, so pressing it once too often allows nothing.
+              // Allowing is offered only once the last of the change was said, on a number no earlier
+              // part used; Deny keeps its number.
               const more = page + 1 < pages.length;
-              picked = await choose(
-                ask,
-                question,
-                more ? ["Hear more of the change", "Deny"] : ["Deny", "Allow once"],
-              );
-              if (!more || picked === undefined) break;
-              if (picked[0] === 1) {
-                picked = [0];
-                break;
-              }
-              question = `${pages[++page]}\nApproval needed for ${tool}.`;
+              picked = await choose(ask, question, [
+                "Deny",
+                ...(more
+                  ? ["Hear more of the change"]
+                  : page > 0
+                    ? ["Hear the change again", "Allow once"]
+                    : ["Allow once"]),
+              ]);
+              if (pages.length < 2 || picked?.[0] !== 1) break;
+              page = more ? page + 1 : 0;
+              question = `${pages[page]}\nApproval needed for ${tool}.`;
             }
             if (picked === undefined) {
               if (stopped.signal.aborted) continue;
@@ -253,7 +253,7 @@ export async function runScreenReader(
               await leave();
               continue;
             }
-            allowed = picked[0] === 1;
+            allowed = picked[0] === (pages.length < 2 ? 1 : 2);
           }
           const answered = await control.approve(approvalId, allowed ? "once" : "deny");
           if (!answered.ok) say(`The answer was not taken: ${answered.reason}`);
