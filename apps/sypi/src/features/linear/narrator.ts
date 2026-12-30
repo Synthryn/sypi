@@ -3,7 +3,7 @@ import { defaultCatalog } from "../../actions/defaults.ts";
 import { hintKey } from "../../actions/hint-keys.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { maskForApproval, maskPatchForDisplay } from "../../redaction.ts";
-import { spokenChange } from "../../runtime/approval-details.ts";
+import { spokenChange, unshownChange } from "../../runtime/approval-details.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import type { ApprovalEntity, AskEntity } from "../../state/entities.ts";
 import { sentences } from "../../text/sentences.ts";
@@ -44,7 +44,9 @@ function approvalLines(approval: ApprovalEntity, config: SypiConfig): Spoken {
   const path = diff?.patch.split("\n", 1)[0]?.replace(/^--- /u, "") ?? "";
   const [first, ...rest] =
     diff === undefined ? [] : spokenChange(diff, maskPatchForDisplay(diff.patch, path, config));
-  const change = first === undefined ? "" : `\n${first}\n`;
+  const unshown = detail === undefined ? undefined : unshownChange(detail.tool, diff);
+  const change =
+    first === undefined ? (unshown === undefined ? "" : ` ${unshown}`) : `\n${first}\n`;
   const further =
     rest.length === 0 ? "" : ` Before you answer, Tab to ${HEAR_MORE} for the rest of it.`;
   return {

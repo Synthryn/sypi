@@ -10,6 +10,7 @@ import {
   describeApproval,
   describeCommandApproval,
   spokenChange,
+  unshownChange,
 } from "../../../../apps/sypi/src/runtime/approval-details.ts";
 import { commandPatterns } from "../../../../apps/sypi/src/runtime/approval-patterns.ts";
 
@@ -221,8 +222,9 @@ describe("saying a file change in plain lines", () => {
     expect(first).toContain("only the first 1 of 9 changed lines can be heard here");
   });
 
-  it("says that a change without a preview cannot be shown, though not for a read", () => {
-    expect(describeApproval(approval("replace", "x")).arguments).toContain("cannot be shown");
-    expect(describeApproval(approval("read", "")).arguments).not.toContain("cannot be shown");
+  it("says that a change without a preview cannot be read out, though not for a read", () => {
+    expect(unshownChange("replace", undefined)).toContain("cannot be read out");
+    expect(unshownChange("read", undefined)).toBeUndefined();
+    expect(unshownChange("replace", diff("@@ -1,0 +1,1 @@\n+a", 1, 0))).toBeUndefined();
   });
 });

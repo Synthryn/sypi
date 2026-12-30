@@ -25,10 +25,6 @@ export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDeta
       ...(approval.operation === "read"
         ? []
         : [`replacement: ${approval.replacement.length} characters`]),
-      // Without a preview the length is all there is, which must not pass for the whole request.
-      ...(approval.operation === "read" || approval.preview !== undefined
-        ? []
-        : ["change: what it changes cannot be worked out, so it cannot be shown"]),
     ].join("\n"),
     scope: showForApproval(approval.resourcePath),
     ...(approval.preview === undefined ? {} : { diff: approval.preview }),
@@ -88,6 +84,16 @@ export function spokenChange(diff: ApprovalDiff, patch: string = diff.patch): re
     pages.push([...(at === 0 ? head : []), ...range, ...part].join("\n"));
   }
   return pages;
+}
+
+/**
+ * For a file change that came without a preview: the path and the new text's length are all there
+ * is, which must not pass for the whole request.
+ */
+export function unshownChange(tool: string, diff: ApprovalDiff | undefined): string | undefined {
+  return diff === undefined && ["file", "edit", "create", "replace"].includes(tool)
+    ? "What it changes cannot be worked out, so it cannot be read out here."
+    : undefined;
 }
 
 const builtinSecrets = new Redactor();
