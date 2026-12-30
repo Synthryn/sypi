@@ -41,14 +41,17 @@ export class Hooks {
 
   /** Told in every request of the first run after the restore, then dropped. */
   private restoredNote(sessionId: string, runId: string): string[] {
-    const note = this.checkpoints.restored.get(sessionId);
+    const { store } = this.checkpoints;
+    const index = store.load(sessionId);
+    const note = index.untold;
     if (!note) return [];
-    note.runId ??= runId;
     if (note.runId !== runId) {
-      this.checkpoints.restored.delete(sessionId);
-      return [];
+      if (note.runId === undefined) note.runId = runId;
+      else delete index.untold;
+      store.save(sessionId);
+      if (!index.untold) return [];
     }
-    const names = [...note.paths];
+    const names = note.paths;
     return [
       `The user reverted or redid file changes with checkpoints: ${names.slice(0, 20).join(", ")}${names.length > 20 ? ", …" : ""}. What you last read or wrote there may be gone; read a file again before relying on it.`,
     ];

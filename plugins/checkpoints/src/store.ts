@@ -45,6 +45,11 @@ export interface Index {
   seq: number;
   counter: number;
   turns: Turn[];
+  /**
+   * Files the user reverted or redid that the model has not been told about yet, kept on disk
+   * because the plugin process may stop before the next run; `runId` is the run being told.
+   */
+  untold?: { paths: string[]; runId?: string };
   /** The working tree as it was just before a command ran, until that command has settled (captureCommands). */
   capture?: {
     turnId: string;

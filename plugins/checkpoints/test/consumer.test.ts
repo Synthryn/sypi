@@ -1,9 +1,11 @@
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type {
   PluginHostInstance,
   PluginHostMethodMap,
   PluginHostScope,
 } from "@synthryn/sypi/sdk/host";
+import { Checkpoints } from "../src/checkpoints.ts";
 import { Consumer, type Request } from "../src/consumer.ts";
 import type { Node } from "../src/panel.ts";
 import { Context } from "../src/context.ts";
@@ -261,12 +263,12 @@ describe("the agent after an undo", () => {
     const t = app({ "a.txt": "one\n" });
     t.box.agentWrites("r1", "a.txt", "two\n");
     await t.command("undo");
-    const hooks = new Hooks(
-      t.box.checkpoints,
-      new Context(t.box.checkpoints.store.directory),
-      async () => settings(),
-    );
+    // Each request is served by a new process: the plugin may be parked or restarted in between.
     const told = async (runId: string) => {
+      const checkpoints = new Checkpoints(t.box.workspace, join(t.box.root, "data"));
+      const hooks = new Hooks(checkpoints, new Context(checkpoints.store.directory), async () =>
+        settings(),
+      );
       const outcome = await hooks.handle("occ", {
         phase: "model.before_request",
         scope: { sessionId: "session", runId },

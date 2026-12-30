@@ -177,10 +177,9 @@ export class Consumer {
     }
     this.waiting.delete(sessionId);
     if (outcome.done.length > 0) {
-      const restored = this.checkpoints.restored.get(sessionId);
-      this.checkpoints.restored.set(sessionId, {
-        paths: new Set([...(restored?.paths ?? []), ...outcome.done]),
-      });
+      const index = this.checkpoints.store.load(sessionId);
+      index.untold = { paths: [...new Set([...(index.untold?.paths ?? []), ...outcome.done])] };
+      this.checkpoints.store.save(sessionId);
     }
     const unkept = [...new Set(targets.map((target) => target.turn))].reduce(
       (sum, turn) => sum + (turn.unkept ?? 0),
