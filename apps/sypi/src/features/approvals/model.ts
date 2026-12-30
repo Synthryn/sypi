@@ -90,6 +90,10 @@ export interface Approvals {
    * not; undefined with no view.
    */
   readonly read: { current: string | undefined };
+  /** The waiting approval, and whether it came while the command palette was open; shared by both docks. */
+  readonly arrival: {
+    current: { readonly id: string | undefined; readonly underPalette: boolean } | undefined;
+  };
   /** Denies the approval whose note is open, with the typed words as the reason the model reads. */
   sendNote(): ReturnType<ActionHandler>;
   /** One action per answer: each answers the approval the dock shows now. */
@@ -226,6 +230,7 @@ export function createApprovals(deps: {
     held,
     armed,
     read,
+    arrival: { current: undefined },
     startNote: (approvalId) => ui.set({ ...ui.get(), note: { approvalId, text: "" } }),
     setNote: (text) => {
       const open = ui.get().note;

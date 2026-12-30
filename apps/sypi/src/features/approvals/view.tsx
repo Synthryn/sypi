@@ -41,7 +41,7 @@ import { planReview } from "./review.ts";
 import type { MoreItem } from "./more-menu.tsx";
 import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
-import { cardIsShort, cardRows } from "../../shell/shell-classes.ts";
+import { cardRows, isShortCard, sheetCardRows } from "../../shell/shell-classes.ts";
 import { Arm, useReadToEnd } from "./press-hold.tsx";
 
 /** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
@@ -54,7 +54,7 @@ export function ApprovalDock({
   readonly client: ClientStore;
   readonly app: AppStore;
   readonly approvals: Approvals;
-  /** The copy that floats above an open sheet; the other one is the inline dock and steps aside while a sheet is open. */
+  /** The copy at the foot of an open sheet; the other one is the inline dock and steps aside while a sheet is open. */
   readonly floating?: boolean;
 }): ReactElement | null {
   const { theme, config, actions } = useEnvironment();
@@ -66,13 +66,16 @@ export function ApprovalDock({
   // The card sits beside any docked sidebar, so the answers fit the width left to it, not the window's.
   const { room, fit } = useCardRoom(app, columns, rows);
   const narrow = columns < config.responsive.narrowColumns;
-  const short = cardIsShort(rows);
-  const maxRows = Math.min(config.layout.dockMaxRows, cardRows(rows));
+  const maxRows = Math.min(
+    config.layout.dockMaxRows,
+    floating ? sheetCardRows(rows) : cardRows(rows),
+  );
+  const short = isShortCard(floating ? sheetCardRows(rows) : cardRows(rows));
   const wide = !narrow && room >= config.approvals.inlineColumns;
   // The approval whose change-by-change review the person left for the whole diff (shared by both docks).
   const wholeId = useStore(approvals.whole, (value) => value);
   const settings = config.approvals;
-  const overSheet = useOverSheet(current?.id);
+  const overSheet = useOverSheet(current?.id, approvals.arrival);
   const mode = useUiMode();
   const minimal = mode === "minimal";
   const plan = useMemo(() => planReview(current?.detail, config), [current?.detail, config]);
@@ -369,7 +372,7 @@ export function ApprovalDock({
       )}
     </DockCard>
   );
-  // Behind an open sheet the inline dock would be hidden and out of reach: this copy sits last in the shell, above every sheet.
+  // Behind an open sheet the inline dock would be hidden and out of reach: this copy is drawn in the sheet.
   // Opening the card starts the guard again: a key still held down must not answer what it just showed.
   const armed = (
     <>

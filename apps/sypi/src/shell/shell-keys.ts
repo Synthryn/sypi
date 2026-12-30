@@ -3,6 +3,7 @@ import { floatingChords } from "../features/approvals/above-sheets.tsx";
 import { COMPOSER_INTERRUPT } from "../features/composer/exit-keys.ts";
 import { matchesChord } from "../features/composer/model.ts";
 import { PLUGIN_PANEL_CLOSE } from "../features/plugin-views/commands.ts";
+import { noteEscape } from "../ui/modals-open.ts";
 import { typeAhead, type TypeAheadKey } from "../ui/type-ahead.ts";
 
 interface ShellKey {
@@ -27,6 +28,7 @@ export function shellKeys(actions: ActionRegistry, panelOpen: boolean) {
         void actions.run(COMPOSER_INTERRUPT);
         return;
       }
+      if (event.key === "Escape") noteEscape();
       if (floatingChords.current?.(event) === true) {
         event.preventDefault();
         event.stopPropagation();

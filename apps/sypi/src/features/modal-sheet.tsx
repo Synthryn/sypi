@@ -12,8 +12,16 @@ import { SheetFrame } from "../ui/sheet.tsx";
 import { Contained } from "../ui/contained.tsx";
 import { FramedCard } from "../ui/surfaces.tsx";
 import { useEnvironment } from "../theme/context.tsx";
-import { useMetrics } from "../ui/metrics.ts";
-import { paletteOpen, aboveSheets, sheetRefocus, useModalOpen } from "../ui/modals-open.ts";
+import { sheetCardRows } from "../shell/shell-classes.ts";
+import { dockAir, useMetrics } from "../ui/metrics.ts";
+import {
+  aboveSheets,
+  paletteOpen,
+  sheetRefocus,
+  useModalOpen,
+  useTopSheet,
+} from "../ui/modals-open.ts";
+import { SheetCard } from "./sheet-card.tsx";
 import { useStore } from "../state/store.ts";
 
 /** The part of a key press a sheet's handler reads. */
@@ -78,7 +86,7 @@ export function ModalSheet({
   readonly children: ReactNode;
 }): ReactElement {
   const { columns, rows } = useRenderContext().viewport;
-  const { actions } = useEnvironment();
+  const { actions, config } = useEnvironment();
   const fullscreen = useFullscreen() && !fit;
   // Ahead of the open count, so a waiting card never floats for a frame over the palette.
   const quiet = spotlight !== undefined;
@@ -103,11 +111,14 @@ export function ModalSheet({
       if (sheetRefocus.current === refocus) sheetRefocus.current = null;
     };
   }, [manager]);
-  const covered = useStore(aboveSheets, (value) => value);
+  // A waiting card has the foot of the window: this sheet shrinks above it, so neither hides the other.
+  const top = useTopSheet();
+  const shared = useStore(aboveSheets, (value) => value) && top;
+  const room = shared
+    ? rows - Math.min(config.layout.dockMaxRows, sheetCardRows(rows)) - dockAir(rows)
+    : rows;
   const fixedBodyHeight =
-    !fullscreen && height !== undefined
-      ? Math.max(4, Math.min(height, Math.max(4, rows - 6)))
-      : undefined;
+    !fullscreen && height !== undefined ? Math.max(4, Math.min(height, room - 6)) : undefined;
   // With a fixed height this box scrolls, not the frame's: it is the one a search field pages.
   const fixedHandle = useRef<DirectHandle | null>(null);
   const fixedBox = useCallback(
@@ -167,16 +178,21 @@ export function ModalSheet({
       isOpen
       ref={root}
       {...(invokerId === undefined ? {} : { invokerId })}
-      isDismissable={!covered}
-      onOpenChange={(next) => !next && !covered && onClose()}
+      // A press on the card is outside the sheet, and must not close it.
+      isDismissable={!shared}
+      onOpenChange={(next) => !next && onClose()}
       className={() =>
-        `w-full h-full flex flex-col items-center ${spotlight === undefined ? "justify-center" : "justify-start"} ${fullscreen ? "bg-canvas" : "px-2 py-row-1"}`
+        `w-full h-full flex flex-col items-center ${shared ? "justify-between" : spotlight === undefined ? "justify-center" : "justify-start"} ${fullscreen ? "bg-canvas" : shared ? "pt-row-1" : "px-2 py-row-1"}`
       }
-      {...(spotlight === undefined || fullscreen
+      {...(spotlight === undefined || fullscreen || shared
         ? {}
         : { style: { paddingTop: `${spotlight.top}rem` } })}
     >
-      <Modal className={() => (fullscreen ? "w-full h-full" : "max-h-full")}>
+      <Modal
+        className={() =>
+          `${fullscreen ? "w-full h-full" : "max-h-full"} ${shared ? "min-h-0 shrink" : ""}`
+        }
+      >
         <Dialog
           aria-label={label}
           data-testid={testId ?? `modal-${testIdKey(label)}`}
@@ -198,6 +214,7 @@ export function ModalSheet({
           )}
         </Dialog>
       </Modal>
+      <SheetCard top={top} />
     </ModalOverlay>
   );
 }

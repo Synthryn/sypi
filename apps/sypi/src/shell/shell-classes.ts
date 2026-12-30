@@ -11,8 +11,18 @@ export const CHROME_ROWS = 8;
 /** The most rows a waiting card may take: the message box and the bars keep theirs. */
 export const cardRows = (rows: number): number => Math.max(4, rows - CHROME_ROWS);
 
+/** Rows an open sheet needs for its frame, a search field and a few lines. */
+const SHEET_ROWS = 14;
+
+/** The most rows a card at the foot of an open sheet may take, its air left out: the sheet keeps what it needs, or half of a short window. */
+export const sheetCardRows = (rows: number): number =>
+  Math.max(4, Math.max(rows - SHEET_ROWS, Math.floor(rows / 2)) - dockAir(rows));
+
+/** Whether `rows` are too few for a card's hints and its framed field beside its answers. */
+export const isShortCard = (rows: number): boolean => rows < 12;
+
 /** Whether a waiting card has too few rows for its hints and its framed field beside its answers. */
-export const cardIsShort = (rows: number): boolean => cardRows(rows) < 12;
+export const cardIsShort = (rows: number): boolean => isShortCard(cardRows(rows));
 
 /** Rows the conversation always keeps: a short window gives them to the message box. */
 export const conversationRows = (rows: number, wanted: number): number =>

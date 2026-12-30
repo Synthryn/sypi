@@ -80,7 +80,7 @@ async function mountLive(
     await view.unmount();
   });
   const settle = () => view.rerender(element);
-  return { view, client, configStore, settle };
+  return { view, client, configStore, actions, settle };
 }
 
 /** Plays the screen's own clock until it shows what is asked for. */

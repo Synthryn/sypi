@@ -2,10 +2,8 @@ import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ApprovalChoice } from "../../runtime/control.ts";
 import { matchesChord } from "../composer/model.ts";
 import { APPROVAL_ACTIONS, type Approvals } from "./model.ts";
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, type ReactElement, type ReactNode } from "react";
 import { useStore } from "../../state/store.ts";
-import { Dialog, Modal, ModalOverlay, type DirectHandle } from "@synthryn/sytui";
-import { KeyCatcher } from "../key-catcher.tsx";
 import { modalsOpen, paletteOpen, sheetRefocus } from "../../ui/modals-open.ts";
 
 /** The chords that scroll the card; the page's key bindings do not reach it above a sheet. */
@@ -36,14 +34,17 @@ export function answerChord(
   return choice !== undefined || scroll !== undefined;
 }
 
-/** The chords of the card floating now: the shell reads them too, for when Escape or a sheet has the keys. */
+/** The chords of the card a sheet holds now: the shell reads them first, whatever in the sheet has the keys. */
 export const floatingChords: {
   current: Parameters<typeof AboveSheets>[0]["onChord"] | null;
 } = { current: null };
 
+/** Whether the focus is on the card a sheet holds, not on the sheet. */
+export const cardFocus = { current: false };
+
 /**
- * Floats `children` at the bottom of the window above every open sheet. The page's key bindings
- * do not reach a modal, so `onChord` reads the keys pressed inside and says whether it took one.
+ * `children` at the foot of the open sheet. The sheet keeps the keys: the page's key bindings do not
+ * reach a modal, so `onChord` reads the keys pressed anywhere and says whether it took one.
  */
 export function AboveSheets({
   label,
@@ -57,8 +58,6 @@ export function AboveSheets({
   }) => boolean;
   readonly children: ReactNode;
 }): ReactElement {
-  // A passive key catcher takes the focus first: the card's first button would answer on the Enter meant for the sheet.
-  const catcher = useRef<DirectHandle>(null);
   useEffect(() => {
     floatingChords.current = onChord;
     return () => {
@@ -67,7 +66,8 @@ export function AboveSheets({
   });
   useEffect(
     () => () => {
-      // After the card's own focus restore: that one may point at the composer or at a control that is gone.
+      cardFocus.current = false;
+      // A press on the card took the focus from the sheet, and the pressed button is gone now.
       setTimeout(() => {
         if (modalsOpen.get() > 0) sheetRefocus.current?.();
       }, 0);
@@ -75,45 +75,25 @@ export function AboveSheets({
     [],
   );
   return (
-    <ModalOverlay
-      isOpen
-      initialFocus={catcher}
-      className={() => "w-full h-full flex flex-col justify-end"}
+    <div
+      role="group"
+      aria-label={label}
+      className="flex flex-col w-full shrink-0"
+      onFocusWithin={() => void (cardFocus.current = true)}
+      onBlurWithin={() => void (cardFocus.current = false)}
     >
-      <Modal className={() => "w-full"}>
-        <Dialog aria-label={label} className={() => "flex flex-col w-full"}>
-          <div
-            className="flex flex-col w-full"
-            onKeyDown={(event) => {
-              if (onChord(event)) event.preventDefault();
-            }}
-          >
-            {children}
-            <div style={{ width: "1rem", height: "1rem" }}>
-              <KeyCatcher
-                testId="approval-sheet-keys"
-                catcherRef={catcher}
-                onKeyDown={(event) => {
-                  // Typed letters and Enter stop here; chords bubble to the card.
-                  if (event.key.length === 1 || event.key === "Enter") event.preventDefault();
-                }}
-              />
-            </div>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+      {children}
+    </div>
   );
 }
 
 /**
- * Whether the card floats above the open sheets. A command palette the person opens over a waiting
- * card keeps the keys (arrows, Enter): the card waits in the dock, where nothing unseen is answered.
+ * Whether the card belongs in the open sheet. A command palette the person opens over a waiting card
+ * keeps the keys (arrows, Enter): the card then waits in the dock, where nothing unseen is answered.
  */
-export function useOverSheet(id: string | undefined): boolean {
+export function useOverSheet(id: string | undefined, arrival: Approvals["arrival"]): boolean {
   const sheetOpen = useStore(modalsOpen, (count) => count > 0);
   const palette = useStore(paletteOpen, (value) => value);
-  const [arrival, setArrival] = useState<{ id: string | undefined; underPalette: boolean }>();
-  if (arrival?.id !== id) setArrival({ id, underPalette: paletteOpen.get() });
-  return sheetOpen && !(palette && arrival?.underPalette === false);
+  if (arrival.current?.id !== id) arrival.current = { id, underPalette: paletteOpen.get() };
+  return sheetOpen && !(palette && arrival.current?.underPalette === false);
 }

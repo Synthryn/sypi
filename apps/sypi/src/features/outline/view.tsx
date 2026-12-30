@@ -7,7 +7,8 @@ import { Prose } from "../../text/prose.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Dialog, Menu, MenuItem, Modal, ModalOverlay, useRenderContext } from "@synthryn/sytui";
 import type { OutlineConfig } from "../../config/domains/outline.ts";
-import { useModalOpen } from "../../ui/modals-open.ts";
+import { aboveSheets, useModalOpen, useTopSheet } from "../../ui/modals-open.ts";
+import { SheetCard } from "../sheet-card.tsx";
 import { FloatingSurface, MENU_ITEM } from "../../ui/menu.tsx";
 import { List } from "../../ui/list-item.tsx";
 import { ListRow } from "../../ui/list.tsx";
@@ -64,17 +65,21 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
   const ui = config.outline;
   const turns = useStore(client, (state) => selectTurns(state, ui), sameTurns);
   const invokerId = useModalOpen(actions);
+  const top = useTopSheet();
+  const shared = useStore(aboveSheets, (value) => value) && top;
   const rows = rowsOf(turns, ui);
   const close = (): void => open.set(false);
   return (
     <ModalOverlay
       isOpen
-      isDismissable
+      isDismissable={!shared}
       {...(invokerId === undefined ? {} : { invokerId })}
       onOpenChange={(next) => !next && close()}
-      className={() => "w-full h-full flex flex-col items-center justify-center px-col-1 py-row-1"}
+      className={() =>
+        `w-full h-full flex flex-col items-center ${shared ? "justify-between pt-row-1" : "justify-center px-col-1 py-row-1"}`
+      }
     >
-      <Modal className={() => "max-h-full"}>
+      <Modal className={() => `max-h-full ${shared ? "min-h-0 shrink" : ""}`}>
         <Dialog
           aria-label={ui.placeholder}
           data-testid="outline-popover"
@@ -118,6 +123,7 @@ function Picker({ client, open, reveal }: PickerProps): ReactElement {
           </FloatingSurface>
         </Dialog>
       </Modal>
+      <SheetCard top={top} />
     </ModalOverlay>
   );
 }

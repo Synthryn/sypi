@@ -16,6 +16,9 @@ export function useSlots(): SlotRegistry {
   return registry;
 }
 
+/** Whether slots can be drawn here: a component shown on its own has no registry. */
+export const useHasSlots = (): boolean => useContext(SlotsContext) !== null;
+
 export interface SlotProps {
   readonly id: string;
   /** Passed to every contributor of the slot, default included. */

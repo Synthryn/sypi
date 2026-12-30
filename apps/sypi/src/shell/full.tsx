@@ -174,7 +174,6 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
         <Slot id="takeover" />
         <Slot id="palette" />
         <Slot id="toasts" />
-        <Slot id="approval.sheet" />
       </div>
     );
   return (
@@ -333,7 +332,6 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
       <Slot id="palette" />
       <Slot id="toasts" />
       <Slot id="launch" />
-      <Slot id="approval.sheet" />
     </div>
   );
 }

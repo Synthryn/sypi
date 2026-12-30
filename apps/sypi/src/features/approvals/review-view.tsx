@@ -17,6 +17,7 @@ import { Button } from "../../ui/button.tsx";
 import { DockActions } from "../../ui/dock-card.tsx";
 import { Chip, ROW_SURFACE } from "../../ui/surfaces.tsx";
 import { modalsOpen } from "../../ui/modals-open.ts";
+import { cardFocus } from "./above-sheets.tsx";
 import type { Approvals } from "./model.ts";
 import { fill } from "../../text/template.ts";
 import { useGuard } from "../ask/permission.tsx";
@@ -205,13 +206,9 @@ export function ReviewKeys({
     };
   }, [actions]);
   // A click on a change or a button moves the focus away; every change of the review takes it back.
-  // Above a sheet the card starts on its passive catcher: only a change made on the card (a click or
-  // Tab then a key) takes the focus back, never the keys meant for the sheet.
-  const mounted = useRef(false);
+  // In an open sheet the keys are the sheet's until the person is on the card (a click, or Tab).
   useEffect(() => {
-    const first = !mounted.current;
-    mounted.current = true;
-    if (!state.editing && !(first && floating)) keys.current?.focus();
+    if (!state.editing && (!floating || cardFocus.current)) keys.current?.focus();
   }, [state.editing, state.cursor, state.kept, floating]);
 
   const onKeyDown = (event: KeyEvent): void => {

@@ -8,6 +8,7 @@ import type {
   ControlResult,
   RuntimeControl,
 } from "../../../../../apps/sypi/src/runtime/control.ts";
+import { shellKeys } from "../../../../../apps/sypi/src/shell/shell-keys.ts";
 import { createSlotRegistry } from "../../../../../apps/sypi/src/slots/registry.ts";
 import { Slot, SlotsProvider } from "../../../../../apps/sypi/src/slots/slot.tsx";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
@@ -112,10 +113,13 @@ export async function mount(
       <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
         <SlotsProvider value={slots}>
           <EnvironmentProvider value={{ theme, config: current, actions, graphics: false }}>
-            <div className="flex flex-col h-full w-full bg-canvas text-ink">
+            <div
+              // The shell's own keys: they reach a card in an open sheet, where the page's do not.
+              {...shellKeys(actions, false)}
+              className="flex flex-col h-full w-full bg-canvas text-ink"
+            >
               <Slot id="approval" />
               {sheet}
-              <Slot id="approval.sheet" />
             </div>
           </EnvironmentProvider>
         </SlotsProvider>

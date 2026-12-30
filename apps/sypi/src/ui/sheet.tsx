@@ -11,6 +11,8 @@ import { IconButton } from "./button.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { MoreBelow, useMoreBelow } from "./more-below.tsx";
 import { useMetrics } from "./metrics.ts";
+import { aboveSheets } from "./modals-open.ts";
+import { useStore } from "../state/store.ts";
 import { gap, px } from "./space.ts";
 
 /**
@@ -20,8 +22,8 @@ import { gap, px } from "./space.ts";
  * raised dialog card that scrolls its content when the window is shorter. No shadow: on cells it
  * draws as a black strip under the card. The holder's border is a cell on cells and as
  * much padding on pixels. A card never shrinks while it is open: typing in its filter,
- * moving between options or a list that loads less keeps its size; only a window resize lets it
- * shrink again.
+ * moving between options or a list that loads less keeps its size; only a window resize or a card
+ * that waits below it lets it shrink again.
  */
 export function SheetFrame({
   title,
@@ -67,7 +69,9 @@ export function SheetFrame({
   // The tallest the content box has been at this window height; it is held as the box's minimum.
   const { rows } = useRenderContext().viewport;
   const [held, setHeld] = useState({ rows, height: 0 });
-  const minimum = fullscreen || held.rows !== rows ? 0 : held.height;
+  // A waiting card at the foot of the window takes rows from an open sheet, as a resize does.
+  const shared = useStore(aboveSheets, (value) => value);
+  const minimum = fullscreen || shared || held.rows !== rows ? 0 : held.height;
   const track = {
     ...more.track,
     onScroll: (event: DirectScrollEvent): void => {

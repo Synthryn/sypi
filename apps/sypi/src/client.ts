@@ -71,6 +71,7 @@ import { followThemeFolder, publishThemesDirectory } from "./theme/live.ts";
 import { loadUserThemes } from "./theme/spec.ts";
 import { builtinThemes } from "./theme/themes/builtin.ts";
 import { diagnostics } from "./diagnostics.ts";
+import { sheetTakesKeys } from "./ui/modals-open.ts";
 import { inspectWriter } from "./inspect.ts";
 import { installSubagentsLater } from "./runtime/fixture-scenario.ts";
 import { beginRuntime, connectRuntimeFor, fixtureName, runtimeFolders } from "./runtime/open.ts";
@@ -217,7 +218,7 @@ async function main(): Promise<void> {
     const actions = createActionRegistry(
       () => ({
         activeSessionId: client.get().activeSessionId,
-        overlayOpen: approvals.approvals.menuOpen.current,
+        overlayOpen: approvals.approvals.menuOpen.current || sheetTakesKeys(),
         approvalPending: selectApprovalQueue(client.get()).current !== undefined,
         running: runControl.run.busy(),
       }),

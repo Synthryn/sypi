@@ -205,7 +205,6 @@ export function InlineShell({ app }: { readonly app: AppStore }): ReactElement {
       )}
       <Slot id="palette" />
       <Slot id="toasts" />
-      <Slot id="approval.sheet" />
     </div>
   );
 }

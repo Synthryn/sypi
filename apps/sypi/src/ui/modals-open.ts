@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { type DirectHandle, useFocusManager } from "@synthryn/sytui";
 import type { ActionRegistry } from "../actions/registry.ts";
 import { createStore } from "../state/create-store.ts";
+import { useStore } from "../state/store.ts";
 
 /** How many modal sheets are open: toasts keep clear of a sheet's title row and close icon while any is. */
 export const modalsOpen = createStore(0);
@@ -9,7 +10,33 @@ export const modalsOpen = createStore(0);
 /** True while a quiet search sheet (the command palette) is open: a card that was already waiting stays under it. */
 export const paletteOpen = createStore(false);
 
-/** True while a card floats above the open sheets (an approval): a press on it is not a press on a sheet's scrim, so no sheet closes. */
+let escaping = false;
+
+/** Notes an Escape pressed while a sheet is open: the sheet is gone before the app's key bindings read the same press. */
+export function noteEscape(): void {
+  if (modalsOpen.get() === 0) return;
+  escaping = true;
+  setTimeout(() => void (escaping = false), 0);
+}
+
+/** Whether a sheet has the keys, so that they do nothing to the page behind it. The palette runs what is chosen in it. */
+export const sheetTakesKeys = (): boolean =>
+  escaping || (modalsOpen.get() > 0 && !paletteOpen.get());
+
+/** The open sheets that can hold a waiting card, the newest last. */
+const sheets = createStore<readonly symbol[]>([]);
+
+/** Whether the calling sheet opened last: the waiting card is drawn in that one. */
+export function useTopSheet(): boolean {
+  const [own] = useState(() => Symbol("sheet"));
+  useEffect(() => {
+    sheets.set((open) => [...open, own]);
+    return () => sheets.set((open) => open.filter((sheet) => sheet !== own));
+  }, [own]);
+  return useStore(sheets, (open) => open.at(-1) === own);
+}
+
+/** True while a waiting card (an approval) has the foot of the open sheet: a press on it is not a press on the sheet's scrim, so the sheet stays open. */
 export const aboveSheets = createStore(false);
 
 /** Holds {@link aboveSheets} true while `raised`. */

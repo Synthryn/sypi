@@ -65,7 +65,6 @@ export function CliShell({ app }: { readonly app: AppStore }): ReactElement {
         <Slot id="takeover" />
         <Slot id="palette" />
         <Slot id="toasts" />
-        <Slot id="approval.sheet" />
       </div>
     );
   return (
@@ -141,7 +140,6 @@ export function CliShell({ app }: { readonly app: AppStore }): ReactElement {
       <Slot id="panes" props={{ reservedColumns: 0 }} />
       <Slot id="palette" />
       <Slot id="launch" />
-      <Slot id="approval.sheet" />
     </div>
   );
 }
