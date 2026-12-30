@@ -1,4 +1,17 @@
+import { Redactor } from "@synthryn/sypi/sdk/redaction";
+
 const MASK = "[masked]";
+const redactor = new Redactor({ mask: MASK });
+/** Logged text has no keys to go by: the patterns of secrets the redaction code knows. */
+export const maskText = (text: string): string => redactor.forExport(text);
+const WEB_ADDRESS = /^https?:\/\//iu;
+/** A push or webhook address signs in with its user part or its query: both are hidden. */
+const maskAddress = (address: string): string =>
+  address
+    .replace(/^(https?:\/\/)[^/?#\s]*@/iu, `$1${MASK}@`)
+    .replace(/([?&#][^=&#\s]*=)[^&#\s]+/gu, `$1${MASK}`);
+const UNREADABLE_TEMPLATE =
+  "[withheld: a YAML template cannot be masked by key. Ask what it declares with aws cloudformation get-template-summary or list-stack-resources.]";
 
 /** Keys, letters only and lower case, whose whole value is environment variables or a secret. */
 const HIDDEN =
@@ -30,6 +43,7 @@ function hideEntry(entry: unknown): unknown {
 
 /** JSON some answers carry inside a string (CloudTrail events, state machine definitions). */
 function embedded(text: string): string {
+  if (WEB_ADDRESS.test(text)) return maskAddress(text);
   if (!/^\s*[[{]/u.test(text)) return text;
   let json: unknown;
   try {
@@ -44,6 +58,9 @@ function embedded(text: string): string {
 function maskEntry(key: string, value: unknown): unknown {
   const name = key.toLowerCase().replaceAll(/[^a-z]/gu, "");
   if (HIDDEN.test(name)) return hide(value);
+  // A template as JSON is an object; as a string it is YAML, or JSON read below.
+  if (name === "templatebody" && typeof value === "string" && !/^\s*\{/u.test(value))
+    return UNREADABLE_TEMPLATE;
   // `environment` is a list or map of variables in some services, a label or a settings object in others.
   if (
     name === "environment" &&

@@ -11,7 +11,7 @@ import {
   type Card,
 } from "./card.ts";
 import { locate, NOUN, run, type Wanted, type Where } from "./cli.ts";
-import { isAllowed, isRead, lineOf, parse, readArgs, type Command } from "./command.ts";
+import { isAllowed, isLogText, isRead, lineOf, parse, readArgs, type Command } from "./command.ts";
 import {
   ACCOUNT,
   CloudError,
@@ -23,7 +23,7 @@ import {
   isProduction,
 } from "./config.ts";
 import type { Identities, Identity, Target } from "./identity.ts";
-import { maskJson } from "./mask.ts";
+import { maskJson, maskText } from "./mask.ts";
 import { KINDS, LOGS, SHAPES, type Kind } from "./shapes.ts";
 
 export interface Call {
@@ -237,7 +237,7 @@ export async function logs(call: Call, input: unknown): Promise<Card> {
   return textCard(
     "logs",
     `${plural(lines.length, "log line")} from ${service} (last ${since})`,
-    lines.join("\n"),
+    maskText(lines.join("\n")),
     config,
     via(target),
     true,
@@ -280,17 +280,18 @@ export async function query(call: Call, input: unknown): Promise<Card> {
     );
   const asked = readArgs(command);
   const target = await lookup(call, args, command.provider);
-  const ran = await run(call.config, target.where, asked, { signal: call.signal });
+  const ran = await run(call.config, target.where, asked.args, { signal: call.signal });
   // An answer that was to be masked and is no JSON is not shown.
-  if (asked !== command.args && ran.stdout.trim() !== "") {
+  if (asked.json && ran.stdout.trim() !== "") {
     try {
       JSON.parse(ran.stdout);
     } catch {
       throw new CloudError(`${command.line} did not answer with JSON: its output is withheld.`);
     }
   }
-  const line = lineOf(command.provider, asked);
-  return output("query", `ran ${line}`, ran.stdout, ran.stderr, call, target, line);
+  const line = lineOf(command.provider, asked.args);
+  const stdout = isLogText(command) ? maskText(ran.stdout) : ran.stdout;
+  return output("query", `ran ${line}`, stdout, ran.stderr, call, target, line);
 }
 
 /** cloud.run: a command that may change things, only when the settings allow it, and the person approves this call. */

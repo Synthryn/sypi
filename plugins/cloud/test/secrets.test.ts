@@ -202,3 +202,97 @@ describe("secret values in an answer", () => {
     expect(() => parse("az vm show -n v -g g --include-user-data")).toThrow("returns secrets");
   });
 });
+
+describe("reads whose answer is not known to hold metadata alone", () => {
+  it.each([
+    "aws kafka describe-cluster --cluster-arn a --query ClusterInfo",
+    "aws iot list-things --output text",
+    "aws cloudformation get-template --stack-name s --output yaml",
+    "aws cloudformation describe-stack-events --stack-name s --output=table",
+    "az webapp show -n a -g g -otsv",
+    "gcloud pubsub subscriptions list --format=value(pushConfig)",
+    "gcloud config list --format=text",
+  ])("cannot be reshaped: %s", async (command) => {
+    const { dir, paths } = clients({ aws: [], gcloud: [], az: [] });
+    const quoted = command.replace("value(pushConfig)", '"value(pushConfig)"');
+    expect(await refusal(app(paths).call("cloud.query", { command: quoted }))).toContain(
+      "Leave out --query",
+    );
+    expect(calls(dir)).toEqual([]);
+  });
+
+  it.each([
+    "aws ec2 describe-instances --query Reservations --output text",
+    "gcloud compute disks list --format=value(name)",
+    "az vm list -otable",
+  ])("can be, where it is: %s", async (command) => {
+    const provider = command.split(" ")[0] ?? "";
+    const { dir, paths } = clients({
+      [provider]: [
+        { when: "config list", out: {} },
+        { when: "account show", out: {} },
+        { when: command.split(" ").slice(1, 3).join(" "), out: "plain" },
+      ],
+    });
+    const quoted = command.replace("value(name)", '"value(name)"');
+    const card = await app(paths).call("cloud.query", { command: quoted });
+    expect(card.text).toBe("plain");
+    expect(calls(dir).at(-1)?.args.join(" ")).not.toContain("json");
+  });
+
+  it("withholds an answer that is no JSON", async () => {
+    const { paths } = clients({ aws: [{ when: "iot list-things", out: "key hunter2" }] });
+    const said = await refusal(app(paths).call("cloud.query", { command: "aws iot list-things" }));
+    expect(said).toContain("withheld");
+    expect(said).not.toContain("hunter2");
+  });
+
+  it.each([
+    [
+      "aws cloudformation get-template --stack-name s",
+      "cloudformation get-template",
+      { TemplateBody: "Resources:\n  Fn:\n    Environment: {Variables: {K: hunter2}}\n" },
+      "get-template-summary",
+    ],
+    [
+      "gcloud pubsub subscriptions list",
+      "pubsub subscriptions list",
+      [{ pushConfig: { pushEndpoint: "https://u:hunter2@a.test/push?k=hunter2" } }],
+      "a.test/push",
+    ],
+    [
+      "gcloud config list",
+      "config list",
+      { proxy: { address: "proxy.test", password: "hunter2" } },
+      "proxy.test",
+    ],
+  ])("masks the answer of %s", async (command, when, out, kept) => {
+    const provider = command.split(" ")[0] ?? "";
+    const { paths } = clients({
+      [provider]: [
+        { when, out },
+        { when: "config list", out: {} },
+      ],
+    });
+    const card = await app(paths).call("cloud.query", { command });
+    expect(card.text).not.toContain("hunter2");
+    expect(card.text).toContain(kept);
+  });
+
+  it("never asks gcloud for the proxy password by name", () => {
+    expect(() => parse("gcloud config get-value proxy/password")).toThrow("returns credentials");
+  });
+});
+
+describe("logged text", () => {
+  const key = ["AKIA", "IOSFODNN7EXAMPLE"].join("");
+  it.each([
+    ["cloud.query", { command: "aws logs tail /aws/lambda/x" }],
+    ["cloud.logs", { provider: "aws", service: "x" }],
+  ])("loses known secrets in %s", async (tool, input) => {
+    const { paths } = clients({ aws: [{ when: "logs tail", out: `started with ${key} ok\n` }] });
+    const card = await app(paths).call(tool, input);
+    expect(card.text).toContain("started with");
+    expect(card.text).not.toContain(key);
+  });
+});

@@ -389,7 +389,7 @@
     {
       "kind": "tool",
       "contributionId": "cloud.logs",
-      "description": "Read the recent logs of a function or service: AWS CloudWatch group (a Lambda name, or a /log/group path), Google Cloud Logging for a function or Cloud Run service, Azure activity log of a function app. The newest lines are kept.",
+      "description": "Read the recent logs of a function or service: AWS CloudWatch group (a Lambda name, or a /log/group path), Google Cloud Logging for a function or Cloud Run service, Azure activity log of a function app. The newest lines are kept. Only secrets that match a known pattern are masked in log lines.",
       "handler": {
         "id": "cloud.logs",
         "inputContract": "json-v1",
@@ -515,7 +515,7 @@
     {
       "kind": "tool",
       "contributionId": "cloud.query",
-      "description": "Run one command that only reads, such as aws sts get-caller-identity or gcloud compute zones list. Commands that change anything, cost money (Cost Explorer) or return secrets are refused; the exact command is echoed in the result.",
+      "description": "Run one command that only reads, such as aws sts get-caller-identity or gcloud compute zones list. Commands that change anything, cost money (Cost Explorer) or return secrets are refused; the exact command is echoed in the result. Except for listings of plain metadata and logged text, the answer is the whole JSON with secret values masked, so leave out --query, --output, --format and --flatten. Logged text is masked only where it matches a known secret pattern.",
       "handler": {
         "id": "cloud.query",
         "inputContract": "json-v1",

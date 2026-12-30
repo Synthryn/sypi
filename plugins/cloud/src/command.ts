@@ -99,6 +99,7 @@ const SECRETS = [
   "aws connect get-federation-token",
   "aws iam create-service-specific-credential",
   "aws apigateway get-usage-plan-key*",
+  "gcloud config get-value *password*",
   "aws location describe-key",
   "aws s3control get-data-access",
   "aws snowball get-job-unlock-code",
@@ -161,46 +162,94 @@ const SECRETS = [
   "az webapp deployment list-publishing-profiles",
 ];
 /**
- * Reads whose answer can carry environment variables, start-up scripts or keys. Their answer is taken
- * as JSON so those values can be masked (see `mask.ts`): a flag that reshapes it would hide them.
+ * Reads whose answer is known to hold metadata alone, so it may be projected or reformatted. Every
+ * other read answers with its whole JSON, where secrets are masked by key (see `mask.ts`).
  */
-const CARRIES_SECRETS = [
-  "aws amplify get-branch",
-  "aws amplify list-branches",
-  "aws apigateway get-stage*",
-  "aws apigatewayv2 get-stage*",
-  "aws apprunner describe-service",
-  "aws autoscaling describe-launch-configurations",
-  "aws batch describe-job*",
-  "aws cloudtrail lookup-events",
-  "aws codebuild batch-get-build*",
-  "aws codepipeline get-pipeline*",
-  "aws codepipeline list-action-executions",
-  "aws directconnect describe-virtual-interfaces",
-  "aws ec2 describe-launch-template-versions",
-  "aws ec2 describe-vpn-connections",
-  "aws ec2 get-launch-template-data",
-  "aws ecs describe-tasks",
-  "aws elasticbeanstalk describe-configuration-settings",
-  "aws emr describe-*",
-  "aws events list-targets-by-rule",
-  "aws glue get-dev-endpoint*",
-  "aws glue get-job*",
-  "aws kafkaconnect describe-connector",
-  "aws lightsail get-container-service*",
-  "aws pipes describe-pipe",
-  "aws sagemaker describe-*",
-  "aws scheduler get-schedule",
-  "aws stepfunctions describe-state-machine*",
-  "gcloud compute instances describe",
-  "gcloud compute instances list",
-  "gcloud container clusters describe",
-  "gcloud container clusters list",
-  "gcloud functions describe",
-  "gcloud functions list",
-  "gcloud run * describe",
-  "gcloud run * list",
+const METADATA = [
+  "aws sts get-caller-identity",
+  "aws configure list-profiles",
+  "aws s3 ls",
+  "aws s3api list-buckets",
+  "aws s3api list-objects*",
+  "aws ec2 describe-availability-zones",
+  "aws ec2 describe-images",
+  "aws ec2 describe-instances",
+  "aws ec2 describe-regions",
+  "aws ec2 describe-security-groups",
+  "aws ec2 describe-subnets",
+  "aws ec2 describe-volumes",
+  "aws ec2 describe-vpcs",
+  "aws rds describe-db-instances",
+  "aws logs describe-log-groups",
+  "aws logs describe-log-streams",
+  "aws iam list-policies",
+  "aws iam list-roles",
+  "aws iam list-users",
+  "aws ecs list-*",
+  "aws eks list-clusters",
+  "aws eks describe-cluster",
+  "aws ecr describe-repositories",
+  "aws ecr describe-images",
+  "aws ecr list-images",
+  "aws dynamodb list-tables",
+  "aws dynamodb describe-table",
+  "aws sqs list-queues",
+  "aws sns list-topics",
+  "aws elbv2 describe-load-balancers",
+  "aws elbv2 describe-target-*",
+  "aws route53 list-hosted-zones",
+  "aws route53 list-resource-record-sets",
+  "gcloud auth list",
+  "gcloud projects list",
+  "gcloud projects describe",
+  ...["disks", "networks", "firewall-rules", "instance-groups", "zones", "regions"].flatMap(
+    (noun) => [`gcloud compute ${noun} list`, `gcloud compute ${noun} describe`],
+  ),
+  "gcloud storage ls",
+  "gcloud storage buckets list",
+  "gcloud storage buckets describe",
+  "gcloud sql instances list",
+  "gcloud sql instances describe",
+  "gcloud sql databases list",
+  "gcloud iam service-accounts list",
+  "gcloud iam service-accounts describe",
+  "gcloud pubsub topics list",
+  "gcloud pubsub topics describe",
+  "gcloud secrets list",
+  "az account show",
+  "az account list",
+  "az account list-locations",
+  "az vm list",
+  "az acr list",
+  "az redis list",
+  "az cosmosdb list",
+  "az cosmosdb show",
+  "az resource list",
+  "az storage account list",
+  "az storage account show",
+  "az sql server list",
+  "az sql server show",
+  "az sql db list",
+  "az sql db show",
+  "az network vnet list",
+  "az network vnet show",
+  "az network nsg list",
+  "az network nsg show",
+  "az network public-ip list",
+  "az network public-ip show",
+  "az postgres flexible-server list",
+  "az postgres flexible-server show",
+  "az mysql flexible-server list",
+  "az mysql flexible-server show",
+  "az appservice plan list",
+  "az appservice plan show",
+  "az role assignment list",
 ];
+
+/** Reads that answer with logged text: it has no keys to mask, only the patterns of secrets. */
+const LOG_TEXT = ["aws logs tail", "aws logs filter-log-events", "gcloud functions logs read"];
+
+export const isLogText = (command: Command): boolean => some(LOG_TEXT, command);
 
 /** aws operations whose last word names a local file they write. */
 const OUTFILE =
@@ -283,14 +332,17 @@ function refuseSecretsAndFiles(provider: Provider, given: readonly string[]) {
 }
 
 /**
- * The arguments to run a read with. One whose answer can carry secrets is asked for as JSON and
- * refused with a flag that projects or reformats it.
+ * The arguments to run a read with, and whether its answer has to be JSON. Unless it is known to
+ * hold metadata alone or is logged text, a read is asked for as JSON and refused with a flag that
+ * projects or reformats it.
  */
-export function readArgs({ provider, args }: Command): readonly string[] {
-  // The service of a beta or alpha gcloud command follows the release track.
-  const operation =
-    provider === "gcloud" && (args[0] === "alpha" || args[0] === "beta") ? args.slice(1) : args;
-  if (!CARRIES_SECRETS.some((pattern) => names(pattern, provider, operation))) return args;
+export function readArgs(command: Command): {
+  readonly args: readonly string[];
+  readonly json: boolean;
+} {
+  const { provider, args } = command;
+  // Only the words before the first flag name an operation for certain.
+  if (some(METADATA, command) || isLogText(command)) return { args, json: false };
   const format = provider === "gcloud" ? "--format" : "--output";
   // aws and az accept any start of a flag's name.
   const is = (name: string, flag: string) =>
@@ -306,13 +358,16 @@ export function readArgs({ provider, args }: Command): readonly string[] {
     }
     if (refused !== undefined)
       throw new CloudError(
-        `${refused} is not accepted here: this answer can hold secrets, which are masked only in its whole JSON. Leave the flag out.`,
+        `${refused} is not accepted here: this answer can hold secrets, which are masked only in its whole JSON. Leave out --query, --output, --format and --flatten and read the fields from the JSON.`,
       );
   }
-  if (asked) return args;
+  if (asked) return { args, json: true };
   const added = provider === "gcloud" ? ["--format=json"] : ["--output", "json"];
   const end = args.indexOf("--");
-  return end < 0 ? [...args, ...added] : [...args.slice(0, end), ...added, ...args.slice(end)];
+  return {
+    args: end < 0 ? [...args, ...added] : [...args.slice(0, end), ...added, ...args.slice(end)],
+    json: true,
+  };
 }
 
 const quoted = (token: string) => (/^[\w./:@=+,%-]+$/u.test(token) ? token : JSON.stringify(token));
