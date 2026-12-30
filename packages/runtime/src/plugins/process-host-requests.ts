@@ -1,3 +1,4 @@
+import { PluginRefusal } from "./refusal.ts";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { ObserverConnection } from "./hooks.ts";
@@ -256,6 +257,8 @@ export async function answerHostRequest(host: HostCore, request: PluginHostReque
     } else throw new EffectRefusal("unavailable");
     if (!host.failed) host.ops.write({ jsonrpc: "2.0", id: request.id, result }, request.method);
   } catch (error) {
+    // Ends the start with the reason; the plugin exiting over the reply below would name none.
+    if (error instanceof PluginRefusal) host.registrationGate.reject(error);
     if (!host.failed)
       host.ops.write(
         {

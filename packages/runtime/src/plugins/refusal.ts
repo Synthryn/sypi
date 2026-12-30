@@ -16,6 +16,8 @@ const MESSAGES = {
     `${name}'s update was started under another profile; switch to it to finish.`,
   "runtime-missing": (name: string, missing: string) =>
     `${name} needs a runtime SyPi can't install here: ${missing}.`,
+  undeclared: (name: string, missing: string) =>
+    `${name} declares ${missing}, which its manifest does not cover (hooks, ui.surfaces, ui.richRenderers or the matching entry); add it and review again.`,
   closing: () =>
     "SyPi is closing, so this plugin change didn't start. Try again after SyPi restarts.",
   "enablement-raced": () => "Plugin settings changed while saving; try again.",

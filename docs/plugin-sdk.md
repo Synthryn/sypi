@@ -76,7 +76,8 @@ definePlugin({
 ```
 
 `manifest.ts` writes `sypi-plugin.json`, which is what a person reviews before installing.
-`pluginManifest` takes the commands, tools and panels from the declarations; pass any other manifest
+`pluginManifest` takes commands, tools, hooks, surfaces and `presentation.publish` from the
+declarations; pass any other manifest
 field to replace its default, such as `requestedCapabilities` or `impact`:
 
 ```ts file=manifest.ts

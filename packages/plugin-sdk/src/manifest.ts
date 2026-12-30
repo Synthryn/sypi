@@ -3,8 +3,8 @@ import type { PluginManifest } from "../../protocol/src/schemas/plugin-manifest.
 
 /**
  * The `sypi-plugin.json` of a plugin, worked out from its declarations so that the two cannot drift:
- * commands, tools, loops, providers, layouts, panel surfaces and `presentation.publish` come from
- * them. Every other field has the default of a Node plugin built to `dist/main.js` that adds nothing
+ * commands, tools, loops, providers, layouts, hooks, surfaces, rich renderers and
+ * `presentation.publish` come from them. Every other field has the default of a Node plugin built to `dist/main.js` that adds nothing
  * to prompts; a field you pass replaces what was worked out or defaulted.
  */
 export function pluginManifest(
@@ -28,6 +28,26 @@ export function pluginManifest(
   const loops = of("loop");
   const providers = of("provider");
   const layouts = of("layout");
+  const notifications = of("notification");
+  // One entry per event, with every flag any declaration for that event asks for.
+  const hooks = new Map<string, PluginManifest["hooks"][number]>();
+  for (const item of declarations) {
+    if (
+      item.kind !== "observer" &&
+      item.kind !== "session-event" &&
+      item.kind !== "transforming-hook" &&
+      item.kind !== "controller"
+    )
+      continue;
+    hooks.set(item.phase, {
+      ...hooks.get(item.phase),
+      event: item.phase,
+      activation: "enabled",
+      ...("includeText" in item ? { includeText: true } : {}),
+      ...("includeResults" in item ? { includeResults: true } : {}),
+    });
+  }
+  const richRenderers = new Set(views.flatMap((view) => (view.rich ? [view.rich.kind] : [])));
   return {
     manifestVersion: 1,
     identity: { origin, id, version },
@@ -46,14 +66,23 @@ export function pluginManifest(
     tools: of("tool"),
     ...(loops.length === 0 ? {} : { loops }),
     ...(providers.length === 0 ? {} : { providers }),
-    hooks: [],
+    hooks: [...hooks.values()],
     ui: {
       portable: true,
-      surfaces: [...new Set(views.map((view) => view.placement.surface))],
+      surfaces: [
+        ...new Set<string>([
+          ...views.map((view) => view.placement.surface),
+          // A notification is shown beside the session, and a component in its slot.
+          ...(notifications.length === 0 ? [] : ["session-panel"]),
+          ...of("component").map((component) => component.placement.slot),
+        ]),
+      ],
+      ...(richRenderers.size === 0 ? {} : { richRenderers: [...richRenderers] }),
       ...(layouts.length === 0 ? {} : { layouts }),
     },
     state: { schema: 0, concurrentGenerationWrites: false },
-    requestedCapabilities: views.length === 0 ? [] : ["presentation.publish"],
+    requestedCapabilities:
+      views.length + notifications.length === 0 ? [] : ["presentation.publish"],
     impact: {
       staticPrompt: [],
       conditionalPrompt: [],

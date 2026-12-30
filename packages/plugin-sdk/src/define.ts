@@ -4,6 +4,7 @@ import type {
   ContributionMode,
 } from "../../protocol/src/plugin-contribution-contract.ts";
 import type { PluginObserverInput } from "../../protocol/src/plugin-hooks-contract.ts";
+import { contributionFeatureForKind } from "../../protocol/src/plugin-contribution-validation.ts";
 import { decodePluginHostFrame } from "../../protocol/src/plugin-host-codec.ts";
 import type {
   PluginHostFeature,
@@ -81,7 +82,9 @@ const STOP_MS = 400;
  */
 export function definePlugin(plugin: PluginDefinition): void {
   const observes = plugin.declarations.some((declaration) => declaration.kind === "observer");
-  const draws = plugin.declarations.some((declaration) => declaration.kind === "view");
+  const draws = plugin.declarations.some(
+    (declaration) => declaration.kind === "view" || declaration.kind === "component",
+  );
   const hostFeatures: readonly PluginHostFeature[] = [
     "host.supervision.v1",
     "host.effects.v1",
@@ -89,10 +92,14 @@ export function definePlugin(plugin: PluginDefinition): void {
     "host.configuration.v1",
     ...(observes ? (["host.observation.v1"] as const) : []),
   ];
+  // The host refuses a declaration whose family was not negotiated.
   const contributionFeatures: readonly ContributionFeature[] = [
-    "contribution.registry.v1",
-    ...(observes || draws ? (["contribution.portable.v1"] as const) : []),
-    ...(observes ? (["contribution.hooks.v1", "contribution.observers.v1"] as const) : []),
+    ...new Set<ContributionFeature>([
+      "contribution.registry.v1",
+      ...(observes || draws ? (["contribution.portable.v1"] as const) : []),
+      ...(observes ? (["contribution.hooks.v1"] as const) : []),
+      ...plugin.declarations.flatMap(({ kind }) => contributionFeatureForKind(kind) ?? []),
+    ]),
   ];
   const running = new Map<string, AbortController>();
   const cancelled = new Set<string>();
@@ -142,7 +149,9 @@ export function definePlugin(plugin: PluginDefinition): void {
           ...new Set([
             ...(observes ? (["text"] as const) : []),
             ...plugin.declarations.flatMap((declaration) =>
-              declaration.kind === "view" ? declaration.requiredInteractions : [],
+              declaration.kind === "view" || declaration.kind === "component"
+                ? declaration.requiredInteractions
+                : [],
             ),
           ]),
         ],

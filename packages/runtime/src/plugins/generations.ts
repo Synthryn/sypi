@@ -244,8 +244,14 @@ export class PluginGenerationRegistry {
     const manifest = prepared.graph.packages.find(
       ({ review }) => review.sha256 === instance.package.digest,
     )?.review.manifest;
-    if (!manifest || !descriptors.every((descriptor) => manifestDeclares(manifest, descriptor)))
-      throw new Error("contribution exceeds reviewed manifest");
+    if (!manifest) throw new Error("contribution exceeds reviewed manifest");
+    const missing = descriptors.find((descriptor) => !manifestDeclares(manifest, descriptor));
+    if (missing)
+      throw new PluginRefusal(
+        "undeclared",
+        manifest.identity.id,
+        `the ${missing.kind} "${missing.contributionId}"`,
+      );
     const handlers = descriptors.flatMap((descriptor) =>
       descriptor.kind === "provider"
         ? [descriptor.prepare, descriptor.complete]
