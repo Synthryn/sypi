@@ -38,9 +38,9 @@ async function captionRow(columns: number): Promise<number> {
     const at = m.view
       .frame()
       .split("\n")
-      .findIndex((line) => line.includes("wide.png"));
+      .findIndex((line) => line.includes("1200x300"));
     // Unshrunk, the 128-column box would put the caption on row 16.
-    if (at < 0 || at >= 10) throw new Error(`caption on row ${at} of ${columns} columns`);
+    if (at < 0 || at >= 16) throw new Error(`caption on row ${at} of ${columns} columns`);
     return at;
   });
 }

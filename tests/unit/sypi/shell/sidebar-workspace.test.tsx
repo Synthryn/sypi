@@ -29,6 +29,9 @@ it("the sidebar foot names the workspace and its Settings button opens settings"
   expect(opened).toBe(1);
 });
 
+/** The line is there on this row: plain, or joined by the section rule that meets it. */
+const lined = (row: string, column: number): boolean => /[│┤]/u.test(row[column] ?? "");
+
 it("never breaks the sidebar's right line at a section rule on cells", async () => {
   const t = await mountShell([sidebarsFeature], {}, { columns: 140, rows: 30 });
   mounted = t;
@@ -38,7 +41,7 @@ it("never breaks the sidebar's right line at a section rule on cells", async () 
   const column = rows[edge]?.indexOf("│") ?? -1;
   expect(column).toBeGreaterThan(0);
   // Every row under the header keeps the line, the section rules' rows among them.
-  const broken = rows.slice(2, -1).filter((row) => row[column] !== "│");
+  const broken = rows.slice(2, -1).filter((row) => !lined(row, column));
   expect(broken).toEqual([]);
 });
 
@@ -81,7 +84,7 @@ it("keeps every panel heading within a row of what it heads, down to the sidebar
   expect(at("None yet") - at("Checkpoints")).toBe(1);
   expect(at("Desktop") - at("Notifications")).toBe(1);
   // One sidebar down to the foot: the line stands beside the panels and the folder alike.
-  expect(rows.slice(at("Panels"), at("/work") + 1).filter((row) => row[column] !== "│")).toEqual(
+  expect(rows.slice(at("Panels"), at("/work") + 1).filter((row) => !lined(row, column))).toEqual(
     [],
   );
 });

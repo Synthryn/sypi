@@ -53,7 +53,7 @@ describe("browser cards", () => {
 
   it("draws a screenshot as an inline image, not as encoded text", async () => {
     const m = await mount([screenshot], open, true);
-    expect(m.view.screen.queryByText("image 1")).not.toBeNull();
+    expect(m.view.screen.queryByRole("region", { name: "image 1" })).not.toBeNull();
     expect(m.view.frame()).not.toContain("/9j/4AAQ");
   });
 
