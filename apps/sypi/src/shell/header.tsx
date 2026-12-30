@@ -43,6 +43,7 @@ import { MENU_ITEM, MenuPopover } from "../ui/menu.tsx";
 /**
  * The header is 2.44 rows around a line of text. Pixels keep the fraction with the text centred;
  * cells cannot, and rounding the halves would spend three rows, so the text takes the second of two.
+ * A two-row control on pixels is drawn half a row above its rows, so one row over it centres it.
  */
 const HEADER_ROWS = 2.44;
 
@@ -57,8 +58,9 @@ function headerBox(
 ): { minHeight: string; paddingTop: string; paddingBottom: string } {
   if (touch || rows !== 2) return barBox(rows, touch);
   if (!pixels) return { minHeight: "1rem", paddingTop: "1rem", paddingBottom: "0rem" };
-  const pad = `${(HEADER_ROWS - controlRows) / 2}rem`;
-  return { minHeight: `${controlRows}rem`, paddingTop: pad, paddingBottom: pad };
+  if (controlRows === 2) return { minHeight: "2rem", paddingTop: "1rem", paddingBottom: "0rem" };
+  const pad = `${(HEADER_ROWS - 1) / 2}rem`;
+  return { minHeight: "1rem", paddingTop: pad, paddingBottom: pad };
 }
 
 // Indexed by the page padding; literals, because the build collects the stylesheet from them.
