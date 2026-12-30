@@ -68,7 +68,7 @@ export function createRuntimeAdapter(
 ): {
   ingest(view: RuntimeView): void;
   live(turn: LiveTurn): void;
-  progress(params: unknown): void;
+  progress(params: unknown, isRead?: boolean): boolean;
 } {
   /** Blocks drawn from a running turn's progress: the saved entry later replaces them whole. */
   const liveBlocks = new Set<string>();

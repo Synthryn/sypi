@@ -113,7 +113,7 @@ export async function runPrint(
   const bound = options.maxTime === undefined ? {} : { timeoutMs: options.maxTime * 1000 };
   const watch = watchRun(
     client,
-    (event) => {
+    (event, isNew) => {
       if (options.stream && event.type !== "done") {
         if (event.type !== "thinking" || options.printThoughts)
           out.stdout(`${JSON.stringify(event)}\n`);
@@ -125,7 +125,8 @@ export async function runPrint(
         }
       } else if (event.type === "text") {
         // Blocks are separated by a blank-free newline so tool-interleaved text does not run together.
-        const lead = separate && !text.endsWith("\n") ? "\n" : "";
+        // A round whose call was refused leaves no tool event, so the next one's text says it is new.
+        const lead = (separate || (isNew && text !== "")) && !text.endsWith("\n") ? "\n" : "";
         separate = false;
         text += lead + event.text;
         if (!options.json) out.stdout(lead + event.text);

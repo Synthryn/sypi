@@ -11,24 +11,33 @@ export function readToolsFirst(
 ): {
   /** An event frame arrived: pass it on, and read at once if it is a tool call's start or end. */
   frame(text: string): void;
-  /** Runs `show` now, or once the reads owed to tool events have landed. */
-  after(show: () => void): void;
+  /**
+   * Runs `show` now, or once the reads owed to tool events have landed. A `show` that answers `false`
+   * needs a read of its own first: it runs again, with `isRead`, once that has landed.
+   */
+  after(show: (isRead: boolean) => unknown): void;
 } {
   let owed: Promise<void> | undefined;
+  const read = (): Promise<void> => {
+    const mine: Promise<void> = resync().finally(() => {
+      if (owed === mine) owed = undefined;
+    });
+    owed = mine;
+    return mine;
+  };
+  const run = (show: (isRead: boolean) => unknown): void => {
+    if (show(false) === false) void read().then(() => show(true));
+  };
   return {
     frame(text) {
       const bytes = new TextEncoder().encode(text);
       receive([bytes]);
       const kind = decodeEventEnvelope(bytes)?.event.kind;
-      if (kind !== "tool.started" && kind !== "tool.finished") return;
-      const mine: Promise<void> = resync().finally(() => {
-        if (owed === mine) owed = undefined;
-      });
-      owed = mine;
+      if (kind === "tool.started" || kind === "tool.finished") void read();
     },
     after(show) {
-      if (owed === undefined) show();
-      else void owed.then(show);
+      if (owed === undefined) run(show);
+      else void owed.then(() => run(show));
     },
   };
 }

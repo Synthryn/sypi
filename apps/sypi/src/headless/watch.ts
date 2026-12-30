@@ -71,8 +71,9 @@ export type HeadlessEvent =
  */
 export function watchRun(
   client: ClientStore,
-  emit: (event: HeadlessEvent) => void,
-  /** Re-reads the runtime; a call whose outcome the run's end beat to the client waits for it. */
+  /** `isNew`: a text that starts a block or a round, not more of the one before. */
+  emit: (event: HeadlessEvent, isNew?: boolean) => void,
+  /** Re-reads the runtime: a run's end can reach the client before its last rows, so `done` waits for it. */
   readback?: () => Promise<void>,
   continuous = false,
   /** Another client can run in this session: only what `claim` named is ours to answer for. */
@@ -109,7 +110,6 @@ export function watchRun(
     Object.values(before.toolCalls).map((call) => [call.id, call.output.length]),
   );
   const toolState = new Map(Object.values(before.toolCalls).map((call) => [call.id, call.status]));
-  const knownCalls = new Set(Object.keys(before.toolCalls));
   const knownMessages = new Set(Object.keys(before.messages));
   const announced = new Set([...Object.keys(before.approvals), ...Object.keys(before.asks)]);
   const knownRuns = new Set(Object.keys(before.runs));
@@ -117,7 +117,7 @@ export function watchRun(
   const claimed = new Set<string>();
   let finished = false;
   let reading = false;
-  let readBack = readback === undefined;
+  let readBack = 0; // how many ended runs the last read covers
 
   const look = (): void => {
     if (finished || sessionId === undefined) return;
@@ -134,6 +134,7 @@ export function watchRun(
       if (!shared || retrying || claimed.has(run.id)) ownRuns.add(run.id);
     }
     const isRunning = runs.length === 0 || runs.some((run) => run.status === "running");
+    const isSettled = !isRunning && (readback === undefined || readBack === runs.length);
     const replies = session.messageIds.flatMap((messageId) => {
       const message = entities.messages[messageId];
       return message === undefined || message.role !== "assistant" ? [] : [message];
@@ -161,15 +162,14 @@ export function watchRun(
               ? block.text
               : unreported(`${reply}:text`, block.text);
         written.set(blockId, block.text);
-        if (text) emit({ type: block.kind, blockId, text });
+        if (text) emit({ type: block.kind, blockId, text }, text === block.text);
       }
       for (const callId of message.toolCallIds) {
         const call = entities.toolCalls[callId];
         if (call === undefined) continue;
         const was = toolState.get(call.id);
         // Until the run has ended and been read back, an unknown outcome may still get its result.
-        const isPending =
-          call.status === "unknown" && was !== "unknown" && (isRunning || !readBack);
+        const isPending = call.status === "unknown" && was !== "unknown" && !isSettled;
         const status = isPending ? "running" : call.status;
         if (was === undefined) {
           emit({ type: "tool_started", id: call.id, name: call.name, input: call.input });
@@ -235,30 +235,26 @@ export function watchRun(
         ...(ask.origin === undefined ? {} : { origin: ask.origin }),
       });
     }
-    if (isRunning) return;
+    if (isRunning) {
+      readBack = 0;
+      return;
+    }
+    if (!isSettled) {
+      if (reading) return;
+      reading = true;
+      void readback?.()
+        .catch(() => undefined)
+        .finally(() => {
+          reading = false;
+          readBack = runs.length;
+          client.flush();
+          look();
+        });
+      return;
+    }
     const failure = session.messageIds
       .map((id) => entities.messages[id])
       .find((message) => message?.failure !== undefined && !knownMessages.has(message.id));
-    // The run ended before the readback with its tools' results or its failed reply, which names
-    // why it failed: read it before reporting the end.
-    const unsettled =
-      Object.values(entities.toolCalls).some(
-        (call) => call.status === "unknown" && !knownCalls.has(call.id),
-      ) ||
-      (failure === undefined && runs.some((run) => run.status === "failed"));
-    if (unsettled && !readBack) {
-      if (!reading) {
-        reading = true;
-        void readback?.()
-          .catch(() => undefined)
-          .finally(() => {
-            readBack = true;
-            client.flush();
-            look();
-          });
-      }
-      return;
-    }
     finished = !continuous;
     const bad = runs.find((run) => run.status !== "done");
     // Without the provider's own words, the runtime's explanation in the failed reply names the cause.
@@ -282,10 +278,8 @@ export function watchRun(
       // What this report covered is old news for the next one.
       for (const run of runs) knownRuns.add(run.id);
       ownRuns.clear();
-      for (const id of Object.keys(entities.toolCalls)) knownCalls.add(id);
       for (const id of Object.keys(entities.messages)) knownMessages.add(id);
-      readBack = readback === undefined;
-      reading = false;
+      readBack = 0;
     }
     const awaitingAsyncWork = Object.values(entities.jobs).some(
       (job) => job.sessionId === sessionId && job.status === "running",
@@ -296,9 +290,12 @@ export function watchRun(
         : { type: "done", ok: false, error, awaitingAsyncWork, runs: closed },
     );
   };
-  const stop = client.subscribe(look);
+  const unsubscribe = client.subscribe(look);
   return {
-    stop,
+    stop: () => {
+      finished = true;
+      unsubscribe();
+    },
     claim: (runId) => {
       if (runId === undefined) return;
       claimed.add(runId);

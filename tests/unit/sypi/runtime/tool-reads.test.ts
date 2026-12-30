@@ -49,4 +49,20 @@ describe("readToolsFirst", () => {
     tools.after(() => shown.push("now"));
     expect(shown).toEqual(["now"]);
   });
+
+  it("reads first for text that needs a read of its own, and keeps what follows behind it", async () => {
+    const reads: (() => void)[] = [];
+    const shown: string[] = [];
+    const tools = readToolsFirst(
+      () => new Promise<void>((release) => reads.push(release)),
+      () => undefined,
+    );
+    tools.after((isRead) => isRead && shown.push("next round"));
+    tools.after(() => shown.push("more of it"));
+    expect(reads).toHaveLength(1);
+    expect(shown).toEqual([]);
+    reads.shift()?.();
+    await new Promise((next) => setTimeout(next, 0));
+    expect(shown).toEqual(["next round", "more of it"]);
+  });
 });

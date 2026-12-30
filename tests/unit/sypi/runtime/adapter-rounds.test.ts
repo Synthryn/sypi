@@ -35,6 +35,12 @@ const tool = (call: string) =>
     tool: "read",
   }) as const;
 
+const progress = (said: string) => ({
+  identity: { sessionId: "s" },
+  submissionId: "sub",
+  text: said,
+});
+
 function setup() {
   const client = createClientStore({ schedule: () => () => undefined });
   const adapter = createRuntimeAdapter(client);
@@ -54,7 +60,7 @@ function setup() {
     adapter.live({ sessionId: "s", submissionId: "sub", assistant });
     client.flush();
   };
-  return { shown, saved, live };
+  return { adapter, shown, saved, live };
 }
 
 describe("a running row beside the live reply", () => {
@@ -63,6 +69,15 @@ describe("a running row beside the live reply", () => {
     live("First I look around.");
     saved(reply("running", "First I"));
     expect(shown()).toEqual(["First I look around."]);
+  });
+
+  it("does not come back with a later event once another round streams", () => {
+    const { shown, saved, live } = setup();
+    saved(reply("running", "First I"));
+    live("First I look around.");
+    live("Now the todo list.");
+    saved(reply("running", "First I"));
+    expect(shown()).toEqual(["Now the todo list."]);
   });
 
   it("starts the next round whole when that round begins with the same words", () => {
@@ -109,5 +124,36 @@ describe("the closing reply", () => {
     saved(round(2, "First."), tool("1"), round(5, "All done."));
     saved(round(2, "First."), tool("1"), reply("completed", "All done."));
     expect(shown()).toEqual(["First.", "All done."]);
+  });
+});
+
+describe("a tool call refused before it ran", () => {
+  it("lets the reply go on with the next round", () => {
+    const { shown, live } = setup();
+    live("Let me read it.");
+    live("The file");
+    live("The file is empty.");
+    expect(shown()).toEqual(["The file is empty."]);
+  });
+
+  it("asks for the round's row first, so its text stays above the next one", () => {
+    const { adapter, shown, saved, live } = setup();
+    live("Let me read it.");
+    expect(adapter.progress(progress("The file"))).toBe(false);
+    saved(round(2, "Let me read it."), reply("running", "The file"));
+    expect(adapter.progress(progress("The file is"))).toBe(true);
+    saved(round(2, "Let me read it."), reply("running", "The file is"));
+    expect(shown()).toEqual(["Let me read it.", "The file is"]);
+  });
+
+  it("keeps the order over two refused calls in a row", () => {
+    const { adapter, shown, saved, live } = setup();
+    live("One.");
+    expect(adapter.progress(progress("Two."))).toBe(false);
+    saved(round(2, "One."), reply("running", "Two."));
+    expect(adapter.progress(progress("Three."))).toBe(false);
+    saved(round(2, "One."), round(4, "Two."), reply("running", "Three."));
+    saved(round(2, "One."), round(4, "Two."), reply("completed", "Three."));
+    expect(shown()).toEqual(["One.", "Two.", "Three."]);
   });
 });

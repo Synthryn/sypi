@@ -216,7 +216,7 @@ export async function connectRuntime(
     const tools = readToolsFirst(resync, (frames) => session.receiveEventFrames(frames));
     const stopListening = routeNotices(connection, {
       frame: (frame) => tools.frame(frame),
-      progress: (params) => tools.after(() => adapter.progress(params)),
+      progress: (params) => tools.after((isRead) => adapter.progress(params, isRead)),
       resync: () => void resync(),
       queue: (params) => queue.followNotice(params),
       pauses: (pauses) => subscription.pauses.set(pauses),

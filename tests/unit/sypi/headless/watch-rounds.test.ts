@@ -29,7 +29,7 @@ const tool: Row = {
 };
 
 /** A watched run fed through the real adapter; the store is drawn only when a step says so. */
-function setup() {
+function setup(finalRead?: (saved: (...rows: Row[]) => void) => void) {
   const client = createClientStore({ schedule: () => () => undefined });
   const adapter = createRuntimeAdapter(client);
   const events: HeadlessEvent[] = [];
@@ -57,12 +57,17 @@ function setup() {
   };
   client.push({ type: "session.opened", sessionId: "s", seq: 1, title: "S" });
   client.switchSession("s");
-  watchRun(client, (event) => events.push(event));
+  watchRun(
+    client,
+    (event) => events.push(event),
+    finalRead && (() => Promise.resolve(finalRead(queued))),
+  );
   saved();
   return {
     saved,
     live,
     draw,
+    events,
     end: (...rows: Row[]) => {
       terminal = "completed";
       saved(...rows);
@@ -115,5 +120,27 @@ describe("watchRun over several tool rounds", () => {
     run.draw("[SyPi warning] Answered by B.\nw1");
     run.saved(round(2, "w1 w2"), tool);
     expect(run.said()).toBe("[SyPi warning] Answered by B.\nw1 w2");
+  });
+});
+
+describe("watchRun after a refused call", () => {
+  it("writes the text of two refused calls and the answer, each once", () => {
+    const run = setup();
+    run.draw("One. ");
+    run.draw("Two. ");
+    run.draw("Three.");
+    run.end(round(2, "One. "), round(4, "Two. "), reply("completed", "Three."));
+    expect(run.said()).toBe("One. Two. Three.");
+  });
+
+  it("reads the rows back before done, so an answer that never streamed is written", async () => {
+    const run = setup((saved) => saved(round(2, "One. "), reply("completed", "Two.")));
+    run.draw("One. ");
+    run.end();
+    expect(run.events.some((event) => event.type === "done")).toBe(false);
+    await Promise.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(run.said()).toBe("One. Two.");
+    expect(run.events.at(-1)).toMatchObject({ type: "done", ok: true });
   });
 });
