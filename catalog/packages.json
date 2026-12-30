@@ -99,7 +99,7 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Export a session to a styled HTML or Markdown file",
-      "source": "https://github.com/Synthryn/sypi/tree/c8510778d9275f128f29451266a63862502d145e/plugins/export",
+      "source": "https://github.com/Synthryn/sypi/tree/fabb1f47a4b31563741ea05893b2ee2e287ef0dd/plugins/export",
       "manifestSha256": "sha256:374f5b2fac0da3c06840b732a47e203b738e81b17592f977846a9dbddead542c",
       "artifactSha256": "sha256:5e7bfe4d2a288257595f2bae8c0219754106317d91e19fc74fe0db67a40f1842"
     },
