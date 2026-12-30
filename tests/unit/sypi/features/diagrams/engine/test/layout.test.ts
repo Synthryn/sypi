@@ -126,12 +126,18 @@ describe("layered layout", () => {
       // Straight runs of two different lines never lie on top of one another.
       const straight = placed.paths.flatMap((path, line) =>
         path.slice(1).flatMap((to, i) => {
-          const from = path[i] ?? [0, 0];
-          return [0, 1]
+          const from = path[i] ?? to;
+          return ([0, 1] as const)
             .filter((axis) => Math.abs(from[axis] - to[axis]) < 0.01)
             .map((axis) => {
-              const [low = 0, high = 0] = [from[1 - axis], to[1 - axis]].toSorted((a, b) => a - b);
-              return { line, axis, at: from[axis], low, high };
+              const ends = [from[axis ? 0 : 1], to[axis ? 0 : 1]] as const;
+              return {
+                line,
+                axis,
+                at: from[axis],
+                low: Math.min(...ends),
+                high: Math.max(...ends),
+              };
             })
             .filter((run) => run.high - run.low > 30);
         }),
