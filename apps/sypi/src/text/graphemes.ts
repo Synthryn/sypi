@@ -34,3 +34,22 @@ export function cells(text: string): number {
   for (const part of graphemes(text)) total += graphemeCells(part);
   return total;
 }
+
+/** Columns between tab stops, as SyTUI draws a tab. */
+const TAB = 4;
+
+/** `text` cut to `columns` terminal cells, ending in an ellipsis when it was cut. */
+export function fitCells(text: string, columns: number): string {
+  // No grapheme takes more cells than it has units, but for a tab and a wide one.
+  if (text.length * TAB <= columns) return text;
+  let taken = 0;
+  let kept = 0;
+  let units = 0;
+  for (const part of graphemes(text)) {
+    taken += part === "\t" ? TAB - (taken % TAB) : graphemeCells(part);
+    if (taken > columns) return `${text.slice(0, kept)}\u2026`;
+    units += part.length;
+    if (taken < columns) kept = units;
+  }
+  return text;
+}

@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from "react";
 import { DiffView, useRenderContext, type DirectLayoutEvent } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
-import { codeColumns, ellipsize } from "./diff-fit.ts";
+import { codeColumns, ellipsize, splitOverlong } from "./diff-fit.ts";
 
 /**
  * A change built from old/new text or a replacement is bare `-`/`+` lines; the diff view reads
@@ -46,8 +46,11 @@ const PLAIN = "plain";
 /** Narrowest view that keeps the split layout; narrower draws one column. */
 const SPLIT_MIN = 80;
 
-/** Long code lines wrap at a space, or at any column when a token is wider than the view. */
-const WRAPPED_CODE = "flex-1 min-w-0 flex flex-row flex-wrap";
+/** Long code lines wrap at a space, or at any column when a word is wider than the view. */
+const WRAPPED = {
+  code: "flex-1 min-w-0 flex flex-col",
+  token: "font-mono break-words",
+} as const;
 
 /**
  * How an edit's change is drawn: SyTUI's diff view with the user's layout and context settings.
@@ -61,6 +64,7 @@ export function DiffBody({
   flat = false,
   mode,
   context,
+  whole = false,
 }: {
   readonly diff: string;
   readonly bare?: boolean;
@@ -69,18 +73,20 @@ export function DiffBody({
   /** Overrides the tool cards' layout and context settings, for a page with settings of its own. */
   readonly mode?: "unified" | "split";
   readonly context?: number;
+  /** Nothing is cut, whatever the settings say: long lines wrap (a change a person allows). */
+  readonly whole?: boolean;
 }): ReactElement {
   const { config } = useEnvironment();
   const { viewport } = useRenderContext();
   const [measured, setMeasured] = useState<number>();
   const width = measured ?? viewport.columns;
   const layout = mode ?? config.tools.diffMode;
-  const wrap = config.diff.longLines === "wrap";
+  const wrap = whole || config.diff.longLines === "wrap";
   const classes = {
     ...(flat ? FLAT_CLASSES : bare ? BARE_CLASSES : DIFF_CLASSES),
-    ...(wrap ? { code: WRAPPED_CODE } : {}),
+    ...(wrap ? WRAPPED : {}),
   };
-  const patch = asPatch(diff);
+  const patch = wrap ? splitOverlong(asPatch(diff)) : asPatch(diff);
   const shown = wrap
     ? patch
     : ellipsize(patch, codeColumns(width, layout === "split" && width >= SPLIT_MIN, patch));

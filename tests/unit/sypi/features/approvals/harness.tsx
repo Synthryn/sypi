@@ -152,3 +152,63 @@ export async function mount(
   const refresh = () => view.rerender(<Harness />);
   return { view, config, control, actions, approvals, ask, resolve, push, refresh };
 }
+
+export type Mounted = Awaited<ReturnType<typeof mount>>;
+
+/** The words on screen without what the wrapping put between them: card borders, breaks, indentation. */
+export const said = (t: Mounted): string => t.view.frame().replace(/[\u2502\s]+/gu, "");
+
+const ALLOWS = [/^Allow once/u, /^Allow for session/u, /^Always allow/u, /^Apply/u];
+const MENU = [
+  /^Allow once/u,
+  /^Allow for session/u,
+  /^Always allow(?! this| these)/u,
+  /^Always allow these arguments/u,
+  /^Always allow this program/u,
+];
+
+/** Tries to allow the waiting request by every way the card has: each key, held; each button; each menu entry. */
+export async function allowEveryWay(t: Mounted): Promise<void> {
+  for (const action of ["allowOnce", "allowSession", "allowAlways"])
+    for (let held = 0; held < 3; held++) {
+      await t.actions.run(`approval.${action}`);
+      await t.refresh();
+    }
+  for (const name of ALLOWS) {
+    const button = t.view.queryByRole("button", { name });
+    if (button !== null) await t.view.user.press(button);
+    await t.refresh();
+  }
+  for (const name of MENU) {
+    const menu = t.view.queryByRole("button", { name: "More answers" });
+    if (menu === null) return;
+    await t.view.user.press(menu);
+    const entry = t.view.queryByRole("menuitem", { name });
+    if (entry === null) await t.view.user.keyboard("{Escape}");
+    else await t.view.user.press(entry);
+    await t.refresh();
+  }
+}
+
+/** Reads the card from top to end with keys, trying `allow` at each step; whether all of `ends` was on screen by the time it was allowed. */
+export async function allowedAfter(
+  t: Mounted,
+  ends: readonly string[],
+  allow: (t: Mounted) => unknown = allowEveryWay,
+  by: "scrollDown" | "pageDown" = "scrollDown",
+): Promise<boolean> {
+  const seen = new Set<string>();
+  const look = (): void => {
+    const now = said(t);
+    for (const end of ends) if (now.includes(end)) seen.add(end);
+  };
+  for (let step = 0; step < 400; step++) {
+    look();
+    await allow(t);
+    if (t.control.answers.length > 0) return seen.size === ends.length;
+    look();
+    await t.actions.run(`approval.${by}`);
+    await t.refresh();
+  }
+  throw new Error(`never allowed:\n${t.view.frame()}`);
+}

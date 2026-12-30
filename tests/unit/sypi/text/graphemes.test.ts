@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cells, clip, graphemes } from "../../../../apps/sypi/src/text/graphemes.ts";
+import { cells, clip, fitCells, graphemes } from "../../../../apps/sypi/src/text/graphemes.ts";
 
 describe("graphemes", () => {
   it("splits plain text and box drawing one character at a time", () => {
@@ -26,5 +26,15 @@ describe("clip", () => {
   it("keeps text that fits and cuts the rest with an ellipsis within the cells", () => {
     expect(clip("hello", 5)).toBe("hello");
     expect(clip("hello world", 6)).toBe("hello\u2026");
+  });
+});
+
+describe("fitCells", () => {
+  it("cuts wide characters, emoji and tabs by the cells they take, not by their number", () => {
+    expect(fitCells("\u6F22\u5B57\u6F22\u5B57", 8)).toBe("\u6F22\u5B57\u6F22\u5B57");
+    expect(fitCells("\u6F22\u5B57\u6F22\u5B57", 7)).toBe("\u6F22\u5B57\u6F22\u2026");
+    expect(fitCells("a\u2705b", 3)).toBe("a\u2026");
+    expect(fitCells("a\tbc", 5)).toBe("a\t\u2026");
+    expect(fitCells("hello", 5)).toBe("hello");
   });
 });

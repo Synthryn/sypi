@@ -150,7 +150,7 @@ export function ReviewList({
               {masked.includes(at) && <span className="text-subtle">{settings.reviewMasked}</span>}
             </button>
             <div className="flex flex-col bg-canvas">
-              <DiffBody diff={patchOf(hunk)} bare />
+              <DiffBody diff={patchOf(hunk)} bare whole />
             </div>
             {kept && here && state.editing && (
               <RewriteField text={typed ?? hunk.newText} approvals={approvals} />

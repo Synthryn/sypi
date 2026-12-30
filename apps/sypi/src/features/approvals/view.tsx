@@ -328,7 +328,7 @@ export function ApprovalDock({
           change !== undefined && (
             <div className="flex flex-col shrink-0">
               <div className="flex flex-col bg-canvas">
-                <DiffBody diff={diffShown.slice(2).join("\n")} bare />
+                <DiffBody diff={diffShown.slice(2).join("\n")} bare whole />
               </div>
               {change.truncated && <span className="text-subtle">{settings.diffCut}</span>}
             </div>
