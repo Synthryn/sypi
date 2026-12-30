@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
+import { LongText } from "../../ui/long-text-view.tsx";
 import { formatElapsed } from "../intent/model.ts";
 import { Chip } from "../plugin-views/grid.tsx";
 import { AnsiRow } from "./ansi-row.tsx";
@@ -51,9 +52,12 @@ export function CommandResult({ result }: { readonly result: CommandOutput }): R
     <div className={`flex flex-col ${gap}`}>
       <div className={`flex flex-row flex-wrap items-center ${gap}`}>
         {result.command !== "" && (
-          <span className={`flex-1 min-w-0 text-ink break-words ${theme.typography.mono}`}>
-            {`$ ${result.command}`}
-          </span>
+          <div className="flex flex-col flex-1 min-w-0">
+            <LongText
+              text={`$ ${result.command}`}
+              className={`text-ink break-words ${theme.typography.mono}`}
+            />
+          </div>
         )}
         {result.host !== "" && <Chip tone="neutral">{result.host}</Chip>}
         {exitCode !== null && (

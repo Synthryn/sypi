@@ -253,6 +253,12 @@ describe("a package's JSON result", () => {
       expect(frame).not.toContain(noise);
   });
 
+  it("draws a command line longer than one text element holds", async () => {
+    const output = { exitCode: 0, command: `echo ${"word ".repeat(16_000)}`, stdout: "done\n" };
+    const frame = (await mount([call(output, "ssh_exec")], open)).view.frame();
+    expect(frame).toContain("$ echo word word");
+  });
+
   it("marks a failed, timed-out or cut command result and shows its error output", async () => {
     const output = {
       host: "lh",
