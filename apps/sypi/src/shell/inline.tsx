@@ -22,8 +22,9 @@ import {
 } from "./inline-written.ts";
 import { regionProps, useRegionFocus } from "./region-focus.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
-import { cappedClass, cardClass } from "./shell-classes.ts";
+import { cappedClass } from "./shell-classes.ts";
 import { shellKeys } from "./shell-keys.ts";
+import { WaitingCards } from "./waiting-cards.tsx";
 import { useDrawn } from "./sidebars.tsx";
 
 function Item({
@@ -241,15 +242,7 @@ export function InlineShell({ app }: { readonly app: AppStore }): ReactElement {
             <div className={sheet ? "flex flex-col flex-1 min-h-0" : "flex flex-col"}>
               <Slot id="plugin.views" />
             </div>
-            <div className={cardClass(config.ask.minRows, config.ask.maxRows, rows)}>
-              <Slot id="ask" />
-            </div>
-            <div
-              ref={regionRef("approvals")}
-              className={cardClass(config.layout.dockMinRows, config.layout.dockMaxRows, rows)}
-            >
-              <Slot id="approval" />
-            </div>
+            <WaitingCards />
             {/* Not in a `Column`: the minimal bar fits itself to the whole width. */}
             <div
               ref={regionRef("statusline")}

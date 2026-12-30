@@ -7,10 +7,11 @@ import type { AppStore } from "../state/app-state.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { regionRef } from "../features/tour/regions.ts";
-import { cappedClass, cardClass, panelRows } from "./shell-classes.ts";
+import { cappedClass, panelRows } from "./shell-classes.ts";
 import { regionProps, useRegionFocus } from "./region-focus.ts";
 import { useDrawn } from "./sidebars.tsx";
 import { shellKeys } from "./shell-keys.ts";
+import { WaitingCards } from "./waiting-cards.tsx";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 
 /**
@@ -117,15 +118,7 @@ export function CliShell({ app }: { readonly app: AppStore }): ReactElement {
         >
           <Slot id="plugin.views" />
         </div>
-        <div className={cardClass(config.ask.minRows, config.ask.maxRows, rows)}>
-          <Slot id="ask" />
-        </div>
-        <div
-          ref={regionRef("approvals")}
-          className={cardClass(config.layout.dockMinRows, config.layout.dockMaxRows, rows)}
-        >
-          <Slot id="approval" />
-        </div>
+        <WaitingCards />
         {approving && <div className="flex-1" />}
         <div
           ref={regionRef("statusline")}

@@ -4,7 +4,6 @@ import { useRenderContext } from "@synthryn/sytui";
 import { regionsFor } from "./regions.ts";
 import {
   cappedClass,
-  cardClass,
   conversationRows,
   panelRows,
   sidebarClass,
@@ -30,6 +29,7 @@ import { py } from "../ui/space.ts";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
 import { conversationOpacity, stageLayout, useStaged } from "./stage.ts";
 import { shellKeys } from "./shell-keys.ts";
+import { WaitingCards } from "./waiting-cards.tsx";
 import { useArrival } from "./arrival.ts";
 
 /** The shell's own surface: the header. Features declare the rest. */
@@ -283,15 +283,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
                 <Slot id="plugin.views" />
               </Capped>
             </div>
-            <div className={cardClass(config.ask.minRows, config.ask.maxRows, rows)}>
-              <Slot id="ask" />
-            </div>
-            <div
-              ref={regionRef("approvals")}
-              className={cardClass(layout.dockMinRows, layout.dockMaxRows, rows)}
-            >
-              <Slot id="approval" />
-            </div>
+            <WaitingCards />
             {show.dock && (!focus || config.focus.todos) && <Slot id="intent" />}
             <div
               {...regionProps("composer")}

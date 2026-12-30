@@ -43,7 +43,7 @@ import { planReview } from "./review.ts";
 import type { MoreItem } from "./more-menu.tsx";
 import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
-import { cardRows, isShortCard, sheetCardRows } from "../../shell/shell-classes.ts";
+import { cardIsShort, cardRows, isShortCard, sheetCardRows } from "../../shell/shell-classes.ts";
 import { Arm, useReadToEnd } from "./press-hold.tsx";
 
 /** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
@@ -72,7 +72,7 @@ export function ApprovalDock({
     config.layout.dockMaxRows,
     floating ? sheetCardRows(rows) : cardRows(rows),
   );
-  const short = isShortCard(floating ? sheetCardRows(rows) : cardRows(rows));
+  const short = floating ? isShortCard(sheetCardRows(rows)) : cardIsShort(rows);
   const wide = !narrow && room >= config.approvals.inlineColumns;
   // The approval whose change-by-change review the person left for the whole diff (shared by both docks).
   const wholeId = useStore(approvals.whole, (value) => value);
