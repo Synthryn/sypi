@@ -41,9 +41,9 @@ export interface ExtensionDetails {
   readonly secretSettings?: readonly PluginSecretSetting[];
   /** The package's own settings, drawn as a form in Settings > Plugins. */
   readonly settings?: readonly PluginSettingField[];
-  /** `program` is the command line the package runs with the user's full access; absent when it runs none. */
+  /** `program` is the command line the package runs, held as `trust` says; absent when it runs none. */
   readonly program: string | undefined;
-  /** What the package says it does on this computer directly, in plain words; nothing enforces it. */
+  /** What the package says it does on this computer directly, in plain words. */
   readonly machineUse?: readonly string[];
   /** Every file the install would copy, relative to the package. */
   readonly files: readonly string[];

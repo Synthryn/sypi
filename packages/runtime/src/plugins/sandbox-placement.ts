@@ -44,13 +44,30 @@ export const heldAsUnconfirmed = (bytes: PackageBytes, installs: Installs): bool
 type Declared = Pick<PluginManifest, "permissionMode" | "requestedCapabilities" | "machineUse">;
 
 /**
+ * What the sandbox opens to a confined package. One that declares no direct use of the machine gets
+ * nothing (undefined): no network, only system files and its own package. Declarations are prose, so
+ * each kind opens what that kind needs in the command sandbox: `network` or `listen` the network,
+ * `programs` child processes, `workspaceWrites` the workspace. Secret folders stay hidden. A
+ * capability the host performs itself opens nothing, except `command.prepare`, whose command the
+ * package starts.
+ */
+export function declaredAccess(manifest: Declared) {
+  const inherits = manifest.permissionMode === "inherit-profile";
+  const prepares = manifest.requestedCapabilities.includes("command.prepare");
+  const needs = (kind: keyof NonNullable<Declared["machineUse"]>) =>
+    inherits || (manifest.machineUse?.[kind]?.length ?? 0) > 0;
+  const declares =
+    inherits || prepares || Object.values(manifest.machineUse ?? {}).some((uses) => uses?.length);
+  if (!declares) return undefined;
+  return {
+    network: needs("network") || needs("listen"),
+    programs: prepares || needs("programs"),
+    workspaceWrites: prepares || needs("workspaceWrites"),
+  };
+}
+
+/**
  * How the package's process has to start; undefined when nothing confines it.
- *
- * A confined package that declares no direct use of the machine gets nothing: no network, only
- * system files and its own package. Declarations are prose, so each kind opens what that kind needs
- * in the command sandbox: `network` or `listen` the network, `programs` child processes,
- * `workspaceWrites` the workspace. Secret folders stay hidden. A capability the host performs itself
- * opens nothing, except `command.prepare`, whose command the package starts.
  *
  * With `runtime.sandbox` on, a package that starts programs runs in the command sandbox too, so
  * what it starts is held like the `command` tool.
@@ -61,26 +78,20 @@ export function pluginPlacement(
   workspace: string,
   installs: Installs,
 ): HostPlacement | undefined {
-  const inherits = manifest.permissionMode === "inherit-profile";
-  const prepares = manifest.requestedCapabilities.includes("command.prepare");
-  const needs = (kind: keyof NonNullable<Declared["machineUse"]>) =>
-    inherits || (manifest.machineUse?.[kind]?.length ?? 0) > 0;
+  const access = declaredAccess(manifest);
   const user = sandboxSettings();
   if (confinesPlugin(identity, installs)) {
-    const declares =
-      inherits || prepares || Object.values(manifest.machineUse ?? {}).some((uses) => uses?.length);
-    if (!declares) return sandboxPlacement;
-    const writes = prepares || needs("workspaceWrites");
+    if (access === undefined) return sandboxPlacement;
     return commandPlacement(workspace, {
       confined: true,
-      mode: user.mode === "readonly" || !writes ? "readonly" : "workspace",
-      network:
-        user.network !== "block" && (needs("network") || needs("listen")) ? "allow" : "block",
-      noFork: !prepares && !needs("programs"),
+      mode: user.mode === "readonly" || !access.workspaceWrites ? "readonly" : "workspace",
+      network: user.network !== "block" && access.network ? "allow" : "block",
+      noFork: !access.programs,
     });
   }
   // One that asks the host for `command.prepare` has each command wrapped there instead.
-  if (user.mode === "off" || prepares || !needs("programs")) return undefined;
+  const prepares = manifest.requestedCapabilities.includes("command.prepare");
+  if (user.mode === "off" || prepares || access?.programs !== true) return undefined;
   return commandPlacement(workspace, { ...user, confined: false, noFork: false });
 }
 

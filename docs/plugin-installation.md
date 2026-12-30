@@ -90,7 +90,8 @@ Only the command line can name a plugin folder to run; settings cannot. A folder
 `sypi-plugin.json` is read as a plugin bundle instead and stays disabled until you enable it.
 
 The review lists what the manifest's `machineUse` section says the plugin does directly on your
-machine. Nothing enforces that list: it is the author's statement.
+machine. That list is the author's statement: only [`plugins.sandbox`](security.md#plugins-in-a-sandbox) holds
+a plugin to it, and only by kind of access. The review also says what that sandbox opens to it.
 
 ## Per-profile activation
 

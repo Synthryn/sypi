@@ -237,7 +237,7 @@ export type PluginUiMode = (typeof PLUGIN_UI_MODES)[number];
 
 /**
  * What a package's own code does on this computer, outside SyPi's managed calls. Shown to the person
- * before installing; it is information, never a grant, and nothing enforces it.
+ * before installing; it is information, never a grant. Only the host's plugin sandbox reads it as a limit.
  */
 export const PLUGIN_MACHINE_USE_KEYS = [
   "programs",

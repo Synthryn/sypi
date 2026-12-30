@@ -400,6 +400,34 @@ it("upgrade enables existing installs once for only the current profile and disc
   });
 });
 
+it("the review says what plugins.sandbox opens to a package, from what it declares", async () => {
+  await managedFixture(async ({ management, replacement }) => {
+    setPluginSandbox(true);
+    try {
+      const label = async (overrides: Partial<PluginManifest>) => {
+        const { artifactPath, sha256 } = replacement("managed", undefined, "0.1.1", overrides);
+        return (await management.review("user", artifactPath, sha256)).label;
+      };
+      const [none, listens, prepares] = [
+        await label({ requestedCapabilities: [] }),
+        await label({ requestedCapabilities: [], machineUse: { listen: ["a port"] } }),
+        await label({ requestedCapabilities: ["command.prepare"] }),
+      ];
+      expect(none).toContain(
+        "sandbox: it cannot read your files, use the network, start programs, write into the workspace",
+      );
+      expect(listens).toContain(
+        "sandbox: it can read your files except hidden folders, use the network; it cannot start programs, write into the workspace",
+      );
+      expect(prepares).toContain(
+        "sandbox: it can read your files except hidden folders, start programs, write into the workspace; it cannot use the network",
+      );
+    } finally {
+      setPluginSandbox(false);
+    }
+  });
+});
+
 it("a fresh install never carries the upgrade note and is not migrated later", async () => {
   await managedFixture(async ({ management, artifactPath, sha256 }) => {
     management.migrateProfiles("profile", () => {

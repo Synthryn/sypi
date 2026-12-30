@@ -114,7 +114,7 @@ it("review shows the package's own statement of machine use, what it receives fr
     program: "node dist/main.js",
     trust: "Full user access, unsigned",
     hostValues: ["dataDirectory", "homeDirectory"],
-    machineUse: ["Starts programs: kubectl", "This list is the author's statement, not a limit"],
+    machineUse: ["Starts programs: kubectl", "This list is the author's statement"],
   };
   const m = await mountFeature(
     extensionsFeature({ source: inMemoryExtensions({ "/ext/wide": wide }, []) }),
@@ -133,7 +133,7 @@ it("review shows the package's own statement of machine use, what it receives fr
   expect(frame).toContain("Full user access, unsigned");
   expect(frame).toContain("Uses this computer");
   expect(frame).toContain("Starts programs: kubectl");
-  expect(frame).toContain("the author's statement, not a limit");
+  expect(frame).toContain("This list is the author's statement");
   expect(frame).toContain("Receives from SyPi");
   for (const raw of ["dataDirectory", "homeDirectory"]) expect(frame).not.toContain(raw);
 });

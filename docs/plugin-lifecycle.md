@@ -42,6 +42,9 @@ mode, dependency/command/runtime impact, and this warning:
 
 > Full user access — unsigned; managed permissions do not sandbox this package
 
+Where [`plugins.sandbox`](security.md#plugins-in-a-sandbox) confines the package, the warning says
+instead what the sandbox lets its process do.
+
 An origin and digest identify reviewed bytes, not publisher trust or a sandbox.
 Approval belongs to the reviewing connection and current graph and is single-use.
 Updating requires reviewing and approving the **new digest**; new admissions select

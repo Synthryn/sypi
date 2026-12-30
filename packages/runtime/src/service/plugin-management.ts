@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { version } from "../package-version.ts";
-import { confinesPlugin, heldAsUnconfirmed } from "../plugins/sandbox-placement.ts";
+import { confinesPlugin, declaredAccess, heldAsUnconfirmed } from "../plugins/sandbox-placement.ts";
 import { engineAccepts } from "../plugins/manifest-values.ts";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -176,8 +176,21 @@ function installedContent(graph: GraphRevision): string {
   );
 }
 const LABEL = "Full user access — unsigned; managed permissions do not sandbox this package";
-const CONFINED =
-  "Unsigned — plugins.sandbox holds this package in an operating-system sandbox that opens only the kinds of access it declares";
+
+/** The label of a package `plugins.sandbox` holds: what its process can and cannot do. */
+function confinedLabel(manifest: PluginManifest): string {
+  const access = declaredAccess(manifest);
+  const can = access ? ["read your files except hidden folders"] : [];
+  const cannot = access ? [] : ["read your files"];
+  (access?.network ? can : cannot).push("use the network");
+  (access?.programs ? can : cannot).push("start programs");
+  (access?.workspaceWrites ? can : cannot).push("write into the workspace");
+  const said = [
+    ...(can.length > 0 ? [`it can ${can.join(", ")}`] : []),
+    ...(cannot.length > 0 ? [`it cannot ${cannot.join(", ")}`] : []),
+  ].join("; ");
+  return `Unsigned — plugins.sandbox holds this package in an operating-system sandbox: ${said}`;
+}
 
 const UNCONFIRMED =
   "SyPi cannot confirm that this is its official package; choose Update to install the official one";
@@ -247,8 +260,9 @@ export class PrivatePluginManagement {
     );
   }
   /** What the person is told holds this package: the official ones and `plugins.sandbox` off hold nothing. */
-  private containment({ manifest: { identity }, sha256 }: ReviewedArtifact): string {
-    return confinesPlugin({ ...identity, digest: sha256 }, this.store) ? CONFINED : LABEL;
+  private containment({ manifest, sha256 }: ReviewedArtifact): string {
+    const held = confinesPlugin({ ...manifest.identity, digest: sha256 }, this.store);
+    return held ? confinedLabel(manifest) : LABEL;
   }
   private installedLabel(review: ReviewedArtifact): string {
     const bytes = { ...review.manifest.identity, digest: review.sha256 };

@@ -15,7 +15,7 @@ const HEADINGS: Readonly<Record<keyof PluginMachineUse, string>> = {
 
 /**
  * What the package says it does on this computer, in plain words, for the review before installing.
- * It is the author's statement: nothing enforces it.
+ * It is the author's statement, and only `plugins.sandbox` holds a package to it.
  */
 export function machineUseLines(manifest: PluginManifest): readonly string[] {
   const use = manifest.machineUse ?? {};
@@ -25,7 +25,7 @@ export function machineUseLines(manifest: PluginManifest): readonly string[] {
   });
   return [
     ...(declared.length === 0 ? ["Declares no direct use of this computer"] : declared),
-    "This list is the author's statement, not a limit: nothing enforces it",
+    "This list is the author's statement; only plugins.sandbox holds a package to it, by kind of access",
     "A tool marked read-only can still ask before it runs",
   ];
 }
