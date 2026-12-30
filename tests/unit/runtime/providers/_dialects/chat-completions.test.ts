@@ -54,6 +54,22 @@ function strictReadRequest() {
   } satisfies ControlObject;
 }
 
+function localTurn(events: readonly string[]) {
+  return requestChatCompletions(
+    {
+      selection: { ...selection, apiKey: "" },
+      body: { messages: requestBody.messages },
+      service: "local",
+      local: {
+        endpoint: "http://127.0.0.1:4000/v1/chat/completions",
+        capabilities: "functions",
+        responseMode: "sse",
+      },
+    },
+    async () => streamResponse(events.join(""), 64),
+  );
+}
+
 function novitaCompletion(message: ControlObject): Response {
   return new Response(
     JSON.stringify({
@@ -4119,6 +4135,36 @@ it("a custom endpoint may send null fields, unknown delta fields and events with
       ),
   );
   expect(result).toMatchObject({ status: "completed", text: "Hi" });
+});
+
+it.each([
+  ["no completion id and an empty object name", { id: "", object: "" }, {}],
+  ["no completion id at all", { id: null }, {}],
+  ["logprobs without content", {}, { logprobs: { content: null } }],
+  ["an empty role", {}, {}, { role: "" }],
+])("a custom endpoint may send %s", async (_shape, chunkFields, choiceFields, opening = {}) => {
+  const calls = { index: 0, id: "call_1", type: "function" };
+  const pieces = (choice: ControlObject) =>
+    event({
+      ...chunk({ index: 0, finish_reason: null, ...choice, ...choiceFields }),
+      ...chunkFields,
+    });
+  const result = await localTurn([
+    pieces({ delta: { ...opening, content: "Hi" } }),
+    pieces({
+      delta: { tool_calls: [{ ...calls, function: { name: "read", arguments: "{" } }] },
+    }),
+    pieces({
+      delta: { tool_calls: [{ index: 0, id: "", type: "", function: { arguments: "}" } }] },
+    }),
+    // The finish may come with no delta at all.
+    pieces({ delta: null, finish_reason: "tool_calls" }),
+    "data: [DONE]\n\n",
+  ]);
+  expect(result).toMatchObject({
+    status: "completed",
+    toolCalls: [{ callId: "call_1", name: "read", arguments: "{}" }],
+  });
 });
 
 it("shows paced reasoning whole before the answer and refuses a key split inside it", async () => {

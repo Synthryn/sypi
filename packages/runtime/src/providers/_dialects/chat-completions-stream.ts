@@ -223,6 +223,8 @@ export function appendToolDelta(
     (state.options.service === "deepinfra" ||
       state.options.service === "openai" ||
       state.options.service === "local");
+  // Some custom endpoints repeat these fields empty in later pieces.
+  const emptyMeansAbsent = continuation && state.options.service === "local";
   let call = state.calls.get(index);
   if (!call) {
     if (state.calls.size >= MAX_TOOL_CALLS) protocolError("tool-call-count-limit-exceeded");
@@ -233,6 +235,7 @@ export function appendToolDelta(
   const id = raw["id"];
   if (
     id !== undefined &&
+    !(emptyMeansAbsent && id === "") &&
     !((state.options.service === "cerebras" || acceptsNullContinuationMetadata) && id === null)
   ) {
     const checkedId = requiredText(id, "malformed-tool-call-id");
@@ -242,6 +245,7 @@ export function appendToolDelta(
   if (
     raw["type"] !== undefined &&
     !(acceptsNullContinuationMetadata && raw["type"] === null) &&
+    !(emptyMeansAbsent && raw["type"] === "") &&
     raw["type"] !== "function"
   ) {
     protocolError("unsupported-tool-call-type");
@@ -440,13 +444,17 @@ export function processEvent(
       }
     }
   }
-  if (chunk["object"] !== "chat.completion.chunk" && !(local && chunk["object"] === undefined))
+  // A custom endpoint may leave the object name and the completion id empty or out.
+  const unnamed = (value: unknown) => local && (value === undefined || value === "");
+  if (chunk["object"] !== "chat.completion.chunk" && !unnamed(chunk["object"]))
     protocolError("unexpected-chunk-object");
-  const id = requiredText(chunk["id"], "malformed-completion-id");
-  if (state.completionId !== undefined && state.completionId !== id) {
-    protocolError("completion-id-mismatch");
+  if (!unnamed(chunk["id"])) {
+    const id = requiredText(chunk["id"], "malformed-completion-id");
+    if (state.completionId !== undefined && state.completionId !== id) {
+      protocolError("completion-id-mismatch");
+    }
+    state.completionId = id;
   }
-  state.completionId = id;
   if (state.options.service === "openrouter") recordRouterFields(state, chunk);
   updateUsage(state, chunk["usage"], groqMetadata?.["usage"]);
   const rawChoices = chunk["choices"];
@@ -487,7 +495,12 @@ export function processEvent(
   ) {
     protocolError("unsupported-reasoning-field");
   }
-  if (choice["logprobs"] !== undefined && choice["logprobs"] !== null) {
+  const logprobs = choice["logprobs"];
+  if (
+    logprobs !== undefined &&
+    logprobs !== null &&
+    !(local && isObject(logprobs) && Object.values(logprobs).every((item) => item === null))
+  ) {
     protocolError("unsupported-logprobs");
   }
   const reason = choice["finish_reason"];
@@ -495,7 +508,7 @@ export function processEvent(
   const rawFields = object(rawDelta);
   const delta = local && rawFields ? withoutNulls(rawFields as ControlObject) : rawFields;
   const terminalWithoutDelta =
-    state.options.service === "cerebras" &&
+    (local || state.options.service === "cerebras") &&
     (rawDelta === undefined || rawDelta === null) &&
     typeof reason === "string";
   if (!delta && !terminalWithoutDelta) protocolError("malformed-choice-delta");
@@ -534,7 +547,7 @@ export function processEvent(
       (state.options.service === "cerebras" || state.options.service === "mistral") &&
       acceptedDelta["role"] === null
     ) &&
-    !(state.options.service === "stepfun" && acceptedDelta["role"] === "") &&
+    !((local || state.options.service === "stepfun") && acceptedDelta["role"] === "") &&
     acceptedDelta["role"] !== "assistant"
   ) {
     protocolError("unexpected-message-role");
