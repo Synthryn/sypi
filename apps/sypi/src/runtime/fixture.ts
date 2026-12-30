@@ -17,7 +17,7 @@ import { inMemoryMcp } from "./mcp.ts";
 import { inMemoryExtensions } from "./extensions.ts";
 import { inMemorySkills } from "./skill-settings.ts";
 import type { LibraryControl, LibrarySession } from "./control.ts";
-import { fixtureModels } from "./models-memory.ts";
+import { FIXTURE_MODEL, fixtureModels } from "./models-memory.ts";
 import { fixtureProfileAdmin } from "./profile-admin.ts";
 import { noPluginViews, type PluginViews, type ViewDelivery } from "./plugin-views.ts";
 
@@ -83,7 +83,8 @@ export function fixtureSession(
   feed();
   runtime.run().catch((error: unknown) => options.onError?.(error));
   return {
-    status: { profile: `Fixture ${name}`, workspace },
+    // Named from the start: the turn is stamped before the models feature has loaded.
+    status: { profile: `Fixture ${name}`, workspace, model: FIXTURE_MODEL },
     subscription: createSubscriptionSource(),
     subagents: createSubagentSource(),
     queue: createQueueSource(),

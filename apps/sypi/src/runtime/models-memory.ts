@@ -196,6 +196,9 @@ const demo = (
   pricing: null,
 });
 
+/** The model a scripted fixture runtime answers with. */
+export const FIXTURE_MODEL = "demo-large";
+
 /** A small signed-in catalogue for the scripted fixture runtime. */
 export function fixtureModels(): ModelsSource {
   return inMemoryModels({
@@ -210,16 +213,16 @@ export function fixtureModels(): ModelsSource {
           {
             credentialId: "credential-demo",
             accountId: "demo",
-            model: "demo-large",
+            model: FIXTURE_MODEL,
             billing: "API billing",
           },
         ],
       },
     ],
     models: [
-      demo("demo-large", "Demo Large", 200_000, ["low", "medium", "high"]),
+      demo(FIXTURE_MODEL, "Demo Large", 200_000, ["low", "medium", "high"]),
       demo("demo-small", "Demo Small", 32_000, []),
     ],
-    current: "credential-demo/demo-large",
+    current: `credential-demo/${FIXTURE_MODEL}`,
   });
 }
