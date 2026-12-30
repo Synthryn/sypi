@@ -310,14 +310,13 @@ describe("following the skill folders", () => {
     expect(reads).toBe(before);
     const start = reads;
     mkdirSync(join(root, "added"));
-    // The new folder is seen, then its own watcher starts: wait for the events, not a set time.
-    await eventually(() => expect(reads).toBeGreaterThan(start));
+    // Read when the folder is seen, and again once its own watcher is up: a file written while it
+    // was still starting would otherwise wait for the next change.
+    await eventually(() => expect(reads).toBeGreaterThanOrEqual(start + 2));
     await settled();
     before = reads;
-    await eventually(() => {
-      writeFileSync(join(root, "added", "SKILL.md"), "x");
-      expect(reads).toBeGreaterThan(before);
-    });
+    writeFileSync(join(root, "added", "SKILL.md"), "x");
+    await eventually(() => expect(reads).toBeGreaterThan(before));
     skills.dispose();
   });
 });

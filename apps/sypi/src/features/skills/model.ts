@@ -94,6 +94,14 @@ export function createSkills(
   let requests = 0;
   const watchers = new Map<string, FSWatcher>();
   let pending: ReturnType<typeof setTimeout> | undefined;
+  const rereadSoon = (): void => {
+    // A list nobody has read yet is read when first shown, not before.
+    if (state.get().status === "idle") return;
+    pending ??= setTimeout(() => {
+      pending = undefined;
+      void refresh(true);
+    }, SETTLE_MS);
+  };
   const rewatch = (): void => {
     const roots = host.follow?.auto() === true ? host.follow.roots() : [];
     const wanted = new Set(roots.flatMap(skillFolders));
@@ -106,6 +114,7 @@ export function createSkills(
       clearTimeout(pending);
       pending = undefined;
     }
+    let added = false;
     for (const path of wanted) {
       if (watchers.has(path)) continue;
       try {
@@ -116,22 +125,20 @@ export function createSkills(
             watchers.get(child)?.close();
             watchers.delete(child);
           }
-          // A list nobody has read yet is read when first shown, not before.
-          if (state.get().status === "idle") return;
-          pending ??= setTimeout(() => {
-            pending = undefined;
-            void refresh(true);
-          }, SETTLE_MS);
+          rereadSoon();
         });
         watcher.on("error", () => {
           watcher.close();
           watchers.delete(path);
         });
         watchers.set(path, watcher);
+        added = true;
       } catch {
         // Not there yet: a later read watches it.
       }
     }
+    // A new watcher hears nothing until the system has started it: read again once it has.
+    if (added) rereadSoon();
   };
   /** `quiet` keeps the shown list while the new one is read. */
   const refresh = async (quiet = false): Promise<void> => {
