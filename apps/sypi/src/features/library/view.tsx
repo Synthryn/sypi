@@ -3,19 +3,14 @@ import { useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
-import { useShortcut } from "../../ui/shortcut.ts";
 import { ControlHeight } from "../../ui/control-size.ts";
 import { useSearchControlHeight } from "../../ui/search-rows.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
   Button,
   Card,
-  EmptyState,
-  ErrorState,
   Kbd,
-  Loading,
   Notice,
-  Skeleton,
   fieldEdit,
   gap,
   px,
@@ -27,6 +22,7 @@ import { matchesChord } from "../composer/model.ts";
 import { HintLine } from "../hint-line.tsx";
 import { SearchField } from "../../ui/list.tsx";
 import { DeleteConfirm } from "./delete-view.tsx";
+import { EmptyList } from "./empty-list.tsx";
 import { keyHints } from "./hint-keys.ts";
 import { drawn } from "./order.ts";
 import { SessionPreviewPane } from "./preview-view.tsx";
@@ -58,7 +54,6 @@ export function LibraryView({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.library;
-  const newKey = useShortcut("session.new");
   const { rows: screenRows, columns } = useRenderContext().viewport;
   const metrics = useMetrics();
   const state = useStore(library.state, (s) => s);
@@ -205,9 +200,6 @@ export function LibraryView({
     order: state.order === "recent" ? ui.recent : ui.byTitle,
     scope: state.scope === "profile" ? ui.scopeProfile : ui.scopeAll,
   };
-  const isLoading = state.filtering || state.status === "loading";
-  const isUnavailable = !state.filtering && state.status === "unavailable";
-  const fresh = !isLoading && !isUnavailable && state.query.trim() === "" && total === 0;
   const pad = px(metrics.page);
   const barHeight = useBarHeight();
   const searchControls = useSearchControlHeight();
@@ -333,28 +325,7 @@ export function LibraryView({
         {saved === undefined ? (
           <div className={`flex ${stacked ? "flex-col" : "flex-row"} flex-1 min-h-0 ${inner}`}>
             <div ref={scroller} className="flex flex-col flex-1 min-w-0 min-h-0 overflow-y-auto">
-              {shown.length === 0 && isLoading && (
-                <div className="flex flex-col px-2">
-                  <Loading label={state.filtering ? ui.filtering : ui.loading} />
-                  <Skeleton rows={3} />
-                </div>
-              )}
-              {shown.length === 0 && isUnavailable && (
-                <ErrorState title={ui.unavailable} onRetry={() => void library.open()} />
-              )}
-              {shown.length === 0 && !isLoading && !isUnavailable && fresh && (
-                <EmptyState
-                  icon="session"
-                  iconTone="accent"
-                  title={ui.noSessionsTitle}
-                  hint={fill(ui.noSessions, {
-                    newSession: newKey === undefined ? "/new" : `${newKey} or /new`,
-                  })}
-                />
-              )}
-              {shown.length === 0 && !isLoading && !isUnavailable && !fresh && (
-                <EmptyState icon="search" title={ui.noMatches} />
-              )}
+              {shown.length === 0 && <EmptyList {...{ library, state, total }} />}
               <Card flush bordered fill="bg-canvas" className="flex flex-col w-full shrink-0">
                 {shown.map((session, offset) => (
                   <Fragment key={session.id}>
