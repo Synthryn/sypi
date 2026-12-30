@@ -39,31 +39,69 @@ export function markdownClasses(chat: ChatConfig): MarkdownProps["classes"] {
   return classes;
 }
 
+/** One character of a label: anything but a bracket, a line break only inside its paragraph. */
+const LABEL_CHAR = String.raw`\\[^\n]|[^[\]\\\n]|\\?\n(?![ \t]*\n)`;
+/** A link's destination: no blanks, parentheses only in pairs. */
+const DESTINATION = String.raw`[^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*`;
+const TITLE = String.raw`"[^"]*"|'[^']*'|\([^()]*\)`;
+
 /**
- * Code spans (left alone), a named web link's label and address, a reference link's label and name,
+ * Code spans (left alone), a named link's label and destination, a reference link's label and name,
  * or a bare web address.
  */
-const WEB_LINK =
-  /(`+)[^`]*?\1|\[((?:[^[\]\n]|\[[^[\]\n]*\])+)\]\(<?(https?:\/\/[^)\s>]+)>?(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\)|\[([^\]\n]+)\](?:\[([^\]\n]*)\])?(?![([:\]])|https?:\/\/[^\s<>()[\]"'`]+/giu;
+const WEB_LINK = new RegExp(
+  [
+    String.raw`(\x60+)[^\x60]*?\1`,
+    String.raw`\[((?:${LABEL_CHAR}|\[(?:${LABEL_CHAR})*\])+)\]\(\s*<?(${DESTINATION})>?(?:\s+(?:${TITLE}))?\s*\)`,
+    String.raw`\[((?:${LABEL_CHAR})+)\](?:\[((?:${LABEL_CHAR})*)\])?(?![([:\]])`,
+    String.raw`https?:\/\/[^\s<>()[\]"'\x60]+`,
+  ].join("|"),
+  "giu",
+);
 
 /** `[name]: address`, the far end of a reference link. */
-const DEFINITION = /^ {0,3}\[([^\]\n]+)\]:[ \t]*<?(https?:\/\/[^\s>]+)/gimu;
+const DEFINITION = /^ {0,3}\[([^\]\n]+)\]:[ \t]*(?:\n[ \t]*)?<?([^\s<>]+)/gmu;
+
+/** A reference's name as two writings of it are compared. */
+const referenceKey = (name: string): string => name.trim().replace(/\s+/gu, " ").toLowerCase();
+
+/** A destination that leaves for the web: `//host` is one too. */
+const WEB_ADDRESS = /^(?:https?:)?\/\//iu;
 
 /** A word that reads as an address: its scheme or `www.`, host, last label and what follows. */
 const ADDRESS =
   /^(https?:\/\/|www\.)?((?:[^\s./?#@:]+\.)+(\p{L}{2,}|xn--[a-z\d-]+))\.?((?::\d+)?(?:[/?#]\S*)?)$/iu;
 
-/** Endings of everyday file names, a few of which are also country domains. */
-const FILE_ENDING = /^(?:md|rs|sh|py|so|pl|pm|ps|js|ts|cs|rb|go|kt|hs|cc|mm|am|in|db|gz)$/iu;
+/** A line number or a heading after a file name. */
+const PLACE = /^(?::\d+){0,2}(?:#\S*)?$/u;
+/** File name endings that are no domain. */
+const FILE_ONLY = /^(?:js|ts|cs|rb|go|kt|hs|jl|ex|vb|el|pp|ko|lo|db|gz|xz)$/iu;
+/** File name endings that are domains too: only the address tells which is meant. */
+const FILE_OR_DOMAIN = /^(?:md|rs|sh|py|so|pl|pm|ps|cc|mm|am|in|tf|la|ml|cr|zip|mov)$/iu;
 
 /** Longer endings that are domains; every two-letter and non-Latin one counts. */
 const DOMAIN_ENDING =
   /^(?:com|org|net|edu|gov|mil|int|info|biz|name|pro|app|dev|xyz|top|site|online|shop|store|tech|cloud|page|link|blog|wiki|live|news|zip|mov|bank|email|support|security|login|download|software|systems|network|digital|example|test|invalid|local|localhost|xn--[a-z\d-]+)$/iu;
 
-const namedHost = (word: string): string | undefined => {
+/** Emphasis, code and strike marks, which are not drawn: `**ban**k.com` reads as `bank.com`. */
+const MARKS = /[*~`]|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu;
+
+/** The file an address ends in. */
+const fileOf = (url: URL): string =>
+  (url.pathname.split("/").at(-1) ?? "").replace(MARKS, "").toLowerCase();
+
+/**
+ * The host `word` reads as, if it reads as one. A name with one dot and a file ending is the file
+ * when the link ends in that very name.
+ */
+const namedHost = (word: string, url: URL): string | undefined => {
   const [, scheme, host, ending = "", rest = ""] = ADDRESS.exec(word) ?? [];
   if (host === undefined || scheme !== undefined) return host;
-  if (rest === "" && FILE_ENDING.test(ending)) return undefined;
+  if (PLACE.test(rest)) {
+    if (FILE_ONLY.test(ending)) return undefined;
+    const file = FILE_OR_DOMAIN.test(ending) && host.indexOf(".") === host.lastIndexOf(".");
+    if (file && fileOf(url) === host.toLowerCase()) return undefined;
+  }
   const known = ending.length === 2 || DOMAIN_ENDING.test(ending) || /\P{ASCII}/u.test(ending);
   return known ? host : undefined;
 };
@@ -94,12 +132,13 @@ const mixesScripts = (host: string): boolean =>
     .some((part) => /\p{Script=Latin}/u.test(part) && LOOKALIKE.test(part));
 
 /** Whether the label's words name a host other than the one the link opens. */
-const namesAnotherHost = (label: string, host: string): boolean =>
+const namesAnotherHost = (label: string, url: URL, host: string): boolean =>
   seen(label)
-    .replace(/[*`~<>()[\]{}"'“”‘’«»,;!|]/gu, " ")
+    .replace(MARKS, "")
+    .replace(/[<>()[\]{}"'“”‘’«»,;!|]/gu, " ")
     .split(/\s+/u)
     .some((word) => {
-      const named = namedHost(word.replace(/[.:?]+$/u, ""));
+      const named = namedHost(word.replace(/[.:?]+$/u, ""), url);
       return named !== undefined && hostOf(`http://${named}`) !== host;
     });
 
@@ -110,27 +149,32 @@ const namesAnotherHost = (label: string, host: string): boolean =>
  * always, or with `auto` only where the terminal cannot open a link.
  */
 export function showLinkUrls(text: string, chat: ChatConfig, clickable: boolean): string {
-  if (!text.includes("://")) return text;
+  // A destination can spell its `:` and `/` as entities.
+  if (!/\/\/|&(?:#|colon;|sol;)/u.test(text)) return text;
   const asked = chat.showLinkUrl !== "never" && !(chat.showLinkUrl === "auto" && clickable);
   const defined: Record<string, string> = Object.create(null);
-  for (const [, name = "", to = ""] of text.matchAll(DEFINITION)) defined[name.toLowerCase()] = to;
+  for (const [, name = "", to = ""] of text.matchAll(DEFINITION)) defined[referenceKey(name)] = to;
   return text.replace(WEB_LINK, (found: string, ...groups: (string | undefined)[]) => {
     const [fence, inline, target, referred, name] = groups;
     if (fence !== undefined) return found;
     const label = inline ?? referred;
-    const named = target ?? defined[(name || referred || "").toLowerCase()];
+    const named = target ?? defined[referenceKey(name || referred || "")];
     // Brackets that name no definition are not a link.
     if (label !== undefined && named === undefined) return found;
-    const url = URL.parse(named ?? found);
+    // What the destination says once its entities and escapes are read.
+    const address = named === undefined ? found : seen(named);
+    if (named !== undefined && !WEB_ADDRESS.test(address)) return found;
+    const url = URL.parse(address, "https://relative.invalid");
     if (url === null) return found;
     const host = url.hostname.replace(/^www\./u, "");
     const foreign = host.split(".").some((part) => part.startsWith("xn--"));
     const misleading =
-      foreign || (label !== undefined && (url.username !== "" || namesAnotherHost(label, host)));
+      foreign ||
+      (label !== undefined && (url.username !== "" || namesAnotherHost(label, url, host)));
     if (!misleading && (!asked || label === undefined || label === named)) return found;
-    const address = misleading ? url.href : named;
+    const said = misleading ? url.href : named;
     const mark = foreign && mixesScripts(url.hostname) ? ", mixed scripts" : "";
-    return `${found} (${address}${mark})`;
+    return `${found} (${said}${mark})`;
   });
 }
 
