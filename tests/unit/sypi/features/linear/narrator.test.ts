@@ -82,4 +82,40 @@ describe("linear mode narration", () => {
     });
     expect(first).toEqual([expect.stringMatching(/^Approval needed/u)]);
   });
+
+  it("says a file change before the answers, and holds the rest of a long one for asking", () => {
+    const narrate = createNarrator(() => configWith({}));
+    narrate(state({ run: "running" }));
+    const rows = Array.from({ length: 25 }, (_, at) => `+row ${at + 1}`).join("\n");
+    const base = state({ run: "running", approval: "pending" });
+    const asked = narrate({
+      ...base,
+      entities: {
+        ...base.entities,
+        approvals: {
+          a: {
+            id: "a",
+            sessionId: "s",
+            prompt: "Change a file",
+            status: "pending",
+            detail: {
+              tool: "create",
+              arguments: "path: f",
+              scope: "",
+              diff: {
+                patch: `--- f\n+++ f\n@@ -1,0 +1,25 @@\n${rows}`,
+                added: 25,
+                removed: 0,
+                truncated: false,
+              },
+            },
+          },
+        },
+      },
+    } as unknown as ClientState).at(-1);
+    expect(asked?.text).toContain("adds 25 lines");
+    expect(asked?.text).toContain("Added, line 20: row 20\n Before you answer, Tab to Hear more");
+    expect(asked?.text).not.toContain("row 21");
+    expect(asked?.more?.pages).toEqual([expect.stringContaining("Added, line 25: row 25")]);
+  });
 });

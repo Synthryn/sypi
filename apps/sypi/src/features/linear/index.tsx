@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
 import { useStore } from "../../state/store.ts";
 import type { Feature } from "../feature.ts";
-import { createNarrator, type Spoken } from "./narrator.ts";
+import { createNarrator, HEAR_MORE, type Spoken } from "./narrator.ts";
+import { Button } from "../../ui/button.tsx";
 import { LINEAR_SUPPORTED } from "./support.ts";
 
 /** After the first frame, which is what a region must appear after to be read. */
@@ -33,16 +34,29 @@ export function Narration({
 }): ReactElement {
   // Empty at first: only a region that appears after the first frame is read.
   const [lines, setLines] = useState<readonly Line[]>([]);
+  const [rest, setRest] = useState<Spoken["more"]>();
+  const count = useRef(0);
+  const say = useCallback((said: readonly Spoken[]): void => {
+    if (said.length === 0) return;
+    const added = said.map((line) => ({ ...line, id: ++count.current }));
+    setLines((now) => [...now, ...added].slice(-Math.max(KEPT, added.length)));
+  }, []);
   useEffect(() => {
     const narrate = createNarrator(() => config.get());
-    let count = 0;
-    const say = (said: readonly Spoken[]): void => {
-      if (said.length === 0) return;
-      const added = said.map((line) => ({ ...line, id: ++count }));
-      setLines((now) => [...now, ...added].slice(-Math.max(KEPT, added.length)));
+    const tell = (): void => {
+      const said = narrate(client.get());
+      say(said);
+      const more = said.find((line) => line.more !== undefined)?.more;
+      // The rest of a change is offered only while its approval waits.
+      setRest((now) => {
+        const next = more ?? now;
+        const waits =
+          next !== undefined &&
+          client.get().entities.approvals[next.approvalId]?.status === "pending";
+        return waits ? next : undefined;
+      });
       if (said.some((line) => line.answered)) answered();
     };
-    const tell = (): void => say(narrate(client.get()));
     const greet = setTimeout(() => say([{ text: GREETING }]), GREET_AFTER_MS);
     tell();
     const stop = client.subscribe(tell);
@@ -50,7 +64,13 @@ export function Narration({
       clearTimeout(greet);
       stop();
     };
-  }, [client, config, answered]);
+  }, [client, config, answered, say]);
+  const hearMore = (): void => {
+    if (rest === undefined) return;
+    const [page = "", ...pages] = rest.pages;
+    say([{ text: page }]);
+    setRest(pages.length === 0 ? undefined : { ...rest, pages });
+  };
   return (
     <div className="absolute top-0 left-0 flex flex-col">
       {lines.map((line) => (
@@ -58,6 +78,15 @@ export function Narration({
           {line.text}
         </div>
       ))}
+      {rest !== undefined && (
+        <Button
+          testId="linear-hear-more"
+          label={HEAR_MORE}
+          variant="quiet"
+          iconOnly={false}
+          onPress={hearMore}
+        />
+      )}
     </div>
   );
 }

@@ -2,7 +2,8 @@ import { APPROVAL_ACTIONS, CHOICES, selectApprovalQueue } from "../approvals/mod
 import { defaultCatalog } from "../../actions/defaults.ts";
 import { hintKey } from "../../actions/hint-keys.ts";
 import type { SypiConfig } from "../../config/schema.ts";
-import { maskForApproval } from "../../redaction.ts";
+import { maskForApproval, maskPatchForDisplay } from "../../redaction.ts";
+import { spokenChange } from "../../runtime/approval-details.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import type { ApprovalEntity, AskEntity } from "../../state/entities.ts";
 import { sentences } from "../../text/sentences.ts";
@@ -13,7 +14,12 @@ export interface Spoken {
   readonly urgent?: true;
   /** The answer to an approval. */
   readonly answered?: true;
+  /** What of a long change is still to be said, on request, while the approval waits. */
+  readonly more?: { readonly approvalId: string; readonly pages: readonly string[] };
 }
+
+/** The button that says the next part of a long change. */
+export const HEAR_MORE = "Hear more of the change";
 
 function approvalLines(approval: ApprovalEntity, config: SypiConfig): Spoken {
   const { detail } = approval;
@@ -33,9 +39,18 @@ function approvalLines(approval: ApprovalEntity, config: SypiConfig): Spoken {
   const critical =
     detail?.critical === undefined ? "" : ` Warning, critical: it ${detail.critical}.`;
   const hidden = detail?.hidden === true ? " Part of it is hidden: show all before allowing." : "";
+  const diff = detail?.diff;
+  // The patch's first line is `--- path`, which the secret-file rules go by.
+  const path = diff?.patch.split("\n", 1)[0]?.replace(/^--- /u, "") ?? "";
+  const [first, ...rest] =
+    diff === undefined ? [] : spokenChange(diff, maskPatchForDisplay(diff.patch, path, config));
+  const change = first === undefined ? "" : `\n${first}\n`;
+  const further =
+    rest.length === 0 ? "" : ` Before you answer, Tab to ${HEAR_MORE} for the rest of it.`;
   return {
-    text: `Approval needed: ${asked}.${critical}${hidden} ${keys.join(" ")}`,
+    text: `Approval needed: ${asked}.${critical}${hidden}${change}${further} ${keys.join(" ")}`,
     urgent: true,
+    ...(rest.length === 0 ? {} : { more: { approvalId: approval.id, pages: rest } }),
   };
 }
 

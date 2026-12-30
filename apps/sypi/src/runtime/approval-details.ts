@@ -11,7 +11,7 @@ import {
 import { criticalCommandReason } from "../../../../packages/runtime/src/commands/critical-command.ts";
 import { Redactor } from "../../../../packages/runtime/src/redaction/redactor.ts";
 import { showForApproval } from "../../../../packages/runtime/src/redaction/hidden-text.ts";
-import type { ApprovalDetail } from "../state/entities.ts";
+import type { ApprovalDetail, ApprovalDiff } from "../state/entities.ts";
 import { noOffers, type CommandOffered } from "./approval-patterns.ts";
 
 /** What a file approval asks for, in the words the approval dock shows; the change comes from the runtime. */
@@ -25,10 +25,69 @@ export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDeta
       ...(approval.operation === "read"
         ? []
         : [`replacement: ${approval.replacement.length} characters`]),
+      // Without a preview the length is all there is, which must not pass for the whole request.
+      ...(approval.operation === "read" || approval.preview !== undefined
+        ? []
+        : ["change: what it changes cannot be worked out, so it cannot be shown"]),
     ].join("\n"),
     scope: showForApproval(approval.resourcePath),
     ...(approval.preview === undefined ? {} : { diff: approval.preview }),
   };
+}
+
+/** Changed lines said in one go where a diff cannot be seen. */
+const SPOKEN_PAGE = 20;
+
+const counted = (count: number): string => `${count} ${count === 1 ? "line" : "lines"}`;
+
+/**
+ * A file change as plain text, for the modes that read a request out: every added and removed line
+ * with its line number and hidden characters written out. The first page starts with the counts; a
+ * long change has more pages, to be offered before the answer. `patch` is the diff's patch, masked
+ * again where the caller has its own rules.
+ */
+export function spokenChange(diff: ApprovalDiff, patch: string = diff.patch): readonly string[] {
+  const changed: string[] = [];
+  let before = 0;
+  let after = 0;
+  // The first two lines name the file.
+  for (const row of patch.split("\n").slice(2)) {
+    const hunk = /^@@ -(\d+),\d+ \+(\d+),\d+ @@/u.exec(row);
+    if (hunk !== null) {
+      before = Number(hunk[1]);
+      after = Number(hunk[2]);
+      continue;
+    }
+    const text = showForApproval(row.slice(1), "\t");
+    if (row.startsWith("+")) changed.push(`Added, line ${after++}: ${text}`);
+    else if (row.startsWith("-")) changed.push(`Removed, line ${before++}: ${text}`);
+    else {
+      before++;
+      after++;
+    }
+  }
+  const total = diff.added + diff.removed;
+  const head = [
+    `The change adds ${counted(diff.added)} and removes ${counted(diff.removed)}.`,
+    ...(diff.masked !== undefined || patch !== diff.patch
+      ? ["Secrets in it are hidden and are not read out."]
+      : []),
+    ...(changed.length < total
+      ? [
+          `It is too long to read out in full: only the first ${changed.length} of ${total} changed lines can be heard here.`,
+        ]
+      : []),
+  ];
+  const pages: string[] = [];
+  for (let at = 0; at === 0 || at < changed.length; at += SPOKEN_PAGE) {
+    const part = changed.slice(at, at + SPOKEN_PAGE);
+    const range =
+      changed.length > SPOKEN_PAGE
+        ? [`Changed lines ${at + 1} to ${at + part.length} of ${total}:`]
+        : [];
+    pages.push([...(at === 0 ? head : []), ...range, ...part].join("\n"));
+  }
+  return pages;
 }
 
 const builtinSecrets = new Redactor();

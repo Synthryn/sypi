@@ -9,6 +9,7 @@ import type {
 import {
   describeApproval,
   describeCommandApproval,
+  spokenChange,
 } from "../../../../apps/sypi/src/runtime/approval-details.ts";
 import { commandPatterns } from "../../../../apps/sypi/src/runtime/approval-patterns.ts";
 
@@ -198,5 +199,30 @@ describe("naming the program a command approval would run", () => {
       ] as never,
     });
     expect(exact?.pattern.scope).toBe(`'${spaced}' 'two words', in the workspace folder`);
+  });
+});
+
+const diff = (patch: string, added: number, removed: number) => ({
+  patch: `--- f\n+++ f\n${patch}`,
+  added,
+  removed,
+  truncated: false,
+});
+
+describe("saying a file change in plain lines", () => {
+  it("numbers removed lines by the old file and added lines by the new one", () => {
+    expect(spokenChange(diff("@@ -4,3 +4,3 @@\n keep\n-old\n+new\n keep", 1, 1))).toEqual([
+      "The change adds 1 line and removes 1 line.\nRemoved, line 5: old\nAdded, line 5: new",
+    ]);
+  });
+
+  it("says how much of a change the runtime cut off", () => {
+    const [first] = spokenChange({ ...diff("@@ -1,0 +1,9 @@\n+a", 9, 0), truncated: true });
+    expect(first).toContain("only the first 1 of 9 changed lines can be heard here");
+  });
+
+  it("says that a change without a preview cannot be shown, though not for a read", () => {
+    expect(describeApproval(approval("replace", "x")).arguments).toContain("cannot be shown");
+    expect(describeApproval(approval("read", "")).arguments).not.toContain("cannot be shown");
   });
 });

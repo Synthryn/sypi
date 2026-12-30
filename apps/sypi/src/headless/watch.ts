@@ -1,4 +1,5 @@
 import type { ClientStore } from "../state/client-store.ts";
+import type { ApprovalDiff } from "../state/entities.ts";
 
 /** What a headless run reports, as a thin mapping of the client's entities. */
 export type HeadlessEvent =
@@ -38,6 +39,8 @@ export type HeadlessEvent =
       readonly prompt: string;
       /** Why the command is critical: it always goes to a person, so --allow never answers it. */
       readonly critical?: string;
+      /** What a file change would add and remove, secrets masked. */
+      readonly diff?: ApprovalDiff;
     }
   | {
       readonly type: "ask_request";
@@ -212,6 +215,7 @@ export function watchRun(
         scope: approval.detail.scope,
         prompt: approval.prompt,
         ...(approval.detail.critical === undefined ? {} : { critical: approval.detail.critical }),
+        ...(approval.detail.diff === undefined ? {} : { diff: approval.detail.diff }),
       });
     }
     for (const ask of Object.values(entities.asks)) {

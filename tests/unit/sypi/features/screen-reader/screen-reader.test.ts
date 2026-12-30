@@ -5,7 +5,7 @@ import { isHeadless } from "../../../../../apps/sypi/src/headless/args.ts";
 import { runHeadless, type HeadlessIo } from "../../../../../apps/sypi/src/headless/index.ts";
 import type { ControlObject } from "../../../../../packages/protocol/src/session-contract.ts";
 import { eventually } from "../../../../helpers/eventually.ts";
-import { io, start } from "../../headless/harness.ts";
+import { io, sse, start, toolCall } from "../../headless/harness.ts";
 
 /**
  * A person at a terminal: each entry is typed once the next question has been said, and the lines of
@@ -48,6 +48,9 @@ const talk = async (
   return { code, out: captured.out };
 };
 
+const write = (path: string, content: string, id: string) =>
+  toolCall("write", { path, mode: "create", expectedRevision: "target-absent", content }, id);
+
 describe("sypi --screen-reader", () => {
   it("runs without the screen", () => {
     expect(isHeadless(["--screen-reader"])).toBe(true);
@@ -88,6 +91,46 @@ describe("sypi --screen-reader", () => {
     const { code } = await talk(runtime, ["please write it"]);
     expect(code).toBe(0);
     expect(existsSync(join(runtime.workspace, "made.txt"))).toBe(false);
+  });
+
+  it("says the added and removed lines before a file change can be allowed", async () => {
+    let asked = 0;
+    const edit = await start({
+      files: true,
+      fetcher: () =>
+        Promise.resolve(
+          asked++ === 0
+            ? write("new.txt", "first\nse\u200bcond", "call-1")
+            : sse({ content: "All done." }, "stop"),
+        ),
+    });
+    const { out } = await talk(edit, ["please write it", "1", "/quit"]);
+    expect(out).toContain(
+      "The change adds 2 lines and removes 0 lines.\nAdded, line 1: first\nAdded, line 2: se⟨U+200B⟩cond\n1. Deny\n2. Allow once\nType",
+    );
+  });
+
+  it("reads a long change a part at a time, on request, before it is answered", async () => {
+    const content = Array.from({ length: 45 }, (_, at) => `row ${at + 1}`).join("\n");
+    let asked = 0;
+    const runtime = await start({
+      files: true,
+      fetcher: () =>
+        Promise.resolve(
+          asked++ === 0
+            ? write("long.txt", content, "call-1")
+            : sse({ content: "All done." }, "stop"),
+        ),
+    });
+    const { out } = await talk(runtime, ["please write it", "3", "3", "1", "/quit"]);
+    const [first = "", second = "", third = ""] = out.split("Type a number, then Enter:");
+    expect(first).toContain("adds 45 lines and removes 0 lines.\nChanged lines 1 to 20 of 45:");
+    expect(first).toContain("row 20\n1. Deny\n2. Allow once\n3. Hear more of the change");
+    expect(first).not.toContain("row 21");
+    expect(second).toContain("Changed lines 21 to 40 of 45:\nAdded, line 21: row 21");
+    expect(third).toContain("Added, line 45: row 45\nApproval needed for create.\n1. Deny");
+    expect(third).not.toContain("Hear more");
+    expect(existsSync(join(runtime.workspace, "long.txt"))).toBe(false);
   });
 
   it("marks hidden characters in the question about an MCP tool", async () => {

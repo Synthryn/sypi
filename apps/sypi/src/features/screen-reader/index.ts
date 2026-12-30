@@ -3,6 +3,7 @@
  * a sentence at a time; every wait names what it is for; approvals and questions are numbered choices.
  */
 import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
+import { spokenChange } from "../../runtime/approval-details.ts";
 import type { RuntimeSession } from "../../runtime/connect-shared.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { sentences } from "../../text/sentences.ts";
@@ -139,11 +140,20 @@ export async function runScreenReader(
           let allowed = allows(options.allow, tool) && critical === undefined;
           if (!allowed) {
             const warning = critical === undefined ? "" : `\nWarning, critical: it ${critical}.`;
-            const picked = await choose(
-              ask,
-              `Approval needed for ${tool}: ${event.arguments}${warning}`,
-              ["Deny", "Allow once"],
-            );
+            const pages = event.diff === undefined ? [] : spokenChange(event.diff);
+            const needed = `Approval needed for ${tool}: ${event.arguments}${warning}`;
+            let page = 0;
+            let question = pages.length === 0 ? needed : `${needed}\n${pages[0]}`;
+            let picked: readonly number[] | undefined;
+            for (;;) {
+              picked = await choose(ask, question, [
+                "Deny",
+                "Allow once",
+                ...(page + 1 < pages.length ? ["Hear more of the change"] : []),
+              ]);
+              if (picked?.[0] !== 2) break;
+              question = `${pages[++page]}\nApproval needed for ${tool}.`;
+            }
             if (picked === undefined) {
               await control.approve(approvalId, "deny");
               await leave();
