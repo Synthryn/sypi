@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Header, Menu, MenuItem, MenuSection, useRenderContext } from "@synthryn/sytui";
+import { Header, Menu, MenuItem, MenuSection } from "@synthryn/sytui";
 import { Icon, IconSlot } from "../../ui/icon.tsx";
 import { Appear } from "../../ui/appear.tsx";
 import { MENU_ITEM, MenuPopover } from "../../ui/menu.tsx";
@@ -74,7 +74,6 @@ export function ContextMenuView({
 }): ReactElement | null {
   const open = useStore(menus.open, (state) => state);
   const { config, theme } = useEnvironment();
-  const { rows } = useRenderContext().viewport;
   const copy = useCopy();
   const read = useClipboardText();
   const readText = async (): Promise<string> => {
@@ -110,8 +109,6 @@ export function ContextMenuView({
       offset={rect === null ? 0 : open.row + 1 - (rect.row + rect.height)}
       style={{ width: `${ui.width}ch`, maxWidth: "100%" }}
       aria-label={ui.ariaLabel}
-      // A list taller than the window scrolls inside the card: a tap menu has rows three tall.
-      surface={{ className: "overflow-y-auto", style: { maxHeight: `${rows}rem` } }}
     >
       <Appear size="micro" rise={1}>
         <Menu

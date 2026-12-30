@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactElement, ReactNode } from "react";
-import { Popover } from "@synthryn/sytui";
+import { Popover, useRenderContext } from "@synthryn/sytui";
 import { EDGE_PAD, px } from "./space.ts";
 import { FramedCard, INSET_RING, ROW_FOCUS } from "./surfaces.tsx";
 
@@ -24,21 +24,27 @@ export function FloatingSurface({
 /** The states of a SyTUI `MenuItem`; the caller lays out its content and gives it its ink. */
 export const MENU_ITEM = `flex w-full ${px(1)} rounded-row data-[hovered]:bg-mist ${ROW_FOCUS} ${INSET_RING}`;
 
-/** A popover that holds a menu: the floating surface, anchored beside its trigger. */
+/**
+ * A popover that holds a menu: the floating surface, anchored beside its trigger. It may grow to the
+ * window's height, moving over its trigger to fit; a longer list scrolls inside the frame.
+ */
 export function MenuPopover({
   children,
-  surface,
+  style,
   ...popover
-}: Omit<ComponentProps<typeof Popover>, "children" | "className"> & {
+}: Omit<ComponentProps<typeof Popover>, "children" | "className" | "style"> & {
   readonly children: ReactNode;
-  /** More on the surface itself: a height limit and its scrolling. */
-  readonly surface?: Pick<ComponentProps<typeof FloatingSurface>, "className" | "style">;
+  readonly style?: Readonly<Record<string, string>>;
 }): ReactElement {
+  const { rows } = useRenderContext().viewport;
   return (
-    <Popover {...popover} className={() => "flex flex-col rounded-card"}>
-      <FloatingSurface {...surface} className={`w-full ${surface?.className ?? ""}`}>
-        {children}
-      </FloatingSurface>
+    <Popover
+      {...popover}
+      // Without a limit of its own the popover is cut at the free rows on one side of the trigger.
+      style={{ maxHeight: `${rows}rem`, ...style }}
+      className={() => "flex flex-col rounded-card"}
+    >
+      <FloatingSurface className="w-full min-h-0 overflow-y-auto">{children}</FloatingSurface>
     </Popover>
   );
 }
