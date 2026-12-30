@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { Image, type DirectLayoutEvent } from "@synthryn/sytui";
 import { mix } from "../../theme/color.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useGraphicsProven } from "../../shell/graphics.tsx";
 import { fitBox } from "../images/view.tsx";
 import { toRuns } from "./art/ansi.ts";
 import { asciiRuns, toAscii } from "./art/ascii.ts";
@@ -99,15 +98,9 @@ export function HeroArt({
     () => (hero.art === "file" && hero.file !== "" ? loadUserArt(hero.file) : undefined),
     [hero.art, hero.file],
   );
-  const proven = useGraphicsProven();
   const ascii = config.appearance.ascii;
-  // Unproven graphics paint on cells, which would print the picture's name: cells until a probe answers.
   const pixels =
-    !ascii &&
-    hero.render !== "cells" &&
-    !(cells && hero.render === "auto") &&
-    graphics &&
-    (proven || hero.render === "image");
+    !ascii && hero.render !== "cells" && !(cells && hero.render === "auto") && graphics;
   const columns = Math.min(hero.maxColumns, room?.columns ?? 0);
   const rows = Math.min(hero.maxRows, room?.rows ?? 0);
   // The picture fades by its palette: a handful of steps, each encoded once.

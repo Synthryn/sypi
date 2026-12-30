@@ -61,7 +61,7 @@ it.each([
 
 it("gives a compact card without a line a row above and below on cells", async () => {
   const t = await mountKit(
-    <div data-route="cell" className="flex flex-col">
+    <div className="flex flex-col">
       <span>above</span>
       <Card compact>body</Card>
       <span>below</span>

@@ -3,17 +3,16 @@ import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GraphicsProvider, useGraphics } from "../../../../apps/sypi/src/shell/graphics.tsx";
 import { useBarRule } from "../../../../apps/sypi/src/ui/bar-rule.tsx";
-import { newerSyTUI } from "../../../../apps/sypi/src/ui/control-size.ts";
 import { mountShell } from "./testing.tsx";
 
-// What the library reports about the terminal, set by each test and changed as a probe would.
+// What the library reports about the terminal, set by each test and changed as it would be.
 const terminal = vi.hoisted(() => {
-  let state = { renderer: "inferred", route: "direct" };
+  let renderer = "kitty";
   const listeners = new Set<() => void>();
   return {
-    get: () => state,
-    set: (next: { renderer: string; route: string }) => {
-      state = next;
+    get: () => renderer,
+    set: (next: string) => {
+      renderer = next;
       for (const listener of listeners) listener();
     },
     subscribe: (listener: () => void) => {
@@ -29,20 +28,18 @@ vi.mock("@synthryn/sytui", async (original) => {
     ...actual,
     useEnvironment: () => {
       const real = actual.useEnvironment();
-      const now = useSyncExternalStore(terminal.subscribe, terminal.get);
+      const renderer = useSyncExternalStore(terminal.subscribe, terminal.get);
       return {
         ...real,
-        graphics: {
-          renderer: { value: "kitty", confidence: now.renderer },
-          route: { value: now.route },
-        },
+        // Not yet proven by a probe: the route laid out for is all that counts.
+        graphics: { renderer: { value: renderer, confidence: "inferred" } },
       };
     },
   };
 });
 
 let mounted: Awaited<ReturnType<typeof mountShell>> | undefined;
-beforeEach(() => terminal.set({ renderer: "inferred", route: "direct" }));
+beforeEach(() => terminal.set("kitty"));
 afterEach(async () => {
   await mounted?.stop();
   mounted = undefined;
@@ -58,7 +55,8 @@ function Probe() {
 
 async function mount() {
   layouts.length = 0;
-  const t = await mountShell([], {}, { columns: 100, rows: 30 }, undefined, (app) => (
+  const size = { columns: 100, rows: 30, renderer: "kitty" } as const;
+  const t = await mountShell([], {}, size, undefined, (app) => (
     <GraphicsProvider>{app}</GraphicsProvider>
   ));
   t.slots.register({ slot: "transcript", owner: "probe", op: { kind: "replace" }, render: Probe });
@@ -76,23 +74,13 @@ function expectWholeHeader(frame: string): void {
   expect(lines.findIndex((line) => /CELLS|PIXELS/u.test(line))).toBeGreaterThan(bar);
 }
 
-it("lays out for pixels over SSH, where the proof is never recorded", async () => {
-  terminal.set({ renderer: "inferred", route: "ssh" });
+it("lays out by what SyTUI draws, proven or not, and follows when that changes", async () => {
   const t = await mount();
   expect(t.view.frame()).toContain("PIXELS overlay");
   expectWholeHeader(t.view.frame());
-});
-
-// The newer SyTUI draws what it names from the first frame; the published one starts on cells.
-const first = newerSyTUI ? "PIXELS overlay" : "CELLS border";
-
-it("lays out for what is drawn before a local probe answers, and changes at most once", async () => {
-  const t = await mount();
-  expect(t.view.frame()).toContain(first);
-  expectWholeHeader(t.view.frame());
-  terminal.set({ renderer: "observed", route: "direct" });
+  terminal.set("cell");
   await t.settle();
-  expect(t.view.frame()).toContain("PIXELS overlay");
+  expect(t.view.frame()).toContain("CELLS border");
   expectWholeHeader(t.view.frame());
-  expect(layouts).toEqual(newerSyTUI ? [true] : [false, true]);
+  expect(layouts).toEqual([true, false]);
 });
