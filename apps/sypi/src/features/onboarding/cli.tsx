@@ -4,6 +4,7 @@ import type { ModelEntry, ModelsSource, ProviderEntry } from "../../runtime/mode
 import { Slot } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import { fill } from "../../text/template.ts";
+import { announce } from "../linear/announce.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { methodLabel } from "../models/login-sources.ts";
 import { tokensText } from "../models/model.ts";
@@ -143,6 +144,20 @@ export function CliOnboarding({
     event.stopPropagation();
   };
 
+  const question =
+    step === "provider"
+      ? text["cliProvider"]
+      : step === "model"
+        ? text["cliModel"]
+        : text["cliDone"];
+  const linear = config.appearance.linear;
+  // Linear mode draws no page: each question says itself as it opens, with the keys that answer.
+  useEffect(() => {
+    if (!linear) return;
+    const how = "The arrows move between choices, Enter picks one, Escape skips setup.";
+    announce(`${text["welcomeTitle"] ?? ""}. ${question ?? ""} ${how}`);
+  }, [linear, question, text]);
+
   const notice = `${text["welcomeTitle"] ?? ""}. ${text["welcomeTime"] ?? ""}.`;
   return (
     <div data-testid="onboarding-cli" className="flex flex-col flex-1 min-h-0 w-full">
@@ -175,7 +190,7 @@ export function CliOnboarding({
         <div className="absolute" style={{ width: "1rem", height: "1rem" }}>
           <TextArea
             ref={field}
-            aria-label=""
+            aria-label={linear ? (question ?? "") : ""}
             isReadOnly
             className={() => "h-[1rem] w-full"}
             value=""

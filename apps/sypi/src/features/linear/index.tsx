@@ -3,7 +3,9 @@ import type { SypiConfig } from "../../config/schema.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
 import { useStore } from "../../state/store.ts";
+import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
+import { announced } from "./announce.ts";
 import { createNarrator, HEAR_MORE, type Spoken } from "./narrator.ts";
 import { Button } from "../../ui/button.tsx";
 import { LINEAR_SUPPORTED } from "./support.ts";
@@ -26,9 +28,12 @@ export function Narration({
   client,
   config,
   answered,
+  slots,
 }: {
   readonly client: ClientStore;
   readonly config: Store<SypiConfig>;
+  /** A page in the `takeover` slot stands where the message box would be. */
+  readonly slots: Pick<SlotRegistry, "resolve" | "subscribe">;
   /** An approval was answered: its card, and the focus that was on it, are gone. */
   readonly answered: () => void;
 }): ReactElement {
@@ -57,14 +62,36 @@ export function Narration({
       });
       if (said.some((line) => line.answered)) answered();
     };
-    const greet = setTimeout(() => say([{ text: GREETING }]), GREET_AFTER_MS);
+    let stopWaiting: (() => void) | undefined;
+    let stopAnnounced: (() => void) | undefined;
+    let greeted = false;
+    const greet = (): void => {
+      if (greeted || slots.resolve("takeover").length > 0) return;
+      greeted = true;
+      stopWaiting?.();
+      say([{ text: GREETING }]);
+    };
+    const sayAnnounced = (): void => {
+      const line = announced.get();
+      if (line === undefined) return;
+      announced.set(undefined);
+      say([line]);
+    };
+    const start = setTimeout(() => {
+      sayAnnounced();
+      stopAnnounced = announced.subscribe(sayAnnounced);
+      greet();
+      if (!greeted) stopWaiting = slots.subscribe(greet);
+    }, GREET_AFTER_MS);
     tell();
     const stop = client.subscribe(tell);
     return () => {
-      clearTimeout(greet);
+      clearTimeout(start);
+      stopWaiting?.();
+      stopAnnounced?.();
       stop();
     };
-  }, [client, config, answered, say]);
+  }, [client, config, answered, say, slots]);
   const hearMore = (): void => {
     if (rest === undefined) return;
     const [page = "", ...pages] = rest.pages;
@@ -94,6 +121,7 @@ export function Narration({
 function WhenLinear(props: {
   readonly client: ClientStore;
   readonly config: Store<SypiConfig>;
+  readonly slots: Pick<SlotRegistry, "resolve" | "subscribe">;
   readonly answered: () => void;
 }): ReactElement | null {
   const linear = useStore(props.config, (c) => c.appearance.linear);
@@ -111,7 +139,9 @@ export const linearFeature: Feature = {
       slot: "palette",
       owner: "linear-mode",
       op: { kind: "add" },
-      render: () => <WhenLinear client={client} config={config} answered={answered} />,
+      render: () => (
+        <WhenLinear client={client} config={config} slots={slots} answered={answered} />
+      ),
     });
     return () => {
       if (bridge.ok) bridge.registration.dispose();

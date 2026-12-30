@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { announce } from "../../../../../apps/sypi/src/features/linear/announce.ts";
 import { Narration } from "../../../../../apps/sypi/src/features/linear/index.tsx";
 import type { ClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
 import { eventually } from "../../../../helpers/eventually.ts";
@@ -48,7 +49,9 @@ describe("linear mode and a long change", () => {
             slot: "palette",
             owner: "narration",
             op: { kind: "add" },
-            render: () => <Narration client={client} config={config} answered={() => undefined} />,
+            render: () => (
+              <Narration client={client} config={config} slots={slots} answered={() => undefined} />
+            ),
           });
           return () => undefined;
         },
@@ -63,5 +66,51 @@ describe("linear mode and a long change", () => {
     await view.user.press(button);
     await eventually(() => view.getByText(/row 25/u));
     expect(view.queryByRole("button", { name: "Hear more of the change" })).toBeNull();
+    // A narration left mounted would take the next test's announcements.
+    await view.unmount();
+  });
+});
+
+describe("linear mode while a page covers the message box", () => {
+  it("says what the page has to say, and greets only once the box is there", async () => {
+    const answered = vi.fn<() => void>();
+    const close = vi.fn<() => void>();
+    const idle = {
+      get: () => ({ activeSessionId: undefined }),
+      subscribe: () => () => undefined,
+    } as unknown as ClientStore;
+    const { view } = await mountFeature(
+      {
+        id: "narration",
+        install: ({ slots, config }) => {
+          const page = slots.register({
+            slot: "takeover",
+            owner: "setup",
+            op: { kind: "add" },
+            render: () => <span>setup</span>,
+          });
+          close.mockImplementation(() => {
+            if (page.ok) page.registration.dispose();
+          });
+          slots.register({
+            slot: "palette",
+            owner: "narration",
+            op: { kind: "add" },
+            render: () => (
+              <Narration client={idle} config={config} slots={slots} answered={answered} />
+            ),
+          });
+          return () => undefined;
+        },
+      },
+      ["palette"],
+      { columns: 200, rows: 40 },
+    );
+    announce("Welcome to SyPi. Press Enter: Get started.");
+    await eventually(() => view.getByText(/Press Enter: Get started/u));
+    expect(view.queryByText(/Type a message/u)).toBeNull();
+    close();
+    await eventually(() => view.getByText(/Type a message/u));
+    await view.unmount();
   });
 });

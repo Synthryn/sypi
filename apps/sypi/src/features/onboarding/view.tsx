@@ -32,6 +32,7 @@ import { StarterCards } from "./parts.tsx";
 import { ProviderList } from "./provider-list.tsx";
 import { FullHeader, NarrowProgress, StepRail, stepRailLabel } from "./rail.tsx";
 import { ThemeColumns } from "./theme-step.tsx";
+import { useStepSpoken } from "./step-spoken.ts";
 
 const RAIL_MIN_COLUMNS = 90;
 
@@ -166,6 +167,9 @@ export function OnboardingView({
   /** The steps whose list scrolls on its own under a fixed head. */
   const fitted = id === "provider" || id === "theme";
   const space = gapY(tight ? 0 : 1);
+  const headId = id === "done" && connected === false ? "doneNoProvider" : id;
+  const title = text[`${headId}Title`] ?? headId;
+  const linear = config.appearance.linear;
   const keyField = (
     <div
       data-testid="onboarding-keys"
@@ -177,7 +181,7 @@ export function OnboardingView({
       <TextArea
         ref={field}
         excludeFromTabOrder
-        aria-label=""
+        aria-label={linear ? title : ""}
         isReadOnly
         className={() => "h-[1rem] w-full"}
         value=""
@@ -200,6 +204,14 @@ export function OnboardingView({
             ? text["finish"]
             : text["next"]) ?? (last ? "Open SyPi" : "Continue"));
   const footerRule = useBarRule("top");
+  useStepSpoken({
+    id,
+    headId,
+    title,
+    first,
+    next: nextLabel,
+    skip: skipLabel,
+  });
   return (
     <Refocus.Provider value={() => field.current?.focus()}>
       <div
@@ -246,7 +258,7 @@ export function OnboardingView({
                         <WelcomeSlot p={intro.p} screenRows={screenRows} />
                       ) : (
                         <StepHead
-                          id={id === "done" && connected === false ? "doneNoProvider" : id}
+                          id={headId}
                           airy={!tight}
                           badge={importing ? flow.picked.length : 0}
                         />

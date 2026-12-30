@@ -7,6 +7,7 @@ import {
   type ExtensionDetails,
 } from "../../../../../apps/sypi/src/runtime/extensions.ts";
 import { freshRoot, mountOnboarding } from "./harness.tsx";
+import { announced } from "../../../../../apps/sypi/src/features/linear/announce.ts";
 import { eventually } from "../../../../helpers/eventually.ts";
 
 const SUBAGENTS_BUNDLE: readonly ExtensionBundle[] = [
@@ -193,5 +194,19 @@ describe("onboarding wizard", () => {
     for (const raw of ["child.delegate", "child.roles", "child.start", "child.await"]) {
       expect(frame).not.toContain(raw);
     }
+  });
+});
+
+describe("onboarding in linear mode", () => {
+  it("says each step's title, text and how to go on as it opens", async () => {
+    announced.set(undefined);
+    const m = await mountOnboarding(freshRoot("[appearance]\nlinear = true\n"));
+    expect(announced.get()?.text).toBe(
+      "Welcome to SyPi. A fully customizable agent Setup takes about 5 minutes Press Enter: Get started. Escape: Skip setup.",
+    );
+    await m.keys("{ArrowRight}");
+    expect(announced.get()?.text).toMatch(
+      /Press Enter: Continue\..*Press s: Skip\. Escape: Back\.$/u,
+    );
   });
 });
