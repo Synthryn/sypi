@@ -46,6 +46,11 @@ export const SHOULD_WORK = [
   "vault",
 ];
 
+/** Expected to work, but not offered there yet: the code that would run was not judged. */
+export const NOT_DECLARED: Readonly<Record<string, string>> = {
+  panes: "its terminals are drawn by the terminal app, which has no Windows build or test yet",
+};
+
 const NAME_ONLY = "looks programs up on PATH without `.exe` or PATHEXT, so finds none";
 const PATH_COLON = "splits PATH on `:`, which cuts every Windows drive letter off";
 
