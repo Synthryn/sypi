@@ -243,6 +243,7 @@ export interface RuntimeSession {
   /**
    * Leave this runtime for good so another can serve a different directory: it exits once this
    * client is gone. Refuses, with the reason, while a run is active or queued or another client is attached.
+   * Someone else's runtime (`--connect`) is only left: it stays up, and only this window's work holds it.
    */
   detach(): Promise<ControlResult>;
   close(): Promise<void>;

@@ -98,10 +98,12 @@ export function resumeRecord(
   token: string,
   sessionId: string,
   cwd: string,
+  /** The flags of the runtime that holds the session. */
+  runtimeFlags: readonly string[] = [],
   pid = process.pid,
   time = now(),
 ): string {
-  const argv = ["sypi", `--resume=${sessionId}`];
+  const argv = ["sypi", ...runtimeFlags, `--resume=${sessionId}`];
   if (isAbsolute(cwd) && ![...argv, cwd].some((value) => /\p{Cc}/u.test(value))) {
     const keys = `argv=${argv.map(base64).join(",")}:cwd=${base64(cwd)}`;
     const record = signed(token, keys, pid, time);

@@ -96,6 +96,10 @@ export function parseArguments(
       if (override !== undefined) overrides.push(override);
     }
   }
+  if (pluginFolders.length > 0 && has(parsed, "--connect"))
+    throw new UsageError(
+      "--plugin-dir cannot be combined with --connect for a SyPi plugin: it would be installed in the other runtime",
+    );
   // shortcut: replaces the saved folder list for this run, so --plugin-dir shows only these; merge when asked.
   if (bundleFolders.length > 0)
     overrides.push({
@@ -240,6 +244,14 @@ export function requireApart(stateDirectory: string, workspace: string): void {
   const refusal = stateInsideWorkspace(stateDirectory, workspace);
   if (refusal !== undefined) throw new Error(refusal);
 }
+
+/** The flags that lead back to the runtime this run uses; none for the one in the SyPi home. */
+export const runtimeFlags = (
+  args: Pick<Arguments, "stateDirectory" | "connectOnly">,
+): readonly string[] =>
+  args.stateDirectory === undefined
+    ? []
+    : [args.connectOnly ? "--connect" : "--state-directory", resolve(args.stateDirectory)];
 
 /** The folder this launch works in, as its physical path. */
 export function resolveWorkspace(

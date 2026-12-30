@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { resumeHint } from "../../../../apps/sypi/src/features/quit/resume-hint.ts";
 import { resumeRequested } from "../../../../apps/sypi/src/features/session-commands/resume-last.ts";
+import { runtimeFlags } from "../../../../apps/sypi/src/runtime/launch-args.ts";
 import type { LibrarySession } from "../../../../apps/sypi/src/runtime/control.ts";
 
 const listed = (id: string, sequence: string): LibrarySession =>
@@ -85,6 +86,7 @@ describe("resume command printed on exit", () => {
     workspace: "/w",
     cwd: "/w",
     label: "Resume:",
+    runtimeFlags: [],
   };
 
   it("names the exact command, with the workspace only when it is not the current directory", () => {
@@ -92,6 +94,18 @@ describe("resume command printed on exit", () => {
     expect(resumeHint({ ...base, cwd: "/elsewhere" })).toBe(
       "Resume:\n  sypi --continue=s-1 --workspace /w\n",
     );
+  });
+
+  it("names the runtime that holds the session when it is not the default one", () => {
+    const flags = (args: Parameters<typeof runtimeFlags>[0]) =>
+      resumeHint({ ...base, runtimeFlags: runtimeFlags(args) });
+    expect(flags({ stateDirectory: "/their state", connectOnly: true })).toBe(
+      "Resume:\n  sypi --connect '/their state' --continue=s-1\n",
+    );
+    expect(flags({ stateDirectory: "/s" })).toBe(
+      "Resume:\n  sypi --state-directory /s --continue=s-1\n",
+    );
+    expect(flags({ stateDirectory: undefined })).toBe(resumeHint(base));
   });
 
   it("quotes what a shell would split", () => {

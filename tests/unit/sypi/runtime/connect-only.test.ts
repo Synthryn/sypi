@@ -4,14 +4,17 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import { restartAction } from "../../../../apps/sypi/src/features/quit/restart.ts";
 import { connectRuntime, type RuntimeSession } from "../../../../apps/sypi/src/runtime/connect.ts";
 import type { Arguments, ToolAccess } from "../../../../apps/sypi/src/runtime/launch-args.ts";
 import { connectRuntimeFor } from "../../../../apps/sypi/src/runtime/open.ts";
+import { withWorkspaceSwitch } from "../../../../apps/sypi/src/runtime/workspace-switch.ts";
 import {
   createClientStore,
   type ClientStore,
 } from "../../../../apps/sypi/src/state/client-store.ts";
-import { chunk } from "./offline-runtime-fixture.ts";
+import { eventually } from "../../../helpers/eventually.ts";
+import { chunk, textsOf } from "./offline-runtime-fixture.ts";
 
 const ACCESS: ToolAccess = { files: "", fileWrites: "", commands: [], commandApproval: "ask" };
 const EXTENSIONS = {
@@ -134,6 +137,90 @@ async function guest(client: ClientStore, where = workspace, notices: string[] =
   cleanup.push(() => session.close());
   return session;
 }
+
+describe("a window on someone else's runtime (--connect)", () => {
+  it("moves to another folder without asking the runtime to exit", async () => {
+    const runtime = await theirRuntime();
+    const other = join(root, "other");
+    mkdirSync(other);
+    const client = newClient();
+    const switched = withWorkspaceSwitch({
+      initial: await guest(client),
+      open: (to) => guest(client, to),
+      released: () => Promise.resolve(),
+    });
+    expect(await switched.control.changeDirectory?.(other)).toMatchObject({
+      ok: true,
+      workspace: other,
+    });
+    await switched.close();
+    expect(await runtime.leaves()).toBe(false);
+  });
+
+  it("asks about and stops only its own work when it quits", async () => {
+    const runtime = await theirRuntime();
+    const release = runtime.hold();
+    const theirs = newClient();
+    const owner = await runtime.window(theirs);
+    const session = owner.sessionId ?? "";
+    const window = await guest(newClient());
+    expect(await window.control.newSession?.()).toMatchObject({ ok: true });
+    expect(await owner.control.send("their task")).toMatchObject({ ok: true });
+    await eventually(() => expect(runtime.requests).toHaveLength(1));
+
+    expect((await window.exit.state()).active).toBe(false);
+    expect(await window.control.send("guest task")).toMatchObject({ ok: true });
+    expect((await window.exit.state()).active).toBe(true);
+    expect(await window.detach()).toMatchObject({ ok: false });
+    await window.exit.quit("stop");
+    await eventually(async () => expect((await window.exit.state()).active).toBe(false));
+    await window.close();
+
+    release();
+    await eventually(() => expect(textsOf(theirs, session)).toContain("answer 1"));
+    expect(await runtime.leaves()).toBe(false);
+  });
+
+  it("leaves the run of the session it shows to the person who started it", async () => {
+    const runtime = await theirRuntime();
+    const theirs = newClient();
+    const owner = await runtime.window(theirs);
+    const session = owner.sessionId ?? "";
+    const release = runtime.hold();
+    expect(await owner.control.send("their task")).toMatchObject({ ok: true });
+    await eventually(() => expect(runtime.requests).toHaveLength(1));
+    const window = await guest(newClient());
+    expect(window.sessionId).toBe(session);
+    expect((await window.exit.state()).active).toBe(false);
+
+    // What the guest queued behind it goes, and only that.
+    expect(await window.control.send("guest one")).toMatchObject({ ok: true });
+    expect(await window.control.send("guest two")).toMatchObject({ ok: true });
+    await eventually(async () => expect((await window.exit.state()).active).toBe(true));
+    await window.exit.quit("stop");
+    expect((await window.exit.state()).active).toBe(false);
+    await window.close();
+    release();
+    await eventually(() => expect(textsOf(theirs, session)).toContain("answer 1"));
+    expect(runtime.requests).toHaveLength(1);
+  });
+
+  it("says in the transcript what /restart and quitting do, and starts again with --connect", async () => {
+    await theirRuntime();
+    const notices: string[] = [];
+    const client = newClient();
+    await guest(client, workspace, notices);
+    expect(notices.join("\n")).toMatch(
+      /never stops or replaces it: \/restart starts only this window/u,
+    );
+
+    const request: { argv?: readonly string[] } = {};
+    const args = { ...connectTo(state), overrides: [] };
+    restartAction(args, workspace, client, request, () => undefined).run();
+    expect(request.argv?.slice(0, 2)).toEqual(["--connect", state]);
+    expect(request.argv).not.toContain("--state-directory");
+  });
+});
 
 const sentence = (folder: string, held: string) =>
   `SyPi cannot work in ${folder} because that folder holds its own data (${held}); go into a project folder and start it there`;

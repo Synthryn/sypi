@@ -90,6 +90,7 @@ import { contextWindows, effortDefault, modelTiers } from "./config/domains/mode
 import { draftEditorFeature } from "./features/draft-editor/index.tsx";
 import { keyTogglesFeature } from "./features/key-toggles/index.ts";
 import { updateFeature } from "./features/update/index.ts";
+import { runtimeFlags } from "./runtime/launch-args.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import type { RuntimeControl } from "./runtime/control.ts";
 import { listSkills } from "./runtime/skills.ts";
@@ -121,6 +122,8 @@ export function lateFeatures(deps: {
   readonly firstRun?: typeof onboardingFeature;
   /** The runtime's state folder (absent for fixtures): packages keep their own files under `data/`. */
   readonly stateDirectory?: string;
+  /** The command line: the command that resumes a session names the runtime it chose. */
+  readonly args?: Parameters<typeof runtimeFlags>[0];
   /** Resolves once the runtime holds the settings saved so far. */
   readonly settled?: () => Promise<void>;
   /** Settles once the real runtime replaced the stand-in session; absent when it was there from the start. */
@@ -165,6 +168,7 @@ export function lateFeatures(deps: {
       if (feature === terminalStatusFeature)
         return createTerminalStatusFeature({
           children: session.subagents.agents,
+          ...(deps.args === undefined ? {} : { runtimeFlags: runtimeFlags(deps.args) }),
           usage: () => control.usage,
         });
       if (feature === notificationsFeature)

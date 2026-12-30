@@ -1,17 +1,22 @@
 import { spawn } from "node:child_process";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import type { LaunchArguments } from "../../runtime/launch-args.ts";
+import { runtimeFlags, type LaunchArguments } from "../../runtime/launch-args.ts";
 import { resumeTokenEnv } from "../terminal-status/resume-token.ts";
+
+type RestartArguments = Pick<
+  LaunchArguments,
+  "stateDirectory" | "connectOnly" | "config" | "overrides"
+>;
 
 /** The arguments that reopen `sessionId` in the same workspace with the same state, config and overrides. */
 function restartArguments(
-  args: Pick<LaunchArguments, "stateDirectory" | "config" | "overrides">,
+  args: RestartArguments,
   workspace: string,
   sessionId: string,
 ): readonly string[] {
   return [
-    ...(args.stateDirectory === undefined ? [] : ["--state-directory", args.stateDirectory]),
+    ...runtimeFlags(args),
     ...(args.config === undefined ? [] : ["--config-file", args.config]),
     ...args.overrides.flatMap((override) => ["--set", `${override.id}=${override.raw}`]),
     "--workspace",
@@ -36,7 +41,7 @@ export interface RestartRequest {
 
 /** `/restart`: SyPi closes, then starts again on the same session in the same workspace. */
 export function restartAction(
-  args: Pick<LaunchArguments, "stateDirectory" | "config" | "overrides">,
+  args: RestartArguments,
   workspace: string,
   client: ClientStore,
   request: RestartRequest,

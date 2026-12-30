@@ -18,6 +18,7 @@ import {
   waitForRuntimeExit,
 } from "./attach.ts";
 import type { RuntimeSession } from "./connect.ts";
+import { homeQuitChoice } from "./leave.ts";
 import { postNoticeWhenOpen } from "./pending.ts";
 import { openCurrent, runtimeStaleness, staleNotice, type Staleness } from "./upgrade.ts";
 import type { ExtensionsOptions } from "./extensions-peer.ts";
@@ -87,7 +88,14 @@ export async function connectRuntimeFor(
     const attach = async (endpoint: RuntimeEndpoint): Promise<RuntimeSession> => {
       const [{ connectRuntime }, { findCheckout }] = await modules;
       const checkout = findCheckout(dirname(fileURLToPath(import.meta.url)));
-      return connectRuntime(endpoint, workspace, client, { ...extensions, checkout }, systemText);
+      return connectRuntime(
+        endpoint,
+        workspace,
+        client,
+        { ...extensions, checkout },
+        systemText,
+        args.connectOnly ? homeQuitChoice(sypiHome(process.env)) : undefined,
+      );
     };
     if (args.connectOnly) return connectedRuntime(stateDirectory).then(attach);
     return (
@@ -118,8 +126,12 @@ export async function connectRuntimeFor(
     },
     released: () => waitForRuntimeExit(stateDirectory),
   });
-  // The protocol carries no host name, so the folder is what says where this session runs.
-  if (args.connectOnly) notice(`Connected to the runtime at ${stateDirectory}.`);
+  if (args.connectOnly) {
+    // The protocol carries no host name, so the folder is what says where this session runs.
+    notice(
+      `Connected to the runtime at ${stateDirectory}. SyPi never stops or replaces it: /restart starts only this window again, and quitting stops at most the work you started here.`,
+    );
+  }
   if (stale !== undefined && staleness !== undefined)
     postNoticeWhenOpen(client, staleNotice(staleness, stale));
   for (const text of takeStartupNotices(stateDirectory)) notice(`[SyPi warning] ${text}`);

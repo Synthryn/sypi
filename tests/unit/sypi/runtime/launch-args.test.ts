@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { UsageError } from "../../../../apps/sypi/src/cli/usage.ts";
 import { parseArguments, runtimeArguments } from "../../../../apps/sypi/src/runtime/launch-args.ts";
@@ -19,6 +22,19 @@ describe("launch arguments", () => {
   it("turn each --plugin-dir into one folder list for this run", () => {
     const { overrides } = parseArguments(["--plugin-dir", "/a", "--plugin-dir", "/b"]);
     expect(overrides).toEqual([{ id: "pluginBundles.directories", raw: '["/a","/b"]' }]);
+  });
+
+  it("install no plugin in someone else's runtime for a run", () => {
+    const folder = mkdtempSync(join(tmpdir(), "sypi-sdk-plugin-"));
+    writeFileSync(join(folder, "sypi-plugin.json"), "{}");
+    try {
+      expect(() => parseArguments(["--connect", "/s", "--plugin-dir", folder])).toThrowError(
+        "--plugin-dir cannot be combined with --connect",
+      );
+      expect(parseArguments(["--plugin-dir", folder]).pluginFolders).toEqual([folder]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it("have no attach mode that would skip the early launch", () => {

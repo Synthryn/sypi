@@ -67,6 +67,8 @@ export interface TerminalStatusDeps {
   /** Token totals of the open session, read when its state changes. */
   readonly usage?: () => (() => Promise<SessionUsage | undefined>) | undefined;
   readonly cwd?: string;
+  /** The flags that lead back to the runtime in use, for the command that resumes the session. */
+  readonly runtimeFlags?: readonly string[];
   /** Whether the session is private, and so not kept to resume. */
   readonly private?: () => boolean;
 }
@@ -172,7 +174,8 @@ export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
     const next = keep ? id : undefined;
     if (next === resumed) return;
     resumed = next;
-    if (next !== undefined) sendWrapped(resumeRecord(token, next, deps.cwd ?? process.cwd()));
+    if (next !== undefined)
+      sendWrapped(resumeRecord(token, next, deps.cwd ?? process.cwd(), deps.runtimeFlags));
     else sendWrapped(resumeClear(token));
   };
   const apply = () => {
@@ -259,7 +262,7 @@ export function finishQuit(printed: string | undefined, kept: string | undefined
 }
 
 export function createTerminalStatusFeature(
-  deps: Pick<TerminalStatusDeps, "children" | "usage"> = {},
+  deps: Pick<TerminalStatusDeps, "children" | "usage" | "runtimeFlags"> = {},
 ): Feature {
   return {
     id: "terminal-status",

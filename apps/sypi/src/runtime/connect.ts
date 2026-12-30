@@ -47,7 +47,7 @@ import { routeNotices } from "./notice-routes.ts";
 import { wireExtensions } from "./extensions-wire.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { peerQueue } from "./queue-peer.ts";
-import { peerQuit } from "./quit.ts";
+import { leavingRuntime, type QuitChoiceStore } from "./leave.ts";
 import { endRuns } from "./connection-lost.ts";
 import { activeRunTarget, stopAgentRun } from "./stop-run.ts";
 import { childEntries, followQueue } from "./queue-follow.ts";
@@ -62,7 +62,6 @@ import { contextViewOf, libraryControl } from "./catalog.ts";
 import { readbackControls } from "./readbacks.ts";
 import { openApprovalDetails } from "./approval-details.ts";
 import { Redactor } from "../../../../packages/runtime/src/redaction/redactor.ts";
-import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
 import {
   answerApproval,
   describedOnly,
@@ -86,6 +85,8 @@ export async function connectRuntime(
   client: ClientStore,
   extensions?: ExtensionsOptions,
   systemText?: SystemText,
+  /** Set on someone else's runtime (`--connect`), which is never asked to leave or to remember. */
+  guest?: QuitChoiceStore,
 ): Promise<RuntimeSession> {
   const clientId = extensions?.interactive ? `${INTERFACE_CLIENT_PREFIX}${WINDOW_ID}` : WINDOW_ID;
   const connection = await connectPrivateLocalService({
@@ -343,7 +344,21 @@ export async function connectRuntime(
       leftovers,
       subagents,
       queue,
-      exit: peerQuit(createExitPeer(connection)),
+      ...leavingRuntime({
+        connection,
+        peer,
+        request,
+        clientId,
+        shown: activeTarget,
+        guest,
+        async release() {
+          stopListening();
+          approvals.stop();
+          consent.dispose();
+          stopOnDisconnect?.();
+          await plugins?.close();
+        },
+      }),
       onLost: (listener) => {
         lostListeners.add(listener);
         return () => void lostListeners.delete(listener);
@@ -368,29 +383,6 @@ export async function connectRuntime(
       readback: () => exclusive(async () => apply(...(await read()))),
       get sessionId() {
         return session.snapshot?.projection.identity.sessionId;
-      },
-      async detach(): Promise<ControlResult> {
-        try {
-          const retired = await createExitPeer(connection).retire();
-          if (retired.status === "busy") return { ok: false, reason: retired.reason };
-          stopListening();
-          approvals.stop();
-          consent.dispose();
-          await plugins?.close();
-          stopOnDisconnect?.();
-          await connection.close();
-          return { ok: true };
-        } catch (error) {
-          return failure(error);
-        }
-      },
-      close: () => {
-        stopListening();
-        approvals.stop();
-        consent.dispose();
-        void plugins?.close();
-        stopOnDisconnect?.();
-        return connection.close();
       },
     };
   } catch (error) {

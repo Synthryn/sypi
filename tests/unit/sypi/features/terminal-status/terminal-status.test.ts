@@ -355,6 +355,14 @@ describe("resume record (OSC 7577)", () => {
     });
   });
 
+  it("names the runtime that holds the session when it is not the default one", () => {
+    const record = resumeRecord("t", "s", "/w", ["--connect", "/theirs"]);
+    expect(accept(record, "t")).toEqual({
+      argv: ["sypi", "--connect", "/theirs", "--resume=s"],
+      cwd: "/w",
+    });
+  });
+
   it("clears instead of naming a folder the record cannot carry", () => {
     for (const cwd of ["/a\nb", `/${"x".repeat(2000)}`])
       expect(accept(resumeRecord("t", "s", cwd), "t")).toEqual({ clear: true });

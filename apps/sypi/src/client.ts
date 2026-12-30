@@ -102,11 +102,7 @@ async function main(): Promise<void> {
   let keymap = { key: keysKey(config), compiled: buildKeymap(config) };
   const client = createClientStore();
   const configStore = createStore(config);
-  const themes = followThemeFolder({
-    initial,
-    config: configStore,
-    ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),
-  });
+  const themes = followThemeFolder({ initial, config: configStore, stateDirectory: state });
   const catalog = themes.catalog;
   const open = (target: string): Promise<RuntimeSession> =>
     connectRuntimeFor(
@@ -144,7 +140,8 @@ async function main(): Promise<void> {
         if (state !== undefined && !args.connectOnly) requireApart(state, to);
         await confirmFoldersTrusted(configStore.get().projectConfig.requireTrust, home, [to]);
       },
-      released: () => waitForRuntimeExit(stateDirectoryFor(args)),
+      released: async () =>
+        args.connectOnly ? undefined : waitForRuntimeExit(stateDirectoryFor(args)),
       notices: client,
     });
   } else {
@@ -280,6 +277,7 @@ async function main(): Promise<void> {
         settled: () => stopPolicy.settled(),
         ...(ready === undefined ? {} : { connected: ready }),
         ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),
+        args,
       });
     });
     // A first run draws onboarding in its first frame.
@@ -374,7 +372,7 @@ async function main(): Promise<void> {
     themes.stop();
     late.stop();
     uninstall();
-    const printed = exitResumeHint({ client, config: configStore, workspace, fixture });
+    const printed = exitResumeHint({ client, config: configStore, workspace, args });
     client.dispose();
     unbind();
     if (attachFailure !== undefined) throw attachFailure.error;
