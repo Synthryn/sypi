@@ -272,6 +272,15 @@ describe("search/replace payload edges", () => {
     expect(applyEdit("replace", "alpha\nbeta\n", payload).ok).toBe(false);
   });
 
+  it.each([
+    ["is indented", "  <<<<<<< SEARCH\n  beta\n  =======\n  two\n  >>>>>>> REPLACE"],
+    ["has three cut-short markers", "<<<<<< SEARCH\nbeta\n======\ntwo\n>>>>>> REPLACE"],
+    ["has an indented end marker", "<<<<<<< SEARCH\nbeta\n=======\ntwo\n  >>>>>>> REPLACE"],
+  ])("refuses the payload when a later block %s", (_shape, second) => {
+    const payload = `<<<<<<< SEARCH\nalpha\n=======\none\n>>>>>>> REPLACE\n${second}`;
+    expect(refused("replace", "alpha\nbeta\n", payload)).toContain("malformed");
+  });
+
   it("removes the line break with a deleted line", () => {
     const payload = "<<<<<<< SEARCH\nbeta\n=======\n>>>>>>> REPLACE";
     expect(applyEdit("replace", "alpha\nbeta\ngamma\n", payload)).toEqual({

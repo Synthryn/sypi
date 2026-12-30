@@ -1,9 +1,12 @@
 import { type EditOptions, type EditOutcome, refuse, similarWindows, squash } from "./lines.ts";
 
-// Blanks after a marker are forgiven; the search text itself still says which place is meant.
-const BLOCK = /<{7} SEARCH[ \t]*\r?\n([\s\S]*?)\r?\n={7}[ \t]*\r?\n([\s\S]*?)\r?\n?>{7} REPLACE/gu;
+// Blanks after a marker are forgiven; the search text itself still says which place is meant. The
+// end marker starts its line, or the blanks before it would be written into the file.
+const BLOCK =
+  /<{7} SEARCH[ \t]*\r?\n([\s\S]*?)\r?\n={7}[ \t]*\r?\n([\s\S]*?)(?:\r?\n)?(?<![^\n])>{7} REPLACE/gu;
 
-const MARKER = /^(?:<{7}|>{7}|={7}[ \t]*\r?$)/mu;
+// Anything left outside the blocks that looks like a marker, indented or cut short, is a block lost.
+const MARKER = /^[ \t]*(?:<{4,}|>{4,}|={4,}[ \t]*\r?$)/mu;
 const BLOCK_MARKER = /^(?:<{7} SEARCH|>{7} REPLACE|={7}[ \t]*\r?$)/mu;
 // Nothing at all between the separator and the end marker, as opposed to one blank line.
 const DELETION = /\n={7}[ \t]*\r?\n>{7} REPLACE$/u;
