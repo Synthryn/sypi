@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { memo, useState, type ReactElement } from "react";
 import { DiffView, useRenderContext, type DirectLayoutEvent } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { codeColumns, ellipsize, splitOverlong } from "./diff-fit.ts";
@@ -56,9 +56,10 @@ const WRAPPED = {
  * How an edit's change is drawn: SyTUI's diff view with the user's layout and context settings.
  * `bare` leaves out the hunk row and the padding rows, for a panel that names the file itself.
  * A line wider than the view ends in an ellipsis, or wraps (`diff.longLines`); the width is the
- * view's own, measured, so the ellipsis is the last cell and never a hard clip.
+ * view's own, measured, so the ellipsis is the last cell and never a hard clip. Every row is built
+ * anew when it is drawn, so an unchanged diff is not drawn again with the card around it.
  */
-export function DiffBody({
+export const DiffBody = memo(function DiffBody({
   diff,
   bare = false,
   flat = false,
@@ -111,4 +112,4 @@ export function DiffBody({
       />
     </div>
   );
-}
+});

@@ -19,7 +19,6 @@ import {
   wrappedRows,
   type Approvals,
 } from "./model.ts";
-import { maskForApproval } from "../../redaction.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { DenyNote } from "./deny-note.tsx";
 import {
@@ -27,7 +26,7 @@ import {
   ArgumentLines,
   DetailToggle,
   ApprovalStatus,
-  maskedPatch,
+  useMasked,
   FullAnswers,
   FullCommandCard,
   RequestNotes,
@@ -73,8 +72,8 @@ export function ApprovalDock({
   // The approval whose change-by-change review the person left for the whole diff (shared by both docks).
   const wholeId = useStore(approvals.whole, (value) => value);
   const settings = config.approvals;
-  const covered = useStore(modalsOpen, (count) => count > 0) && !floating;
   const overSheet = useOverSheet(current?.id, approvals.arrival);
+  const covered = useStore(modalsOpen, (count) => count > 0) && !floating;
   const mode = useUiMode();
   const minimal = mode === "minimal";
   const plan = useMemo(() => planReview(current?.detail, config), [current?.detail, config]);
@@ -84,6 +83,7 @@ export function ApprovalDock({
   const reading = useReadToEnd(approvals.scrollBox);
   // Only the copy on screen drives the shared review: the other one is mounted but draws nothing.
   const visible = floating === overSheet;
+  const { args, patch } = useMasked(visible ? current?.detail : undefined, config);
   useEffect(() => {
     if (!visible) return;
     if (reviewing && request !== undefined && plan !== undefined)
@@ -104,9 +104,7 @@ export function ApprovalDock({
   const change = settings.showDiff ? detail?.diff : undefined;
   // The diff names the file and says what changes; the argument lines would only repeat it.
   const lines =
-    detail === undefined || !settings.showArguments || change !== undefined
-      ? []
-      : maskForApproval(detail.arguments, config).split("\n");
+    detail === undefined || !settings.showArguments || change !== undefined ? [] : args.split("\n");
   // Minimal reads a command as a shell line and its folder, like its transcript does.
   const asCommand = detail?.tool === "command";
   const fullCommand = mode === "full" && asCommand;
@@ -120,7 +118,6 @@ export function ApprovalDock({
   if (fullCommand && !short)
     shown.sort((a, b) => Number(b.startsWith("in ")) - Number(a.startsWith("in ")));
   const hidden = lines.length - shown.length;
-  const patch = maskedPatch(change?.patch, config);
   // The first two lines name the file (the title row says it instead); the third opens the hunk and is not drawn.
   const file = patch.lines[0]?.replace(/^--- /u, "") ?? "";
   // A plugin may already name the file in its tool title; saying it twice only crowds the row.
@@ -151,7 +148,7 @@ export function ApprovalDock({
     (detail?.hidden === true ||
       clipped ||
       hidden > 0 ||
-      (detail !== undefined && maskForApproval(detail.arguments, config) !== detail.arguments) ||
+      (detail !== undefined && args !== detail.arguments) ||
       patch.masked ||
       (!reviewing && change?.truncated === true));
   approvals.held.current = unseen || (!reviewing && diffClipped) ? request : undefined;
@@ -252,10 +249,10 @@ export function ApprovalDock({
       track={read.track}
       moreBelow={read.moreBelow}
       bodyKey={bodyKey}
-      crowded={read.crowded}
       title={settings.fullCommandTitle}
       waiting={settings.waiting}
       maxRows={maxRows}
+      crowded={read.crowded}
       scrollBox={approvals.scrollBox}
       body={
         <>

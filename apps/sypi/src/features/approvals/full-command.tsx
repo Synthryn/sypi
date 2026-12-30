@@ -1,8 +1,8 @@
 import { hintKey } from "../../actions/hint-keys.ts";
 import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
-import { maskPatchForDisplay } from "../../redaction.ts";
+import { maskForApproval, maskPatchForDisplay } from "../../redaction.ts";
 import type { SypiConfig } from "../../config/schema.ts";
-import type { ReactElement, ReactNode } from "react";
+import { useMemo, type ReactElement, type ReactNode } from "react";
 import { formatChord } from "../../actions/chord-text.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { ApprovalChoice } from "../../runtime/control.ts";
@@ -27,9 +27,9 @@ export function FullCommandCard({
   title,
   waiting,
   maxRows,
+  crowded,
   scrollBox,
   body,
-  crowded,
   bodyKey,
   track,
   moreBelow,
@@ -39,10 +39,10 @@ export function FullCommandCard({
   readonly title: string;
   readonly waiting: string;
   readonly maxRows: number;
-  readonly scrollBox: Approvals["scrollBox"];
-  readonly body: ReactNode;
   /** The body has not fitted. */
   readonly crowded: boolean;
+  readonly scrollBox: Approvals["scrollBox"];
+  readonly body: ReactNode;
   /** Another one draws the body afresh, so that it is measured again. */
   readonly bodyKey: string;
   /** Measures the body, so the card knows when its end has been in sight. */
@@ -363,7 +363,7 @@ export function ArgumentLines({
 }
 
 /** A change's lines as an approval draws them: secrets masked, hidden characters written out. */
-export function maskedPatch(
+function maskedPatch(
   patch: string | undefined,
   config: SypiConfig,
 ): { readonly lines: string[]; readonly masked: boolean } {
@@ -375,4 +375,16 @@ export function maskedPatch(
     lines: shown.split("\n").map((line) => showForApproval(line, "\t")),
     masked: shown !== patch,
   };
+}
+
+/** The words of a request as its card draws them. Masking a long one takes a while, so it is done once, not at every step of the scrolling. */
+export function useMasked(
+  detail: ApprovalDetail | undefined,
+  config: SypiConfig,
+): { readonly args: string; readonly patch: ReturnType<typeof maskedPatch> } {
+  const change = config.approvals.showDiff ? detail?.diff?.patch : undefined;
+  const words = detail?.arguments ?? "";
+  const args = useMemo(() => maskForApproval(words, config), [words, config]);
+  const patch = useMemo(() => maskedPatch(change, config), [change, config]);
+  return { args, patch };
 }

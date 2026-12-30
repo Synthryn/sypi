@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Redactor } from "../../../../../packages/runtime/src/redaction/redactor.ts";
 import { changePreview } from "../../../../../packages/runtime/src/service/approval-preview.ts";
 import type { ApprovalDetail } from "../../../../../apps/sypi/src/state/entities.ts";
 import { allowedAfter, EDIT, mount, type Mounted } from "./harness.tsx";
@@ -106,4 +107,23 @@ describe("a change of more than 500 rows", () => {
       await t.view.unmount();
     }
   });
+});
+
+it("masks a long change once, not again at every step of the scrolling", async () => {
+  const masks = vi.spyOn(Redactor.prototype, "patch");
+  const t = await mount(quick, 24, 100);
+  try {
+    await t.ask("a1", editOf("", `${numbered(300)}THE-END\n`));
+    await t.actions.run("approval.allowOnce");
+    await t.refresh();
+    const before = masks.mock.calls.length;
+    for (let step = 0; step < 10; step++) {
+      await t.actions.run("approval.pageDown");
+      await t.refresh();
+    }
+    expect(masks.mock.calls.length).toBe(before);
+  } finally {
+    masks.mockRestore();
+    await t.view.unmount();
+  }
 });
