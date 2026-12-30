@@ -5,6 +5,9 @@ name: Windows launch
 
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/sypi-plan, dev]
+    paths: [.github/workflows/windows-launch.yml, "tests/windows/launch/**"]
   schedule:
     - cron: "0 8 * * *"
 
