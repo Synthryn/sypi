@@ -71,7 +71,9 @@ export function SheetFrame({
   const [held, setHeld] = useState({ rows, height: 0 });
   // A waiting card at the foot of the window takes rows from an open sheet, as a resize does.
   const shared = useStore(aboveSheets, (value) => value);
-  const minimum = fullscreen || shared || held.rows !== rows ? 0 : held.height;
+  // A box with more below is as tall as it can be: holding it would push the cue off the card.
+  const settled = held.rows === rows && !shared && more.below !== true;
+  const minimum = fullscreen || !settled ? 0 : held.height;
   const track = {
     ...more.track,
     onScroll: (event: DirectScrollEvent): void => {
@@ -116,9 +118,10 @@ export function SheetFrame({
             <OnCardProvider value="sheet">{children}</OnCardProvider>
           </div>
         </div>
-        {/* A full-screen sheet's content cut off by the footer says so, instead of looking overlapped by it.
-            Only there: its box keeps its height, so the line cannot change what fits; a card shrinks to its content and would. */}
-        {fullscreen && more.below !== false && (
+        {/* Content cut off by the sheet's edge or footer says so. A full-screen box keeps its height, so
+            it holds the line's row until it knows; a card shrinks to its content and takes it only
+            when there is more. */}
+        {(fullscreen ? more.below !== false : more.below === true) && (
           <div className="order-2 flex flex-col shrink-0">
             <MoreBelow below={more.below} scroller={more.scroller} />
           </div>
