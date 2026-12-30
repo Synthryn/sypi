@@ -95,14 +95,22 @@ export function writtenStore(client: ClientStore): Store<Written> {
  * `written` with the session's newly finished messages added, and the end of its last run once
  * that is over and all of it is written; the same object when there is nothing to add. A message that
  * arrives ahead of one already written (an older page of a resumed session) is passed over: rows
- * cannot be put above those the terminal holds, and below them it would read as new.
+ * cannot be put above those the terminal holds, and below them it would read as new. The first
+ * message that is not `ready` to be drawn, and all after it, wait.
  */
-export function withFinished(written: Written, s: ClientState, sessionId: string): Written {
+export function withFinished(
+  written: Written,
+  s: ClientState,
+  sessionId: string,
+  ready: (id: string) => boolean = () => true,
+): Written {
   const session = s.entities.sessions[sessionId];
   if (session === undefined) return written;
-  const count = finishedCount(s, sessionId);
+  const finished = finishedCount(s, sessionId);
   const next = session.messageIds.findLastIndex((id) => written.seen.has(id)) + 1;
   const passed = session.messageIds.slice(0, next).filter((id) => !written.seen.has(id));
+  const waits = session.messageIds.findIndex((id, at) => at >= next && at < finished && !ready(id));
+  const count = waits < 0 ? finished : waits;
   const fresh = session.messageIds.slice(next, count);
   const runId = session.runIds.at(-1) ?? "";
   const status = s.entities.runs[runId]?.status;

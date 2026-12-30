@@ -10,7 +10,9 @@ import { selectMessage, selectMessageIds, shallowEqualArray } from "../state/sel
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { Column } from "../ui/column.tsx";
+import { ShelfProvider, type Shelf } from "../ui/loaded.ts";
 import { modalsOpen } from "../ui/modals-open.ts";
+import { PrintedRows } from "./graphics.tsx";
 import {
   finishedCount,
   withFinished,
@@ -43,6 +45,51 @@ function Item({
   return <MessageItem client={client} messageId={id} group={Object.assign([id], { continued })} />;
 }
 
+type ItemProps = Parameters<typeof Item>[0];
+
+/** What each message has loaded, from its first frame in the footer until it is printed. */
+type Shelves = Map<string, Shelf>;
+
+/** A message in the footer. One that arrives finished is mounted unseen, to load what it shows. */
+function Live({
+  shelves,
+  finished,
+  onLoaded,
+  ...item
+}: ItemProps & {
+  readonly shelves: Shelves;
+  readonly finished: boolean;
+  readonly onLoaded: () => void;
+}): ReactElement {
+  const { id } = item;
+  const [shelf] = useState<Shelf>(() => ({ values: new Map(), pending: 0, done: onLoaded }));
+  const [unseen] = useState(finished);
+  useLayoutEffect(() => {
+    shelves.set(id, shelf);
+  }, [shelves, id, shelf]);
+  return (
+    <div className={unseen ? "hidden" : "shrink-0"}>
+      <ShelfProvider value={shelf}>
+        <Item {...item} />
+      </ShelfProvider>
+    </div>
+  );
+}
+
+/** A message in the scrollback, painted once: with all it had loaded in the footer. */
+function Final({ shelves, ...item }: ItemProps & { readonly shelves: Shelves }): ReactElement {
+  const { id } = item;
+  const [shelf] = useState(() => shelves.get(id));
+  useLayoutEffect(() => () => void shelves.delete(id), [shelves, id]);
+  return (
+    <PrintedRows>
+      <ShelfProvider value={shelf}>
+        <Item {...item} />
+      </ShelfProvider>
+    </PrintedRows>
+  );
+}
+
 /** The published SyTUI's `<Scrollback>` has no `mark`, and ignores one spread into it. */
 const MARKS: { readonly mark?: (entry: Entry) => Mark | undefined } = {
   mark: (entry) => (entry.kind === "session" ? undefined : entry.mark),
@@ -67,14 +114,19 @@ function Conversation({
   const unread = useStore(client, (s) => s.unread);
   const ledger = writtenStore(client);
   const written = useStore(ledger, (state) => state);
+  const [shelves] = useState<Shelves>(() => new Map());
+  const [loads, setLoads] = useState(0);
+  const [onLoaded] = useState(() => () => setLoads((count) => count + 1));
   // After the commit: a render that is thrown away must not count as written.
   useLayoutEffect(() => {
-    ledger.set((now) => withFinished(now, client.get(), shown));
-  }, [ledger, client, shown, ids, finished, run, unread]);
+    const ready = (id: string): boolean => shelves.get(id)?.pending === 0;
+    ledger.set((now) => withFinished(now, client.get(), shown, ready));
+  }, [ledger, client, shown, ids, finished, run, unread, shelves, loads]);
   // Mounted again, it starts after what is already in scrollback.
   const [skip] = useState(() => ledger.get().entries.length);
   const items = useMemo(() => written.entries.slice(skip), [written.entries, skip]);
-  const live = ids.filter((id, at) => at >= finished && !written.seen.has(id));
+  const live = ids.filter((id) => !written.seen.has(id));
+  const open = new Set(ids.slice(finished));
   const last = written.session === sessionId ? written.entries.at(-1) : undefined;
   const above = last?.kind === "message" ? last.id : undefined;
   return (
@@ -82,7 +134,13 @@ function Conversation({
       <Scrollback items={items} {...MARKS}>
         {(entry, at) =>
           entry.kind === "message" ? (
-            <Item key={at} client={client} id={entry.id} previous={entry.previous} />
+            <Final
+              key={at}
+              shelves={shelves}
+              client={client}
+              id={entry.id}
+              previous={entry.previous}
+            />
           ) : entry.kind === "session" ? (
             <div key={at} className="pt-1 text-subtle truncate">
               {`-- ${entry.title} --`}
@@ -95,9 +153,15 @@ function Conversation({
       {/* Bottom-aligned: a reply taller than the room shows its newest rows. */}
       <div className="flex flex-col justify-end min-h-0 overflow-hidden">
         {live.map((id, at) => (
-          <div key={id} className="shrink-0">
-            <Item client={client} id={id} previous={at === 0 ? above : live[at - 1]} />
-          </div>
+          <Live
+            key={id}
+            shelves={shelves}
+            finished={!open.has(id)}
+            onLoaded={onLoaded}
+            client={client}
+            id={id}
+            previous={at === 0 ? above : live[at - 1]}
+          />
         ))}
       </div>
     </>

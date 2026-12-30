@@ -1,12 +1,13 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useMemo, type ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { localImageSource } from "./intake.ts";
 import type { ImagesConfig } from "../../config/domains/images.ts";
-import { absolutePath, describeImage, extensionSet, isImagePath, type ImageData } from "./media.ts";
+import { absolutePath, describeImage, extensionSet, isImagePath } from "./media.ts";
 import { imageFilesInOutput, imagesInOutput, type ImageResult } from "./result.ts";
 import { ImageView } from "./view.tsx";
 import { basename } from "node:path";
 import { fill } from "../../text/template.ts";
+import { useLoaded } from "../../ui/loaded.ts";
 
 /** Reading a file for display only; a bigger file is drawn as a card without reading its bytes. */
 const DISPLAY_BYTES = 8 * 1024 * 1024;
@@ -31,11 +32,6 @@ function ImageResults({ result }: { readonly result: ImageResult }): ReactElemen
   );
 }
 
-type Loaded =
-  | { readonly state: "pending" }
-  | { readonly state: "ready"; readonly image: ImageData }
-  | { readonly state: "failed"; readonly reason: string };
-
 /**
  * The picture a `read` call names, read from disk by the client. A relative path is taken from the
  * client's working directory.
@@ -53,44 +49,29 @@ export function FileImage({
 }): ReactElement {
   const { config } = useEnvironment();
   const t = config.images;
-  const [loaded, setLoaded] = useState<Loaded>({ state: "pending" });
   const absolute = absolutePath(path, process.cwd());
-  useEffect(() => {
-    let current = true;
-    const load = async (): Promise<void> => {
-      const read = await localImageSource.read(absolute, DISPLAY_BYTES);
-      if (!current) return;
-      const name = basename(absolute);
-      if (!read.ok) {
-        setLoaded({
-          state: "failed",
-          reason: fill(read.reason === "missing" ? t.notFound : t.unsupported, { path, name }),
-        });
-        return;
-      }
-      const described = describeImage(name, read.bytes, DISPLAY_BYTES);
-      setLoaded(
-        described.ok
-          ? { state: "ready", image: described.image }
-          : { state: "failed", reason: fill(t.unsupported, { name }) },
-      );
-    };
-    void load();
-    return () => {
-      current = false;
-    };
-  }, [absolute, path, t.notFound, t.unsupported]);
-  if (loaded.state === "ready")
+  const read = useLoaded(absolute, () => localImageSource.read(absolute, DISPLAY_BYTES));
+  const name = basename(absolute);
+  const described = useMemo(
+    () => (read?.ok === true ? describeImage(name, read.bytes, DISPLAY_BYTES) : undefined),
+    [read, name],
+  );
+  if (described?.ok === true)
     return (
       <ImageView
-        image={loaded.image}
+        image={described.image}
         path={absolute}
         drawn={drawn}
         {...(columns === undefined ? {} : { columns })}
         {...(rows === undefined ? {} : { rows })}
       />
     );
-  return <span className="text-subtle">{loaded.state === "pending" ? "" : loaded.reason}</span>;
+  const missing = read?.ok === false && read.reason === "missing";
+  return (
+    <span className="text-subtle">
+      {read === undefined ? "" : fill(missing ? t.notFound : t.unsupported, { path, name })}
+    </span>
+  );
 }
 
 const filesIn = (t: ImagesConfig, output: string): string[] | undefined => {

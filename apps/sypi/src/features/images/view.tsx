@@ -1,7 +1,7 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { Image } from "@synthryn/sytui";
 import type { ImagesConfig } from "../../config/domains/images.ts";
-import { useGraphics } from "../../shell/graphics.tsx";
+import { useGraphics, usePrinted } from "../../shell/graphics.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { formatSize } from "../tool-cards/web-model.ts";
@@ -9,6 +9,7 @@ import { systemShrinker } from "./intake.ts";
 import { describeImage, jpegName, type ImageData, type Shrinker } from "./media.ts";
 import { openImage } from "./open.ts";
 import { fill } from "../../text/template.ts";
+import { useLoaded } from "../../ui/loaded.ts";
 import { Card } from "../../ui/surfaces.tsx";
 
 /** The terminal's image decoder takes at most this many bytes of a picture. */
@@ -146,7 +147,8 @@ function PlaceholderCard({
 }
 
 /**
- * A picture inline: drawn as pixels on a graphics terminal (Full and Zen), within the size
+ * A picture inline: drawn as pixels on a graphics terminal (Full and Zen; in block glyphs in the
+ * scrollback, where SyTUI can), within the size
  * settings and the width of what holds it; a placeholder card on every other route or when it
  * cannot be drawn. A PNG or JPEG over the terminal's limits is drawn from a shrunk copy.
  */
@@ -170,32 +172,19 @@ export function ImageView({
 }): ReactElement {
   const { config, graphics } = useEnvironment();
   const routeGraphics = useGraphics();
-  const hasGraphics = graphics || routeGraphics;
+  const printed = usePrinted();
+  const hasGraphics = graphics || routeGraphics || printed?.pictures === true;
   const t = config.images;
   // The width the card has, reported by the host on first layout and whenever the box changes.
-  const [room, setRoom] = useState(0);
+  const [room, setRoom] = useState(printed?.room ?? 0);
   const shown = hasGraphics && t.enabled && drawn;
   const reason = shown ? undrawable(image, t) : undefined;
   const tooLarge = reason !== undefined && DRAWABLE_TYPES.includes(image.mimeType);
   // `small` undefined: the copy for this picture could not be made.
-  const [copy, setCopy] = useState<{ from: string; small: ImageData | undefined }>();
-  const quality = t.resizeQuality;
-  useEffect(() => {
-    if (!tooLarge) return;
-    let live = true;
-    void shrunkCopy(image, quality, shrink).then((small) => {
-      if (live)
-        setCopy((last) =>
-          last?.from === image.data && last.small === small ? last : { from: image.data, small },
-        );
-      return small;
-    });
-    return () => {
-      live = false;
-    };
-  }, [tooLarge, image, quality, shrink]);
+  const made = useLoaded(tooLarge ? image.data : undefined, async () => ({
+    small: await shrunkCopy(image, t.resizeQuality, shrink),
+  }));
   if (!shown) return <PlaceholderCard image={image} path={path} />;
-  const made = copy?.from === image.data ? copy : undefined;
   const source = reason === undefined ? image : made?.small;
   if (source === undefined) {
     const waiting = tooLarge && made === undefined;

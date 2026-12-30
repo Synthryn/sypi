@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { join } from "node:path";
 import { sypiHome } from "../../config/home.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
+import { usePrinted } from "../../shell/graphics.tsx";
+import { useLoaded } from "../../ui/loaded.ts";
 import { ImageView, undrawable } from "../images/view.tsx";
-import type { Drawn } from "./draw.ts";
 import type { Kind } from "./engine/render.ts";
 import { openImage } from "../images/open.ts";
 import type { CodeBlock } from "../transcript/code-blocks.ts";
@@ -26,7 +27,8 @@ export const diagramKind = (language: string): Kind | undefined => KINDS[languag
 /**
  * A diagram block as a picture, drawn by the renderer module (loaded the first time a block needs
  * it), with a button that swaps it for its source. Whatever cannot be drawn stays `code`, with the
- * reason above it: renderer missing, bad source, too large, no graphics on this route.
+ * reason above it: renderer missing, bad source, too large, no graphics on this route. Printed into
+ * the scrollback, the source stands under the picture: block glyphs cannot spell a diagram's words.
  */
 export function DiagramBlock({
   kind,
@@ -38,19 +40,15 @@ export function DiagramBlock({
   /** The block as code, drawn by the caller. */
   readonly code: ReactElement;
 }): ReactElement {
-  const { config, theme, graphics } = useEnvironment();
+  const { config, theme, graphics: pixels } = useEnvironment();
+  const printed = usePrinted();
+  const graphics = pixels || printed?.pictures === true;
   const t = config.diagrams;
   const { colors } = theme;
   const [source, setSource] = useState<boolean | undefined>(undefined);
-  const [drawn, setDrawn] = useState<Drawn | undefined>(undefined);
   const wanted =
     graphics && config.images.enabled && t[kind] && block.code.length <= t.maxSourceChars;
   // Every setting and colour that changes the picture; a change elsewhere must not redraw it.
-  // The effect reads the live settings and theme through this ref; `look` decides when to redraw.
-  const latest = useRef({ t, theme });
-  useEffect(() => {
-    latest.current = { t, theme };
-  });
   const look = JSON.stringify([
     t.scale,
     t.maxWidth,
@@ -74,26 +72,14 @@ export function DiagramBlock({
     colors.border,
     colors.accent,
   ]);
-  useEffect(() => {
-    if (!wanted) return undefined;
-    const controller = new AbortController();
-    setDrawn(undefined);
-    const live = latest.current;
-    void (async () => {
+  const drawn = useLoaded(
+    wanted ? JSON.stringify([kind, block.code, look]) : undefined,
+    async (signal) => {
       const { drawDiagram } = await import("./draw.ts");
-      const done = await drawDiagram(
-        kind,
-        block.code,
-        live.t,
-        live.theme,
-        join(sypiHome(), "cache", "diagrams"),
-        controller.signal,
-      );
-      if (!controller.signal.aborted) setDrawn(done);
-    })();
-    return () => controller.abort();
-    // `look` stands for the settings and theme read above.
-  }, [wanted, kind, block.code, look]);
+      const cache = join(sypiHome(), "cache", "diagrams");
+      return drawDiagram(kind, block.code, t, theme, cache, signal);
+    },
+  );
   const [failure, setFailure] = useState<string | undefined>(undefined);
   if (!wanted)
     // A terminal view without graphics says why the block stayed code; a choice made in Settings does not.
@@ -120,6 +106,14 @@ export function DiagramBlock({
     return (
       <div className="flex flex-col w-full">
         <span className="text-subtle break-words">{fill(t.notDrawn, { why: why ?? "" })}</span>
+        {code}
+      </div>
+    );
+  const picture = <ImageView image={drawn.image} columns={t.columns} rows={t.rows} />;
+  if (printed !== undefined)
+    return (
+      <div className="flex flex-col w-full">
+        {picture}
         {code}
       </div>
     );
@@ -156,7 +150,7 @@ export function DiagramBlock({
         </div>
       </div>
       {failure !== undefined && <span className="text-danger break-words">{failure}</span>}
-      {showing ? code : <ImageView image={drawn.image} columns={t.columns} rows={t.rows} />}
+      {showing ? code : picture}
     </div>
   );
 }
