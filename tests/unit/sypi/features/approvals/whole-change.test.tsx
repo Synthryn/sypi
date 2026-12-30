@@ -64,3 +64,46 @@ describe("a changed line wider than the card", () => {
     }
   });
 });
+
+const apply = (t: Mounted) => t.view.user.press(t.view.getByRole("button", { name: /^Apply/u }));
+
+describe("a change of more than 500 rows", () => {
+  it("can be allowed only once its last row was on screen", async () => {
+    const t = await mount({ ...quick, layout: { dockMaxRows: 60 } }, 70, 100);
+    try {
+      await t.ask("a1", editOf("", `${numbered(620)}THE-END\n`));
+      expect(
+        await allowedAfter(t, ["row0", "row499", "row619", "THE-END"], byKey, "pageDown"),
+      ).toBe(true);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("is drawn whole in the review of each change", async () => {
+    const before = numbered(700);
+    const after = before
+      .replace("row0\n", "FIRST\n")
+      .replace("row20\n", `${numbered(560, "new")}THE-END\n`);
+    const t = await mount({ ...quick, layout: { dockMaxRows: 60 } }, 70, 100);
+    try {
+      await t.ask("a1", editOf(before, after));
+      expect(t.view.frame()).toContain("Change 1 of 2");
+      expect(await allowedAfter(t, ["FIRST", "new559", "THE-END"], apply, "pageDown")).toBe(true);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("folds no unchanged row the runtime sent", async () => {
+    const before = numbered(9);
+    const t = await mount({ ...quick, tools: { diffContext: 0 } }, 40, 100);
+    try {
+      await t.ask("a1", editOf(before, before.replace("row4\n", "NEW\n")));
+      expect(t.view.frame()).toContain("row3");
+      expect(t.view.frame()).not.toContain("unchanged");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});

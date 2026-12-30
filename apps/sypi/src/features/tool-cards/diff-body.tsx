@@ -73,7 +73,7 @@ export function DiffBody({
   /** Overrides the tool cards' layout and context settings, for a page with settings of its own. */
   readonly mode?: "unified" | "split";
   readonly context?: number;
-  /** Nothing is cut, whatever the settings say: long lines wrap (a change a person allows). */
+  /** Nothing is cut or folded, whatever the settings say: long lines wrap and every row is drawn (a change a person allows). */
   readonly whole?: boolean;
 }): ReactElement {
   const { config } = useEnvironment();
@@ -98,7 +98,9 @@ export function DiffBody({
       <DiffView
         patch={shown}
         mode={layout}
-        context={context ?? config.tools.diffContext}
+        context={whole ? Number.MAX_SAFE_INTEGER : (context ?? config.tools.diffContext)}
+        // SyTUI stops after 500 rows by itself.
+        {...(whole ? { maxRows: Number.MAX_SAFE_INTEGER } : {})}
         classes={classes}
         // The newer SyTUI clips a code line unless asked to wrap; the published one has no such prop.
         {...(wrap ? ({ wrap } as object) : {})}
