@@ -271,7 +271,7 @@ export function SearchField({
   const [rows, height] = [useSearchRows(), useSearchHeight()];
   // A boxed field takes the ground it sits on: no second box inside a card.
   const [ground, line] = useOnCard()
-    ? ["bg-overlay", "border-input pixel:border-hair"]
+    ? ["bg-overlay", "border-input pixel:border-hair pixel:focus-within:border-focus"]
     : ["bg-canvas", "border-hair"];
   const box =
     rows === 1
