@@ -278,3 +278,12 @@ describe("toast countdown bar", () => {
     expect(await shown(settings)).not.toContain(bar);
   });
 });
+
+describe("a notice and a screen reader", () => {
+  it("reads as its words, without its icon and close glyph", async () => {
+    const t = await mount();
+    showToast(t.app, { text: "Turn stopped." });
+    await t.settle();
+    expect(t.view.getByRole("alert").name).toBe("Turn stopped.");
+  });
+});

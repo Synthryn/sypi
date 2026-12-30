@@ -74,7 +74,9 @@ function ToastCard({
   };
   const body = (
     <>
-      <span className={`shrink-0 ${TONE_TEXT[tone]}`}>{theme.icons[tone]}</span>
+      <span aria-hidden className={`shrink-0 ${TONE_TEXT[tone]}`}>
+        {theme.icons[tone]}
+      </span>
       <div className="flex flex-col flex-1 min-w-0">
         {request.title !== undefined && (
           <span className={`${theme.typography.strong} text-ink truncate`}>{request.title}</span>

@@ -6,6 +6,7 @@ import { maskForApproval, maskPatchForDisplay } from "../../redaction.ts";
 import { spokenChange, unshownChange } from "../../runtime/approval-details.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import type { ApprovalEntity, AskEntity } from "../../state/entities.ts";
+import { spokenText } from "./spoken-text.ts";
 import { sentences } from "../../text/sentences.ts";
 
 /** One line for the screen reader; `urgent` waits on the person. */
@@ -107,7 +108,7 @@ export function createNarrator(config: () => SypiConfig): (state: ClientState) =
         const end = old || !open ? rest.length : sentences(rest);
         if (end === 0) continue;
         read.set(blockId, from + end);
-        const text = rest.slice(0, end).trim();
+        const text = old ? "" : spokenText(block.text.slice(0, from + end), from);
         if (!old && text !== "") said.push({ text });
       }
       for (const callId of message.toolCallIds) {

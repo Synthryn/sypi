@@ -58,6 +58,41 @@ describe("linear mode narration", () => {
     expect(lines(narrate, { run: "done", reply: "One. Two. Three" })).toEqual([]);
   });
 
+  it("reads Markdown without its signs, and keeps code as written", () => {
+    const narrate = createNarrator(() => configWith({}));
+    narrate(state({ run: "running" }));
+    const reply = [
+      "## The **retry loop**",
+      "- see [the docs](https://example.com) and `max_tries`",
+      "| Name | Value |",
+      "| --- | :---: |",
+      "| *wait* | 2 |",
+      "```ts",
+      "const a = b ** 2; // **not bold**",
+      "```",
+    ].join("\n");
+    expect(lines(narrate, { run: "done", reply })[0]).toBe(
+      [
+        "The retry loop",
+        "see the docs and max_tries",
+        "Name, Value.",
+        "",
+        "wait, 2.",
+        "Code, ts:",
+        "const a = b ** 2; // **not bold**",
+        "End of code.",
+      ].join("\n"),
+    );
+  });
+
+  it("knows a sentence that arrives inside a code block for code", () => {
+    const narrate = createNarrator(() => configWith({}));
+    narrate(state({ run: "running" }));
+    const head = "```\nrun it. ";
+    narrate(state({ run: "running", reply: head }));
+    expect(lines(narrate, { run: "done", reply: `${head}\n# **keep**\n` })[0]).toBe("# **keep**");
+  });
+
   it("asks for an approval after the reply and the call it belongs to, then says the answer", () => {
     const narrate = createNarrator(() => configWith({}));
     narrate(state({ run: "running" }));

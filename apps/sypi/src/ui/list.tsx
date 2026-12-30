@@ -124,9 +124,14 @@ export function ListRow({
               </div>
             )}
             {subtitle === undefined ? null : (
-              <span className={`truncate ${subtitleType} ${selected ? "text-ink" : "text-subtle"}`}>
-                {subtitle}
-              </span>
+              // A box of its own: linear mode reads two text runs side by side as one word.
+              <div className="flex flex-col min-w-0">
+                <span
+                  className={`truncate ${subtitleType} ${selected ? "text-ink" : "text-subtle"}`}
+                >
+                  {subtitle}
+                </span>
+              </div>
             )}
           </div>
         </>

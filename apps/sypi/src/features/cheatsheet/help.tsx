@@ -52,10 +52,11 @@ function Block({
             />
           ) : (
             <ListRow key={row.label} testId={`help-alias-${row.label.slice(1)}`}>
-              <span className="shrink-0 text-ink" style={{ width: `${column}ch` }}>
+              {/* Boxes, not text runs: linear mode reads two runs as one word. */}
+              <div className="shrink-0 text-ink" style={{ width: `${column}ch` }}>
                 {row.label}
-              </span>
-              <span className="flex-1 min-w-0 truncate text-subtle">{row.aliases}</span>
+              </div>
+              <div className="flex-1 min-w-0 truncate text-subtle">{row.aliases}</div>
             </ListRow>
           ),
         )}

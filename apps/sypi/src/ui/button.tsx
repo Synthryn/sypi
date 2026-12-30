@@ -199,7 +199,7 @@ export function Button(props: ButtonProps): ReactElement {
       {icon === undefined ? null : (
         <Icon name={icon} className={iconInk(variant, props.disabled === true, isHovered)} />
       )}
-      {props.lead === undefined ? null : <span>{props.lead}</span>}
+      {props.lead === undefined ? null : <span aria-hidden={iconOnly}>{props.lead}</span>}
       {iconOnly ? null : <span className="min-w-0 truncate">{label}</span>}
       {iconOnly ? null : props.trailing}
     </div>
