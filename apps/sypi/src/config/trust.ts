@@ -56,8 +56,12 @@ export async function confirmFoldersTrusted(
         continue;
       }
     }
+    // Someone who was just asked is at a terminal already.
+    const how = prompt.interactive
+      ? "start sypi in it again and answer yes"
+      : "run sypi in it from a terminal and answer yes";
     throw new UsageError(
-      `the folder ${name} is not trusted; run sypi in it from a terminal and answer yes, or turn workspace.requireTrust off`,
+      `the folder ${name} is not trusted; ${how}, or turn workspace.requireTrust off`,
       false,
     );
   }

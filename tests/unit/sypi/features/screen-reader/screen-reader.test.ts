@@ -1,8 +1,13 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isHeadless } from "../../../../../apps/sypi/src/headless/args.ts";
-import { runHeadless, type HeadlessIo } from "../../../../../apps/sypi/src/headless/index.ts";
+import {
+  openRuntime,
+  runHeadless,
+  type HeadlessIo,
+} from "../../../../../apps/sypi/src/headless/index.ts";
 import type { ControlObject } from "../../../../../packages/protocol/src/session-contract.ts";
 import { eventually } from "../../../../helpers/eventually.ts";
 import { io, sse, start, toolCall } from "../../headless/harness.ts";
@@ -226,5 +231,29 @@ describe("sypi --screen-reader", () => {
     expect(out).toContain("sea⟨U+200B⟩rch of server do⟨U+202E⟩cs");
     expect(out).toContain("ot⟨U+E0041⟩ter");
     expect(out).toContain("⟨60 spaces⟩");
+  });
+
+  it("asks a person at a terminal to trust the folder instead of sending them to one", async () => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-trust-"));
+    try {
+      const [home, folder] = [join(root, "home"), join(root, "folder")];
+      mkdirSync(join(home, "config"), { recursive: true, mode: 0o700 });
+      mkdirSync(folder);
+      writeFileSync(join(home, "config", "settings.toml"), "[workspace]\nrequireTrust = true\n");
+      const { streams, lines, captured } = atTerminal(["n"]);
+      const code = await runHeadless(
+        ["--screen-reader", "--workspace", folder, "--state-directory", join(root, "state")],
+        streams,
+        { SYPI_HOME: home },
+        openRuntime,
+        lines,
+      );
+      expect(code).toBe(1);
+      expect(captured.out).toContain(`Do you trust the folder ${JSON.stringify(folder)}?`);
+      expect(captured.err).toContain("is not trusted");
+      expect(captured.err).not.toContain("from a terminal");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

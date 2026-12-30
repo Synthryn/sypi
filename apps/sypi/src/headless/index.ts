@@ -9,7 +9,7 @@ import { sypiHome } from "../config/home.ts";
 import { configFrom } from "../config/schema.ts";
 import { confirmSettingsReadable } from "../cli/shared-io.ts";
 import { existingDirectories } from "../features/session-commands/directory.ts";
-import { confirmFoldersTrusted } from "../config/trust.ts";
+import { confirmFoldersTrusted, type TrustPrompt } from "../config/trust.ts";
 import { formatProblem, Settings } from "../config/settings.ts";
 import { beginEarlyLaunch, runtimeAlive } from "../runtime/attach.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
@@ -47,6 +47,8 @@ export async function openRuntime(
     Partial<Pick<HeadlessOptions, "addDirs" | "launchDirectory">> & {
       /** Checked values of this run's `--set` and the like. */
       readonly settings?: ReadonlyMap<string, unknown>;
+      /** Asks about an untrusted folder; without it the folder stops the run. */
+      readonly trust?: TrustPrompt;
     },
   env: NodeJS.ProcessEnv,
   client: ClientStore,
@@ -76,12 +78,14 @@ export async function openRuntime(
   await confirmSettingsReadable(settings, { interactive: false, ask: async () => "" });
   const config = configFrom(settings, home);
   const { runtime, extensions, handoff, privacy, projectConfig } = config;
-  // Nobody can be asked here, so an untrusted folder stops the run before the runtime starts.
+  // An untrusted folder is asked about, or stops the run, before the runtime starts.
   const from = options.launchDirectory ?? workspace;
-  await confirmFoldersTrusted(projectConfig.requireTrust, home, [
-    workspace,
-    ...existingDirectories(options.addDirs ?? [], from),
-  ]);
+  await confirmFoldersTrusted(
+    projectConfig.requireTrust,
+    home,
+    [workspace, ...existingDirectories(options.addDirs ?? [], from)],
+    options.trust,
+  );
   const hostToolsEnabled = settings.get(headlessHostTools);
   settings.close();
   const state = stateDirectoryFor(args);
@@ -186,11 +190,21 @@ export async function runHeadless(
   const callerLines = () => lines ?? createInterface({ input: io.stdin })[Symbol.asyncIterator]();
   let typed: TypedInput | undefined;
   try {
-    if (options.mode === "linear")
-      typed = typedInput(callerLines()[Symbol.asyncIterator](), io.stdin.isTTY === true, (line) =>
+    let trust: TrustPrompt | undefined;
+    if (options.mode === "linear") {
+      const terminal = io.stdin.isTTY === true;
+      const input = typedInput(callerLines()[Symbol.asyncIterator](), terminal, (line) =>
         io.stdout(`${line}\n`),
       );
-    session = await open({ ...options, settings: overrides }, env, client);
+      typed = input;
+      // Only a person at a terminal can be asked; a piped line must not trust a folder.
+      if (terminal) trust = { interactive: true, ask: async (q) => (await input.answer(q)) ?? "" };
+    }
+    session = await open(
+      { ...options, settings: overrides, ...(trust === undefined ? {} : { trust }) },
+      env,
+      client,
+    );
     const { control, stop } = stopsWhatItSent(session.control, client);
     session = Object.assign(session, { control });
     const { erasePrivate } = session;
