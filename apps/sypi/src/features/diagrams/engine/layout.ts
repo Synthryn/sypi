@@ -27,6 +27,10 @@ export interface Spacing {
   readonly margin: number;
   /** Ranks past this length continue on a new row beneath; unset keeps one row. */
   readonly wrap?: number;
+  /** Sets of node ids that are never split between rows, such as the members of a group. */
+  readonly together?: readonly (readonly string[])[];
+  /** Room the boxes drawn around those sets need above and below (and beside) a row. */
+  readonly boxes?: { readonly above: number; readonly below: number };
 }
 
 export interface Placed {
@@ -162,16 +166,27 @@ export function layered(
   sweep(layers);
   place(layers, spacing);
 
+  // The ranks a set spans stay in one row: each of these continues the row of the one before.
+  const joined = new Set<number>();
+  for (const set of spacing.together ?? []) {
+    const ranks = set.flatMap((id) => items.get(id)?.rank ?? []);
+    for (let rank = Math.min(...ranks) + 1; rank <= Math.max(...ranks); rank += 1) joined.add(rank);
+  }
+  const thick = layers.map((layer) => Math.max(0, ...layer.map((entry) => entry.along)));
   let previous: number | undefined;
   let rankSize = 0;
   let band = 0;
   const bands = new Map<Item, number>();
-  for (const layer of layers) {
-    const thickness = Math.max(0, ...layer.map((entry) => entry.along));
+  for (const [rank, layer] of layers.entries()) {
+    const thickness = thick[rank] ?? 0;
     let cursor =
       previous === undefined ? thickness / 2 : previous + spacing.rank / 2 + thickness / 2;
-    if (spacing.wrap !== undefined && previous !== undefined) {
-      if (cursor + thickness / 2 > spacing.wrap) {
+    if (spacing.wrap !== undefined && previous !== undefined && !joined.has(rank)) {
+      // Where the ranks that must stay together with this one would end on this row.
+      let end = cursor + thickness / 2;
+      for (let next = rank + 1; joined.has(next); next += 1)
+        end += spacing.rank / 2 + (thick[next] ?? 0);
+      if (end > spacing.wrap) {
         band += 1;
         cursor = thickness / 2;
       }
@@ -241,11 +256,14 @@ export function layered(
   // Tracks move closer when there are many, so the picture does not grow without end.
   const track = lanes > 1 ? Math.min(spacing.rank / 4, (spacing.rank * 3) / (lanes - 1)) : 0;
   const spread = Math.max(0, lanes - 1) * track;
-  const pitch = rowSize + spacing.rank + spread;
+  const above = band > 0 ? (spacing.boxes?.above ?? 0) : 0;
+  const below = band > 0 ? (spacing.boxes?.below ?? 0) : 0;
+  const pitch = rowSize + above + below + spacing.rank + spread;
   const crossSize = rowSize + band * pitch;
   const shift = spacing.margin - (Number.isFinite(lows) ? lows : 0);
   // Room for the outermost turn, which lies half a rank gap beyond the rows.
-  const edgeRoom = spread + Math.max(spacing.margin, lanes === 0 ? 0 : spacing.rank / 2 + 2);
+  const edgeRoom =
+    spread + Math.max(spacing.margin, lanes === 0 ? 0 : below + spacing.rank / 2 + 2);
 
   const map = (r: number, c: number): Point => {
     const flipped = direction === "BT" || direction === "RL" ? rankSize - r : r;
@@ -271,17 +289,18 @@ export function layered(
       if (before && turn) {
         route.push(...hermite(run));
         const gap = spacing.rank / 2;
-        const under = lows + rowSize + gap + before.row * pitch + turn.lane * track;
+        const side = below + gap;
+        const under = lows + rowSize + side + before.row * pitch + turn.lane * track;
         const inner = turn.lane * track;
         const outer = ((turns[before.row]?.length ?? 1) - 1 - turn.lane) * track;
         const left = before.c + before.row * pitch;
         // Turn outside both rows, so the way back never runs down a column of boxes.
         route.push(
           [before.r, left],
-          [rankSize + gap + inner, left],
-          [rankSize + gap + inner, under],
-          [-gap - outer, under],
-          [-gap - outer, c],
+          [rankSize + side + inner, left],
+          [rankSize + side + inner, under],
+          [-side - outer, under],
+          [-side - outer, c],
           [stop.r, c],
         );
         run = [];

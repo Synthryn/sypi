@@ -96,6 +96,13 @@ describe("built-in renderer", () => {
     await expect(
       draw(["flowchart LR", "subgraph all", ...chain, "end"].join("\n")),
     ).rejects.toThrow(/too large to read here/u);
+    // Groups that fit a row are kept whole, and the flow wraps between them.
+    const grouped = await draw(
+      ["flowchart LR", ...chain, "subgraph a", "S3", "S4", "end", "subgraph b", "S9", "end"].join(
+        "\n",
+      ),
+    );
+    expect([grouped.width <= 1600, grouped.height > 400]).toEqual([true, true]);
   });
 
   it("reads the line of a syntax problem back to the model", async () => {

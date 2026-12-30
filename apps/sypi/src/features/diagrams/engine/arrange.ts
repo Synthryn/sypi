@@ -27,6 +27,12 @@ export function arrange(
   for (const edge of edges) {
     if (parent.has(edge.from) && parent.has(edge.to)) parent.set(root(edge.from), root(edge.to));
   }
+  // A set that must share a row is ranked as one part, or its box would reach over other rows.
+  if (spacing.wrap !== undefined)
+    for (const set of spacing.together ?? []) {
+      const [first, ...rest] = set.filter((id) => parent.has(id));
+      if (first !== undefined) for (const id of rest) parent.set(root(id), root(first));
+    }
   const parts = new Map<string, { nodes: LayoutNode[]; edges: number[] }>();
   for (const node of nodes) {
     const key = root(node.id);

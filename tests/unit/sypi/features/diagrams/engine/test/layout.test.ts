@@ -151,4 +151,24 @@ describe("layered layout", () => {
       }
     }
   });
+
+  it("never splits a set that must stay together between the rows of a wrapped flow", () => {
+    const nodes = Array.from({ length: 14 }, (_, i) => node(`n${i}`));
+    const edges = nodes.slice(1).map((to, i) => edge(`n${i}`, to.id));
+    const together = [["n2", "n3", "n4", "n5", "n6"]];
+    const rows = (placed: ReturnType<typeof place>) =>
+      new Set(together.flat().map((id) => Math.round(at(placed, id)[1])));
+    const wrap = { ...spacing, wrap: 600 };
+    expect(rows(arrange(nodes, edges, "LR", wrap)).size).toBe(2);
+    const kept = arrange(nodes, edges, "LR", { ...wrap, together });
+    expect(rows(kept).size).toBe(1);
+    expect(at(kept, "n13")[1]).toBeGreaterThan(at(kept, "n0")[1]);
+    // Its box gets its own room: the rows move further apart.
+    const boxed = arrange(nodes, edges, "LR", {
+      ...wrap,
+      together,
+      boxes: { above: 40, below: 20 },
+    });
+    expect(boxed.height).toBeGreaterThan(kept.height + 60);
+  });
 });

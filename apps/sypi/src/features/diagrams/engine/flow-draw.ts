@@ -52,23 +52,32 @@ export function flowScene(flow: Flow, look: Look): Scene {
     rank: (grouped ? 22 : 14) * s,
     margin: 8 * s,
   };
+  // The ids of a group and of the groups around it, itself first.
+  const lineage = (id: string | undefined): string[] => {
+    const group = flow.groups.find((one) => one.id === id);
+    return group ? [group.id, ...lineage(group.parent)] : [];
+  };
+  const depth = (id: string): number => lineage(id).length;
+  const pad = 9 * s;
+  const titleHeight = 12 * s;
+
   let placed = arrange(nodes, edges, flow.direction, spacing);
-  // shortcut: a flow with groups is never wrapped (a box would span rows); wrap whole groups if needed.
   const horizontal = flow.direction === "LR" || flow.direction === "RL";
   const limit = look.wrapWidth;
-  if (limit !== undefined && horizontal && !grouped && placed.width * MIN_SCALE > limit)
+  if (limit !== undefined && horizontal && placed.width * MIN_SCALE > limit) {
+    const nested = Math.max(0, ...flow.groups.map((group) => depth(group.id)));
     placed = arrange(nodes, edges, flow.direction, {
       ...spacing,
       wrap: limit - 2 * spacing.margin,
+      // A group is never split between rows, so its box covers no other row.
+      together: flow.groups.map((outer) =>
+        flow.groups.flatMap((group) => (lineage(group.id).includes(outer.id) ? group.members : [])),
+      ),
+      boxes: { above: nested * (pad + titleHeight), below: nested * pad },
     });
+  }
 
   // Group boxes around their members, outermost first.
-  const depth = (id: string | undefined): number => {
-    const group = flow.groups.find((one) => one.id === id);
-    return group ? 1 + depth(group.parent) : 0;
-  };
-  const pad = 9 * s;
-  const titleHeight = 12 * s;
   const rects = flow.groups
     .filter((group) => group.members.some((id) => placed.nodes.has(id)))
     .map((group) => {

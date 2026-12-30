@@ -43,7 +43,7 @@ export interface Rendered {
 }
 
 /** Bumped whenever the built-in drawing changes, so older cached pictures are not reused. */
-const DRAWING = 3;
+const DRAWING = 4;
 /** Drawing units per font pixel in the built-in renderer. */
 const TEXT_SIZE = 2;
 
