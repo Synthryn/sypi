@@ -1,0 +1,102 @@
+# The packed SyPi started in a real Windows console (tests/windows/launch/drive.mjs). The published
+# SyTUI has no Windows binary, so it is built from source here; once it has one, drop that job and
+# require this check.
+name: Windows launch
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 8 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sypi-windows-launch-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: "22.23.2"
+
+jobs:
+  pack:
+    name: pack SyPi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      sytui: ${{ steps.sytui.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The build checks package sources against their pinned catalog commit.
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: corepack enable pnpm
+      - run: node scripts/setup.mjs
+      - run: pnpm run build
+      - id: sytui
+        run: echo "version=$(node -p 'require("./package.json").dependencies["@synthryn/sytui"]')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sypi
+          path: .cache/package/*.tgz
+          include-hidden-files: true
+          if-no-files-found: error
+
+  sytui:
+    name: build SyTUI for Windows
+    needs: pack
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Synthryn/sytui
+          ref: v${{ needs.pack.outputs.sytui }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: "false"
+      - run: pnpm run build:typescript
+      - run: node scripts/build/native-packages.mjs notices
+      - run: pnpm --filter=@synthryn/sytui run build:native
+      - run: pnpm --dir showcase run build
+      - run: pnpm run pack:closure dist/packaged-closure
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sytui
+          path: dist/packaged-closure/packages/*.tgz
+          if-no-files-found: error
+
+  launch:
+    name: start the app on Windows
+    needs: [pack, sytui]
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: packed
+      - name: install as a user would, with SyTUI from source
+        run: |
+          mkdir consumer && cd consumer
+          sypi=$(echo ../packed/sypi/*.tgz)
+          sytui=$(echo ../packed/sytui/synthryn-sytui-[0-9]*.tgz)
+          printf '{"private":true,"type":"module","dependencies":{"@synthryn/sypi":"file:%s","@synthryn/sytui":"file:%s","node-pty":"1.1.0","@xterm/headless":"6.0.0"},"overrides":{"@synthryn/sytui":"$@synthryn/sytui"}}' "$sypi" "$sytui" > package.json
+          npm install --engine-strict --no-audit --no-fund
+      - name: drive the app
+        working-directory: consumer
+        run: node ../tests/windows/launch/drive.mjs

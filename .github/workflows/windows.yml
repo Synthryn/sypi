@@ -1,5 +1,6 @@
-# SyPi on Windows. The terminal app and the tests that draw it are not run: the published SyTUI has no
-# Windows binary. What the runtime selection leaves out, and why, is in tests/windows/posix-only.ts.
+# SyPi on Windows. The terminal app and the tests that draw it are not run here: the published SyTUI has
+# no Windows binary (windows-launch.yml starts the app on one built from source). What the runtime
+# selection leaves out, and why, is in tests/windows/posix-only.ts.
 name: Windows
 
 on:
