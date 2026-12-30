@@ -54,6 +54,7 @@ import { activeRunTarget, stopAgentRun } from "./stop-run.ts";
 import { childEntries, followQueue } from "./queue-follow.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
 import { profileRoles, servedStatus } from "./profile-roles.ts";
+import { guestPolicy } from "./guest-policy.ts";
 import { sendPolicy } from "./policy.ts";
 import { compactionControl } from "./compaction-control.ts";
 import { sideControl } from "./side-control.ts";
@@ -188,6 +189,7 @@ export async function connectRuntime(
       if ("error" in reply) throw new Error(reply.error.message);
       return reply.result;
     };
+    const tellOwn = guestPolicy(request);
     const call = async (method: string, params: ControlObject): Promise<ControlResult> => {
       try {
         await request(method, params);
@@ -378,7 +380,8 @@ export async function connectRuntime(
         ),
       setPolicy: (policy) => {
         secrets.configure({ patterns: policy.redaction.patterns });
-        return sendPolicy(request, roles.split(policy));
+        const whole = roles.split(policy); // the roles go to this window's own draft of the profile
+        return guest === undefined ? sendPolicy(request, whole) : tellOwn(policy);
       },
       readback: () => exclusive(async () => apply(...(await read()))),
       get sessionId() {

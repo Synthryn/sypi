@@ -43,6 +43,26 @@ const inRange = (value: unknown, min: number, max: number): boolean =>
 
 let appliedBasePrompt: string | undefined;
 
+/** Merged per session, so one client's approvals never replace another's; an empty list clears one. */
+function approveHelpers(
+  ctx: RuntimeContext,
+  approved: Exclude<ReturnType<typeof parseHelperModels>, "invalid">,
+): void {
+  for (const [sessionId, models] of approved ?? []) {
+    ctx.helperModels.delete(sessionId);
+    if (models.length > 0) ctx.helperModels.set(sessionId, models);
+    if (ctx.helperModels.size > HELPER_SESSIONS_KEPT)
+      ctx.helperModels.delete(ctx.helperModels.keys().next().value as string);
+  }
+}
+
+/** Whether sessions first used by this connection stay out of session searches. */
+function setPrivate(ctx: RuntimeContext, connectionId: string, on: boolean): void {
+  const { privateConnections } = ctx.runTools.addresses;
+  if (on) privateConnections.add(connectionId);
+  else privateConnections.delete(connectionId);
+}
+
 export async function handleRuntimeRequest(
   ctx: RuntimeContext,
   rpcRequest: DispatchRequest,
@@ -143,6 +163,20 @@ export async function handleRuntimeRequest(
       detachSettings.behavior = behavior;
       if (behavior === "stop") await stopAllWork();
       return response(call, { status: behavior === "stop" ? "stopped" : "continuing" });
+    }
+    case "client.window.policy.set": {
+      const params = objectParamsWithOptional(
+        structuredClone(call.params),
+        ["privateSessions"],
+        ["helperModels"],
+      );
+      const helperModels = parseHelperModels(params?.["helperModels"]);
+      const privateSessions = params?.["privateSessions"];
+      if (typeof privateSessions !== "boolean" || helperModels === "invalid")
+        return rpcError(call, -32602, "invalid window policy");
+      setPrivate(ctx, rpcRequest.connectionId, privateSessions);
+      approveHelpers(ctx, helperModels);
+      return response(call, {});
     }
     case "client.runtime.policy.set": {
       // Parsed strings can be slices of the request text, and this policy is kept: one kept slice
@@ -396,13 +430,7 @@ export async function handleRuntimeRequest(
       accounts.pause.setJitter(seconds * 1000);
       if (refresh !== undefined) usage.setInterval(refresh);
       ctx.childFallbacks = fallbacks;
-      // Merged per session, so one client's approvals never replace another's; an empty list clears one.
-      for (const [sessionId, models] of helperModels ?? []) {
-        ctx.helperModels.delete(sessionId);
-        if (models.length > 0) ctx.helperModels.set(sessionId, models);
-        if (ctx.helperModels.size > HELPER_SESSIONS_KEPT)
-          ctx.helperModels.delete(ctx.helperModels.keys().next().value as string);
-      }
+      approveHelpers(ctx, helperModels);
       ctx.childParallel = parallel;
       ctx.editFormats = formats;
       if (childWork) {
@@ -493,11 +521,8 @@ export async function handleRuntimeRequest(
           runTools.addresses.settingsWrites = addresses["settingsWrites"] as boolean;
         if (typeof addresses["settingApprovalSeconds"] === "number")
           runTools.addresses.settingApprovalSeconds = addresses["settingApprovalSeconds"];
-        if (typeof addresses["privateSessions"] === "boolean") {
-          if (addresses["privateSessions"])
-            runTools.addresses.privateConnections.add(rpcRequest.connectionId);
-          else runTools.addresses.privateConnections.delete(rpcRequest.connectionId);
-        }
+        if (typeof addresses["privateSessions"] === "boolean")
+          setPrivate(ctx, rpcRequest.connectionId, addresses["privateSessions"]);
         if (typeof addresses["settingMaxValueChars"] === "number")
           runTools.addresses.settingMaxValueChars = addresses["settingMaxValueChars"];
         const search = runTools.addresses.sessionSearch;

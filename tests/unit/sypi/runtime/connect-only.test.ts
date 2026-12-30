@@ -19,6 +19,7 @@ import { restartAction } from "../../../../apps/sypi/src/features/quit/restart.t
 import { connectRuntime, type RuntimeSession } from "../../../../apps/sypi/src/runtime/connect.ts";
 import type { Arguments, ToolAccess } from "../../../../apps/sypi/src/runtime/launch-args.ts";
 import { connectRuntimeFor, runtimeFolders } from "../../../../apps/sypi/src/runtime/open.ts";
+import { runtimePolicy } from "../../../../apps/sypi/src/runtime/policy.ts";
 import { withWorkspaceSwitch } from "../../../../apps/sypi/src/runtime/workspace-switch.ts";
 import {
   createClientStore,
@@ -318,6 +319,29 @@ describe("a window on someone else's runtime (--connect)", () => {
     release();
     await eventually(() => expect(textsOf(theirs, session)).toContain("answer 1"));
     expect(runtime.requests).toHaveLength(1);
+  });
+
+  it("keeps its settings from ruling the runtime, and tells it only that its own sessions are private", async () => {
+    const runtime = await theirRuntime();
+    const theirs = newClient();
+    const owner = await runtime.window(theirs);
+    const window = await guest(newClient());
+    const base = testConfig();
+    const told = await window.setPolicy(
+      runtimePolicy({
+        ...base,
+        privacy: { ...base.privacy, private: true },
+        redaction: { ...base.redaction, transcript: true, patterns: ["answer"] },
+      }),
+    );
+    expect(told).toEqual({ ok: true });
+    expect(await owner.control.send("their task")).toMatchObject({ ok: true });
+    const id = owner.sessionId ?? "";
+    await eventually(() => expect(textsOf(theirs, id)).toContain("answer 1"));
+    // Its runtime masks what is read by its owner's rules alone.
+    expect(await owner.control.readAddress?.(`@session/${id}`)).toMatchObject({
+      text: expect.stringContaining("answer 1"),
+    });
   });
 
   it("says in the transcript what /restart and quitting do, and starts again with --connect", async () => {

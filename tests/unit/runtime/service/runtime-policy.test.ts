@@ -941,6 +941,25 @@ it("lists a session its own connection did not mark private, whatever another wi
   await privateWindow.close();
 });
 
+it("takes from a window what holds for its own sessions alone, and changes nothing for the others", async () => {
+  const run = await start();
+  const normal = await run.another();
+  await normal.call("client.runtime.policy.set", policy(addressPolicy(false)));
+  expect(await run.call("client.window.policy.set", { privateSessions: true })).toMatchObject({
+    result: {},
+  });
+  await run.say();
+  const search = { address: "@session?query=plan" };
+  expect(JSON.stringify(await normal.call("client.address.read", search))).not.toContain(
+    run.sessionId,
+  );
+  for (const bad of [{}, { privateSessions: "yes" }, { privateSessions: true, offline: true }])
+    expect(await run.call("client.window.policy.set", bad)).toMatchObject({
+      error: { message: "invalid window policy" },
+    });
+  await normal.close();
+});
+
 const densityEntry = (value: string, extra: ControlObject = {}): ControlObject => ({
   id: "ui.density",
   type: "enum",

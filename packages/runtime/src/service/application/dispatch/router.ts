@@ -207,6 +207,7 @@ const USER_ONLY = new Set([
   "client.session.steer",
   "client.child.entries",
   "client.runtime.policy.set",
+  "client.window.policy.set",
   "client.session.shell",
   "client.session.shell.stop",
   "client.queue.snapshot",

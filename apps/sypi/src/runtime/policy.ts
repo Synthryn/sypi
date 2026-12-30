@@ -389,9 +389,10 @@ export function followRuntimePolicy(
 export async function sendPolicy(
   request: (method: string, params: ControlObject) => Promise<unknown>,
   body: ControlObject,
+  method = "client.runtime.policy.set",
 ): Promise<PolicyResult> {
   try {
-    const reply = await request("client.runtime.policy.set", body);
+    const reply = await request(method, body);
     return { ok: true, ...(record(reply)?.["catalogStale"] === true && { catalogStale: true }) };
   } catch (error) {
     return failure(error);
