@@ -228,10 +228,10 @@ export function SessionSidebar({
           <ListHeading>Sessions</ListHeading>
         </div>
       </div>
-      {/* Drawn as pixels, the lifted selected row covers half of a heading right above it. */}
-      <div className={`shrink-0 pixel:h-row-1 ${proportional ? "h-row-1" : ""}`} />
-
       <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto pixel:pl-col-1">
+        {/* Drawn as pixels, the lifted selected row and a focus ring reach half a row above their row:
+            the air is inside the scrolling box, which would cut them. */}
+        <div className={`shrink-0 pixel:h-row-1 ${proportional ? "h-row-1" : ""}`} />
         {entries.map((entry) => {
           const isSelected = entry.id === resolvedActiveId;
           const age = formatRelativeAge(entry.updatedAt, referenceNow);
@@ -277,7 +277,7 @@ export function SessionSidebar({
           className="flex flex-col shrink-0 max-h-[45%] pixel:-mr-col-1 pixel:pr-col-1 border-t border-hair"
         >
           <div {...morePanels.track} className="flex flex-col min-h-0 overflow-y-auto">
-            <div className={`shrink-0 ${bare}`}>
+            <div className={`shrink-0 pb-row-1 ${bare}`}>
               <div className="pl-col-2">
                 <ListHeading>Panels</ListHeading>
               </div>
