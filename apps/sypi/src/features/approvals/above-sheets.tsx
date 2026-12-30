@@ -4,7 +4,7 @@ import { matchesChord } from "../composer/model.ts";
 import { APPROVAL_ACTIONS, type Approvals } from "./model.ts";
 import { useEffect, type ReactElement, type ReactNode } from "react";
 import { useStore } from "../../state/store.ts";
-import { modalsOpen, paletteOpen, sheetRefocus } from "../../ui/modals-open.ts";
+import { modalsOpen, paletteOpen, sheetRefocus, sheetsAlone } from "../../ui/modals-open.ts";
 
 /** The chords that scroll the card; the page's key bindings do not reach it above a sheet. */
 const SCROLL_ACTIONS = [
@@ -89,11 +89,13 @@ export function AboveSheets({
 
 /**
  * Whether the card belongs in the open sheet. A command palette the person opens over a waiting card
- * keeps the keys (arrows, Enter): the card then waits in the dock, where nothing unseen is answered.
+ * keeps the keys (arrows, Enter), and a sheet that stands alone (quitting) the whole window: the card
+ * then waits in the dock, where nothing unseen is answered.
  */
 export function useOverSheet(id: string | undefined, arrival: Approvals["arrival"]): boolean {
   const sheetOpen = useStore(modalsOpen, (count) => count > 0);
+  const alone = useStore(sheetsAlone, (count) => count > 0);
   const palette = useStore(paletteOpen, (value) => value);
   if (arrival.current?.id !== id) arrival.current = { id, underPalette: paletteOpen.get() };
-  return sheetOpen && !(palette && arrival.current?.underPalette === false);
+  return sheetOpen && !alone && !(palette && arrival.current?.underPalette === false);
 }

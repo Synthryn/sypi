@@ -52,6 +52,7 @@ export function QuitDialog({ control }: { readonly control: QuitControl }): Reac
       title={title}
       onClose={() => control.cancel()}
       width={words.dialogWidth}
+      alone
       footer={
         quit ? (
           <>

@@ -23,6 +23,18 @@ export function noteEscape(): void {
 export const sheetTakesKeys = (): boolean =>
   escaping || (modalsOpen.get() > 0 && !paletteOpen.get());
 
+/** How many open sheets keep the window to themselves (the question before quitting): a waiting card stays under them. */
+export const sheetsAlone = createStore(0);
+
+/** Counts the calling sheet in {@link sheetsAlone} while `alone`; call it before `useModalOpen`, so a card never shows for a frame. */
+export function useAlone(alone: boolean): void {
+  useEffect(() => {
+    if (!alone) return;
+    sheetsAlone.set((count) => count + 1);
+    return () => sheetsAlone.set((count) => count - 1);
+  }, [alone]);
+}
+
 /** The open sheets that can hold a waiting card, the newest last. */
 const sheets = createStore<readonly symbol[]>([]);
 

@@ -8,7 +8,7 @@ import {
   useRenderContext,
 } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useModalOpen } from "../../ui/modals-open.ts";
+import { useAlone, useModalOpen } from "../../ui/modals-open.ts";
 import type { EditSession } from "./model.ts";
 
 /** Rows the title line and the hint take above and below the editor. */
@@ -30,6 +30,8 @@ export function DraftEditorView({
 }): ReactElement {
   const { actions } = useEnvironment();
   const { columns, rows } = useRenderContext().viewport;
+  // The editor owns every key: a card that waits must not answer to one typed here.
+  useAlone(true);
   useModalOpen(actions);
   const surface = useRef<DirectHandle>(null);
   useEffect(() => surface.current?.focus(), []);

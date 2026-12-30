@@ -18,6 +18,7 @@ import {
   aboveSheets,
   paletteOpen,
   sheetRefocus,
+  useAlone,
   useModalOpen,
   useTopSheet,
 } from "../ui/modals-open.ts";
@@ -58,6 +59,7 @@ export function ModalSheet({
   onKeyDown,
   fit = false,
   spotlight,
+  alone = false,
   children,
 }: {
   /** The accessible name of the dialog. */
@@ -83,6 +85,8 @@ export function ModalSheet({
   readonly fit?: boolean;
   /** A quiet card near the top (the command palette), `top` rows down. The kit paints the one backdrop; no second scrim goes over it. */
   readonly spotlight?: { readonly top: number };
+  /** The sheet comes before a waiting approval (quitting): the card stays under it, out of reach, until it closes. */
+  readonly alone?: boolean;
   readonly children: ReactNode;
 }): ReactElement {
   const { columns, rows } = useRenderContext().viewport;
@@ -95,6 +99,7 @@ export function ModalSheet({
     paletteOpen.set(true);
     return () => paletteOpen.set(false);
   }, [quiet]);
+  useAlone(alone);
   const invokerId = useModalOpen(actions);
   const root = useRef<DirectHandle>(null);
   const manager = useFocusManagerRef(root);
