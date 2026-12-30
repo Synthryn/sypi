@@ -22,17 +22,21 @@ import { fill } from "../../text/template.ts";
 
 /**
  * One fenced block under its header row: the language at the start and, while the pointer is over
- * the block or it has focus, the context menu's code items as small buttons.
+ * the block or it has focus, the context menu's code items as small buttons. A block still
+ * streaming has the same header row and no buttons, so nothing moves when its fence closes.
  */
 function Fenced({
   client,
   block,
   index,
+  unclosed = false,
   found,
 }: {
   readonly client: ClientStore;
   readonly block: Block;
   readonly index: number;
+  /** The fence is still open: there is no finished block to act on. */
+  readonly unclosed?: boolean;
   /** The matches in the code while the find bar is searching. */
   readonly found?: Found | undefined;
 }): ReactElement {
@@ -41,7 +45,8 @@ function Fenced({
   const [over, setOver] = useState(false);
   const [held, setHeld] = useState(false);
   const ui = config.copy;
-  const on = ui.toolbar !== "off" && ui.toolbarItems.trim() !== "";
+  const tools = ui.toolbar !== "off" && ui.toolbarItems.trim() !== "";
+  const on = tools && !unclosed;
   const visible = on && (ui.toolbar === "always" || held || (ui.toolbar === "hover" && over));
   const labels: Readonly<Record<string, string>> = {
     "code.copy": ui.code,
@@ -66,7 +71,11 @@ function Fenced({
     return text === "" ? [] : [{ item, text }];
   });
   const named = ui.showLanguage && block.language !== "";
-  const header = named || buttons.length > 0 || (on && ui.toolbarReserveRow);
+  // Buttons that are always there will need the row once the fence closes: it is there from the start.
+  const header =
+    named ||
+    buttons.length > 0 ||
+    (tools && (ui.toolbarReserveRow || (unclosed && ui.toolbar === "always")));
   const side = ui.toolbarAlign === "end" ? "justify-between" : "justify-start";
   // The header row and the code share one rounded surface, like a card with a title strip.
   const surface = { card: "bg-card", sunk: "bg-canvas", none: "" }[config.chat.codeBackground];
@@ -87,11 +96,12 @@ function Fenced({
     >
       {header && (
         <div
-          className={`flex flex-row items-center w-full px-4 ${graphics ? "pt-1" : ""} ${side} ${theme.spacing[config.density].gap}`}
+          className={`flex flex-row items-center w-full px-4 ${graphics ? "pt-1" : "pt-row-1"} ${side} ${theme.spacing[config.density].gap}`}
           aria-label={ui.toolbarLabel}
         >
+          {/* Cells draw a chip's rounded ends half a column wide: there the name stands bare on the code's column. */}
           <div
-            className={`${theme.typography.footnote} text-subtle ${named ? "bg-raised" : ""} rounded-chip px-chip-x`}
+            className={`${theme.typography.footnote} text-subtle ${named && graphics ? "bg-raised rounded-chip px-chip-x" : ""}`}
           >
             {named ? block.language : " "}
           </div>
@@ -114,7 +124,7 @@ function Fenced({
         <LongCode
           code={block.code}
           language={block.language}
-          {...codeBlockProps(config.chat, config.transcript.codeLineNumbers)}
+          {...codeBlockProps(config.chat, config.transcript.codeLineNumbers, header && !graphics)}
           showLanguage={false}
           copyButton={false}
         />
@@ -139,21 +149,9 @@ const Part = memo(function Part({
   readonly index: number;
   readonly unclosed: boolean;
 }): ReactElement {
-  const { config } = useEnvironment();
-  // A fence still streaming is plain code: no toolbar to act on half a block, and no diagram
-  // redrawn per token (it is drawn once, when the fence closes).
-  if (unclosed)
-    return (
-      <LongCode
-        code={block.code}
-        language={block.language}
-        {...codeBlockProps(config.chat, config.transcript.codeLineNumbers)}
-        showLanguage={false}
-        copyButton={false}
-      />
-    );
-  const code = <Fenced client={client} block={block} index={index} />;
-  const kind = diagramKind(block.language);
+  const code = <Fenced client={client} block={block} index={index} unclosed={unclosed} />;
+  // No diagram redrawn per token: it is drawn once, when the fence closes.
+  const kind = unclosed ? undefined : diagramKind(block.language);
   return kind === undefined ? code : <DiagramBlock kind={kind} block={block} code={code} />;
 });
 

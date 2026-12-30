@@ -178,13 +178,18 @@ export function showLinkUrls(text: string, chat: ChatConfig, clickable: boolean)
   });
 }
 
-export function codeBlockProps(chat: ChatConfig, lineNumbers: boolean): Partial<CodeBlockProps> {
+/** `headed` is a block under its header row on cells, whose own top row would part the two. */
+export function codeBlockProps(
+  chat: ChatConfig,
+  lineNumbers: boolean,
+  headed = false,
+): Partial<CodeBlockProps> {
   const fill = { card: "bg-card", sunk: "bg-canvas", none: "" }[chat.codeBackground];
   const border = chat.codeBorder === "line" ? "border border-border" : "";
   const root = CODE_BLOCK_CLASSES.root.replace("bg-card", fill).replace("px-2", "px-4");
   return {
     lineNumbers,
     wrap: chat.codeWrap,
-    classes: { root: `${root} ${border}`.trim() },
+    classes: { root: `${root} ${headed ? "pt-0" : ""} ${border}`.trim() },
   };
 }
