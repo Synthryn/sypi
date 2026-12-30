@@ -52,7 +52,6 @@ export function JobLink({
       </span>
       {open && (
         <Button
-          size="compact"
           label={config.tools.jobButton}
           onPress={() => void actions.run("jobs.open", job.id)}
         />
