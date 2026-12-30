@@ -4,6 +4,7 @@ import {
   actionsKeymap,
   SETTINGS,
 } from "../../../../apps/sypi/src/config/definitions.ts";
+import type { SettingDefinition } from "../../../../apps/sypi/src/config/registry.ts";
 import { configFrom } from "../../../../apps/sypi/src/config/schema.ts";
 import { Settings } from "../../../../apps/sypi/src/config/settings.ts";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
@@ -134,5 +135,19 @@ describe("keymap and command overrides from settings", () => {
   it("the notification center key is compiled into the keymap and follows its setting", () => {
     expect(chords(testConfig(), "center.open")).toEqual(["alt+n"]);
     expect(chords(testConfig({ center: { key: "alt+i" } }), "center.open")).toEqual(["alt+i"]);
+  });
+});
+
+describe("the Keys settings", () => {
+  it("take a sequence of chords, and still refuse a broken one", () => {
+    const settings = new Settings({ registry: SETTINGS, home: "/nonexistent-sypi-home" });
+    const planKey = SETTINGS.definitions.find((d) => d.id === "keys.planToggle") as
+      | SettingDefinition<string>
+      | undefined;
+    if (planKey === undefined) throw new Error("keys.planToggle is not registered");
+    expect(settings.set(planKey, "f9 alt+p").ok).toBe(true);
+    expect(settings.set(planKey, "f9 alt+").ok).toBe(false);
+    const config = configFrom(settings, "/nonexistent-sypi-home");
+    expect(chords(config, "plan.toggle")).toEqual(["f9>alt+p"]);
   });
 });

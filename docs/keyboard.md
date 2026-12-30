@@ -155,6 +155,11 @@ keys = ["f1"]
 priority = 10 # wins a conflict
 ```
 
+A key may be a sequence, its chords separated by spaces (`keys = ["f9 ctrl+t"]`, or the same in a
+`keys.*` setting); the Keys tab records single chords. A sequence cannot start with a chord that is
+bound by itself, since that chord acts at once: a notice names such a sequence, and it stays
+unbound. `keys.chordTimeoutMs` says how long a sequence waits for its next key.
+
 The ids are listed in [commands](actions.md). A `keys` that is not a list of names is reported
 with its setting and skipped; so is a chord that cannot be read, which is left unbound.
 

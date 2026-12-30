@@ -1,6 +1,8 @@
 import { intSetting, textSetting, type SettingDefinition, type ReadSetting } from "../registry.ts";
 
-const CHORD = /^((ctrl|alt|shift|super|cmd)\+)*[a-z0-9,.]+$/iu;
+/** One chord, or a sequence of them separated by spaces (`ctrl+k ctrl+t`). */
+const CHORD =
+  /^(?:(?:ctrl|alt|shift|super|cmd)\+)*[a-z0-9,.]+(?: +(?:(?:ctrl|alt|shift|super|cmd)\+)*[a-z0-9,.]+)*$/iu;
 
 const key = (
   id: string,
@@ -17,7 +19,11 @@ const key = (
     ui: { tab: "Keys", group, label: name },
     chord: true,
     ...(unbindable
-      ? { empty: true, pattern: CHORD, expect: "a key chord such as alt+shift+k, or empty" }
+      ? {
+          empty: true,
+          pattern: CHORD,
+          expect: "a key chord such as alt+shift+k, a sequence such as f9 k, or empty",
+        }
       : {}),
   });
 
