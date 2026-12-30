@@ -41,7 +41,7 @@ describe("allowing a request that hides part of itself", () => {
 });
 
 const show = async (detail: ApprovalDetail) => {
-  const t = await mount({}, 40);
+  const t = await mount({ approvals: { smoothScroll: false } }, 40);
   await t.ask("a1", detail);
   return t;
 };
@@ -62,7 +62,14 @@ describe("the card of a request that hides part of itself", () => {
         if (answer === "key") await t.actions.run("approval.allowOnce");
         else await t.view.user.press(t.view.getByRole("button", { name: /Allow once/u }));
         expect(t.control.answers).toEqual([]);
-        // The refused answer opened the card, so the next one is an informed one.
+        await t.refresh();
+        // The refused answer opened the card; what does not fit in it has to be scrolled to first.
+        while (t.view.frame().includes("More below")) {
+          await t.actions.run("approval.allowOnce");
+          expect(t.control.answers).toEqual([]);
+          await t.actions.run("approval.pageDown");
+          await t.refresh();
+        }
         await t.actions.run("approval.allowOnce");
         expect(t.control.answers).toEqual([["a1", "once"]]);
       } finally {

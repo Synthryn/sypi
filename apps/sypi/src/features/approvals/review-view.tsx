@@ -275,11 +275,14 @@ export function ReviewKeys({
 export function ReviewButtons({
   approvalId,
   total,
+  flush,
   approvals,
   onLeave,
 }: {
   readonly approvalId: string;
   readonly total: number;
+  /** The line above says the changes go on, so no air is kept there. */
+  readonly flush: boolean;
   readonly approvals: Approvals;
   readonly onLeave: () => void;
 }): ReactElement {
@@ -291,7 +294,7 @@ export function ReviewButtons({
   const state = useStore(approvals.review.state, (value) => value);
   const kept = state.kept.filter(Boolean).length;
   return (
-    <DockActions>
+    <DockActions flush={flush}>
       <Button
         testId="approval-review-whole"
         label={settings.reviewWhole}

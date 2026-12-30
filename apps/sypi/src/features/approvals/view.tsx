@@ -1,9 +1,9 @@
 import { hintKey } from "../../actions/hint-keys.ts";
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, type ReactElement } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import type { AppStore } from "../../state/app-state.ts";
 import { shellLine } from "./shell-line.ts";
-import { useCardRoom } from "./card-room.ts";
+import { cutName, useCardRoom } from "./card-room.ts";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import type { ApprovalChoice } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -16,13 +16,10 @@ import {
   selectApprovalQueue,
   withCount,
   wrappedRows,
-  isOpen,
-  type Opened,
   type Approvals,
 } from "./model.ts";
 import { maskForApproval } from "../../redaction.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
-import { Button } from "../../ui/button.tsx";
 import { DenyNote } from "./deny-note.tsx";
 import {
   ApprovalNotes,
@@ -32,6 +29,7 @@ import {
   maskedPatch,
   FullAnswers,
   FullCommandCard,
+  RunsToolNote,
   DockAnswers,
 } from "./full-command.tsx";
 import { DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
@@ -71,8 +69,6 @@ export function ApprovalDock({
   const short = cardIsShort(rows);
   const maxRows = Math.min(config.layout.dockMaxRows, cardRows(rows));
   const wide = !narrow && room >= config.approvals.inlineColumns;
-  const [argsOpen, setArgsOpen] = useState<Opened>(undefined);
-  const [diffOpen, setDiffOpen] = useState<Opened>(undefined);
   // The approval whose change-by-change review the person left for the whole diff (shared by both docks).
   const wholeId = useStore(approvals.whole, (value) => value);
   const settings = config.approvals;
@@ -83,9 +79,7 @@ export function ApprovalDock({
   const reviewing = plan !== undefined && current !== undefined && wholeId !== current.id;
   const { review } = approvals;
   const currentId = current?.id;
-  // The details arrive after the request: what was measured before them says nothing about them.
-  const command = current?.detail?.tool === "command" ? current.id : undefined;
-  const read = useReadToEnd(command, approvals.scrollBox);
+  const reading = useReadToEnd(approvals.scrollBox);
   // Only the copy on screen drives the shared review: the other one is mounted but draws nothing.
   const visible = floating === overSheet;
   useEffect(() => {
@@ -100,6 +94,8 @@ export function ApprovalDock({
   }, [visible, reviewing, currentId, plan, review, settings.reviewDefault]);
   const shownAbove = floating && overSheet && current !== undefined && settings.enabled;
   useRaised(shownAbove);
+  // With no card to read or to wait for, the keys answer on their own.
+  if (!settings.enabled) approvals.read.current = approvals.armed.current = undefined;
   if (!settings.enabled || current === undefined || !visible) return null;
   const leave = (): void => approvals.whole.set(current.id);
 
@@ -129,7 +125,7 @@ export function ApprovalDock({
   // A plugin may already name the file in its tool title; saying it twice only crowds the row.
   const named = file !== "" && (detail?.tool ?? "").includes(file);
   const diffCut = patch.lines.length - 3 > settings.diffLines;
-  const diffClipped = diffCut && !isOpen(diffOpen, current.id, revealed);
+  const diffClipped = diffCut && !revealed;
   const diffShown = diffClipped ? patch.lines.slice(0, 3 + settings.diffLines) : patch.lines;
   const failure = ui.failure?.approvalId === current.id ? ui.failure.reason : undefined;
   const sending = ui.sending === current.id;
@@ -146,7 +142,10 @@ export function ApprovalDock({
   // The box wraps long lines; its rows are estimated from the width the window gives it.
   const wrapWidth = Math.max(10, room - 8);
   const cut = wrappedRows(shown, wrapWidth) > settings.codeRows;
-  const clipped = cut && !isOpen(argsOpen, current.id, revealed);
+  const clipped = cut && !revealed;
+  const whole = !clipped && hidden === 0 && (reviewing || !diffClipped);
+  // The details arrive after the request: what was measured before them says nothing about them.
+  const read = reading(lines.length > 0 || change !== undefined ? current.id : undefined, whole);
   // Masked, left out or cut: "Show all" comes before any Allow, by key as by click.
   const unseen =
     !revealed &&
@@ -157,14 +156,9 @@ export function ApprovalDock({
       patch.masked ||
       (!reviewing && change?.truncated === true));
   approvals.held.current = unseen || (!reviewing && diffClipped) ? current.id : undefined;
-  approvals.unread.current = read.unread ? current.id : undefined;
-  const open = (set: typeof setArgsOpen, shut: boolean): void => {
-    if (!revealed) approvals.reveal(current.id);
-    set({ id: current.id, open: shut });
-  };
-  const toggle = (unseen || cut) && (
-    <DetailToggle open={!unseen && !clipped} onPress={() => open(setArgsOpen, unseen || clipped)} />
-  );
+  approvals.read.current = read.unread ? "" : current.id;
+  const turn = (): void => (revealed ? approvals.fold() : approvals.reveal(current.id));
+  const toggle = (unseen || cut) && <DetailToggle open={revealed} onPress={turn} />;
   const chordLabel = (choice: ApprovalChoice): string => {
     const chord = hintKey(chords.get(APPROVAL_ACTIONS[choice]) ?? []);
     return settings.showKeys && !narrow && chord !== undefined
@@ -218,15 +212,7 @@ export function ApprovalDock({
     <>
       {toggle}
       {change !== undefined && !reviewing && diffCut && (
-        <div className="flex flex-row shrink-0">
-          <Button
-            testId="approval-diff-toggle"
-            label={diffClipped ? settings.expand : settings.collapse}
-            variant="quiet"
-            iconOnly={false}
-            onPress={() => open(setDiffOpen, diffClipped)}
-          />
-        </div>
+        <DetailToggle testId="approval-diff-toggle" open={!diffClipped} onPress={turn} />
       )}
       <ApprovalStatus hidden={hidden} sending={sending} failure={failure} />
       {noting !== undefined && (
@@ -236,6 +222,22 @@ export function ApprovalDock({
   );
   const argLines = (
     <ArgumentLines lines={shown} command={asCommand} clipped={clipped} indent={minimal} />
+  );
+  const title = asCommand
+    ? settings.commandTitle
+    : (detail?.tool ?? (unnamed ? settings.title : current.prompt));
+  const headFile = change === undefined || named || narrow ? "" : file;
+  const fullName = cutName(
+    room,
+    title,
+    change && { file: named ? "" : file, narrow, ...change },
+    queued > 0 ? [withCount(settings.queue, queued)] : [],
+  );
+  const nameLine = fullName !== "" && (
+    <span className={`shrink-0 break-words text-ink ${theme.typography.mono}`}>{fullName}</span>
+  );
+  const runsTool = detail?.runsTool === true && (
+    <RunsToolNote air={!short && !read.crowded && (touch || roomy)} />
   );
   const scope = detail !== undefined && !asCommand && !minimal && (
     <span className={`shrink-0 text-subtle ${theme.typography.callout}`}>
@@ -248,6 +250,7 @@ export function ApprovalDock({
       key={current.id}
       track={read.track}
       moreBelow={read.moreBelow}
+      whole={whole}
       title={settings.fullCommandTitle}
       waiting={settings.waiting}
       maxRows={maxRows}
@@ -274,19 +277,15 @@ export function ApprovalDock({
       }
     />
   ) : (
-    <DockCard key={current.id} maxRows={maxRows}>
+    <DockCard key={current.id} maxRows={maxRows} oneRow={read.crowded}>
       <DockHeader
         icon="warning"
         tone="warning"
-        title={
-          asCommand
-            ? settings.commandTitle
-            : (detail?.tool ?? (unnamed ? settings.title : current.prompt))
-        }
+        title={title}
         middle={
           change !== undefined && !narrow ? (
             <span className={`flex-1 min-w-0 truncate text-subtle ${theme.typography.mono}`}>
-              {named ? "" : file}
+              {headFile}
             </span>
           ) : asCommand || unnamed ? undefined : (
             <span className={`flex-1 min-w-0 truncate ${theme.typography.footnote}`}>
@@ -311,10 +310,12 @@ export function ApprovalDock({
         : !short && scope}
       {!short && <ApprovalNotes detail={detail} />}
       <div
+        key={String(whole)}
         ref={approvals.scrollBox}
-        className={`flex flex-col shrink overflow-y-auto ${asCommand ? "min-h-[1rem]" : "min-h-0"}`}
+        className={`flex flex-col shrink overflow-y-auto ${lines.length > 0 || change !== undefined ? "min-h-[1rem]" : "min-h-0"}`}
         {...read.track}
       >
+        {nameLine}
         {short && change === undefined && scope}
         {short && <ApprovalNotes detail={detail} />}
         {argLines}
@@ -330,16 +331,11 @@ export function ApprovalDock({
             </div>
           )
         )}
+        {short && runsTool}
       </div>
       {read.moreBelow}
       {status}
-      {detail?.runsTool === true && (
-        <span
-          className={`shrink-0 text-subtle ${theme.typography.footnote} ${touch || roomy ? "pt-row-1" : ""}`}
-        >
-          {settings.runsTool}
-        </span>
-      )}
+      {!short && runsTool}
       {reviewing && plan !== undefined ? (
         <>
           <ReviewKeys
@@ -352,6 +348,7 @@ export function ApprovalDock({
           <ReviewButtons
             approvalId={current.id}
             total={plan.hunks.length}
+            flush={read.moreBelow !== false}
             approvals={approvals}
             onLeave={leave}
           />
@@ -360,6 +357,7 @@ export function ApprovalDock({
         <DockAnswers
           minimal={minimal}
           loading={loading}
+          flush={read.moreBelow !== false}
           choices={choices.map(([choice]) => choice)}
           inline={inlineChoices.map(([choice]) => choice)}
           chords={chords}
@@ -372,10 +370,11 @@ export function ApprovalDock({
     </DockCard>
   );
   // Behind an open sheet the inline dock would be hidden and out of reach: this copy sits last in the shell, above every sheet.
+  // Opening the card starts the guard again: a key still held down must not answer what it just showed.
   const armed = (
     <>
       <Arm
-        key={`guard-${current.id}`}
+        key={`guard-${current.id}-${revealed}`}
         approvals={approvals}
         approvalId={current.id}
         millis={config.ask.permissionGuardMillis}

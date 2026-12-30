@@ -26,6 +26,7 @@ export function FullCommandCard({
   maxRows,
   scrollBox,
   body,
+  whole,
   track,
   moreBelow,
   status,
@@ -36,6 +37,8 @@ export function FullCommandCard({
   readonly maxRows: number;
   readonly scrollBox: Approvals["scrollBox"];
   readonly body: ReactNode;
+  /** Nothing of the body is left out or cut. */
+  readonly whole: boolean;
   /** Measures the body, so the card knows when its end has been in sight. */
   readonly track: ScrollTrack;
   /** The line saying the body goes on. */
@@ -64,6 +67,7 @@ export function FullCommandCard({
         </div>
       )}
       <div
+        key={String(whole)}
         ref={scrollBox}
         className={`flex flex-col min-h-[1rem] shrink overflow-y-auto ${rule} ${px(2)} ${py(0)}`}
         {...track}
@@ -114,6 +118,16 @@ export function ApprovalNotes({
         </span>
       )}
     </>
+  );
+}
+
+/** What allowing a plugin's tool means, with a row of `air` over it where the card has one to give. */
+export function RunsToolNote({ air }: { readonly air: boolean }): ReactElement {
+  const { config, theme } = useEnvironment();
+  return (
+    <span className={`shrink-0 text-subtle ${theme.typography.footnote} ${air ? "pt-row-1" : ""}`}>
+      {config.approvals.runsTool}
+    </span>
   );
 }
 
@@ -188,6 +202,7 @@ export function FullAnswers({
 export function DockAnswers({
   minimal,
   loading,
+  flush,
   choices,
   inline,
   chords,
@@ -199,6 +214,8 @@ export function DockAnswers({
   readonly minimal: boolean;
   /** The details have not arrived: allowing then takes the menu. */
   readonly loading: boolean;
+  /** The line above says the request goes on, so no air is kept there. */
+  readonly flush: boolean;
   readonly choices: readonly ApprovalChoice[];
   /** Those with a place on the card; the rest are in the menu. */
   readonly inline: readonly ApprovalChoice[];
@@ -227,7 +244,7 @@ export function DockAnswers({
       </div>
     );
   return (
-    <DockActions>
+    <DockActions flush={flush}>
       {loadingNote}
       <MoreMenu items={more} approvals={approvals} />
       {inline.toReversed().map((choice) => (
@@ -250,9 +267,11 @@ export function DockAnswers({
 }
 
 export function DetailToggle({
+  testId = "approval-detail-toggle",
   open,
   onPress,
 }: {
+  readonly testId?: string;
   readonly open: boolean;
   readonly onPress: () => void;
 }): ReactElement {
@@ -260,7 +279,7 @@ export function DetailToggle({
   return (
     <div className="flex flex-row shrink-0">
       <Button
-        testId="approval-detail-toggle"
+        testId={testId}
         label={open ? config.approvals.collapse : config.approvals.expand}
         variant="quiet"
         iconOnly={false}
@@ -286,8 +305,8 @@ export function ArgumentLines({
   if (lines.length === 0) return null;
   return (
     <div
-      // A command's lines never shrink: the card's own scroll is what measures them.
-      className={`flex flex-col overflow-y-auto ${command ? "shrink-0" : ""} ${clipped ? `max-h-[${config.approvals.codeRows}rem]` : ""}`}
+      // The lines never shrink: the card's own scroll is what measures them.
+      className={`flex flex-col overflow-y-auto shrink-0 ${clipped ? `max-h-[${config.approvals.codeRows}rem]` : ""}`}
     >
       {lines.map((line, index) => (
         <span

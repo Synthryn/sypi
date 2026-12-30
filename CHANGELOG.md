@@ -11,7 +11,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   long runs of spaces. Invisible characters in tool output, files and pasted text are marked, and the
   model is told about them.
 - A masked value shows its length, a value that runs a command is not masked, and a request with a
-  masked or cut part must be opened with "Show all" before it can be allowed.
+  masked or cut part must be opened with "Show all" before it can be allowed. A request of any tool
+  that is taller than its card can be allowed only once its end was on screen.
 
 ### Changed
 

@@ -76,6 +76,8 @@ export interface Approvals {
   cancelNote(): void;
   /** Opens everything the card holds back about `approvalId`. */
   reveal(approvalId: string): void;
+  /** Cuts the opened card short again; it has to be opened again before it can be allowed. */
+  fold(): void;
   /** The approval whose card the view currently cuts short, set by the view while it is drawn. */
   readonly held: { current: string | undefined };
   /**
@@ -83,8 +85,11 @@ export interface Approvals {
    * its card is too new; undefined with no guard.
    */
   readonly armed: { current: string | undefined };
-  /** The approval whose command has not all been in sight, set by the view while it is drawn. */
-  readonly unread: { current: string | undefined };
+  /**
+   * Set by the view while it draws: the one approval whose end has been in sight, "" while it has
+   * not; undefined with no view.
+   */
+  readonly read: { current: string | undefined };
   /** Denies the approval whose note is open, with the typed words as the reason the model reads. */
   sendNote(): ReturnType<ActionHandler>;
   /** One action per answer: each answers the approval the dock shows now. */
@@ -113,9 +118,12 @@ export function createApprovals(deps: {
   });
   const held: { current: string | undefined } = { current: undefined };
   const armed: { current: string | undefined } = { current: undefined };
-  const unread: { current: string | undefined } = { current: undefined };
-  const reveal = (approvalId: string): void =>
+  const read: { current: string | undefined } = { current: undefined };
+  const reveal = (approvalId: string): void => {
+    // The key that opened it is not an answer to what it shows, however long it is held.
+    if (armed.current !== undefined) armed.current = "";
     ui.set({ ...ui.get(), revealed: approvalId, failure: undefined });
+  };
   const whole = createStore<string | undefined>(undefined);
   const review = createReview();
 
@@ -152,11 +160,11 @@ export function createApprovals(deps: {
       return { ok: false, reason } as const;
     }
     // Opening the card does not show what its height cuts off: only scrolling there does.
-    if (choice !== "deny" && unread.current === approvalId)
-      return {
-        ok: false,
-        reason: "part of the command is out of sight; scroll to its end, then answer again",
-      } as const;
+    if (choice !== "deny" && read.current !== undefined && read.current !== approvalId) {
+      const reason = "part of this request is out of sight; scroll to its end, then answer again";
+      ui.set({ ...ui.get(), failure: { approvalId, reason } });
+      return { ok: false, reason } as const;
+    }
     const selection = choice === "deny" ? undefined : review.selection(approvalId);
     const refusal =
       selection === undefined
@@ -214,9 +222,10 @@ export function createApprovals(deps: {
   return {
     ui,
     reveal,
+    fold: () => ui.set({ ...ui.get(), revealed: undefined }),
     held,
     armed,
-    unread,
+    read,
     startNote: (approvalId) => ui.set({ ...ui.get(), note: { approvalId, text: "" } }),
     setNote: (text) => {
       const open = ui.get().note;
@@ -242,11 +251,6 @@ export function createApprovals(deps: {
 /** The rows `lines` take once a box `width` cells wide has wrapped them, estimated. */
 export const wrappedRows = (lines: readonly string[], width: number): number =>
   lines.reduce((total, line) => total + Math.max(1, Math.ceil(line.length / width)), 0);
-
-/** Whether a part of one request's card is open: what was last pressed, else whether it was revealed. */
-export type Opened = { readonly id: string; readonly open: boolean } | undefined;
-export const isOpen = (opened: Opened, id: string, revealed: boolean): boolean =>
-  opened?.id === id ? opened.open : revealed;
 
 export const withCount = (template: string, count: number): string =>
   template.replace("{count}", String(count));

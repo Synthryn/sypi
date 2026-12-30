@@ -119,13 +119,20 @@ export function DockHeader({
 /**
  * The answers of a docked card: one trailing row of buttons, a row of air above it where the window
  * has one to give. The card sets the buttons' height (leave `size` unset); order them as the
- * consent card does: the refusal first, the primary answer last.
+ * consent card does: the refusal first, the primary answer last. `flush` leaves the air out, where a
+ * line of its own already stands between the content and the answers.
  */
-export function DockActions({ children }: { readonly children: ReactNode }): ReactElement {
+export function DockActions({
+  children,
+  flush = false,
+}: {
+  readonly children: ReactNode;
+  readonly flush?: boolean;
+}): ReactElement {
   const { tight } = useMetrics();
   return (
     <div
-      className={`flex flex-row flex-wrap items-center justify-end shrink-0 gap-col-1 ${tight ? "" : "pt-row-1"}`}
+      className={`flex flex-row flex-wrap items-center justify-end shrink-0 gap-col-1 ${tight || flush ? "" : "pt-row-1"}`}
     >
       {children}
     </div>
