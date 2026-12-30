@@ -68,6 +68,7 @@ async function mount(
   const approvals = approvalsFeature({
     client,
     control: { resolveApproval: () => undefined } as never,
+    config: { get: () => config },
   });
   const undo = installFeatures(
     { slots, client, app: store, config: createStore(config), actions },

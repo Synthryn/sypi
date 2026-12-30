@@ -201,7 +201,7 @@ async function main(): Promise<void> {
       hars,
     );
     const runControl = runControlFeature({ client, control, config: configStore });
-    const approvals = approvalsFeature({ client, control });
+    const approvals = approvalsFeature({ client, control, config: configStore });
     const subscription = subscriptionFeature({
       source: session.subscription,
       resets: () => session.resets,

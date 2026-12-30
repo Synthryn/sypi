@@ -37,7 +37,7 @@ import {
 import { DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { useRaised } from "../../ui/modals-open.ts";
+import { modalsOpen, useRaised } from "../../ui/modals-open.ts";
 import { useOverSheet, AboveSheets, answerChord } from "./above-sheets.tsx";
 import { planReview } from "./review.ts";
 import type { MoreItem } from "./more-menu.tsx";
@@ -73,6 +73,7 @@ export function ApprovalDock({
   // The approval whose change-by-change review the person left for the whole diff (shared by both docks).
   const wholeId = useStore(approvals.whole, (value) => value);
   const settings = config.approvals;
+  const covered = useStore(modalsOpen, (count) => count > 0) && !floating;
   const overSheet = useOverSheet(current?.id, approvals.arrival);
   const mode = useUiMode();
   const minimal = mode === "minimal";
@@ -95,8 +96,6 @@ export function ApprovalDock({
   }, [visible, reviewing, request, plan, review, settings.reviewDefault]);
   const shownAbove = floating && overSheet && current !== undefined && settings.enabled;
   useRaised(shownAbove);
-  // With no card to read or to wait for, the keys answer on their own.
-  if (!settings.enabled) approvals.read.current = approvals.armed.current = undefined;
   if (!settings.enabled || current === undefined || request === undefined || !visible) return null;
   const leave = (): void => approvals.whole.set(current.id);
 
@@ -154,7 +153,9 @@ export function ApprovalDock({
       patch.masked ||
       (!reviewing && change?.truncated === true));
   approvals.held.current = unseen || (!reviewing && diffClipped) ? request : undefined;
-  approvals.read.current = read.unread ? "" : request;
+  // Drawn behind a sheet nobody has seen it: the reading and the guard's time start when the sheet closes.
+  const behind = covered && approvals.read.current !== request;
+  approvals.read.current = behind || read.unread ? "" : request;
   const turn = (): void => (revealed ? approvals.fold() : approvals.reveal(request));
   const toggle = (unseen || cut) && <DetailToggle open={revealed} onPress={turn} />;
   const chordLabel = (choice: ApprovalChoice): string => {
@@ -374,9 +375,9 @@ export function ApprovalDock({
   const armed = (
     <>
       <Arm
-        key={`guard-${request}-${revealed}`}
+        key={`guard-${request}-${revealed}-${behind}`}
         approvals={approvals}
-        request={request}
+        request={behind ? "" : request}
         millis={config.ask.permissionGuardMillis}
       />
       {panel}

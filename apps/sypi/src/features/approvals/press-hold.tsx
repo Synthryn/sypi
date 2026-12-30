@@ -1,10 +1,10 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import type { DirectLayoutEvent, DirectScrollEvent } from "@synthryn/sytui";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { useGuard } from "../ask/permission.tsx";
 import type { Approvals } from "./model.ts";
 
-/** Lets `request` (a `requestKey`) be allowed once its card has been on screen for the guard's time. */
+/** Lets `request` (a `requestKey`; "" for none) be allowed once its card has been on screen for the guard's time. */
 export function Arm({
   approvals,
   request,
@@ -15,7 +15,12 @@ export function Arm({
   readonly millis: number;
 }): null {
   const ready = useGuard(millis);
-  approvals.armed.current = millis > 0 ? (ready ? request : "") : undefined;
+  const { armed } = approvals;
+  useEffect(() => {
+    armed.current = ready ? request : "";
+    // Without its card on screen (a setup flow over the window) nothing can be allowed.
+    return () => void (armed.current = "");
+  }, [armed, ready, request]);
   return null;
 }
 

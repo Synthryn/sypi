@@ -37,7 +37,7 @@ export function installLiveClock(): void {
 }
 
 /** The whole client over the `tools` fixture, which stops at the approval until it is answered. */
-async function mountLive(
+export async function mountLive(
   size: { columns: number; rows: number },
   settings: Record<string, Record<string, unknown>> = {},
 ) {
@@ -53,7 +53,7 @@ async function mountLive(
   const session = fixtureSession("tools", "/work", client, { autoApproveMs: false });
   const control = session.control;
   const runControl = runControlFeature({ client, control, config: configStore });
-  const approvals = approvalsFeature({ client, control });
+  const approvals = approvalsFeature({ client, control, config: configStore });
   const actions = createActionRegistry();
   registerDefaultActions(actions, {
     store,
@@ -80,7 +80,7 @@ async function mountLive(
     await view.unmount();
   });
   const settle = () => view.rerender(element);
-  return { view, client, configStore, actions, settle };
+  return { view, client, configStore, actions, slots, settle, approvals: approvals.approvals };
 }
 
 /** Plays the screen's own clock until it shows what is asked for. */

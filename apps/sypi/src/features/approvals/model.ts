@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { SypiConfig } from "../../config/schema.ts";
 import type { DirectHandle } from "@synthryn/sytui";
 import type { ActionHandler } from "../../actions/defaults.ts";
 import type { ApprovalChoice, RuntimeControl } from "../../runtime/control.ts";
@@ -108,15 +109,15 @@ export interface Approvals {
   /** The {@link requestKey} whose card the view currently cuts short, set by the view while it is drawn. */
   readonly held: { current: string | undefined };
   /**
-   * Set by the view while a press guard is configured: the {@link requestKey} that may be allowed, ""
-   * while its card is too new; undefined with no guard.
+   * Set by the view: the {@link requestKey} whose card is on screen and past the press guard's time;
+   * "" while there is none.
    */
-  readonly armed: { current: string | undefined };
+  readonly armed: { current: string };
   /**
-   * Set by the view while it draws: the {@link requestKey} whose end has been in sight, "" while it
-   * has not; undefined with no view.
+   * Set by the view while its card is drawn: the {@link requestKey} whose end has been in sight;
+   * "" until a card says so.
    */
-  readonly read: { current: string | undefined };
+  readonly read: { current: string };
   /** The waiting approval, and whether it came while the command palette was open; shared by both docks. */
   readonly arrival: {
     current: { readonly id: string | undefined; readonly underPalette: boolean } | undefined;
@@ -139,8 +140,9 @@ export interface Approvals {
 export function createApprovals(deps: {
   readonly client: ClientStore;
   readonly control: RuntimeControl;
+  readonly config: Pick<Store<SypiConfig>, "get">;
 }): Approvals {
-  const { client, control } = deps;
+  const { client, control, config } = deps;
   const ui = createStore<ApprovalUi>({
     note: undefined,
     sending: undefined,
@@ -148,11 +150,11 @@ export function createApprovals(deps: {
     revealed: undefined,
   });
   const held: { current: string | undefined } = { current: undefined };
-  const armed: { current: string | undefined } = { current: undefined };
-  const read: { current: string | undefined } = { current: undefined };
+  const armed = { current: "" };
+  const read = { current: "" };
   const reveal = (key: string): void => {
     // The key that opened it is not an answer to what it shows, however long it is held.
-    if (armed.current !== undefined) armed.current = "";
+    armed.current = "";
     ui.set({ ...ui.get(), revealed: key, failure: undefined });
   };
   const whole = createStore<string | undefined>(undefined);
@@ -180,14 +182,19 @@ export function createApprovals(deps: {
     if (choice !== "deny" && approval.detail === undefined)
       return { ok: false, reason: "the request's details are still loading" } as const;
     const key = requestKey(approval);
+    // Allowing takes a card that showed the request, unless the person turned the cards off.
+    const drawn = config.get().approvals.enabled;
     // A press meant for what was there before (a double click, a held key) allows nothing.
-    if (choice !== "deny" && armed.current !== undefined && armed.current !== key)
-      return { ok: false, reason: "this request has just appeared; answer again" } as const;
+    if (choice !== "deny" && drawn && armed.current !== key)
+      return {
+        ok: false,
+        reason: "this request has just appeared or is not on screen; look at it, then answer again",
+      } as const;
     // Nothing is allowed unseen: the first try at a masked or cut request only opens it.
     if (
       choice !== "deny" &&
       ui.get().revealed !== key &&
-      (approval.detail?.hidden === true || held.current === key)
+      (approval.detail?.hidden === true || (drawn && held.current === key))
     ) {
       reveal(key);
       const reason = "part of this request was hidden; look at it, then answer again";
@@ -195,7 +202,7 @@ export function createApprovals(deps: {
       return { ok: false, reason } as const;
     }
     // Opening the card does not show what its height cuts off: only scrolling there does.
-    if (choice !== "deny" && read.current !== undefined && read.current !== key) {
+    if (choice !== "deny" && drawn && read.current !== key) {
       const reason = "part of this request is out of sight; scroll to its end, then answer again";
       ui.set({ ...ui.get(), failure: { approvalId, reason } });
       return { ok: false, reason } as const;

@@ -94,7 +94,7 @@ export async function mount(
   );
   const client = createClientStore({ schedule: () => () => undefined });
   const control = new FakeControl();
-  const { feature, approvals } = approvalsFeature({ client, control });
+  const { feature, approvals } = approvalsFeature({ client, control, config });
   const slots = createSlotRegistry();
   const actions = shippedActionRegistry();
   feature.install({

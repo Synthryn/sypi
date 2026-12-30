@@ -1,5 +1,7 @@
 import { createElement } from "react";
 import type { RuntimeControl } from "../../runtime/control.ts";
+import type { SypiConfig } from "../../config/schema.ts";
+import type { Store } from "../../state/create-store.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Feature } from "../feature.ts";
 import { APPROVAL_ACTIONS, createApprovals, type Approvals } from "./model.ts";
@@ -13,6 +15,7 @@ import { ApprovalDock } from "./view.tsx";
 export function approvalsFeature(deps: {
   readonly client: ClientStore;
   readonly control: RuntimeControl;
+  readonly config: Pick<Store<SypiConfig>, "get">;
 }): { readonly feature: Feature; readonly approvals: Approvals } {
   const approvals = createApprovals(deps);
   const feature: Feature = {
