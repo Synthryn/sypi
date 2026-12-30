@@ -315,8 +315,9 @@ async function main(): Promise<void> {
         const shipped = shippedCatalog(next, NO_OVERRIDES).actions;
         actions.rekey(new Map(shipped.map((a) => [a.id, a.keys])));
         for (const problem of keyProblems(next)) postNotice(client, problem);
-        if (!compiles(next)) return; // a keymap SyTUI refuses keeps the working one
-        keymap = { key: keys, compiled: buildKeymap(next) };
+        const compiled = compiles(next);
+        if (compiled === undefined) return;
+        keymap = { key: keys, compiled };
         handle.setKeymap(keymap.compiled);
       }
       if (mountKey(next) === mounted) return;

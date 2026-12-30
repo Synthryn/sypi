@@ -124,9 +124,9 @@ export function missingPlugins(
   return [...new Set(wanted)].filter((id) => !state.installed.includes(id));
 }
 
-/** The bundle ids the first-run step offers, in order; the rest stay in the plugin manager. */
 /** The bundle a first run starts with picked; the review before installing still comes. */
 export const PRESELECTED = "essentials";
+/** The bundle ids the first-run step offers, in order; the rest stay in the plugin manager. */
 const FIRST_RUN = [PRESELECTED, "minimal", "developer", "agent", "writer", "reviewer"];
 
 /** The first-run cards: None, the starter bundles, Everything (the whole catalog; each plugin is still reviewed), then Create your own. */
