@@ -226,7 +226,8 @@ export interface RuntimeContext {
   turnRows: (scope: ConversationScope) => Promise<TurnRows>;
   recordedTurns: (identity: EventHistoryIdentity) => Promise<readonly RecordedTurn[]>;
   refreshAssistantWindow: (current: SessionContext) => Promise<void>;
-  refreshRunningWindow: (current: SessionContext) => Promise<void>;
+  /** `ending`: the turn is about to be saved, so its closing reply is left to the saved view. */
+  refreshRunningWindow: (current: SessionContext, ending?: boolean) => Promise<void>;
   snapshotFor: (
     session: SessionContext,
     catalog: ReturnType<typeof openPrivateProfileCatalog>,

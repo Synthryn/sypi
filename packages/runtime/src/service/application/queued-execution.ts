@@ -963,6 +963,9 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     else if (heldRef && status !== "completed") fallback.holds.delete(sessionKey);
     const limit = ctx.contextControl.state(current.identity.sessionId)?.reason;
     Object.assign(observed, recordLimitFailure(status, limit));
+    // A window that reads between the saved view and the next refresh must still find the turn's
+    // rows, or it shows the reply ahead of the calls made before it.
+    await ctx.refreshRunningWindow(current, true);
     const saved = await onceSpaceReturns(ctx.journal, current.identity.sessionId, () =>
       storeView(
         current,
