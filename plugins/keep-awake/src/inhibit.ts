@@ -27,10 +27,25 @@ export function inhibitorArgv(platform: string, pid: number): readonly string[] 
   return undefined;
 }
 
+/** Why a program may have failed: set where SyPi runs this package in the command sandbox. */
+const sandboxNote = (): string => {
+  const note = process.env["SYPI_PLUGIN_SANDBOX_NOTE"];
+  return note === undefined ? "" : ` ${note}`;
+};
+
 export const start: Start = (argv, failed) => {
   const [program = "", ...rest] = argv;
   const child = spawn(program, rest, { stdio: "ignore", shell: false });
   child.on("error", (error) => failed(`could not run ${program}: ${error.message}`));
+  let stopped = false;
+  child.on("exit", (code) => {
+    if (code && !stopped) failed(`${program} exited with code ${code}.${sandboxNote()}`);
+  });
   child.unref();
-  return { stop: () => void child.kill("SIGTERM") };
+  return {
+    stop() {
+      stopped = true;
+      child.kill("SIGTERM");
+    },
+  };
 };

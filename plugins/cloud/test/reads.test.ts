@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { app, calls, clients, cleanup, lines, refusal, REPLIES, type Replies } from "./helpers.ts";
 
 afterEach(cleanup);
+afterEach(() => vi.unstubAllEnvs());
 const start = (config: Record<string, unknown> = {}, replies: Replies = REPLIES) => {
   const { dir, paths } = clients(replies);
   return { dir, ...app(paths, config) };
@@ -297,13 +298,14 @@ describe("cloud.query", () => {
     expect(calls(h.dir)).toEqual([]);
   });
 
-  it("reports a client failure with its message", async () => {
+  it("reports a client failure with its message and the sandbox that may have caused it", async () => {
+    vi.stubEnv("SYPI_PLUGIN_SANDBOX_NOTE", "held by the sandbox");
     const h = start(
       {},
       { aws: [{ when: "s3 ls", code: 255, err: "An error occurred (AccessDenied)" }] },
     );
-    expect(await refusal(h.call("cloud.query", { command: "aws s3 ls" }))).toContain(
-      "AccessDenied",
+    expect(await refusal(h.call("cloud.query", { command: "aws s3 ls" }))).toMatch(
+      /AccessDenied[^]*held by the sandbox/u,
     );
   });
 });

@@ -100,6 +100,10 @@ Official plugins run with your user's access. With `runtime.sandbox` on, one tha
 tool: the shell-hooks plugin's hooks, the loop's check command, migrations, dependency updates,
 coverage, formatters and the web preview included. A tool that writes outside the workspace and the
 cache folders, or reads a hidden folder such as `~/.aws`, then fails as such a command would.
+The plugins for cloud accounts, containers, SSH hosts, screenshots, computer control, voice and
+keeping the computer awake need what that sandbox closes: secret folders, container engine sockets,
+or on macOS other apps and the Keychain, and on Linux the desktop. What they cannot reach fails, and
+the failure names the setting that closed it.
 
 A sandboxed plugin can still see file names and sizes outside its folders on macOS, though not what
 is in the files.

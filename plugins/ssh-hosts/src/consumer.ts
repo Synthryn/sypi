@@ -19,7 +19,7 @@ import {
   pageAddressText,
 } from "@synthryn/sypi/sdk/addresses";
 import { IDLE, root } from "./declarations.ts";
-import { allHosts, isApproved, parseAdded, type Host } from "./hosts.ts";
+import { allHosts, isApproved, parseAdded, sandboxNote, type Host } from "./hosts.ts";
 import { interactionsOf, panelChildren } from "./panel.ts";
 import { SpawnFailure, resolveHost, runProgram, runSsh, script, type RunResult } from "./ssh.ts";
 import { Refusal, hostName, plan, refused, resultOf } from "./tools.ts";
@@ -462,7 +462,9 @@ export class SshConsumer {
     const alias = hostName(args);
     const found = hosts.find((candidate) => candidate.alias === alias);
     if (!found)
-      throw new Refusal(`Unknown host "${alias}". Use ssh.hosts for the available hosts.`);
+      throw new Refusal(
+        `Unknown host "${alias}". Use ssh.hosts for the available hosts.${sandboxNote()}`,
+      );
     // Resolved on every call, so an edit to any config file is seen before anything is sent.
     const host = await resolveHost(found, this.withAgent(state.settings), this.home).catch(
       (error: unknown) => {
@@ -656,7 +658,7 @@ export class SshConsumer {
     });
     return ok
       ? `${host.alias} is reachable (${ms} ms).`
-      : `${host.alias} is unreachable: ${notice}`;
+      : `${host.alias} is unreachable: ${notice}${sandboxNote()}`;
   }
 
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {

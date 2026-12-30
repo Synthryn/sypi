@@ -22,7 +22,7 @@ import {
   type Action,
   type Target,
 } from "./macos.ts";
-import type { Outcome, Run } from "./run.ts";
+import { sandboxNote, type Outcome, type Run } from "./run.ts";
 
 /** A refusal or an explained failure; it reaches the model as a result, not a crash. */
 export class Refusal extends Error {}
@@ -80,7 +80,8 @@ export class Computer {
       signal,
     });
     const problem = permissionProblem(out.stderr);
-    if (!out.aborted && out.code !== 0 && problem) throw new Refusal(permissionMessage(problem));
+    if (!out.aborted && out.code !== 0 && problem)
+      throw new Refusal(`${permissionMessage(problem)}${sandboxNote()}`);
     return out;
   }
 
@@ -113,7 +114,7 @@ export class Computer {
       return { status: "refused", text: error.message.slice(0, MAX_TEXT) };
     return {
       status: "failed",
-      text: String(error instanceof Error ? error.message : error).slice(0, 800),
+      text: `${String(error instanceof Error ? error.message : error).slice(0, 800)}${sandboxNote()}`,
     };
   }
 
@@ -193,9 +194,11 @@ export class Computer {
       const problem = permissionProblem(taken.stderr);
       if (taken.code !== 0 || problem)
         throw new Refusal(
-          problem
-            ? permissionMessage(problem)
-            : `screencapture failed: ${(taken.stderr.trim() || `exit ${String(taken.code)}`).slice(0, 300)}`,
+          `${
+            problem
+              ? permissionMessage(problem)
+              : `screencapture failed: ${(taken.stderr.trim() || `exit ${String(taken.code)}`).slice(0, 300)}`
+          }${sandboxNote()}`,
         );
       const side = await this.shrink(raw, small, config, signal);
       const bytes = readFileSync(small);

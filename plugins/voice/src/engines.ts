@@ -6,7 +6,7 @@ import type { Settings } from "./config.ts";
 import { FRAME } from "./conversation.ts";
 import { DEFAULT_PATH, detect, detectPlayer } from "./engine.ts";
 import { endpoint, localEngineUrl } from "./local-url.ts";
-import { environment, type Speaker } from "./speaker.ts";
+import { environment, sandboxNote, type Speaker } from "./speaker.ts";
 import {
   chosenModel,
   cleanTranscript,
@@ -108,7 +108,8 @@ export function openMic(
   });
   child.on("error", (cause) => !stopped && onEnd(`${recorder.path}: ${cause.message}`));
   child.on("close", () => {
-    if (!stopped) onEnd(stderr.trim().split("\n").at(-1) || "The microphone stopped.");
+    if (!stopped)
+      onEnd(`${stderr.trim().split("\n").at(-1) || "The microphone stopped."}${sandboxNote()}`);
   });
   return {
     stop() {

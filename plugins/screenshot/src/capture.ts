@@ -259,6 +259,12 @@ export interface Captured {
   readonly backend: string;
 }
 
+/** Why a program may have failed: set where SyPi runs this package in the command sandbox. */
+const sandboxNote = (): string => {
+  const note = process.env["SYPI_PLUGIN_SANDBOX_NOTE"];
+  return note === undefined ? "" : ` ${note}`;
+};
+
 /**
  * Takes one picture into `file`. Leaving the picker with Escape is `cancelled`, not a failure; a program
  * that exits without a picture is a Refusal carrying what it printed.
@@ -287,6 +293,6 @@ export async function capture(
       process.platform === "darwin"
         ? " and Screen Recording permission for the terminal running SyPi"
         : ""
-    }.`,
+    }.${sandboxNote()}`,
   );
 }

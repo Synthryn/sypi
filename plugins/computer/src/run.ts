@@ -16,6 +16,12 @@ interface RunOptions {
 /** Runs one program by absolute path. The seam tests replace, so no test ever sends real input. */
 export type Run = (argv: readonly string[], options: RunOptions) => Promise<Outcome>;
 
+/** Why a program may have failed: set where SyPi runs this package in the command sandbox. */
+export const sandboxNote = (): string => {
+  const note = process.env["SYPI_PLUGIN_SANDBOX_NOTE"];
+  return note === undefined ? "" : ` ${note}`;
+};
+
 const LIMIT = 4 * 1024 * 1024;
 
 export const run: Run = (argv, { timeoutMs, signal, input }) =>

@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { app, cleanup, project } from "./helpers.ts";
+import { failure } from "../src/result.ts";
 
 afterEach(cleanup);
+afterEach(() => vi.unstubAllEnvs());
 
 const manifest = JSON.parse(
   readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
@@ -102,6 +104,20 @@ it("a missing client is a refusal that says what to do, and the runtime setting 
   expect(none.summary).toContain("nerdctl was not found");
   const off = await app(project(), { enabled: false }).call("containers.list");
   expect(off.summary).toContain("turned off");
+});
+
+it("a failure in the command sandbox says so, however long the client's own message is", async () => {
+  vi.stubEnv("SYPI_PLUGIN_SANDBOX_NOTE", "held by the sandbox");
+  const failed = failure("docker ps", {
+    code: 1,
+    stdout: "",
+    stderr: "x".repeat(2000),
+    truncated: false,
+    timedOut: false,
+    aborted: false,
+  });
+  expect(failed.summary).toMatch(/^docker ps exited 1: x+[^]*held by the sandbox$/u);
+  expect(failed.text).toContain("held by the sandbox");
 });
 
 it("changing tools run the exact arguments, without a shell, and report failures with the client's exit code", async () => {

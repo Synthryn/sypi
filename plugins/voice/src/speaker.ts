@@ -24,6 +24,12 @@ export interface Status {
 
 type Spawn = (command: string, args: readonly string[], options: object) => ChildProcess;
 
+/** Why a program may have failed: set where SyPi runs this package in the command sandbox. */
+export const sandboxNote = (): string => {
+  const note = process.env["SYPI_PLUGIN_SANDBOX_NOTE"];
+  return note === undefined ? "" : ` ${note}`;
+};
+
 /** What an engine needs to reach the user's audio session; the rest of the environment stays out. */
 export function environment(): Record<string, string> {
   const env: Record<string, string> = { PATH: DEFAULT_PATH };
@@ -156,7 +162,7 @@ export class Speaker {
       child.on("close", (code) => {
         if (this.current !== entry) return;
         if (code === 0) run(index + 1);
-        else finish(stderr.trim().slice(0, 300) || `exited with code ${code}`);
+        else finish(`${stderr.trim().slice(0, 300) || `exited with code ${code}`}${sandboxNote()}`);
       });
     };
     run(0);

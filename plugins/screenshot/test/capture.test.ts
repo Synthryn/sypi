@@ -10,6 +10,7 @@ vi.mock("node:timers/promises", async (original) => {
   return { ...real, setTimeout: vi.fn<typeof real.setTimeout>(real.setTimeout) };
 });
 afterEach(cleanup);
+afterEach(() => vi.unstubAllEnvs());
 
 const files = (box: { data: string }) => (existsSync(box.data) ? readdirSync(box.data) : []);
 
@@ -79,13 +80,15 @@ it("leaving the picker is a cancel, not a failure, and nothing is left behind", 
   expect(files(box)).toEqual([]);
 });
 
-it("a capture tool that complains is a refusal with its words, the desktop hint and the remote-host note", async () => {
+it("a capture tool that complains is a refusal with its words, the desktop hint, the remote-host note and the sandbox that may have caused it", async () => {
+  vi.stubEnv("SYPI_PLUGIN_SANDBOX_NOTE", "held by the sandbox");
   const box = machine();
   box.behave("fail");
   const result = await app(box).call({ mode: "screen" });
   expect(result.status).toBe("refused");
   expect(result.text).toContain("could not create image from display");
   expect(result.text).toContain("not the computer in front of you");
+  expect(result.text).toContain("held by the sandbox");
   expect(files(box)).toEqual([]);
 });
 

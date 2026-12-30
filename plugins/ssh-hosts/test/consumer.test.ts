@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { SshConsumer, type Request } from "../src/consumer.ts";
 import { plan, Refusal } from "../src/tools.ts";
 import { fakeSsh, scratch, settings } from "./helpers.ts";
@@ -10,6 +10,7 @@ const fake = fakeSsh(join(root, "bin"));
 const configFile = join(root, "config");
 writeFileSync(configFile, "Host web\n  HostName web.example.com\n  User deploy\nHost down\n");
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => vi.unstubAllEnvs());
 
 const scope = {
   runtimeId: "r",
@@ -249,8 +250,11 @@ describe("/ssh panel", () => {
     const t = await configured();
     await t.consumer.command("o", scope, "");
     expect(t.panelText()).toMatch(/Hosts \(2\)[\s\S]*web[\s\S]*not checked/u);
+    vi.stubEnv("SYPI_PLUGIN_SANDBOX_NOTE", "held by the sandbox");
     await t.press("check:down");
-    expect(t.panelText()).toContain("down is unreachable: ssh: connect to host down port 22");
+    expect(t.panelText()).toMatch(
+      /down is unreachable: ssh: connect to host down port 22.*held by the sandbox/u,
+    );
     expect(t.panelText()).toMatch(/unreachable: ssh: connect/u);
     await t.press("check:web");
     expect(t.panelText()).toContain("web is reachable");

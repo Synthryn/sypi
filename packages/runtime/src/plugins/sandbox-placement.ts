@@ -8,6 +8,7 @@ import {
   quoted,
   sandboxed,
   sandboxedEnvironment,
+  sandboxNote,
   type SandboxMode,
   type SandboxNetwork,
   sandboxSettings,
@@ -244,25 +245,29 @@ function commandPlacement(
       if (rules.confined) platformSandbox(PLUGIN_SANDBOX, rules.network);
       const cwd = realPath(launch.cwd);
       const executable = realPath(launch.executable);
+      const wrapped = sandboxed(
+        {
+          executable,
+          argv: runtimeArgv(executable, launch.argv),
+          cwd,
+          own: {
+            readable: [cwd, ...runtimeFiles(executable)],
+            writable: ownFolders(handed(launch.env)),
+          },
+          noFork: rules.noFork,
+        },
+        workspace,
+        rules.mode,
+        undefined,
+        rules.network,
+      );
+      const env = sandboxedEnvironment(launch.env, rules.mode, undefined, rules.network);
+      // `auto` runs it without a sandbox where there is none.
+      const held = !rules.confined && wrapped.executable !== executable;
       return processPlacement.start({
         ...launch,
-        env: sandboxedEnvironment(launch.env, rules.mode, undefined, rules.network),
-        ...sandboxed(
-          {
-            executable,
-            argv: runtimeArgv(executable, launch.argv),
-            cwd,
-            own: {
-              readable: [cwd, ...runtimeFiles(executable)],
-              writable: ownFolders(handed(launch.env)),
-            },
-            noFork: rules.noFork,
-          },
-          workspace,
-          rules.mode,
-          undefined,
-          rules.network,
-        ),
+        ...wrapped,
+        env: held ? { ...env, SYPI_PLUGIN_SANDBOX_NOTE: sandboxNote() } : env,
       });
     },
   };

@@ -49,20 +49,28 @@ export const refusal = (reason: string): Result =>
     refused: true,
   });
 
+/** Why a program may have failed: set where SyPi runs this package in the command sandbox. */
+const sandboxNote = (): string => {
+  const note = process.env["SYPI_PLUGIN_SANDBOX_NOTE"];
+  return note === undefined ? "" : `\n${note}`;
+};
+
 export function failure(command: string, outcome: Outcome): Result {
+  const note = outcome.aborted ? "" : sandboxNote();
   const said = (outcome.stderr || outcome.stdout).trim();
   const how = outcome.timedOut
     ? "timed out"
     : outcome.aborted
       ? "was cancelled"
       : `exited ${outcome.code ?? "without a code"}`;
+  const head = `${command} ${how}${said === "" ? "" : `: ${said.split("\n")[0]}`}`;
   return blank({
     type: "error",
     status: outcome.timedOut ? "timed_out" : "failed",
     exitCode: outcome.code,
     command,
-    summary: clip(`${command} ${how}${said === "" ? "" : `: ${said.split("\n")[0]}`}`, 512),
-    text: said,
+    summary: clip(`${note === "" ? head : clip(head, 160)}${note}`, 512),
+    text: `${said}${note}`.trim(),
     truncated: outcome.truncated,
   });
 }

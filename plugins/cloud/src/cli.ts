@@ -128,6 +128,12 @@ function aim(where: Where, args: readonly string[]) {
   return { env, extra };
 }
 
+/** Why a program may have failed: set where SyPi runs this package in the command sandbox. */
+const sandboxNote = (): string => {
+  const note = process.env["SYPI_PLUGIN_SANDBOX_NOTE"];
+  return note === undefined ? "" : `\n${note}`;
+};
+
 /** Runs a client with no shell until it exits, the timeout passes or the signal aborts. */
 export function run(
   config: Configuration,
@@ -189,7 +195,7 @@ export function run(
     else if (code !== 0)
       reject(
         new CloudError(
-          `${where.provider} ${args.slice(0, 2).join(" ")} failed (exit ${code}): ${withoutFileText(stderr.trim() || stdout.trim()).slice(0, 1500)}`,
+          `${where.provider} ${args.slice(0, 2).join(" ")} failed (exit ${code}): ${withoutFileText(stderr.trim() || stdout.trim()).slice(0, 1500)}${sandboxNote()}`,
           // A refused request changed nothing; an unknown failure of a write may have.
           options.writes && !REFUSAL.test(stderr) ? "unknown" : "none",
         ),

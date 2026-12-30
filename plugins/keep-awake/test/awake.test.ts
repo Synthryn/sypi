@@ -1,10 +1,16 @@
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { PluginObserverInput } from "@synthryn/sypi/sdk/hooks";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Awake } from "../src/awake.ts";
-import { inhibitorArgv } from "../src/inhibit.ts";
+import { inhibitorArgv, start } from "../src/inhibit.ts";
 
 beforeEach(() => vi.useFakeTimers());
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 const event = (phase: string, runId = "r1", kind = "operation"): PluginObserverInput =>
   ({
@@ -106,4 +112,32 @@ it("uses systemd-inhibit tied to the plugin's own pid on Linux and nothing elsew
   const t = app({ enabled: true }, "win32");
   await t.awake.observe("o", event("run.started"));
   expect(t.started).toHaveLength(0);
+});
+
+const report = async (argv: string[]) => {
+  const { promise, resolve } = Promise.withResolvers<string>();
+  start(argv, resolve);
+  return promise;
+};
+
+it("reports a hold that fails, with the sandbox that may have caused it, but not one it stopped", async () => {
+  vi.useRealTimers();
+  vi.stubEnv("SYPI_PLUGIN_SANDBOX_NOTE", "held by the sandbox");
+  expect(await report(["/bin/sh", "-c", "exit 3"])).toBe(
+    "/bin/sh exited with code 3. held by the sandbox",
+  );
+  const reports: string[] = [];
+  const folder = mkdtempSync(join(tmpdir(), "sypi-awake-"));
+  try {
+    const script = `trap 'touch ${folder}/ended; exit 4' TERM; touch ${folder}/ready; while :; do sleep 0.05; done`;
+    const hold = start(["/bin/sh", "-c", script], (reason) => reports.push(reason));
+    await vi.waitFor(() => expect(existsSync(join(folder, "ready"))).toBe(true), 10_000);
+    hold.stop();
+    await vi.waitFor(() => expect(existsSync(join(folder, "ended"))).toBe(true), 10_000);
+    // A later program's end is reported after the stopped one's would have been.
+    await report(["/bin/sh", "-c", "exit 5"]);
+    expect(reports).toEqual([]);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

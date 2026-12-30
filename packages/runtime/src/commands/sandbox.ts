@@ -411,6 +411,39 @@ export function bwrapArguments(
 /** Parts of SyPi's home that commands run or read: pasted files, skills and installed plugins. */
 const SHOWN_HOME = ["scratch", "skills", "bundled-extensions", "ext", "git", "npm"];
 
+/** The secret folders, as the person wrote them and as paths. */
+function secretFolders(on: SandboxHost): { name: string; path: string }[] {
+  const ssh = join(on.home, ".ssh");
+  return (secrets.hiddenFolders ?? DEFAULT_SECRET_FOLDERS)
+    .map((name) => ({
+      name,
+      path: resolve(name === "~" || name.startsWith("~/") ? join(on.home, name.slice(2)) : name),
+    }))
+    .filter(({ path }) => secrets.gitOverSsh !== true || path !== ssh);
+}
+
+/** What the command sandbox keeps from a plugin it holds, for the plugin's own failure texts. */
+export function sandboxNote(on: SandboxHost = host, net: SandboxNetwork = network): string {
+  const folders = secretFolders(on);
+  const hides = [...folders.map(({ name }) => name), "container engine sockets"].join(", ");
+  const stops = [
+    ...(net === "block" ? ["the network"] : []),
+    on.platform === "darwin"
+      ? "Apple events, opening apps and the Keychain"
+      : "the desktop's own sockets",
+  ].join(", ");
+  const ssh = folders.some(({ path }) => path === join(on.home, ".ssh"))
+    ? ", or runtime.sandboxGitOverSsh on to open ~/.ssh alone"
+    : "";
+  return [
+    "SyPi runs this plugin in the command sandbox.",
+    `To lift that, set runtime.sandbox to "off" and restart SyPi${ssh}.`,
+    `Hidden: ${hides}.`,
+    `Closed: ${stops}.`,
+    "Writable: the workspace, temp and cache folders.",
+  ].join(" ");
+}
+
 /** SyPi's home folders (the override and the default), its state folder and the secret folders. */
 function concealedPaths(on: SandboxHost): { concealed: string[]; shown: string[] } {
   const override = process.env["SYPI_HOME"];
@@ -418,13 +451,9 @@ function concealedPaths(on: SandboxHost): { concealed: string[]; shown: string[]
     ...(override !== undefined && isAbsolute(override) ? [override] : []),
     join(on.home, ".sypi"),
   ];
-  const ssh = join(on.home, ".ssh");
-  const listed = (secrets.hiddenFolders ?? DEFAULT_SECRET_FOLDERS)
-    .map((path) => (path === "~" || path.startsWith("~/") ? join(on.home, path.slice(2)) : path))
-    .map((path) => resolve(path))
-    .filter((path) => secrets.gitOverSsh !== true || path !== ssh);
   const real = (paths: string[]) =>
     unique(paths.filter((path) => on.exists(path)).map((path) => on.real(path)));
+  const listed = secretFolders(on).map(({ path }) => path);
   return {
     concealed: real([...homes, ...(stateDirectory ? [stateDirectory] : []), ...listed]),
     shown: real(homes.flatMap((home) => SHOWN_HOME.map((name) => join(home, name)))),

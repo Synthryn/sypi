@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { Speaker, type Utterance } from "../src/speaker.ts";
 import { alive, fakeEngine } from "./fake.ts";
 import { eventually } from "../../../tests/helpers/eventually.ts";
@@ -23,6 +23,7 @@ function setup(
   });
   return { fake, speaker, say };
 }
+afterEach(() => vi.unstubAllEnvs());
 afterEach(() => {
   for (const speaker of speakers.splice(0)) speaker.dispose();
   for (const fake of made.splice(0)) fake.remove();
@@ -78,10 +79,11 @@ it("dispose kills the speech process, so nothing outlives the plugin", async () 
 });
 
 it("a failing engine is reported with its own message and does not block the next utterance", async () => {
+  vi.stubEnv("SYPI_PLUGIN_SANDBOX_NOTE", "held by the sandbox");
   const { fake, speaker, say } = setup({ exit: 3 });
   speaker.speak(say("x"), "replace");
   await eventually(() => expect(speaker.status.error !== undefined).toBe(true));
-  expect(speaker.status).toMatchObject({ speaking: false, error: "boom" });
+  expect(speaker.status).toMatchObject({ speaking: false, error: "boom held by the sandbox" });
   speaker.speak(say("y"), "replace");
   expect(speaker.status.error).toBeUndefined();
   await eventually(() => expect(fake.lines().includes("STDIN y")).toBe(true));

@@ -14,7 +14,7 @@ import {
   type Recorder,
   type Transcriber,
 } from "./stt.ts";
-import { environment } from "./speaker.ts";
+import { environment, sandboxNote } from "./speaker.ts";
 import { ensureHelper, type HelperResult } from "./system-stt.ts";
 
 export type Phase = "idle" | "preparing" | "recording" | "transcribing" | "done" | "failed";
@@ -163,7 +163,10 @@ export class Dictation {
       session.recording = false;
       const size = existsSync(audio) ? statSync(audio).size : 0;
       if (size <= EMPTY_WAV)
-        this.abort(session, stderr.trim().split("\n").at(-1) || "The recorder produced no audio.");
+        this.abort(
+          session,
+          `${stderr.trim().split("\n").at(-1) || "The recorder produced no audio."}${sandboxNote()}`,
+        );
       else void this.transcribe(session);
     });
     return undefined;

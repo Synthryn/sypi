@@ -355,6 +355,55 @@ describe("the plugin sandbox", () => {
     }
   });
 
+  it("tells an official plugin held by runtime.sandbox what is closed to it, and no other", () => {
+    const entry = readBundledPackageCatalog().packages[0];
+    if (entry === undefined) throw new Error("the catalog is empty");
+    const official = { origin: entry.origin, id: entry.id, digest: entry.artifactSha256 };
+    const start = vi
+      .spyOn(processPlacement, "start")
+      .mockReturnValue({} as ReturnType<HostPlacement["start"]>);
+    const note = (digest: string) => {
+      pluginPlacement(
+        { requestedCapabilities: [], machineUse: { programs: ["x"] } },
+        { ...official, digest },
+        root,
+        installs,
+      )?.start({
+        executable: realpathSync(process.execPath),
+        argv: ["main.mjs"],
+        cwd: join(root, "package"),
+        env: {},
+        stateRoot: root,
+        onStdout: () => {},
+      });
+      return start.mock.lastCall?.[0].env["SYPI_PLUGIN_SANDBOX_NOTE"];
+    };
+    const linux = {
+      ...systemHost,
+      platform: "linux" as const,
+      tool: (): string | undefined => "/usr/bin/bwrap",
+      probe: () => undefined,
+    };
+    try {
+      setSandbox("workspace", linux, "block", {
+        hiddenFolders: ["~/.ssh", "~/.kube"],
+      });
+      const told = note(official.digest);
+      for (const part of [
+        'runtime.sandbox to "off"',
+        "~/.ssh, ~/.kube",
+        "the network, the desktop",
+      ])
+        expect(told).toContain(part);
+      setPluginSandbox(true);
+      expect(note("another")).toBeUndefined();
+      setSandbox("auto", { ...linux, tool: () => undefined });
+      expect(note(official.digest)).toBeUndefined();
+    } finally {
+      setSandbox("off");
+    }
+  });
+
   it("with runtime.sandbox on, holds a program-starting official plugin as the command tool", () => {
     setPluginSandbox(true);
     const entry = readBundledPackageCatalog().packages[0];

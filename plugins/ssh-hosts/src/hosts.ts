@@ -23,6 +23,12 @@ interface Block {
   port?: number;
 }
 
+/** Why a program may have failed: set where SyPi runs this package in the command sandbox. */
+export const sandboxNote = (): string => {
+  const note = process.env["SYPI_PLUGIN_SANDBOX_NOTE"];
+  return note === undefined ? "" : ` ${note}`;
+};
+
 const MAX_INCLUDE_DEPTH = 4;
 const unquote = (token: string) => token.replace(/^"(.*)"$/u, "$1");
 

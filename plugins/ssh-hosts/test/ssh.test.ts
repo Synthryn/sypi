@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { execRemote, lsRemote, readRemote, runSsh, sshArgs } from "../src/ssh.ts";
 import { fakeSsh, host, scratch, settings } from "./helpers.ts";
 
@@ -16,6 +16,7 @@ const root = scratch("runner");
 const fake = fakeSsh(join(root, "bin"));
 const config = settings({ sshPath: fake.path, multiplexing: false });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => vi.unstubAllEnvs());
 
 const args = (configPath: string, given = "") =>
   sshArgs(host("box"), settings({ configPath, multiplexing: false }), "true", given).slice(0, 4);
@@ -117,6 +118,14 @@ describe("results", () => {
     const down = await runSsh(host("down"), config, "true", { timeoutMs: 5000, outputBytes: 100 });
     expect(down.exitCode).toBe(255);
     expect(down.stderr).toContain("Connection refused");
+  });
+
+  it("adds the sandbox's note to ssh's own failure, not to the remote command's", async () => {
+    vi.stubEnv("SYPI_PLUGIN_SANDBOX_NOTE", "held by the sandbox");
+    const down = await runSsh(host("down"), config, "true", { timeoutMs: 5000, outputBytes: 100 });
+    expect(down.stderr).toMatch(/Connection refused[^]*held by the sandbox/u);
+    const failed = await run(execRemote({ command: "echo err >&2; exit 7" }));
+    expect(failed.stderr).toBe("err\n");
   });
 
   it("caps output while reading and flags truncation", async () => {

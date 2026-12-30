@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Computer } from "../src/computer.ts";
 import { DEFAULTS, type Configuration } from "../src/config.ts";
 import {
@@ -186,6 +186,7 @@ describe("accessibility tree", () => {
 });
 
 describe("missing permission", () => {
+  afterEach(() => vi.unstubAllEnvs());
   it("names the System Settings pane for each permission", () => {
     expect(permissionMessage("accessibility")).toContain("Privacy & Security > Accessibility");
     expect(permissionMessage("screen")).toContain("Screen & System Audio Recording");
@@ -205,6 +206,17 @@ describe("missing permission", () => {
       "screen",
     );
     expect(permissionProblem("something else")).toBeUndefined();
+  });
+  it("names the command sandbox that may have caused a refusal or a failure", async () => {
+    vi.stubEnv("SYPI_PLUGIN_SANDBOX_NOTE", "held by the sandbox");
+    for (const stderr of ["Not authorized to send Apple events. (-1743)", "something else"]) {
+      const pc = new Computer(fake(() => ({ ...ok(), code: 1, stderr })).exec, dir(), "darwin");
+      for (const answer of [
+        await pc.control({ actions: [click] }, cfg({ allowControl: true })),
+        await pc.read({ action: "screenshot" }, cfg({ allowRead: true })),
+      ])
+        expect(answer.text).toContain("held by the sandbox");
+    }
   });
   it("reaches the model as a refusal, not a silent failure", async () => {
     const denied = fake(() => ({

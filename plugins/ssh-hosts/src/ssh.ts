@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { configFile, type Host } from "./hosts.ts";
+import { configFile, sandboxNote, type Host } from "./hosts.ts";
 import type { Settings } from "./state.ts";
 
 const STDERR_BYTES = 4000;
@@ -209,7 +209,7 @@ async function effective(target: string[], settings: Settings, home: string) {
   );
   if (result.exitCode !== 0 || !values.has("hostname")) {
     const said = result.stderr.replaceAll(/^(?:debug\d|OpenSSH_).*\n?/gmu, "").trim();
-    throw new Error(`ssh cannot resolve ${target.at(-1)}: ${said.slice(0, 200)}`);
+    throw new Error(`ssh cannot resolve ${target.at(-1)}: ${said.slice(0, 200)}${sandboxNote()}`);
   }
   const executed = [...result.stderr.matchAll(/^debug\d: Executing command: (.*?)\r?$/gmu)].map(
     (match) => match[1],
@@ -373,7 +373,8 @@ export function runProgram(
         exitCode: code,
         signal,
         stdout: stdout.text,
-        stderr: stderr.text,
+        // 255 is ssh's own failure; any other status is the remote command's.
+        stderr: code === 255 ? `${stderr.text}${sandboxNote()}` : stderr.text,
         truncated: stdout.truncated,
         stderrTruncated: stderr.truncated,
         timedOut,

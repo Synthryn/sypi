@@ -1,4 +1,4 @@
-import { isApproved, type Host } from "./hosts.ts";
+import { isApproved, sandboxNote, type Host } from "./hosts.ts";
 import { SETTING_NAMES, type Settings, type State } from "./state.ts";
 import { clip } from "@synthryn/sypi/sdk/host";
 
@@ -129,9 +129,11 @@ export function panelChildren(
                 nodeId: "none",
                 text:
                   hosts.length === 0
-                    ? homeKnown || state.settings.configPath !== ""
-                      ? "No hosts yet. Add one below, or add Host entries to ~/.ssh/config."
-                      : "No hosts yet. SyPi gave this package no home folder, so ~/.ssh/config is not read: set configPath to a config file, or add a host below."
+                    ? `${
+                        homeKnown || state.settings.configPath !== ""
+                          ? "No hosts yet. Add one below, or add Host entries to ~/.ssh/config."
+                          : "No hosts yet. SyPi gave this package no home folder, so ~/.ssh/config is not read: set configPath to a config file, or add a host below."
+                      }${sandboxNote()}`
                     : `No host matches "${filter}".`,
               },
             ]

@@ -353,6 +353,10 @@ unset or not an absolute path), for packages that read per-user files such as `~
 plugin process has no `HOME`, so without it the operating system's idea of the home would be used.
 A value grants nothing beyond the environment variable.
 
+Where `runtime.sandbox` holds an official package, its process gets `SYPI_PLUGIN_SANDBOX_NOTE`: a
+text that says what the command sandbox closes and which setting opens it, for the package to add
+when a program it starts fails.
+
 A manifest may add `guidedSetup` (the field table above lists every value): the client's guided setup for that
 recipe (palette actions "Connect a Git host" and "Connect a Git API") writes its settings into
 whichever installed, enabled package declares it, so core names no package. Both recipes give the
