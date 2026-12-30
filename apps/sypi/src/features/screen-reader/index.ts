@@ -20,6 +20,13 @@ type Event =
   | { readonly type: "compact" }
   | { readonly type: "held"; readonly id: string };
 
+/** How a running reply is stopped without leaving. */
+export interface Interruptible {
+  readonly stop: () => Promise<void>;
+  /** `interrupt` answers true when it used the signal; `undefined` when no reply is running. */
+  readonly interruptible: (interrupt: (() => boolean) | undefined) => void;
+}
+
 /** Reads one typed line; `undefined` once the input has ended. */
 type Ask = (question: string) => Promise<string | undefined>;
 
@@ -33,7 +40,7 @@ export interface TypedInput {
    * The next line typed after `question` was said. A person at a terminal cannot have meant an
    * earlier line as its answer, so those are dropped, and said to be; piped lines are a script.
    */
-  answer(question: string): Promise<string | undefined>;
+  answer(question: string, stopped?: AbortSignal): Promise<string | undefined>;
 }
 
 export function typedInput(
@@ -58,22 +65,25 @@ export function typedInput(
     ended = true;
     wake?.();
   })();
-  const message = async (question: string): Promise<string | undefined> => {
+  const message = async (question: string, stopped?: AbortSignal) => {
     say(question);
-    const none = () => waiting.length === 0 && !ended;
+    const none = () => waiting.length === 0 && !ended && stopped?.aborted !== true;
+    const woken = () => wake?.();
+    stopped?.addEventListener("abort", woken);
     while (none()) await new Promise<void>((resolve) => (wake = resolve));
+    stopped?.removeEventListener("abort", woken);
     if (failure !== undefined) throw failure;
-    return waiting.shift();
+    return stopped?.aborted === true ? undefined : waiting.shift();
   };
   return {
-    message,
-    async answer(question) {
+    message: (question) => message(question),
+    async answer(question, stopped) {
       if (terminal) {
         await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
         for (const early of waiting.splice(0))
           say(`Not used as an answer, it was typed before the question: ${showForApproval(early)}`);
       }
-      return message(question);
+      return message(question, stopped);
     },
   };
 }
@@ -107,13 +117,21 @@ export async function runScreenReader(
   options: HeadlessOptions,
   input: TypedInput,
   out: Output,
+  reply: Interruptible,
 ): Promise<number> {
   const { control } = session;
   const say = (line: string) => out.stdout(`${line}\n`);
-  const ask: Ask = (question) => input.answer(question);
   const prepared = await prepareSession(session, client, options);
   for (const warning of prepared.warnings) say(`Warning: ${warning}`);
-  say("SyPi, screen-reader mode. /quit leaves; Control C stops at once.");
+  say(
+    "SyPi, screen-reader mode. /quit leaves. Control C stops the reply, and leaves when none is running.",
+  );
+  const resumed = options.continue !== undefined || options.fork !== undefined;
+  if (resumed) {
+    const entry = (await control.library?.list())?.find((found) => found.id === prepared.sessionId);
+    say(`Session: ${showForApproval(entry?.title ?? "Untitled session")}.`);
+  }
+  let used = resumed;
 
   /** One message and everything it leads to; false once the input has ended. */
   const turn = async (message: string): Promise<boolean> => {
@@ -123,6 +141,15 @@ export async function runScreenReader(
       events.push(event);
       wake?.();
     };
+    const stopped = new AbortController();
+    // The first Control C stops this reply; another one, while it ends, leaves.
+    reply.interruptible(() => {
+      if (stopped.signal.aborted) return false;
+      stopped.abort();
+      void reply.stop();
+      return true;
+    });
+    const ask: Ask = (question) => input.answer(question, stopped.signal);
     const watch = watchRun(client, push, session.readback);
     const stopMcp = mcpPrompts(control, watch.owns, (consent) => push({ type: "mcp", consent }));
     const stopCompaction = control.onContextChanged?.(() => push({ type: "compact" }));
@@ -173,8 +200,9 @@ export async function runScreenReader(
             "Compact",
             "Do not compact",
           ]);
-          if (picked === undefined) await leave();
-          else await control.decideCompaction?.(picked[0] === 0 ? "once" : "decline");
+          if (picked !== undefined)
+            await control.decideCompaction?.(picked[0] === 0 ? "once" : "decline");
+          else if (!stopped.signal.aborted) await leave();
           compacting = false;
           continue;
         }
@@ -207,6 +235,7 @@ export async function runScreenReader(
               question = `${pages[++page]}\nApproval needed for ${tool}.`;
             }
             if (picked === undefined) {
+              if (stopped.signal.aborted) continue;
               await control.approve(approvalId, "deny");
               await leave();
               continue;
@@ -224,24 +253,29 @@ export async function runScreenReader(
                 `Approval needed for ${showForApproval(consent.tool)} of server ${showForApproval(consent.server)}: ${showForApproval(consent.arguments)}`,
                 ["Deny", "Allow once"],
               );
+          if (picked === undefined && stopped.signal.aborted) continue;
           const decided = await decideMcp(control, consent, picked?.[0] === 1);
           if (!decided.ok) say(`The answer was not taken: ${decided.reason}`);
           if (picked === undefined) await leave();
         } else if (event.type === "ask_request") {
           let answer: { selected: string[]; text: string } | null = null;
+          const described =
+            client
+              .get()
+              .entities.asks[event.askId]?.options.map((option) =>
+                option.description === null
+                  ? option.label
+                  : `${option.label}: ${option.description}`,
+              ) ?? event.options;
           if (event.mode === "text") {
             const typed = await ask(`${event.question}\nType an answer, then Enter:`);
             if (typed !== undefined) answer = { selected: [], text: typed };
           } else {
-            const picked = await choose(
-              ask,
-              event.question,
-              event.options,
-              event.mode === "multiple",
-            );
+            const picked = await choose(ask, event.question, described, event.mode === "multiple");
             if (picked !== undefined)
               answer = { selected: picked.map((index) => event.options[index] ?? ""), text: "" };
           }
+          if (answer === null && stopped.signal.aborted) continue;
           const answered = await control.answerAsk?.(event.askId, answer);
           if (answered?.ok === false) say(`The answer was not taken: ${answered.reason}`);
           if (answer === null) await leave();
@@ -250,13 +284,18 @@ export async function runScreenReader(
           say("The session's queue is paused, so the message was not run.");
           open = false;
         } else {
-          say(event.ok ? "Reply finished." : `The run failed: ${event.error ?? "no reason given"}`);
+          if (stopped.signal.aborted && !event.ok) say("Reply stopped.");
+          else
+            say(
+              event.ok ? "Reply finished." : `The run failed: ${event.error ?? "no reason given"}`,
+            );
           return true;
         }
       }
       speak();
       return true;
     } finally {
+      reply.interruptible(undefined);
       watch.stop();
       stopMcp();
       stopCompaction?.();
@@ -273,8 +312,13 @@ export async function runScreenReader(
     }
     if (message === "/quit" || message === "/exit") break;
     if (message.startsWith("/")) say("Commands are not available in screen-reader mode.");
-    else if (message !== "") await turn(message);
+    else if (message !== "") {
+      used = true;
+      await turn(message);
+    }
     message = "";
   }
+  // A session nothing was said in is not kept, so there is nothing to come back to.
+  if (used) say(`To return: sypi --screen-reader --continue=${prepared.sessionId}`);
   return 0;
 }

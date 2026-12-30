@@ -33,6 +33,8 @@ export interface HeadlessIo {
   readonly stderr: (text: string) => void;
   /** Told how to stop the run, once there is one to stop. */
   readonly opened?: (stop: () => Promise<unknown>) => void;
+  /** Told what a first interrupt stops while there is something short of the whole run to stop. */
+  readonly interruptible?: (interrupt: (() => boolean) | undefined) => void;
 }
 
 async function readAll(stream: NodeJS.ReadableStream): Promise<string> {
@@ -225,7 +227,11 @@ export async function runHeadless(
       await erase();
     });
     if (options.mode === "print") return await runPrint(session, client, options, prompt, io);
-    if (typed !== undefined) return await runScreenReader(session, client, options, typed, io);
+    if (typed !== undefined)
+      return await runScreenReader(session, client, options, typed, io, {
+        stop,
+        interruptible: (interrupt) => io.interruptible?.(interrupt),
+      });
     return await runNdjson(session, client, options, callerLines(), io.stdout);
   } catch (error) {
     io.stderr(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
@@ -262,9 +268,16 @@ export async function main(argv: readonly string[]): Promise<void> {
         end();
       });
   };
-  // `once` has removed the handler when the signal is sent again, so the status is the signal's own.
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
-    process.once(signal, () => halt(() => process.kill(process.pid, signal)));
+  let interrupt: (() => boolean) | undefined;
+  // The handler is gone when the signal is sent again, so the status is the signal's own.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    const onSignal = () => {
+      if (signal === "SIGINT" && !halting && interrupt?.() === true) return;
+      process.off(signal, onSignal);
+      halt(() => process.kill(process.pid, signal));
+    };
+    process.on(signal, onSignal);
+  }
   process.stdout.on("error", (error: NodeJS.ErrnoException) => {
     if (error.code !== "EPIPE") throw error;
     halt(() => process.exit(0));
@@ -275,6 +288,7 @@ export async function main(argv: readonly string[]): Promise<void> {
     stdout: writeStdout,
     stderr: writeStderr,
     opened: (value) => void (stop = value),
+    interruptible: (value) => void (interrupt = value),
   });
   process.off("beforeExit", lost);
   if (halting) return;

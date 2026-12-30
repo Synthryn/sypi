@@ -133,7 +133,7 @@ export async function start(
         const body = typeof init?.body === "string" ? init.body : "";
         bodies.push(body);
         if (options.fetcher !== undefined) return options.fetcher(body);
-        if (body.includes("hang forever")) {
+        if (body.includes("hang forever") && !body.includes("after the hang")) {
           // A model that never answers; it gives up when the run is stopped.
           return new Promise((_resolve, reject) =>
             init?.signal?.addEventListener("abort", () => reject(new Error("aborted")), {

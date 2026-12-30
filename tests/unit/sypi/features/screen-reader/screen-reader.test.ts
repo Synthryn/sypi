@@ -9,6 +9,7 @@ import {
   type HeadlessIo,
 } from "../../../../../apps/sypi/src/headless/index.ts";
 import type { ControlObject } from "../../../../../packages/protocol/src/session-contract.ts";
+import { createClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
 import { eventually } from "../../../../helpers/eventually.ts";
 import { io, sse, start, toolCall } from "../../headless/harness.ts";
 
@@ -255,5 +256,64 @@ describe("sypi --screen-reader", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("sypi --screen-reader, finding the way", () => {
+  it("stops one reply on the first interrupt and takes the next message", async () => {
+    const runtime = await start();
+    let interrupt: (() => boolean) | undefined;
+    const { streams, lines, captured } = atTerminal(["hang forever", "after the hang", "/quit"]);
+    const done = runHeadless(
+      ["--screen-reader"],
+      { ...streams, interruptible: (value) => void (interrupt = value) },
+      {},
+      runtime.open,
+      lines,
+    );
+    await eventually(() => expect(runtime.bodies).toHaveLength(1));
+    expect(interrupt?.()).toBe(true);
+    // A second one while the reply is ending is not taken: it leaves.
+    expect(interrupt?.()).toBe(false);
+    expect(await done).toBe(0);
+    expect(captured.out).toMatch(/Reply stopped\.\nYour message:\nanswer 2\nReply finished\./u);
+    expect(interrupt).toBeUndefined();
+  });
+
+  it("names a continued session and says how to return", async () => {
+    const runtime = await start();
+    const first = await talk(runtime, ["hello", "/quit"]);
+    const back = /To return: sypi --screen-reader --continue=(\S+)\n/u.exec(first.out)?.[1];
+    expect(back).toBeDefined();
+    const client = createClientStore();
+    const other = await runtime.open({} as Parameters<typeof openRuntime>[0], {}, client);
+    const found = (await other.control.library?.list())?.find((entry) => entry.id === back);
+    if (found === undefined) throw new Error("the session was not listed");
+    await other.control.library?.update(found, { title: "Retry loop" });
+    await other.close();
+    const { streams, lines, captured } = atTerminal(["/quit"]);
+    await runHeadless(["--screen-reader", `--continue=${back}`], streams, {}, runtime.open, lines);
+    expect(captured.out).toContain("Session: Retry loop.\n");
+  });
+
+  it("reads each choice's description with its label", async () => {
+    let asked = false;
+    const runtime = await start({
+      fetcher: async () => {
+        if (asked) return sse({ content: "All done." }, "stop");
+        asked = true;
+        return toolCall("ask", {
+          question: "Which colour?",
+          mode: "single",
+          options: [{ label: "crimson", description: "A deep red." }],
+          recommended: null,
+          timeoutSeconds: null,
+          intent: null,
+        });
+      },
+    });
+    const { out } = await talk(runtime, ["pick", "1", "/quit"]);
+    expect(out).toContain("1. crimson: A deep red.\n");
+    expect(out).toContain("All done.");
   });
 });
