@@ -4,7 +4,7 @@ const ENTRY = "[^,\\u0000-\\u001f]*[^,\\s\\u0000-\\u001f][^,\\u0000-\\u001f]*";
 
 // Sensitive like the other lists that narrow what the agent may do: a project file could otherwise
 // empty the list (a project value replaces the whole list), so only the trusted layers set it.
-const deniedPaths = sensitive(
+export const deniedPaths = sensitive(
   textSetting({
     id: "permissions.deniedPaths",
     default: "~/.ssh,~/.aws,~/.gnupg",

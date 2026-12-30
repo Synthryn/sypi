@@ -10,6 +10,7 @@ import {
   sandboxMode,
   sandboxNetwork,
 } from "../../config/domains/command-safety.ts";
+import { deniedPaths } from "../../config/domains/denied-paths.ts";
 import {
   pluginBundleConsent,
   pluginBundleDirectories,
@@ -57,7 +58,7 @@ export function createAppBundleHost(
   stateDirectory?: string,
 ): BundleHost {
   // Hooks run in this process, so it needs the sandbox the runtime has: network, hidden folders, deny list.
-  // Read now, applied at the first hook run, which is what loads the sandbox.
+  // Read now, applied when hooks run, which is what loads the sandbox.
   const mode = settings.get(sandboxMode);
   const network = settings.get(sandboxNetwork);
   const rules = {
@@ -65,11 +66,18 @@ export function createAppBundleHost(
     gitOverSsh: settings.get(sandboxGitOverSsh),
     hiddenFolders: commaList(settings.get(sandboxHiddenFolders)),
   };
+  const denied = commaList(settings.get(deniedPaths));
   const applySandbox = async (): Promise<void> => {
     const { setSandbox, setSandboxStateDirectory } =
       await import("../../../../../packages/runtime/src/commands/sandbox.ts");
     setSandbox(mode, undefined, network, rules);
     setSandboxStateDirectory(stateDirectory);
+  };
+  // At each run, as an entry can be relative to the workspace.
+  const denyPaths = async (workspace: string): Promise<void> => {
+    const { setDeniedPaths } =
+      await import("../../../../../packages/runtime/src/tools/denied-paths.ts");
+    setDeniedPaths(denied, workspace);
   };
   let sandboxed: Promise<void> | undefined;
   const host = createBundleHost({
@@ -93,6 +101,7 @@ export function createAppBundleHost(
     ...host,
     async run(event, payload, where) {
       await (sandboxed ??= applySandbox());
+      await denyPaths(where.workspace);
       return host.run(event, payload, where);
     },
   };
