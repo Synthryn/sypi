@@ -36,7 +36,7 @@ Saving is refused when the file changed after the preview, a symlink or other no
 
 ## Authority and data access
 
-The manifest requests `child.delegate` (the refining child), `presentation.publish` and `workspace.write`. The package reads the workspace itself (small config files only, each at most 256 KiB). After a button press it writes the one previewed file through `workspace.write`, which asks you in the usual approval dock. The child role's read access follows the host's read grants for the profile; without one the draft is built from the scan alone. The process itself is confined only when `plugins.sandbox` is on.
+The manifest requests `child.delegate` (the refining child), `presentation.publish` and `workspace.write`. The package reads the workspace itself (small config files only, each at most 256 KiB). After a button press it writes the one previewed file through `workspace.write`, which asks you in the usual approval dock. The child role's read access follows the host's read grants for the profile; without one the draft is built from the scan alone. As an official plugin its process is not confined, also with `plugins.sandbox` on.
 
 ## Child role
 
