@@ -41,7 +41,7 @@ it.each([
   expect(ask(on.clone, THREAD)).toBe(ALLOWED);
   expect(ask(on.clone, FORK)).toBe(NOT_PERMITTED);
   expect(ask(on.clone, SPAWN)).toBe(NOT_PERMITTED);
-  for (const fork of on.forks) expect(ask(fork)).toBe(NOT_PERMITTED);
+  expect(on.forks.map((fork) => ask(fork))).toEqual(on.forks.map(() => NOT_PERMITTED));
   // Its flags lie in memory a filter cannot read; libc falls back to clone.
   expect(ask(435)).toBe(NO_SUCH_CALL);
   // bubblewrap starts the plugin itself after the filter is on.

@@ -77,7 +77,7 @@ function runtime(runMs: number) {
   const backend: EffectBackend = {
     capMs: 120_000,
     prepare: async (spec, context) => ({
-      dispatch: async () => (await answer(spec, context.signal)) as never,
+      dispatch: () => answer(spec, context.signal),
       release() {},
     }),
   };
