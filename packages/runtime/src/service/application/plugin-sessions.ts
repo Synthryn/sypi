@@ -252,20 +252,37 @@ export function installPluginSessions(ctx: RuntimeContext): void {
     if (!ctx.pluginLifecycleActive || !ctx.options.pluginRoute?.events.hasConsumers) return;
     const captured = ctx.pluginSessions.get(sessionId);
     if (!captured) return;
-    ctx.committedPluginEvents.push({
-      origin: captured.origin,
-      admittedConfig: captured.admittedConfig,
-      workspaceIdentity: captured.workspaceIdentity,
-      event: {
-        phase,
-        eventId: randomUUID(),
-        revision: randomUUID(),
-        outcome: "completed",
-        relatedId: null,
-        subject: { kind: "none" },
-        context: captured.context,
-      },
-    });
+    const scopes = [captured];
+    // A host takes the events of its own profile and folder only, and the profile that loaded a
+    // session may run none by now: what a deletion erases is also told as each shown session.
+    if (phase === "session.deleted")
+      for (const shown of ctx.shownSessions()) {
+        const scope = ctx.pluginSessions.get(shown.identity.sessionId);
+        if (
+          scope &&
+          !scopes.some(
+            (other) =>
+              other.origin.profileId === scope.origin.profileId &&
+              other.workspaceIdentity === scope.workspaceIdentity,
+          )
+        )
+          scopes.push(scope);
+      }
+    for (const { origin, admittedConfig, workspaceIdentity } of scopes)
+      ctx.committedPluginEvents.push({
+        origin,
+        admittedConfig,
+        workspaceIdentity,
+        event: {
+          phase,
+          eventId: randomUUID(),
+          revision: randomUUID(),
+          outcome: "completed",
+          relatedId: null,
+          subject: { kind: "none" },
+          context: captured.context,
+        },
+      });
     publishPluginEvents();
   }
   function trackSessionAttachment(

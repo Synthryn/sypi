@@ -35,6 +35,42 @@ describe("a deleted session", () => {
   });
 });
 
+describe("another session's checkpoints", () => {
+  it.each([
+    ["first", "second"],
+    ["second", "first"],
+  ])("stay whole when the %s session is deleted and not the %s", (gone, kept) => {
+    data = mkdtempSync(join(tmpdir(), "checkpoints-deleted-"));
+    const store = new Store(join(data, "one"));
+    const shared = store.put(Buffer.from("in both"));
+    for (const id of [gone, kept]) {
+      const own = store.put(Buffer.from(`only ${id}`));
+      Object.assign(store.load(id), {
+        turns: [
+          {
+            id: "r",
+            n: 1,
+            at: 1,
+            label: id,
+            files: [{ path: "a", before: shared, after: own }],
+          },
+        ],
+      });
+      store.save(id);
+    }
+
+    store.forget(gone);
+    const reread = new Store(join(data, "one"));
+    expect(reread.load(gone).turns).toEqual([]);
+    expect(reread.load(kept).turns.map((turn) => turn.label)).toEqual([kept]);
+    expect(reread.get(shared)?.toString()).toBe("in both");
+    expect(reread.get(reread.load(kept).turns[0]?.files[0]?.after ?? "")?.toString()).toBe(
+      `only ${kept}`,
+    );
+    expect(readdirSync(join(data, "one", "blobs"))).toHaveLength(2);
+  });
+});
+
 describe("a deleted session's context checkpoint", () => {
   it("is erased without a file index, and is not written back from memory", () => {
     data = mkdtempSync(join(tmpdir(), "checkpoints-deleted-"));

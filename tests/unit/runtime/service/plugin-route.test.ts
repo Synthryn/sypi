@@ -766,9 +766,13 @@ it("application publishes captured session lifecycle and scoped run message and 
   }
 });
 
-it.each([false, true])(
-  "profile switches balance captured session attachments (deletion fallback: %s)",
-  async (deleteSelected) => {
+it.each([
+  [false, 0],
+  [true, 0],
+  [false, 1],
+])(
+  "profile switches balance captured session attachments (deletion fallback: %s, deleted session: %i)",
+  async (deleteSelected, deletedOwner) => {
     const root = realpathSync(
       mkdtempSync(join(realpathSync(tmpdir()), "sypi-route-profile-switch-")),
     );
@@ -843,8 +847,12 @@ it.each([false, true])(
         "session.detached",
         "session.attached",
       ]);
-      // Deleting a saved chat ends it for plugins, once.
-      const gone = captures[0]?.event.context;
+      // Deleting a saved chat ends it for plugins; each direction between the two profiles.
+      const ownerId = [firstId, secondId][deletedOwner];
+      if (deletedOwner === 1) await rpc("client.profile.select", { profileId: firstId as string });
+      const shownId = deletedOwner === 1 ? firstId : currentId;
+      const gone = captures.filter(({ event }) => event.phase === "session.opened")[deletedOwner]
+        ?.event.context;
       if (gone?.kind !== "session") throw new Error("no opened session");
       const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
       const saved = {
@@ -855,7 +863,7 @@ it.each([false, true])(
         },
         clientId: "client",
         submissionId: "saved",
-        profileId: firstId as string,
+        profileId: ownerId as string,
       };
       await journal.admit({ scope: saved, payload: { text: "saved" } });
       await journal.conversation.appendRecord({
@@ -866,11 +874,19 @@ it.each([false, true])(
       });
       await journal.conversation.completeSubmission(saved);
       await journal.close();
+      const before = captures.length;
       expect(await rpc("client.session.delete", { sessionId: gone.sessionId })).toEqual({
         status: "deleted",
       });
-      expect(captures.at(-2)?.event).toMatchObject({ phase: "session.closed" });
-      expect(captures.at(-1)?.event).toMatchObject({ phase: "session.deleted", context: gone });
+      // A host takes its own profile's events only, so the profile now shown is told as well.
+      expect(
+        captures.slice(before).map(({ event, origin }) => [event.phase, origin.profileId]),
+      ).toEqual([
+        ["session.closed", ownerId],
+        ["session.deleted", ownerId],
+        ["session.deleted", shownId],
+      ]);
+      expect(captures.slice(before).map(({ event }) => event.context)).toEqual([gone, gone, gone]);
       await client.close();
       await application.close();
       const openings = captures.filter(({ event }) => event.phase === "session.opened");
@@ -901,14 +917,18 @@ it.each([false, true])(
         );
         // Each session is attached once, detached when another is selected or the client
         // leaves, and closed with the runtime.
+        const attachedAgain = deletedOwner === 1 && index === 0;
+        const erased = index === deletedOwner;
         expect(lifecycle.map(({ event }) => event.phase)).toEqual([
           "session.opened",
           "session.attached",
           "session.detached",
+          ...(attachedAgain ? ["session.attached", "session.detached"] : []),
           "session.closed",
-          ...(index === 0 ? ["session.deleted"] : []),
+          ...(erased ? ["session.deleted", "session.deleted"] : []),
         ]);
-        for (const captured of lifecycle) {
+        // The last one of a deletion is the shown profile's, checked above.
+        for (const captured of erased ? lifecycle.slice(0, -1) : lifecycle) {
           expect(captured.origin).toEqual(opening.origin);
           expect(captured.event.context).toEqual(opening.event.context);
         }
