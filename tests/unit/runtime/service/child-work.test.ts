@@ -64,7 +64,14 @@ function reply(block: ControlObject) {
   );
 }
 async function fixture(
-  mode: "parallel" | "limits" | "authority" | "depth" | "drain-consent" | "unbound" = "parallel",
+  mode:
+    | "parallel"
+    | "limits"
+    | "authority"
+    | "depth"
+    | "drain-consent"
+    | "unbound"
+    | "background" = "parallel",
   managed = false,
   fallback = false,
 ) {
@@ -769,3 +776,48 @@ it("a Stop while the finished reply waits for a background agent keeps the reply
     await f.close();
   }
 });
+
+it.each(["stopped", "finished"] as const)(
+  "a finished turn whose background agent is %s starts a turn to read the result only if nobody pressed Stop",
+  async (end) => {
+    const joined = gate<void>();
+    // Read as a plain function: the spy passes each call on with the instance it was made on.
+    const { join: realJoin } = RuntimeChildWork.prototype as {
+      readonly join: (
+        this: RuntimeChildWork,
+        ...args: Parameters<RuntimeChildWork["join"]>
+      ) => ReturnType<RuntimeChildWork["join"]>;
+    };
+    const joinSpy = vi.spyOn(RuntimeChildWork.prototype, "join").mockImplementation(function (
+      this: RuntimeChildWork,
+      ...args
+    ) {
+      joined.resolve();
+      return realJoin.apply(this, args);
+    });
+    const f = await fixture("background");
+    try {
+      const { terminal } = await f.submit();
+      await joined.promise;
+      await eventually(() => expect(f.childRequests).toBe(1));
+      if (end === "stopped") {
+        const opened = await f.rpc("client.runtime.open");
+        const { status: _status, ...exact } = opened["activeStop"] as ControlObject;
+        await f.rpc("client.session.stop", exact);
+      } else f.release.resolve();
+      expect((await terminal).params).toMatchObject({ status: "completed" });
+      expect(f.aborted).toBe(end === "stopped" ? 1 : 0);
+      // A turn started by itself is admitted before this one, so it has asked the model by its end.
+      const next = await f.submit("Hello again");
+      await next.terminal;
+      const woken = f.requests.filter((request) =>
+        JSON.stringify(request["messages"]).includes("started in the background has finished"),
+      );
+      expect(woken.length > 0).toBe(end === "finished");
+      expect(f.errors).toEqual([]);
+    } finally {
+      joinSpy.mockRestore();
+      await f.close();
+    }
+  },
+);

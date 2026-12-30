@@ -986,7 +986,8 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       connectionId,
       interrupted && !stopped,
     );
-    if (saved && backgroundWoken && status === "completed")
+    // A reply finished before Stop still counts as completed, but Stop asked for no more requests.
+    if (saved && backgroundWoken && status === "completed" && !activeTurn.controller.signal.aborted)
       void wakeSession(ctx, sessionKey, current.profile.id, CHILD_WAKE_PROMPT).catch(
         () => undefined,
       );
