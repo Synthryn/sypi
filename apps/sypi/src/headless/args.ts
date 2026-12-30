@@ -90,6 +90,7 @@ const SHARED = new Set([
   "--add-dir",
   ...OVERRIDE_FLAGS,
   "--state-directory",
+  "--connect",
   "--workspace",
   "--config-file",
   "--fixture-provider",
@@ -189,6 +190,7 @@ export function parseHeadless(
   if (scenario !== undefined && !has(parsed, "--fixture-provider")) {
     throw new UsageError("--fixture-scenario needs --fixture-provider");
   }
+  const connect = textOf(parsed, "--connect");
   return {
     mode: linear ? "linear" : mode === undefined ? "print" : "ndjson",
     prompt,
@@ -217,7 +219,8 @@ export function parseHeadless(
     printThoughts: has(parsed, "--print-thoughts"),
     waitAsync: has(parsed, "--wait-async"),
     runtime: {
-      stateDirectory: textOf(parsed, "--state-directory"),
+      stateDirectory: connect ?? textOf(parsed, "--state-directory"),
+      ...(connect === undefined ? {} : { connectOnly: true }),
       workspace: textOf(parsed, "--workspace"),
       config: textOf(parsed, "--config-file"),
       fixture: undefined,
