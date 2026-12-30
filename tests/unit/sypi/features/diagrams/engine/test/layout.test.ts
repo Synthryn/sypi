@@ -115,4 +115,40 @@ describe("layered layout", () => {
       }
     }
   });
+
+  it("gives every line that changes rows of a wrapped flow its own track", () => {
+    const nodes = Array.from({ length: 14 }, (_, i) => node(`n${i}`));
+    const edges = nodes.slice(1).map((to, i) => edge(`n${i}`, to.id));
+    edges.push(edge("n12", "n1"), edge("n13", "n3"), edge("n11", "n2"), edge("n9", "n4"));
+    for (const direction of ["LR", "RL"] as const) {
+      const placed = arrange(nodes, edges, direction, { ...spacing, wrap: 600 });
+      expect(placed.height).toBeGreaterThan(200);
+      // Straight runs of two different lines never lie on top of one another.
+      const straight = placed.paths.flatMap((path, line) =>
+        path.slice(1).flatMap((to, i) => {
+          const from = path[i] ?? [0, 0];
+          return [0, 1]
+            .filter((axis) => Math.abs(from[axis] - to[axis]) < 0.01)
+            .map((axis) => {
+              const [low = 0, high = 0] = [from[1 - axis], to[1 - axis]].toSorted((a, b) => a - b);
+              return { line, axis, at: from[axis], low, high };
+            })
+            .filter((run) => run.high - run.low > 30);
+        }),
+      );
+      const shared = straight.filter((a) =>
+        straight.some(
+          (b) =>
+            a.line !== b.line &&
+            a.axis === b.axis &&
+            Math.abs(a.at - b.at) < 4 &&
+            Math.min(a.high, b.high) - Math.max(a.low, b.low) > 4,
+        ),
+      );
+      expect(shared, direction).toEqual([]);
+      for (const [x, y] of placed.paths.flat()) {
+        expect(x >= 0 && x <= placed.width && y >= 0 && y <= placed.height).toBe(true);
+      }
+    }
+  });
 });

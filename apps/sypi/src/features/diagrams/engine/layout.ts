@@ -183,12 +183,10 @@ export function layered(
     previous = cursor + thickness / 2;
     rankSize = Math.max(rankSize, previous);
   }
+  const row = (entry: Item): number => bands.get(entry) ?? 0;
   const lows = Math.min(...all.map((entry) => entry.c - entry.across / 2));
   const highs = Math.max(...all.map((entry) => entry.c + entry.across / 2));
   const rowSize = Number.isFinite(lows) ? highs - lows : 0;
-  const pitch = rowSize + spacing.rank;
-  const crossSize = rowSize + band * pitch;
-  const shift = spacing.margin - (Number.isFinite(lows) ? lows : 0);
 
   // Edge anchors spread along a side by the order their other ends have.
   const anchors = new Map<string, number>();
@@ -205,28 +203,14 @@ export function layered(
     }
   }
 
-  const map = (r: number, c: number): Point => {
-    const along = spacing.margin + r;
-    const across = c + shift;
-    const flipped =
-      direction === "BT" || direction === "RL" ? rankSize - r + spacing.margin : along;
-    return horizontal ? [flipped, across] : [across, flipped];
-  };
-  const row = (entry: Item): number => bands.get(entry) ?? 0;
-  const down = (entry: Item): number => entry.c + row(entry) * pitch;
-  const centres = new Map<string, Point>();
-  for (const entry of real) centres.set(entry.key, map(entry.r, down(entry)));
-
-  const paths: Point[][] = edges.map(() => []);
-  const labels: (Point | undefined)[] = edges.map(() => undefined);
-  for (const { link, source, target } of dag) {
+  // Each edge's stops, with the cross position inside its row.
+  const routes = dag.map(({ link, source, target }) => {
     const chain = stops.get(link) ?? [];
-    const edge = edges[link.index] as LayoutEdge;
     const first = chain[0] ?? target;
     const last = chain[chain.length - 1] ?? source;
     const through = [source, ...chain, target].map((stop) => {
       let r = stop.r;
-      let c = down(stop);
+      let c = stop.c;
       if (stop === source) {
         r += stop.along / 2;
         c += anchors.get(`${source.key}|succs|${first.key}`) ?? 0;
@@ -236,27 +220,73 @@ export function layered(
       }
       return { r, c, row: row(stop) };
     });
+    return { link, chain, through };
+  });
+
+  // Every line that changes rows gets a track of its own in the gap under the upper row: the one
+  // that leaves lowest turns first, so the tracks nest instead of crossing.
+  const turns = Array.from({ length: band }, (): { c: number; lane: number }[] => []);
+  const crossings = new Map<object, { c: number; lane: number }>();
+  for (const { through } of routes)
+    for (const [at, stop] of through.entries()) {
+      const before = through[at - 1];
+      if (!before || before.row === stop.row) continue;
+      const turn = { c: before.c, lane: 0 };
+      turns[before.row]?.push(turn);
+      crossings.set(stop, turn);
+    }
+  for (const gap of turns)
+    for (const [lane, turn] of gap.toSorted((a, b) => b.c - a.c).entries()) turn.lane = lane;
+  const lanes = Math.max(0, ...turns.map((gap) => gap.length));
+  // Tracks move closer when there are many, so the picture does not grow without end.
+  const track = lanes > 1 ? Math.min(spacing.rank / 4, (spacing.rank * 3) / (lanes - 1)) : 0;
+  const spread = Math.max(0, lanes - 1) * track;
+  const pitch = rowSize + spacing.rank + spread;
+  const crossSize = rowSize + band * pitch;
+  const shift = spacing.margin - (Number.isFinite(lows) ? lows : 0);
+  // Room for the outermost turn, which lies half a rank gap beyond the rows.
+  const edgeRoom = spread + Math.max(spacing.margin, lanes === 0 ? 0 : spacing.rank / 2 + 2);
+
+  const map = (r: number, c: number): Point => {
+    const flipped = direction === "BT" || direction === "RL" ? rankSize - r : r;
+    const along = edgeRoom + flipped;
+    const across = c + shift;
+    return horizontal ? [along, across] : [across, along];
+  };
+  const down = (entry: Item): number => entry.c + row(entry) * pitch;
+  const centres = new Map<string, Point>();
+  for (const entry of real) centres.set(entry.key, map(entry.r, down(entry)));
+
+  const paths: Point[][] = edges.map(() => []);
+  const labels: (Point | undefined)[] = edges.map(() => undefined);
+  for (const { link, chain, through } of routes) {
+    const edge = edges[link.index] as LayoutEdge;
     // One smooth run per row; between rows the line turns back through the gap under the upper one.
     const route: [number, number][] = [];
     let run: [number, number][] = [];
     for (const [at, stop] of through.entries()) {
       const before = through[at - 1];
-      if (before && before.row !== stop.row) {
+      const turn = crossings.get(stop);
+      const c = stop.c + stop.row * pitch;
+      if (before && turn) {
         route.push(...hermite(run));
         const gap = spacing.rank / 2;
-        const under = lows + rowSize + gap + before.row * pitch;
+        const under = lows + rowSize + gap + before.row * pitch + turn.lane * track;
+        const inner = turn.lane * track;
+        const outer = ((turns[before.row]?.length ?? 1) - 1 - turn.lane) * track;
+        const left = before.c + before.row * pitch;
         // Turn outside both rows, so the way back never runs down a column of boxes.
         route.push(
-          [before.r, before.c],
-          [rankSize + gap, before.c],
-          [rankSize + gap, under],
-          [-gap, under],
-          [-gap, stop.c],
-          [stop.r, stop.c],
+          [before.r, left],
+          [rankSize + gap + inner, left],
+          [rankSize + gap + inner, under],
+          [-gap - outer, under],
+          [-gap - outer, c],
+          [stop.r, c],
         );
         run = [];
       }
-      run.push([stop.r, stop.c]);
+      run.push([stop.r, c]);
     }
     route.push(...hermite(run));
     const curve = route.map(([r, c]) => map(r, c));
@@ -266,8 +296,10 @@ export function layered(
       if (middle) labels[link.index] = map(middle.r, down(middle));
     }
   }
-  const width = (horizontal ? rankSize : crossSize) + spacing.margin * 2;
-  const height = (horizontal ? crossSize : rankSize) + spacing.margin * 2;
+  const alongSize = rankSize + edgeRoom * 2;
+  const acrossSize = crossSize + spacing.margin * 2;
+  const width = horizontal ? alongSize : acrossSize;
+  const height = horizontal ? acrossSize : alongSize;
   return { nodes: centres, paths, labels, width, height };
 }
 
