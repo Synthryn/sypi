@@ -24,15 +24,29 @@ const MASK = "[redacted]";
 const ADDRESS_SECRET =
   /^(?:assertion|code|code_verifier|jwt|key|nonce|otp|pass|passphrase|passwd|pwd|relaystate|samlrequest|samlresponse|sid|sig|state|ticket)$/iu;
 /**
- * A token in a path, such as a magic or reset link: a long mixed-case piece with digits, 32 or more
+ * A token, such as a magic or reset link holds: a long mixed-case piece with digits, 32 or more
  * hex digits, or 24 or more letters and digits with four digits among them.
  */
 const RANDOM =
   /^(?:(?=[^A-Z]*[A-Z])(?=[^a-z]*[a-z])(?=\D*\d)[\w~-]{24,}|[\dA-Fa-f]{32,}|(?=(?:[A-Za-z]*\d){4})[A-Za-z\d]{24,})$/u;
+/** Where letters meet digits, which words and numbers joined into a title seldom do. */
+const TURN = /(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])/giu;
+/** An id, not a token: a UUID names a thing far more often than it signs anyone in. */
+const UUID =
+  /^(?:[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|[\dA-F]{8}(?:-[\dA-F]{4}){3}-[\dA-F]{12})$/u;
 /** A file name, or a host name: its dots are no part of a token. */
 const EXTENSION = /\.[a-z][a-z\d]{0,4}$/iu;
-/** A token may be written in parts joined by dots. */
-const random = (piece: string) => !EXTENSION.test(piece) && RANDOM.test(piece.replaceAll(".", ""));
+/** A token may be written in parts joined by dots, hyphens or underscores. */
+function random(piece: string): boolean {
+  if (EXTENSION.test(piece) || UUID.test(piece)) return false;
+  const joined = piece.replaceAll(".", "");
+  if (RANDOM.test(joined)) return true;
+  const bare = joined.replaceAll(/[_~-]/gu, "");
+  return (
+    /^(?=(?:[a-z]*\d){4})[a-z\d]{24,}$/iu.test(bare) &&
+    (joined.match(TURN)?.length ?? 0) >= Math.max(6, bare.length / 4)
+  );
+}
 const USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)[^/?#\s]*@/iu;
 /** A `name=value`, or a piece without one that may be an encoded address itself. */
 const PIECE = /((?:^|[?&#;])([^=&#?;\s]*)=)([^&#\s]+)|[^?&#;=/\s]+/gu;
