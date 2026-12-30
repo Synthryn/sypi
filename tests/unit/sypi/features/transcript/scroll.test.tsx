@@ -66,7 +66,8 @@ describe("transcript scroll actions", () => {
     const half = await scrolled(t, SCROLL_ACTIONS.halfPageUp);
     const page = await scrolled(t, SCROLL_ACTIONS.pageUp);
     expect(half).toBe(Math.round(rows * 0.25));
-    expect(page).toBe(Math.round(rows * 0.5));
+    // Once scrolled, the jump button's row is off the feed.
+    expect(page).toBe(Math.floor((rows - 1) * 0.5));
   });
 
   it("scrolling down returns, and top reaches the first message", async () => {

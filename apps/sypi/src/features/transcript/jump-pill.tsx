@@ -1,9 +1,14 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
+import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { pillText } from "./jump.ts";
+import { GUTTER_RIGHT } from "./message.tsx";
 
-/** The primary fill alone: a shadow draws as a dark bar under it on the cell route. */
+/**
+ * A row of its own under the feed, ending where the reply's text does: floating over the feed it
+ * hid the end of a line. The primary fill alone: a shadow draws as a dark bar under it on cells.
+ */
 export function JumpPill({
   unread,
   onPress,
@@ -12,8 +17,9 @@ export function JumpPill({
   readonly onPress: () => void;
 }): ReactElement {
   const { config } = useEnvironment();
+  const { gutter } = useTranscriptLayout();
   return (
-    <div className="absolute bottom-4 right-3 z-10 flex flex-row">
+    <div className={`flex flex-row justify-end shrink-0 ${GUTTER_RIGHT[gutter] ?? ""}`}>
       <Button
         testId="transcript-jump"
         variant="primary"
