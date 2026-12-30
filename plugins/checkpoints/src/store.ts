@@ -65,6 +65,31 @@ const isIndex = (value: unknown): value is Index =>
   typeof (value as Index).seq === "number" &&
   typeof (value as Index).counter === "number";
 
+const fileStem = (sessionId: string) => sessionId.replace(SAFE, "_").slice(0, 120);
+
+/**
+ * Erases everything kept for a session in every workspace folder of the package's data folder
+ * `data`. `sypi --gc` calls this too: it deletes sessions with no plugin running to be told.
+ */
+export function forgetSession(data: string, sessionId: string) {
+  if (!existsSync(data)) return;
+  const stem = fileStem(sessionId);
+  for (const folder of readdirSync(data, { withFileTypes: true })) {
+    if (!folder.isDirectory()) continue;
+    const directory = join(data, folder.name);
+    rmSync(join(directory, `objects-${sessionId.replace(/[^A-Za-z0-9-]/gu, "_")}`), {
+      recursive: true,
+      force: true,
+    });
+    // The model's context checkpoint: there with or without an index of file copies.
+    for (const name of [`${stem}.context.json`, `${stem}.context.json.tmp`])
+      rmSync(join(directory, name), { force: true });
+    if (!existsSync(join(directory, `${stem}.json`))) continue;
+    rmSync(join(directory, `${stem}.json`), { force: true });
+    new Store(directory).sweep(Infinity);
+  }
+}
+
 /** Per-workspace files in the package's private data folder: one index per session and shared blobs by hash. */
 export class Store {
   private readonly cache = new Map<string, Index>();
@@ -73,7 +98,7 @@ export class Store {
   }
 
   private file(sessionId: string) {
-    return join(this.directory, `${sessionId.replace(SAFE, "_").slice(0, 120)}.json`);
+    return join(this.directory, `${fileStem(sessionId)}.json`);
   }
 
   load(sessionId: string): Index {
@@ -139,19 +164,7 @@ export class Store {
 
   /** Erases a deleted session from every workspace folder beside this one. */
   forget(sessionId: string) {
-    const name = `${sessionId.replace(SAFE, "_").slice(0, 120)}.json`;
-    const data = dirname(this.directory);
-    for (const folder of readdirSync(data, { withFileTypes: true })) {
-      if (!folder.isDirectory()) continue;
-      const directory = join(data, folder.name);
-      rmSync(join(directory, `objects-${sessionId.replace(/[^A-Za-z0-9-]/gu, "_")}`), {
-        recursive: true,
-        force: true,
-      });
-      if (!existsSync(join(directory, name))) continue;
-      rmSync(join(directory, name), { force: true });
-      new Store(directory).sweep(Infinity);
-    }
+    forgetSession(dirname(this.directory), sessionId);
     this.cache.delete(sessionId);
   }
 

@@ -71,8 +71,10 @@ async function handle(frame: PluginHostRequest) {
     const p = frame.params;
     const { event } = p;
     try {
-      if (event.phase === "session.deleted" && event.context.kind === "session")
+      if (event.phase === "session.deleted" && event.context.kind === "session") {
         consumer.checkpoints.store.forget(event.context.sessionId);
+        context.forget(event.context.sessionId);
+      }
       if (!cancelled.delete(p.observationId) && event.context.kind === "operation") {
         const { scope } = event.context;
         if (event.phase === "run.settled") await consumer.settled(p.occurrenceId, scope);

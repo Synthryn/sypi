@@ -50,6 +50,12 @@ export class Context {
     renameSync(`${file}.tmp`, file);
   }
 
+  /** Drops a deleted session, so nothing still in memory is written back. */
+  forget(sessionId: string) {
+    this.cache.delete(sessionId);
+    this.seen.delete(sessionId);
+  }
+
   /** `message.before_request`: the runs to collapse in this request (ids it no longer offers drop out). */
   collapses(
     sessionId: string,
