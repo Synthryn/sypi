@@ -61,8 +61,9 @@ export const DEFAULTS: Configuration = {
   binary: "auto",
   path: [],
   dir: ".",
-  protectedDirs: "(?<!non[-_]?)prod(uction)?|^live|(^|[^a-z])(prd|live)([^a-z]|$)",
-  protectedWorkspaces: "(?<!non[-_]?)prod(uction)?|^live|(^|[^a-z])(prd|live)([^a-z]|$)",
+  protectedDirs: "(?<!(?:^|[^a-z])non[-_]?)prod(uction)?|^live|(^|[^a-z])(prd|live)([^a-z]|$)",
+  protectedWorkspaces:
+    "(?<!(?:^|[^a-z])non[-_]?)prod(uction)?|^live|(^|[^a-z])(prd|live)([^a-z]|$)",
   protectedApply: "call",
   planTimeoutSeconds: 300,
   readTimeoutSeconds: 60,

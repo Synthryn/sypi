@@ -71,7 +71,9 @@ export const DEFAULTS: Configuration = {
   guard: "refuse",
   urlVariable: "DATABASE_URL",
   envFiles: [".env.local", ".env"],
-  productionPatterns: ["(?<!non[-_]?)prod(uction)?|^live|(^|[^a-z])(prd|live)([^a-z]|$)"],
+  productionPatterns: [
+    "(?<!(?:^|[^a-z])non[-_]?)prod(uction)?|^live|(^|[^a-z])(prd|live)([^a-z]|$)",
+  ],
   remoteIsProduction: true,
   timeoutSeconds: 60,
   cacheSeconds: 30,

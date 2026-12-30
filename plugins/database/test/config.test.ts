@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { configuration, DEFAULTS, pick } from "../src/config.ts";
+import { configuration, DEFAULTS, pick, PRODUCTION } from "../src/config.ts";
 
 const sqlite = { id: "a", kind: "sqlite", path: "a.db" };
 const problem = (value: unknown) => {
@@ -123,3 +123,12 @@ describe("choosing a connection", () => {
     expect(() => pick(configuration(null), undefined)).toThrow("No database is connected");
   });
 });
+
+it.each(["canon-prod", "canon_production", "lebanon-prod", "cannon-prod-eu", "anon-prod"])(
+  'counts %s as production: "non" there ends another word',
+  (name) => expect(PRODUCTION.test(name)).toBe(true),
+);
+it.each(["nonprod", "non-prod", "non_prod", "my-nonprod-eu"])(
+  "counts %s as not production",
+  (name) => expect(PRODUCTION.test(name)).toBe(false),
+);

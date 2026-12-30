@@ -89,3 +89,14 @@ describe("production guard", () => {
     expect(reason("postgres://u:p@db.internal/app")).toContain("not this machine");
   });
 });
+
+it.each(["canon-prod", "canon_production", "lebanon-prod", "cannon-prod-eu", "anon-prod"])(
+  'counts %s as production: "non" there ends another word',
+  (name) =>
+    expect(productionReason(`postgres://u:p@localhost/${name}`, DEFAULTS) !== "").toBe(true),
+);
+it.each(["nonprod", "non-prod", "non_prod", "my-nonprod-eu"])(
+  "counts %s as not production",
+  (name) =>
+    expect(productionReason(`postgres://u:p@localhost/${name}`, DEFAULTS) !== "").toBe(false),
+);

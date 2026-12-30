@@ -46,3 +46,12 @@ describe("the default production pattern", () => {
     expect(pattern.test(name)).toBe(false);
   });
 });
+
+it.each(["canon-prod", "canon_production", "lebanon-prod", "cannon-prod-eu", "anon-prod"])(
+  'counts %s as production: "non" there ends another word',
+  (name) => expect(new RegExp(DEFAULTS.protectedContexts, "iu").test(name)).toBe(true),
+);
+it.each(["nonprod", "non-prod", "non_prod", "my-nonprod-eu"])(
+  "counts %s as not production",
+  (name) => expect(new RegExp(DEFAULTS.protectedContexts, "iu").test(name)).toBe(false),
+);
