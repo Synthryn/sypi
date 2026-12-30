@@ -38,6 +38,24 @@ describe("keymap and command overrides from settings", () => {
     ]);
   });
 
+  it("reports a sequence that starts with another action's chord, and does not list it", () => {
+    const config = testConfig({ keys: { themeNext: "ctrl+k ctrl+t" } });
+    expect(keyProblems(config)).toEqual([
+      expect.stringMatching(
+        /Ctrl\+K Ctrl\+T .*theme\.next.*keys\.themeNext.*never runs: Ctrl\+K alone.*palette\.open/u,
+      ),
+    ]);
+    expect(chords(config, "theme.next")).toEqual([]);
+    expect(defaultCatalog(config).actions.find((a) => a.id === "theme.next")?.keys).toEqual([]);
+    // Once the first chord is free the sequence runs.
+    const freed = testConfig({
+      keys: { themeNext: "ctrl+k ctrl+t" },
+      actions: { keymap: { "palette.open": { keys: ["alt+k"] } } },
+    });
+    expect(keyProblems(freed)).toEqual([]);
+    expect(chords(freed, "theme.next")).toEqual(["control+k>control+t"]);
+  });
+
   it("says nothing when the person's own chord wins a default one", () => {
     const rebound = testConfig({
       actions: { keymap: { "palette.open": { keys: ["f1"], priority: 10 } } },

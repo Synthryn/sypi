@@ -14,8 +14,8 @@ const keysOf = (chord: string) =>
 describe("key settings", () => {
   it("cmd+k binds super+k and a sequence stays a sequence", () => {
     expect(keysOf("cmd+k")).toEqual(["super+k"]);
-    expect(keysOf("Ctrl+X  ctrl+s")).toEqual(["ctrl+x ctrl+s"]);
-    expect(() => buildKeymap(bind("ctrl+x ctrl+s"))).not.toThrow();
+    expect(keysOf("F9  ctrl+s")).toEqual(["f9 ctrl+s"]);
+    expect(() => buildKeymap(bind("f9 ctrl+s"))).not.toThrow();
   });
 
   it.each(["ctrl++", "meta+k"])("%s starts, with a notice naming the action", (chord) => {
@@ -36,6 +36,7 @@ describe("default keys under every preset", () => {
     }
     expect([...owners].filter(([, ids]) => ids.length > 1)).toEqual([]);
     expect(owners.has(config.editors.keyKeymap)).toBe(false);
+    expect(keyProblems(config)).toEqual([]);
     // vim.* keys live in a normal-mode scope of their own. expect(shippedCatalog(config).diagnostics.filter((d) => !d.includes(" vim."))).toEqual([]);
   });
 });

@@ -37,7 +37,8 @@ export interface ActionCatalog {
   readonly actions: readonly ResolvedAction[];
   readonly diagnostics: readonly string[];
   /**
-   * Chords the person set that cannot work, one line each: lost to another action. A preset taking a default is not one.
+   * Chords the person set that cannot work, one line each: lost to another action, or a sequence
+   * whose start is a chord of its own. A preset taking a default is not one.
    */
   readonly clashes: readonly string[];
   byKey(chord: string): ResolvedAction | undefined;
@@ -103,6 +104,10 @@ interface Claim {
 
 const described = ({ action, setting }: Claim): string =>
   `"${action.title}" (${action.id})${setting === undefined ? "" : ` in ${setting}`}`;
+
+/** Chords of this scope share the app-wide keymap, where one chord may hide another's sequence. */
+const global = (action: ResolvedAction): boolean =>
+  action.keyScope === undefined || action.keyScope === "session";
 
 const RANK: Readonly<Record<KeySource, number>> = { default: 0, preset: 1, user: 2 };
 
@@ -222,6 +227,25 @@ export function buildCatalog(
   }
   const keyOwner = settle("key", keyClaims);
   const slashOwner = settle("slash name", slashClaims);
+  // A chord that is bound by itself runs at once, so a sequence starting with it never does.
+  for (const [chord, claim] of keyOwner) {
+    if (!global(claim.action) || !chord.includes(" ")) continue;
+    const strokes = chord.split(" ");
+    for (let end = 1; end < strokes.length; end += 1) {
+      const start = strokes.slice(0, end).join(" ");
+      const first = keyOwner.get(start);
+      if (first === undefined || !global(first.action)) continue;
+      keyOwner.delete(chord);
+      (claim.action.lostKeys as string[]).push(chord);
+      clashes.push(
+        `key ${formatChord(chord)} of ${described(claim)} never runs: ${formatChord(start)} alone is ${described(first)}, so change one of them`,
+      );
+      diagnostics.push(
+        `key ${chord} of ${claim.action.id} is hidden by ${start} of ${first.action.id}`,
+      );
+      break;
+    }
+  }
   for (const d of drafts) {
     const action = d.claim.action;
     action.keys.push(
