@@ -205,7 +205,7 @@ large heap takes longer. Measure before keeping them.
 
 ## Agent command environment
 
-Commands the agent runs get SyPi's own `PATH`, without relative entries and directories inside the workspace, so a repository cannot choose which program a name runs (listing `PATH` in `runtime.commandEnvPass` passes it unchanged). The approval shows the full path of the program.
+Commands the agent runs get SyPi's own `PATH`, without relative entries and directories inside the workspace, so a repository cannot choose which program a name runs (listing `PATH` in `runtime.commandEnvPass` passes it unchanged). The approval names the program alone when that `PATH` leads to it, and shows the full path of one that `PATH` does not find or that lies in the workspace.
 
 Commands the agent runs start with a no-prompt environment so none can stop and wait for a person: `PAGER`, `GIT_PAGER` and similar set to `cat`, editors that fail with a message, `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, ssh in batch mode, `DEBIAN_FRONTEND=noninteractive`, `NO_COLOR=1` and `TERM=dumb`. `CI` is not set, because tools change what they run under it. Turn this off with `runtime.commandNonInteractive`; a single call can set `nonInteractive` to `false` (or `true`) to override the setting. A variable you pass through with `runtime.commandEnvPass` always wins over these defaults.
 
