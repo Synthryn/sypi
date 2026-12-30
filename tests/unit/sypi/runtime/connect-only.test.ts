@@ -1,4 +1,14 @@
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -7,13 +17,18 @@ import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src
 import { restartAction } from "../../../../apps/sypi/src/features/quit/restart.ts";
 import { connectRuntime, type RuntimeSession } from "../../../../apps/sypi/src/runtime/connect.ts";
 import type { Arguments, ToolAccess } from "../../../../apps/sypi/src/runtime/launch-args.ts";
-import { connectRuntimeFor } from "../../../../apps/sypi/src/runtime/open.ts";
+import { connectRuntimeFor, runtimeFolders } from "../../../../apps/sypi/src/runtime/open.ts";
 import { withWorkspaceSwitch } from "../../../../apps/sypi/src/runtime/workspace-switch.ts";
 import {
   createClientStore,
   type ClientStore,
 } from "../../../../apps/sypi/src/state/client-store.ts";
+import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
+import { followThemeFolder } from "../../../../apps/sypi/src/theme/live.ts";
+import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
+import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
 import { eventually } from "../../../helpers/eventually.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { chunk, textsOf } from "./offline-runtime-fixture.ts";
 
 const ACCESS: ToolAccess = { files: "", fileWrites: "", commands: [], commandApproval: "ask" };
@@ -138,7 +153,76 @@ async function guest(client: ClientStore, where = workspace, notices: string[] =
   return session;
 }
 
+/** Every path below the folder, with the content of what is not the runtime's own database. */
+function listing(folder: string): string[] {
+  return readdirSync(folder, { recursive: true, withFileTypes: true })
+    .map((entry) => {
+      const path = join(entry.parentPath, entry.name);
+      const digest =
+        entry.isFile() && !entry.name.includes(".sqlite")
+          ? ` ${createHash("sha256").update(readFileSync(path)).digest("hex")}`
+          : "";
+      return `${path.slice(folder.length)}${digest}`;
+    })
+    .toSorted();
+}
+
 describe("a window on someone else's runtime (--connect)", () => {
+  it("leaves the runtime's state folder as it found it and keeps its quit choice in its own home", async () => {
+    await theirRuntime();
+    writeFileSync(join(state, "startup-notices"), "their notice\n", { mode: 0o600 });
+    writeFileSync(join(state, "user-themes.json"), '{"directory":"/their/themes"}');
+    const before = listing(state);
+    const session = await guest(newClient());
+    await session.exit.remember("stop");
+    expect((await session.exit.state()).choice).toBe("stop");
+    await session.exit.quit("stop");
+    expect(await session.detach()).toEqual({ ok: true });
+    expect(listing(state)).toEqual(before);
+    // Remembered for the next window of this person.
+    expect((await (await guest(newClient())).exit.state()).choice).toBe("stop");
+  });
+
+  it("does not publish its theme folder there, at launch or when the setting changes", async () => {
+    await theirRuntime();
+    const before = listing(state);
+    const { own } = await runtimeFolders(connectTo(state), workspace);
+    const config = createStore(testConfig());
+    const themes = followThemeFolder({
+      initial: buildCatalog(builtinThemes()),
+      config,
+      stateDirectory: own,
+    });
+    cleanup.push(() => themes.stop());
+    config.set((now) => ({ ...now, theme: { ...now.theme, directory: join(root, "other") } }));
+    expect(listing(state)).toEqual(before);
+    // This client's own runtime still learns the folder.
+    const mine = await runtimeFolders(
+      { ...connectTo(join(root, "own")), connectOnly: false },
+      workspace,
+    );
+    expect(mine).toEqual({ state: join(root, "own"), own: join(root, "own") });
+  });
+
+  it("creates nothing at a wrong path and says that no runtime listens there", async () => {
+    const wrong = join(root, "nosuch");
+    for (const open of [
+      () => runtimeFolders(connectTo(wrong), workspace),
+      () =>
+        connectRuntimeFor(
+          connectTo(wrong),
+          workspace,
+          newClient(),
+          250,
+          ACCESS,
+          EXTENSIONS,
+          () => "",
+        ),
+    ])
+      await expect(open()).rejects.toThrow(`no SyPi runtime is listening at ${wrong}`);
+    expect(existsSync(wrong)).toBe(false);
+  });
+
   it("moves to another folder without asking the runtime to exit", async () => {
     const runtime = await theirRuntime();
     const other = join(root, "other");
@@ -229,6 +313,7 @@ describe("a folder that holds SyPi's own data", () => {
   it("is refused in one sentence before a runtime is started", async () => {
     const own = join(root, "mine", "state");
     const args: Arguments = { ...connectTo(own), stateDirectory: undefined, connectOnly: false };
+    await expect(runtimeFolders(args, root)).rejects.toThrow(sentence(root, own));
     await expect(
       connectRuntimeFor(args, root, newClient(), 250, ACCESS, EXTENSIONS, () => ""),
     ).rejects.toThrow(sentence(root, own));

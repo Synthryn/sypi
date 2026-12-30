@@ -73,21 +73,20 @@ import { builtinThemes } from "./theme/themes/builtin.ts";
 import { diagnostics } from "./diagnostics.ts";
 import { inspectWriter } from "./inspect.ts";
 import { installSubagentsLater } from "./runtime/fixture-scenario.ts";
-import { beginRuntime, connectRuntimeFor, fixtureName, stateDirectoryFor } from "./runtime/open.ts";
+import { beginRuntime, connectRuntimeFor, fixtureName, runtimeFolders } from "./runtime/open.ts";
 
 async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
   const env = process.env;
   const fixture = args.fixture === undefined ? undefined : await fixtureName(args.fixture);
   const workspace = resolveWorkspace(args, env);
-  const state = fixture === undefined ? stateDirectoryFor(args) : undefined;
-  if (state !== undefined && !args.connectOnly) requireApart(state, workspace);
+  const { state, own } = await runtimeFolders(args, workspace, fixture);
   const home = sypiHome(env);
   const { settings, config, problems } = await openLaunchSettings(args, home, workspace);
   const loadingThemes = loadUserThemes(config.theme.directory); // overlaps the runtime's start; a failure later cancels it
-  if (state !== undefined) {
-    publishThemesDirectory(state, config.theme.directory); // the runtime hands it to plugins that draw in a user theme
-    beginRuntime(args, state, workspace, config.runtime);
+  if (own !== undefined) {
+    publishThemesDirectory(own, config.theme.directory); // the runtime hands it to plugins that draw in a user theme
+    beginRuntime(args, own, workspace, config.runtime);
   }
   const user = await loadingThemes;
   const initial = buildCatalog(builtinThemes(), user.specs, user.problems);
@@ -102,7 +101,7 @@ async function main(): Promise<void> {
   let keymap = { key: keysKey(config), compiled: buildKeymap(config) };
   const client = createClientStore();
   const configStore = createStore(config);
-  const themes = followThemeFolder({ initial, config: configStore, stateDirectory: state });
+  const themes = followThemeFolder({ initial, config: configStore, stateDirectory: own });
   const catalog = themes.catalog;
   const open = (target: string): Promise<RuntimeSession> =>
     connectRuntimeFor(
@@ -137,11 +136,10 @@ async function main(): Promise<void> {
       open,
       // Refused, never asked.
       admit: async (to) => {
-        if (state !== undefined && !args.connectOnly) requireApart(state, to);
+        if (own !== undefined) requireApart(own, to);
         await confirmFoldersTrusted(configStore.get().projectConfig.requireTrust, home, [to]);
       },
-      released: async () =>
-        args.connectOnly ? undefined : waitForRuntimeExit(stateDirectoryFor(args)),
+      released: async () => (own === undefined ? undefined : waitForRuntimeExit(own)),
       notices: client,
     });
   } else {
@@ -276,7 +274,7 @@ async function main(): Promise<void> {
         ...(fixture === undefined ? await firstRun(configStore.get().onboarding.done) : {}),
         settled: () => stopPolicy.settled(),
         ...(ready === undefined ? {} : { connected: ready }),
-        ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),
+        ...(state === undefined ? {} : { stateDirectory: state }),
         args,
       });
     });

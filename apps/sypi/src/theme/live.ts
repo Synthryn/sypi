@@ -135,6 +135,7 @@ export function publishThemesDirectory(stateDirectory: string, directory: string
 export function followThemeFolder(options: {
   readonly initial: ThemeCatalog;
   readonly config: Store<SypiConfig>;
+  /** Undefined when the runtime is someone else's (`--connect`): nothing is written into its folder. */
   readonly stateDirectory?: string | undefined;
 }): ThemeWatch {
   const folder = (): string => options.config.get().theme.directory;

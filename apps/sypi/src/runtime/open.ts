@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sypiHome } from "../config/home.ts";
@@ -30,11 +31,35 @@ export function defaultStateDirectory(env: NodeJS.ProcessEnv): string {
   return join(sypiHome(env), "state");
 }
 
-/** The private state directory, created; the runtime refuses symlinked paths (macOS /tmp, /var), so it is the physical one. */
+/**
+ * The private state directory, created unless it is someone else's; the runtime refuses symlinked
+ * paths (macOS /tmp, /var), so it is the physical one.
+ */
 export function stateDirectoryFor(args: Arguments): string {
   const state = resolve(args.stateDirectory ?? defaultStateDirectory(process.env));
-  makePrivateDirectory(state);
+  if (!args.connectOnly) makePrivateDirectory(state);
+  else if (!existsSync(state)) return state;
   return realPath(state);
+}
+
+/**
+ * The state folder of the runtime this run uses, and `own` when this run may write into it: someone
+ * else's (`--connect`) is left as it is. A folder no session can open in is refused here, before
+ * anything is asked or drawn. Neither for a scripted fixture run.
+ */
+export async function runtimeFolders(
+  args: Arguments,
+  workspace: string,
+  fixture?: string,
+): Promise<{ readonly state?: string; readonly own?: string }> {
+  if (fixture !== undefined) return {};
+  const state = stateDirectoryFor(args);
+  if (args.connectOnly) {
+    await connectedRuntime(state);
+    return { state };
+  }
+  requireApart(state, workspace);
+  return { state, own: state };
 }
 
 /** Starts the runtime before the screen is built; the first attach takes it over. */
@@ -131,6 +156,7 @@ export async function connectRuntimeFor(
     notice(
       `Connected to the runtime at ${stateDirectory}. SyPi never stops or replaces it: /restart starts only this window again, and quitting stops at most the work you started here.`,
     );
+    return session; // its startup notices are for its own windows, which each show them once
   }
   if (stale !== undefined && staleness !== undefined)
     postNoticeWhenOpen(client, staleNotice(staleness, stale));
