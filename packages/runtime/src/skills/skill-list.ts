@@ -5,10 +5,6 @@ import { inspectSkillDocument, isSkillName, MAX_SKILL_CANDIDATES } from "./disco
 /** About 1,000 tokens: under 1 % of a 128k context. */
 const MAX_SKILL_LIST_BYTES = 4_000;
 
-/**
- * The skills the model may load with `read`: names and places only, never their own text. Only
- * folders a read permission already covers, and none a link leads out of the workspace.
- */
 let ticked: readonly string[] = [];
 
 /** The skill folders of other tools the person ticked (`skills.sources`), workspace-relative. */
@@ -16,6 +12,10 @@ export function setListedSkillFolders(folders: readonly string[]): void {
   ticked = folders;
 }
 
+/**
+ * The skills the model may load with `read`: names and places only, never their own text. Only
+ * folders a read permission already covers, and none a link leads out of the workspace.
+ */
 export async function skillList(input: {
   readonly workspaceRoot: string;
   readonly grants: readonly {
