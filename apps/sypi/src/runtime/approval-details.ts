@@ -14,6 +14,9 @@ import { showForApproval } from "../../../../packages/runtime/src/redaction/hidd
 import type { ApprovalDetail, ApprovalDiff } from "../state/entities.ts";
 import { noOffers, type CommandOffered } from "./approval-patterns.ts";
 
+/** The path and the new text's length must not pass for the whole request. */
+const NO_PREVIEW = "What it changes cannot be worked out, so it cannot be shown or read out here.";
+
 /** What a file approval asks for, in the words the approval dock shows; the change comes from the runtime. */
 export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
   return {
@@ -27,7 +30,11 @@ export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDeta
         : [`replacement: ${approval.replacement.length} characters`]),
     ].join("\n"),
     scope: showForApproval(approval.resourcePath),
-    ...(approval.preview === undefined ? {} : { diff: approval.preview }),
+    ...(approval.preview !== undefined
+      ? { diff: approval.preview }
+      : approval.operation === "read"
+        ? {}
+        : { unshown: NO_PREVIEW }),
   };
 }
 
@@ -84,16 +91,6 @@ export function spokenChange(diff: ApprovalDiff, patch: string = diff.patch): re
     pages.push([...(at === 0 ? head : []), ...range, ...part].join("\n"));
   }
   return pages;
-}
-
-/**
- * For a file change that came without a preview: the path and the new text's length are all there
- * is, which must not pass for the whole request.
- */
-export function unshownChange(tool: string, diff: ApprovalDiff | undefined): string | undefined {
-  return diff === undefined && ["file", "edit", "create", "replace"].includes(tool)
-    ? "What it changes cannot be worked out, so it cannot be read out here."
-    : undefined;
 }
 
 const builtinSecrets = new Redactor();

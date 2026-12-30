@@ -10,7 +10,6 @@ import {
   describeApproval,
   describeCommandApproval,
   spokenChange,
-  unshownChange,
 } from "../../../../apps/sypi/src/runtime/approval-details.ts";
 import { commandPatterns } from "../../../../apps/sypi/src/runtime/approval-patterns.ts";
 
@@ -66,6 +65,15 @@ describe("describing a file edit with its change", () => {
       replacement: "x\n",
     } as unknown as PrivateRuntimeApproval;
     expect(describeApproval(edit).diff).toBeUndefined();
+  });
+
+  it("says that a change without a preview cannot be shown or read out, though not for a read", () => {
+    for (const operation of ["edit", "create", "replace", undefined] as const)
+      expect(describeApproval(approval(operation, "x")).unshown).toContain(
+        "cannot be shown or read out",
+      );
+    expect(describeApproval(approval("read", "")).unshown).toBeUndefined();
+    expect(describeApproval({ ...approval("edit", "x"), preview }).unshown).toBeUndefined();
   });
 });
 
@@ -220,11 +228,5 @@ describe("saying a file change in plain lines", () => {
   it("says how much of a change the runtime cut off", () => {
     const [first] = spokenChange({ ...diff("@@ -1,0 +1,9 @@\n+a", 9, 0), truncated: true });
     expect(first).toContain("only the first 1 of 9 changed lines can be heard here");
-  });
-
-  it("says that a change without a preview cannot be read out, though not for a read", () => {
-    expect(unshownChange("replace", undefined)).toContain("cannot be read out");
-    expect(unshownChange("read", undefined)).toBeUndefined();
-    expect(unshownChange("replace", diff("@@ -1,0 +1,1 @@\n+a", 1, 0))).toBeUndefined();
   });
 });

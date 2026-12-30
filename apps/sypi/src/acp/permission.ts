@@ -22,7 +22,7 @@ export function permissionRequest(
   /** The name of the tool call that waits, when there is one. */
   tool: string = event.tool,
 ): { sessionId: string; toolCall: Record<string, unknown>; options: readonly Option[] } {
-  const body = [event.arguments, detail?.diff?.patch].filter(
+  const body = [event.arguments, event.unshown, detail?.diff?.patch].filter(
     (part): part is string => part !== undefined && part !== "",
   );
   return {
@@ -30,7 +30,7 @@ export function permissionRequest(
     toolCall: {
       toolCallId: callId,
       // The runtime's prompt is often just a call id, which tells the person nothing.
-      title: tool,
+      title: hasDiff && event.unshown !== undefined ? `${tool}: ${event.unshown}` : tool,
       kind: kindOf(tool),
       status: "pending",
       rawInput: { tool: event.tool, arguments: event.arguments, scope: event.scope },

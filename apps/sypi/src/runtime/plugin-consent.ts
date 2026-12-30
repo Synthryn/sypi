@@ -9,7 +9,7 @@ import { changePreview } from "../../../../packages/runtime/src/service/approval
 import { taskLine } from "../../../../packages/protocol/src/child-work-contract.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { isRecord } from "../config/files.ts";
-import type { ApprovalDetail, ApprovalDiff } from "../state/entities.ts";
+import type { ApprovalDetail } from "../state/entities.ts";
 import { failure, type ApprovalChoice, type ControlResult } from "./control.ts";
 
 type Peer = ReturnType<typeof createRemoteProfilePeer>;
@@ -138,6 +138,22 @@ const CHANGE_FIELDS = ["path", "oldText", "newText", "expectedRevision", "expect
 /** What a file write effect states besides: its own kind, and folders the card names on their own line. */
 const WRITE_FIELDS = [...CHANGE_FIELDS, "kind", "createsFolders"];
 
+/**
+ * What the diff of a change leaves out: the request names a version of the text it replaces, but does
+ * not hold that text, so the diff alone would read as new content only.
+ */
+function replacedUnseen(args: Readonly<Record<string, unknown>>): string | undefined {
+  if (typeof args["oldText"] === "string") return undefined;
+  const versions = ["expectedRevision", "expectedDigest"].flatMap((key) =>
+    args[key] === undefined || args[key] === null ? [] : [`${key}: ${show(args[key])}`],
+  );
+  return versions.length === 0
+    ? undefined
+    : showForApproval(
+        `It replaces what is there now, which is not shown here (${versions.join(", ")}).`,
+      );
+}
+
 /** A value short enough to stand beside the path in the header of a change. */
 const standsInHeader = (value: unknown): boolean =>
   typeof value === "string" ? value.length <= 60 : typeof value !== "object" || value === null;
@@ -147,7 +163,7 @@ const standsInHeader = (value: unknown): boolean =>
  * the dock draws. The other arguments (which cell, which action) follow the path in its header; when
  * one does not fit there, no diff is drawn and the card lists every argument instead.
  */
-function changeOf(approval: PluginApproval): ApprovalDiff | undefined {
+function changeOf(approval: PluginApproval): Pick<ApprovalDetail, "diff" | "unshown"> {
   const effect = parseEffect(approval.operation);
   // A tool call states its change in `arguments`; a file write effect states it at the top.
   const writes = isRecord(effect) && effect["kind"] === "workspace.write";
@@ -157,23 +173,28 @@ function changeOf(approval: PluginApproval): ApprovalDiff | undefined {
       ? effect["arguments"]
       : {};
   const { oldText, newText, path } = args;
-  if (oldText !== undefined && typeof oldText !== "string") return undefined;
-  if (newText !== undefined && typeof newText !== "string") return undefined;
-  if (oldText === undefined && newText === undefined) return undefined;
-  if (path !== undefined && typeof path !== "string") return undefined;
+  if (oldText !== undefined && typeof oldText !== "string") return {};
+  if (newText !== undefined && typeof newText !== "string") return {};
+  if (oldText === undefined && newText === undefined) return {};
+  if (path !== undefined && typeof path !== "string") return {};
   const others = Object.entries(args).filter(
     ([key]) => !(writes ? WRITE_FIELDS : CHANGE_FIELDS).includes(key),
   );
-  if (!others.every(([, value]) => standsInHeader(value))) return undefined;
+  if (!others.every(([, value]) => standsInHeader(value))) return {};
   const where = others.map(([key, value]) => `${key} ${String(value)}`);
   const label = [path ?? approval.selector.targetId, ...where].join(" · ");
-  return changePreview(showForApproval(label), oldText ?? "", newText ?? "");
+  const diff = changePreview(showForApproval(label), oldText ?? "", newText ?? "");
+  const unshown = replacedUnseen(args);
+  return {
+    ...(diff === undefined ? {} : { diff }),
+    ...(unshown === undefined ? {} : { unshown }),
+  };
 }
 
 /** What a package's request asks for, in the words the approval dock shows. */
 function describePluginApproval(approval: PluginApproval): ApprovalDetail {
   const { selector } = approval;
-  const diff = changeOf(approval);
+  const change = changeOf(approval);
   const critical = criticalCommand(approval.operation);
   const effect = parseEffect(approval.operation);
   const folders =
@@ -191,9 +212,9 @@ function describePluginApproval(approval: PluginApproval): ApprovalDetail {
       : `${selector.capability} for ${selector.packageId}`,
     ...(everyCall(approval) ? { everyCall: true as const } : { session: true as const }),
     ...(critical === undefined ? {} : { critical: critical.critical }),
-    ...(diff === undefined ? {} : { diff }),
+    ...change,
     ...(folders.length === 0 ? {} : { createsFolders: folders }),
-    ...(selector.capability === "tool.invoke" && diff === undefined
+    ...(selector.capability === "tool.invoke" && change.diff === undefined
       ? { runsTool: true as const }
       : {}),
   };

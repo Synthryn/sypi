@@ -106,6 +106,9 @@ export function ApprovalNotes({
           {settings.criticalLabel.replace("{reason}", detail.critical)}
         </span>
       )}
+      {detail?.unshown !== undefined && (
+        <span className="text-warning shrink-0 break-words">{detail.unshown}</span>
+      )}
       {detail?.diff?.shrinks !== undefined && (
         <span className="text-warning shrink-0">
           {settings.removesMost

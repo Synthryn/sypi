@@ -162,6 +162,28 @@ describe("package consent requests", () => {
     expect(detail?.diff?.patch.split("\n").slice(3)).toEqual([" keep", "-old line", "+new line"]);
   });
 
+  it("says that a write replaces text it does not show, and names the version it replaces", () => {
+    const { consent, ask } = setup();
+    const digest = "d".repeat(64);
+    const write = (id: string, change: object) =>
+      ask({
+        ...approval(id),
+        operation: JSON.stringify({ kind: "workspace.write", path: "big.txt", ...change }),
+      });
+    // The runtime leaves the old text out when the file is large.
+    write("large", { expectedDigest: digest, newText: "x" });
+    write("new", { expectedDigest: null, newText: "x" });
+    write("known", { expectedDigest: digest, oldText: "y", newText: "x" });
+    ask(approval("tool", "t", true, { path: "a.ts", newText: "x", expectedRevision: 7 }));
+    const { large, new: created, known, tool } = consent.waiting();
+    expect(large?.diff).toMatchObject({ added: 1, removed: 0 });
+    expect(large?.unshown).toContain("replaces what is there now");
+    expect(large?.unshown).toContain(`expectedDigest: ${digest}`);
+    expect(created?.unshown).toBeUndefined();
+    expect(known?.unshown).toBeUndefined();
+    expect(tool?.unshown).toContain("expectedRevision: 7");
+  });
+
   it("carries the folders a write creates as a field, not a raw key line", () => {
     const { consent, ask } = setup();
     ask({

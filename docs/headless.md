@@ -205,7 +205,7 @@ You receive `host_tool_call` (`id`, `toolCallId` (the model's own id for the cal
 
 ### Events you receive
 
-`approval_request` carries `toolCallId`, the id the matching `tool_started` and `tool_finished` use as `id`, when the prompt is for a tool call.
+`approval_request` carries `toolCallId`, the id the matching `tool_started` and `tool_finished` use as `id`, when the prompt is for a tool call. For a file change it carries `diff`, and `unshown` when part of the change cannot be shown: a sentence that says what.
 
 ```json
 {"type":"text","blockId":"...","text":"a delta of assistant text"}

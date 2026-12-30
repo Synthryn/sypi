@@ -3,7 +3,7 @@
  * a sentence at a time; every wait names what it is for; approvals and questions are numbered choices.
  */
 import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
-import { spokenChange, unshownChange } from "../../runtime/approval-details.ts";
+import { spokenChange } from "../../runtime/approval-details.ts";
 import type { RuntimeSession } from "../../runtime/connect-shared.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { sentences } from "../../text/sentences.ts";
@@ -215,12 +215,11 @@ export async function runScreenReader(
               : `${event.name} ${event.status}: ${event.output.split("\n", 1)[0] ?? ""}`,
           );
         else if (event.type === "approval_request") {
-          const { approvalId, tool, critical } = event;
+          const { approvalId, tool, critical, unshown } = event;
           let allowed = allows(options.allow, tool) && critical === undefined;
           if (!allowed) {
             const warning = critical === undefined ? "" : `\nWarning, critical: it ${critical}.`;
             const pages = event.diff === undefined ? [] : spokenChange(event.diff);
-            const unshown = unshownChange(tool, event.diff);
             const needed = `Approval needed for ${tool}: ${event.arguments}${unshown === undefined ? "" : `\n${unshown}`}${warning}`;
             let page = 0;
             let question = pages.length === 0 ? needed : `${needed}\n${pages[0]}`;

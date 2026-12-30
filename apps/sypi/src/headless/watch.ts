@@ -42,6 +42,8 @@ export type HeadlessEvent =
       readonly critical?: string;
       /** What a file change would add and remove, secrets masked. */
       readonly diff?: ApprovalDiff;
+      /** What of a file change cannot be shown. */
+      readonly unshown?: string;
     }
   | {
       readonly type: "ask_request";
@@ -220,6 +222,7 @@ export function watchRun(
         prompt: approval.prompt,
         ...(approval.detail.critical === undefined ? {} : { critical: approval.detail.critical }),
         ...(approval.detail.diff === undefined ? {} : { diff: approval.detail.diff }),
+        ...(approval.detail.unshown === undefined ? {} : { unshown: approval.detail.unshown }),
       });
     }
     for (const ask of Object.values(entities.asks)) {

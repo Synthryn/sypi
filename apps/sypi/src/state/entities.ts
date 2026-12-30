@@ -88,6 +88,8 @@ export interface ApprovalDetail {
   readonly scope: string;
   /** The change a file edit or write would make, for the panel to draw; absent when it could not be worked out. */
   readonly diff?: ApprovalDiff;
+  /** What of a file change cannot be shown, said wherever a person allows it; absent when all of it can. */
+  readonly unshown?: string;
   /** Folders a file write would create first, as the runtime lists them (`.sypi/`). */
   readonly createsFolders?: readonly string[];
   /** A package asks to run one of its tools; any change the tool makes asks again on its own. */
