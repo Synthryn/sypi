@@ -1,4 +1,4 @@
-import { APPROVAL_ACTIONS, CHOICES, selectApprovalQueue } from "../approvals/model.ts";
+import { APPROVAL_ACTIONS, CHOICES, requestKey, selectApprovalQueue } from "../approvals/model.ts";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import { hintKey } from "../../actions/hint-keys.ts";
 import type { SypiConfig } from "../../config/schema.ts";
@@ -16,7 +16,7 @@ export interface Spoken {
   readonly urgent?: true;
   /** The answer to an approval. */
   readonly answered?: true;
-  /** What of a long change is still to be said, on request, while the approval waits. */
+  /** What of an approval's long change is still to be said, on request, while it waits; no pages when all was. */
   readonly more?: { readonly approvalId: string; readonly pages: readonly string[] };
 }
 
@@ -28,6 +28,7 @@ function approvalLines(approval: ApprovalEntity, config: SypiConfig): Spoken {
   const chords = new Map(defaultCatalog(config).actions.map((action) => [action.id, action.keys]));
   const keys = CHOICES.filter(
     ([choice]) =>
+      (detail !== undefined || choice === "deny") &&
       (choice !== "session" || detail?.session === true) &&
       (choice !== "always" || detail?.everyCall !== true),
   ).map(([choice]) => {
@@ -36,7 +37,7 @@ function approvalLines(approval: ApprovalEntity, config: SypiConfig): Spoken {
   });
   const asked =
     detail === undefined
-      ? approval.prompt
+      ? `${approval.prompt}. ${config.approvals.loading}: until they are read out it can only be denied`
       : `${detail.tool}. ${maskForApproval(detail.arguments, config)}`;
   const critical =
     detail?.critical === undefined ? "" : ` Warning, critical: it ${detail.critical}.`;
@@ -53,7 +54,7 @@ function approvalLines(approval: ApprovalEntity, config: SypiConfig): Spoken {
   return {
     text: `Approval needed: ${asked}.${critical}${hidden}${change}${further} ${keys.join(" ")}`,
     urgent: true,
-    ...(rest.length === 0 ? {} : { more: { approvalId: approval.id, pages: rest } }),
+    more: { approvalId: approval.id, pages: rest },
   };
 }
 
@@ -83,6 +84,8 @@ export function createNarrator(config: () => SypiConfig): (state: ClientState) =
   const read = new Map<string, number>();
   /** The last thing said about a tool call, run, approval, question or failure. */
   const told = new Map<string, string>();
+  /** What each approval and question asked for when it was said; other details are said again. */
+  const asked = new Map<string, string>();
   const seen = new Set<string>();
   return (state) => {
     const sessionId = state.activeSessionId;
@@ -138,18 +141,20 @@ export function createNarrator(config: () => SypiConfig): (state: ClientState) =
 
     // Waiting on the person is said even in a session seen for the first time.
     const waiting = [
-      current === undefined ? undefined : ([current.id, approvalLines(current, config())] as const),
+      ...(current === undefined
+        ? []
+        : [[current.id, requestKey(current), () => approvalLines(current, config())] as const]),
       ...Object.values(asks)
         .filter((ask) => ask.sessionId === sessionId && ask.status === "pending")
-        .map((ask) => [ask.id, askLine(ask)] as const),
+        .map((ask) => [ask.id, "", () => askLine(ask)] as const),
     ];
-    for (const entry of waiting) {
-      if (entry === undefined || told.has(entry[0])) continue;
-      told.set(entry[0], "asked");
-      said.push(entry[1]);
+    for (const [id, request, line] of waiting) {
+      if (asked.get(id) === request) continue;
+      asked.set(id, request);
+      said.push(line());
     }
     for (const approval of Object.values(approvals)) {
-      if (approval.status === "pending" || told.get(approval.id) !== "asked") continue;
+      if (approval.status === "pending" || !asked.has(approval.id)) continue;
       once(approval.id, approval.status, {
         text: approval.status === "approved" ? "Allowed." : "Denied.",
         answered: true,

@@ -137,6 +137,38 @@ describe("linear mode narration", () => {
     expect(first).toEqual([expect.stringMatching(/^Approval needed/u)]);
   });
 
+  it("says the details of a request when they arrive and when they change, each once", () => {
+    const narrate = createNarrator(() => configWith({}));
+    narrate(state({ run: "running" }));
+    const base = state({ run: "running", approval: "pending" });
+    const request = (args?: string) =>
+      narrate({
+        ...base,
+        entities: {
+          ...base.entities,
+          approvals: {
+            a: {
+              id: "a",
+              sessionId: "s",
+              prompt: "command",
+              status: "pending",
+              ...(args === undefined
+                ? {}
+                : { detail: { tool: "command", arguments: args, scope: "" } }),
+            },
+          },
+        },
+      } as unknown as ClientState).map((line) => line.text);
+    const [bare] = request();
+    expect(bare).toMatch(/^Approval needed: command\. Loading details.*Deny/u);
+    expect(bare).not.toContain("Allow");
+    expect(request()).toEqual([]);
+    expect(request("git status")).toEqual([expect.stringMatching(/git status.*Allow once/u)]);
+    expect(request("git status")).toEqual([]);
+    expect(request("git push")).toEqual([expect.stringContaining("git push")]);
+    expect(lines(narrate, { run: "running", approval: "approved" })).toEqual(["Allowed."]);
+  });
+
   it("says a file change before the answers, and holds the rest of a long one for asking", () => {
     const narrate = createNarrator(() => configWith({}));
     narrate(state({ run: "running" }));

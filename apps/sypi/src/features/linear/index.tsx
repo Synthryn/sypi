@@ -57,6 +57,7 @@ export function Narration({
         const next = more ?? now;
         const waits =
           next !== undefined &&
+          next.pages.length > 0 &&
           client.get().entities.approvals[next.approvalId]?.status === "pending";
         return waits ? next : undefined;
       });

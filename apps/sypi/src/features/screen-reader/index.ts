@@ -225,12 +225,19 @@ export async function runScreenReader(
             let question = pages.length === 0 ? needed : `${needed}\n${pages[0]}`;
             let picked: readonly number[] | undefined;
             for (;;) {
-              picked = await choose(ask, question, [
-                "Deny",
-                "Allow once",
-                ...(page + 1 < pages.length ? ["Hear more of the change"] : []),
-              ]);
-              if (picked?.[0] !== 2) break;
+              // Allowing is offered only once the last of the change was said. The choice to hear more has
+              // the number of Deny then, so pressing it once too often allows nothing.
+              const more = page + 1 < pages.length;
+              picked = await choose(
+                ask,
+                question,
+                more ? ["Hear more of the change", "Deny"] : ["Deny", "Allow once"],
+              );
+              if (!more || picked === undefined) break;
+              if (picked[0] === 1) {
+                picked = [0];
+                break;
+              }
               question = `${pages[++page]}\nApproval needed for ${tool}.`;
             }
             if (picked === undefined) {
