@@ -303,7 +303,9 @@ Storage):
   sessions stay in the library.
 - **Age limit** (`gc.deleteSessionsAfterDays`, 0 = off): deletes, for good, unpinned finished
   sessions with no message for that many days, with their stored originals, saved views and request
-  receipts. Deleting one session from the library removes the same files.
+  receipts. Plugins are not told: the checkpoints plugin keeps the prompts, file copies and context
+  reports of such a session until it next runs in that folder and finds them older than its
+  `maxAgeDays` (default 14). Deleting one session from the library erases those at once too.
 
 `--apply` then compacts the journal, so the space of removed rows returns to the disk.
 
