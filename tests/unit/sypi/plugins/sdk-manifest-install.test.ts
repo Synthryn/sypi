@@ -226,7 +226,7 @@ it("installs and runs a plugin whose manifest the SDK generated from its declara
       try {
         const review = await plugins.reviewPlugin(archive.path, archive.sha256);
         await expect(plugins.approvePlugin(review.reviewId)).rejects.toThrow(
-          /gap declares the observer "unheard", which its manifest does not cover/u,
+          /gap declares the observer "unheard", which its reviewed manifest does not cover/u,
         );
       } finally {
         rmSync(dirname(archive.path), { recursive: true, force: true });
