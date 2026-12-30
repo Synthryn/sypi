@@ -217,8 +217,9 @@ export function Header({
                   void actions.run("session.rename");
                 }
               }}
+              // Stretched, so its words share the row of the taller touch controls beside it.
               className={({ isHovered }) =>
-                `flex flex-row items-center min-w-[4ch] max-w-full rounded-control ${px(1)} ${tall} ${titleClass} text-ink ${graphics ? INSET_RING : ROW_FOCUS} ${
+                `self-stretch flex flex-row items-center min-w-[4ch] max-w-full rounded-control ${px(1)} ${tall} ${titleClass} text-ink ${graphics ? INSET_RING : ROW_FOCUS} ${
                   isHovered ? "bg-mist" : ""
                 }`
               }
@@ -229,7 +230,7 @@ export function Header({
 
         <div className="flex-1 min-w-0" />
         <div
-          className={`flex flex-row shrink-0 max-w-[60%] items-center justify-end overflow-hidden ${headGap}`}
+          className={`flex flex-row shrink-0 self-stretch max-w-[60%] items-center justify-end overflow-hidden ${headGap}`}
         >
           {headerItemsDrawn && !narrow && (
             <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
@@ -244,7 +245,7 @@ export function Header({
               data-testid="header-model"
               onPress={() => void actions.run("model.pick")}
               className={({ defaultClassName, isHovered }) =>
-                `${withoutFocusColors(contentSized(defaultClassName))} ${graphics ? INSET_RING : ROW_FOCUS} flex flex-row items-center shrink min-w-0 rounded-button pl-col-1 ${tall} ${gap(1)} ${theme.typography.chrome} text-ink ${
+                `${withoutFocusColors(contentSized(defaultClassName))} ${graphics ? INSET_RING : ROW_FOCUS} self-stretch flex flex-row items-center shrink min-w-0 rounded-button pl-col-1 ${tall} ${gap(1)} ${theme.typography.chrome} text-ink ${
                   isHovered ? "bg-mist" : ""
                 }`
               }

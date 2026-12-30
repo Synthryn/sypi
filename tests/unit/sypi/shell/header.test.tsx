@@ -7,7 +7,11 @@ import type { SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";
 import { createSlotRegistry } from "../../../../apps/sypi/src/slots/registry.ts";
 import { createAppStore } from "../../../../apps/sypi/src/state/app-state.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
+import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
+import { Header } from "../../../../apps/sypi/src/shell/header.tsx";
+import { SlotsProvider } from "../../../../apps/sypi/src/slots/slot.tsx";
+import { EnvironmentProvider } from "../../../../apps/sypi/src/theme/context.tsx";
 import { tailwindThemeCss } from "../../../../apps/sypi/src/theme/css.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
@@ -200,5 +204,35 @@ describe("the header", () => {
       await regular.view.unmount();
       await compact.view.unmount();
     }
+  });
+});
+
+async function pixelRows(columns: number, rows: number): Promise<string[]> {
+  const config = testConfig({ header: { showTitle: true } });
+  const theme = catalog.get(config.theme.id);
+  if (theme === undefined) throw new Error("theme missing");
+  const actions = createActionRegistry();
+  const store = createAppStore({ themeId: theme.id, runtime: undefined });
+  registerDefaultActions(actions, { store, catalog, exit: () => undefined });
+  const view = await render(
+    <SlotsProvider value={createSlotRegistry()}>
+      <EnvironmentProvider value={{ theme, config, actions, graphics: true }}>
+        <div className="flex flex-col">
+          <Header app={store} client={createClientStore({ schedule: () => () => undefined })} />
+          <span>BELOW</span>
+        </div>
+      </EnvironmentProvider>
+    </SlotsProvider>,
+    { columns, rows, tailwind: { theme: tailwindThemeCss(theme) } },
+  );
+  const lines = view.frame().split("\n");
+  await view.unmount();
+  return lines;
+}
+
+describe("the header on pixels", () => {
+  it.each([56, 80])("keeps the session title on the middle row at %i columns", async (columns) => {
+    const rows = await pixelRows(columns, 24);
+    expect(rows.findIndex((row) => row.includes("New session"))).toBe(1);
   });
 });
