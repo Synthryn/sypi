@@ -33,6 +33,7 @@ export function AskOption({
   const { gap } = theme.spacing[config.density];
   const option = ask.options[index];
   if (option === undefined) return null;
+  const described = settings.showDescriptions && option.description !== null;
   const recommended = ask.recommended.includes(option.label);
   const marker =
     ask.mode === "multiple"
@@ -58,7 +59,7 @@ export function AskOption({
       ref={handle}
       // The arrows and digits drive the list from the card's key field, so Tab passes it by.
       tabIndex={-1}
-      className={`flex flex-row items-start text-left shrink-0 ${gap} px-2 ${
+      className={`flex flex-row ${described ? "items-start" : "items-center"} text-left shrink-0 ${gap} px-2 ${
         highlighted ? "bg-selected" : "bg-surface"
       } rounded-control ${metrics.touch ? "py-row-1" : ""} ${tall ? "min-h-[2rem]" : ""}`}
       onClick={onPress}
@@ -71,9 +72,7 @@ export function AskOption({
           </span>
           {recommended && <Chip tone="success" text={settings.recommended} />}
         </div>
-        {settings.showDescriptions && option.description !== null && (
-          <span className="text-subtle break-words">{option.description}</span>
-        )}
+        {described && <span className="text-subtle break-words">{option.description}</span>}
       </div>
       {index < 9 && <span className="text-subtle">{String(index + 1)}</span>}
     </button>

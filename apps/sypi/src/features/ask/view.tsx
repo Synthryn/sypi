@@ -282,7 +282,7 @@ function AskCard({
         <div className={`flex flex-col ${short ? "min-h-[2rem]" : "min-h-[3rem]"} shrink ${apart}`}>
           <div
             ref={list}
-            className={`flex flex-col ${short ? "min-h-[2rem]" : "min-h-[3rem]"} shrink overflow-y-auto`}
+            className={`flex flex-col pixel:gap-y-[0.25rem] ${short ? "min-h-[2rem]" : "min-h-[3rem]"} shrink overflow-y-auto`}
             onScroll={more.track.onScroll}
             // The first layout is when the card learns its size, so the highlighted option is brought into view then too.
             onLayoutChange={(event) => {
