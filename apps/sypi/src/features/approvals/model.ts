@@ -47,6 +47,16 @@ export const CHOICES = [
 export const sameQueue = (a: ApprovalQueue, b: ApprovalQueue): boolean =>
   a.current === b.current && a.queued === b.queued;
 
+/** The answers a request can take. A session grant names an exact request; a file edit has no such scope. */
+export const offeredChoices = (
+  detail: ApprovalDetail | undefined,
+): readonly (typeof CHOICES)[number][] =>
+  CHOICES.filter(
+    ([choice]) =>
+      (choice !== "session" || detail?.session === true) &&
+      (choice !== "always" || detail?.everyCall !== true),
+  );
+
 const digests = new WeakMap<ApprovalDetail, string>();
 
 /**

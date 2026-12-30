@@ -86,7 +86,7 @@ export function FullCommandCard({
   );
 }
 
-/** What the runtime says about a request: why it cannot be remembered, always asked, or folders it would create. */
+/** What the runtime says about a request: why it cannot be remembered or is always asked. */
 export function ApprovalNotes({
   detail,
 }: {
@@ -106,9 +106,6 @@ export function ApprovalNotes({
           {settings.criticalLabel.replace("{reason}", detail.critical)}
         </span>
       )}
-      {detail?.unshown !== undefined && (
-        <span className="text-warning shrink-0 break-words">{detail.unshown}</span>
-      )}
       {detail?.diff?.shrinks !== undefined && (
         <span className="text-warning shrink-0">
           {settings.removesMost
@@ -116,9 +113,37 @@ export function ApprovalNotes({
             .replace("{to}", String(detail.diff.shrinks.to))}
         </span>
       )}
+    </>
+  );
+}
+
+/**
+ * What stands over a file change or a plugin's arguments, in the scrolling part, for a path or a
+ * package's own words can be any length: what cannot be shown, folders it would create, and, where
+ * the card has no scope line, what "Always allow" (`always`) would cover.
+ */
+export function RequestNotes({
+  detail,
+  always,
+}: {
+  readonly detail: ApprovalDetail | undefined;
+  readonly always: boolean;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const settings = config.approvals;
+  return (
+    <>
+      {detail?.unshown !== undefined && (
+        <span className="text-warning shrink-0 break-words">{detail.unshown}</span>
+      )}
       {detail?.createsFolders !== undefined && (
-        <span className="text-warning shrink-0">
+        <span className="text-warning shrink-0 break-words">
           {settings.createsFolder.replace("{folders}", detail.createsFolders.join(", "))}
+        </span>
+      )}
+      {always && detail?.covers !== undefined && (
+        <span className={`shrink-0 text-subtle break-words ${theme.typography.callout}`}>
+          {`${settings.always}: ${detail.covers}`}
         </span>
       )}
     </>

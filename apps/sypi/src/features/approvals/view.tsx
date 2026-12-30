@@ -11,8 +11,8 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
   APPROVAL_ACTIONS,
-  CHOICES,
   sameQueue,
+  offeredChoices,
   requestKey,
   selectApprovalQueue,
   withCount,
@@ -30,6 +30,7 @@ import {
   maskedPatch,
   FullAnswers,
   FullCommandCard,
+  RequestNotes,
   RunsToolNote,
   DockAnswers,
 } from "./full-command.tsx";
@@ -133,12 +134,7 @@ export function ApprovalDock({
   const diffShown = diffClipped ? patch.lines.slice(0, 3 + settings.diffLines) : patch.lines;
   const failure = ui.failure?.approvalId === current.id ? ui.failure.reason : undefined;
   const sending = ui.sending === current.id;
-  // A session grant names an exact request; a file edit has no such scope.
-  const choices = CHOICES.filter(
-    ([choice]) =>
-      (choice !== "session" || detail?.session === true) &&
-      (choice !== "always" || detail?.everyCall !== true),
-  );
+  const choices = offeredChoices(detail);
 
   const patterns = reviewing
     ? []
@@ -148,7 +144,8 @@ export function ApprovalDock({
   const cut = wrappedRows(shown, wrapWidth) > settings.codeRows;
   const clipped = cut && !revealed;
   const whole = !clipped && hidden === 0 && (reviewing || !diffClipped);
-  const read = reading(lines.length > 0 || change !== undefined ? request : undefined, whole);
+  const bodied = detail !== undefined && (lines.length > 0 || change !== undefined || !asCommand);
+  const read = reading(bodied ? request : undefined, whole);
   const bodyKey = `${request} ${whole}`;
   // Masked, left out or cut: "Show all" comes before any Allow, by key as by click.
   const unseen =
@@ -243,7 +240,7 @@ export function ApprovalDock({
   const runsTool = detail?.runsTool === true && (
     <RunsToolNote air={!short && !read.crowded && (touch || roomy)} />
   );
-  const scope = detail !== undefined && !asCommand && !minimal && (
+  const scope = detail !== undefined && !asCommand && !minimal && change === undefined && (
     <span className={`shrink-0 text-subtle ${theme.typography.callout}`}>
       {`${settings.scopeLabel}: ${detail.scope}`}
     </span>
@@ -316,12 +313,13 @@ export function ApprovalDock({
       <div
         key={bodyKey}
         ref={approvals.scrollBox}
-        className={`flex flex-col shrink overflow-y-auto ${lines.length > 0 || change !== undefined ? "min-h-[1rem]" : "min-h-0"}`}
+        className={`flex flex-col shrink overflow-y-auto ${bodied ? "min-h-[1rem]" : "min-h-0"}`}
         {...read.track}
       >
         {nameLine}
-        {short && change === undefined && scope}
+        {short && scope}
         {short && <ApprovalNotes detail={detail} />}
+        <RequestNotes detail={detail} always={!reviewing && scope === false} />
         {argLines}
         {reviewing && plan !== undefined ? (
           <ReviewList hunks={plan.hunks} masked={plan.masked} approvals={approvals} />

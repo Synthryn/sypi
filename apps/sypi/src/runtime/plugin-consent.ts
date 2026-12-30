@@ -210,7 +210,12 @@ function describePluginApproval(approval: PluginApproval): ApprovalDetail {
     scope: everyCall(approval)
       ? `${selector.capability} for ${selector.packageId}: every call asks`
       : `${selector.capability} for ${selector.packageId}`,
-    ...(everyCall(approval) ? { everyCall: true as const } : { session: true as const }),
+    ...(everyCall(approval)
+      ? { everyCall: true as const }
+      : {
+          session: true as const,
+          covers: `every later request of ${showForApproval(approvalName(selector))}, whatever is in it`,
+        }),
     ...(critical === undefined ? {} : { critical: critical.critical }),
     ...change,
     ...(folders.length === 0 ? {} : { createsFolders: folders }),

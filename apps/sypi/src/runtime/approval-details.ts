@@ -14,6 +14,15 @@ import { showForApproval } from "../../../../packages/runtime/src/redaction/hidd
 import type { ApprovalDetail, ApprovalDiff } from "../state/entities.ts";
 import { noOffers, type CommandOffered } from "./approval-patterns.ts";
 
+/** What a lasting file permission covers: the runtime keeps one for reads, one for edits and one for whole writes. */
+const COVERED = {
+  read: "read",
+  edit: "edit",
+  create: "write",
+  replace: "write",
+  file: "change",
+} as const;
+
 /** The path and the new text's length must not pass for the whole request. */
 const NO_PREVIEW = "What it changes cannot be worked out, so it cannot be shown or read out here.";
 
@@ -30,6 +39,7 @@ export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDeta
         : [`replacement: ${approval.replacement.length} characters`]),
     ].join("\n"),
     scope: showForApproval(approval.resourcePath),
+    covers: `every later ${COVERED[approval.operation ?? "file"]} of ${showForApproval(approval.path)}, whatever is in it`,
     ...(approval.preview !== undefined
       ? { diff: approval.preview }
       : approval.operation === "read"

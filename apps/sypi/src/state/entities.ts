@@ -86,6 +86,8 @@ export interface ApprovalDetail {
   readonly arguments: string;
   /** What a lasting grant would cover. */
   readonly scope: string;
+  /** What "Always allow" would let through later, in words; absent where it is not offered or covers this request only. */
+  readonly covers?: string;
   /** The change a file edit or write would make, for the panel to draw; absent when it could not be worked out. */
   readonly diff?: ApprovalDiff;
   /** What of a file change cannot be shown, said wherever a person allows it; absent when all of it can. */

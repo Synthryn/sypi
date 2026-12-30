@@ -200,7 +200,7 @@ export async function allowedAfter(
   const seen = new Set<string>();
   const look = (): void => {
     const now = said(t);
-    for (const end of ends) if (now.includes(end)) seen.add(end);
+    for (const end of ends) if (now.includes(end.replaceAll(" ", ""))) seen.add(end);
   };
   for (let step = 0; step < 400; step++) {
     look();
