@@ -12,6 +12,7 @@ import { SheetFrame } from "../ui/sheet.tsx";
 import { Contained } from "../ui/contained.tsx";
 import { FramedCard } from "../ui/surfaces.tsx";
 import { useEnvironment } from "../theme/context.tsx";
+import { useMetrics } from "../ui/metrics.ts";
 import { paletteOpen, aboveSheets, sheetRefocus, useModalOpen } from "../ui/modals-open.ts";
 import { useStore } from "../state/store.ts";
 
@@ -117,6 +118,9 @@ export function ModalSheet({
     },
     [scrollRef],
   );
+  // What bleeds to the sheet's edges (rows, the palette's footer rule) has to fit the box.
+  const [out, side] =
+    useMetrics().page === 2 ? ["-mx-col-2", "px-col-2"] : ["-mx-col-1", "px-col-1"];
   const body = (
     <Contained what={label} onClose={onClose}>
       {children}
@@ -137,14 +141,14 @@ export function ModalSheet({
       {fixedBodyHeight === undefined ? (
         body
       ) : (
-        // A box that scrolls clips at its edge: it takes the rows' bleed into its own.
+        // A box that scrolls clips at its edge: it takes the sheet's side padding into its own.
         <div
           ref={fixedBox}
           onScroll={() => scrolled(fixedHandle.current)}
-          className="flex flex-col min-h-0 overflow-y-auto -mx-col-1"
+          className={`flex flex-col min-h-0 overflow-y-auto ${out}`}
           style={{ height: `${fixedBodyHeight}rem` }}
         >
-          <div className="flex flex-col shrink-0 px-col-1">{body}</div>
+          <div className={`flex flex-col shrink-0 ${side}`}>{body}</div>
         </div>
       )}
     </SheetFrame>
