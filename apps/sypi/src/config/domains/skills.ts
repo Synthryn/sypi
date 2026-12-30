@@ -104,7 +104,7 @@ const skillsSources = switchSetting({
   folders: SOURCE_FOLDERS,
   on: false,
   description:
-    "Extra skill folders the composer's $ list reads, switched on or off each: .claude/skills, .codex/skills, .opencode/skills (this workspace), ~/.claude/skills and ~/.agents/skills (your home folder). Chosen folders come after composer.skillRoots; skills you imported, kept in SyPi's own home, come last.",
+    "Extra skill folders the composer's $ list reads, switched on or off each: .claude/skills, .codex/skills, .opencode/skills (this workspace), ~/.claude/skills and ~/.agents/skills (your home folder). Chosen folders come after composer.skillRoots; skills you imported, kept in SyPi's own home, come last. The model is told about the skills in the chosen folders of this workspace too.",
   ui: { tab: "Skills", group: "Skills", label: "Skill sources" },
 });
 

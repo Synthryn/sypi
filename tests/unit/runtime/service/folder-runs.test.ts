@@ -301,3 +301,29 @@ it("a message from the launch folder wakes a session in the folder its first run
     expect(a.notices.some((notice) => woken.test(notice))).toBe(false);
   });
 });
+
+it("a skill folder ticked while the runtime runs is named in the next request", async () => {
+  await withFolders(async ({ folders, requests, window }) => {
+    const skill = join(folders.a, ".claude", "skills", "deploy");
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(join(skill, "SKILL.md"), "---\nname: deploy\ndescription: Ships.\n---\nBody.\n");
+    const a = await window("window-a", folders.a);
+    const tick = async (skillFolders: string[]) => {
+      await a.rpc("client.runtime.policy.set", {
+        resumeJitterSeconds: 15,
+        redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
+        liveTuning: { skillFolders },
+      });
+      Object.assign(a.opened, await a.rpc("client.runtime.open"));
+    };
+    const listed = async () => {
+      await expect(a.run("attach:")).resolves.toBe("completed");
+      return requests.at(-1)?.includes(".claude/skills/deploy/SKILL.md");
+    };
+    expect(await listed()).toBe(false);
+    await tick([".claude/skills"]);
+    expect(await listed()).toBe(true);
+    await tick([]);
+    expect(await listed()).toBe(false);
+  });
+});

@@ -847,7 +847,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `skills.writeScope` (enum, default `"project"`; one of `"project"`, `"global"`): Where turning a skill on or off is saved: for this project or for every project.
 - `skills.showPath` (boolean, default `true`): Show the path of each skill's file.
 - `skills.previewLines` (integer, default `20`; 1 to 500): Lines of a skill's file shown when it is opened.
-- `skills.sources` (object, default `{".claude/skills":false,".codex/skills":false,".opencode/skills":false,"~/.claude/skills":false,"~/.agents/skills":false}`): Extra skill folders the composer's $ list reads, switched on or off each: .claude/skills, .codex/skills, .opencode/skills (this workspace), ~/.claude/skills and ~/.agents/skills (your home folder). Chosen folders come after composer.skillRoots; skills you imported, kept in SyPi's own home, come last.
+- `skills.sources` (object, default `{".claude/skills":false,".codex/skills":false,".opencode/skills":false,"~/.claude/skills":false,"~/.agents/skills":false}`): Extra skill folders the composer's $ list reads, switched on or off each: .claude/skills, .codex/skills, .opencode/skills (this workspace), ~/.claude/skills and ~/.agents/skills (your home folder). Chosen folders come after composer.skillRoots; skills you imported, kept in SyPi's own home, come last. The model is told about the skills in the chosen folders of this workspace too.
 
 ### Plugins: Plugin manager
 
@@ -3729,7 +3729,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `contextView.title` (default `"Context"`): Viewer title
 - `contextView.close` (default `"Close"`): Close button
 - `contextView.summary` (default `"{blocks} blocks, about {tokens} tokens"`): Summary line
-- `contextView.estimate` (default `"Sizes are estimates (about 4 characters per token); the provider counts exactly."`): Estimate note
+- `contextView.estimate` (default `"Sizes are estimates (about 3 bytes per token); the provider counts exactly."`): Estimate note
 - `contextView.systemLabel` (default `"System and instructions"`): System block label
 - `contextView.kindUser` (default `"You"`): User block label
 - `contextView.kindAssistant` (default `"Assistant"`): Assistant block label

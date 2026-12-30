@@ -1,6 +1,7 @@
 import type { HostChildWork } from "../../../../../protocol/src/child-work-contract.ts";
 import { configureBasePrompt } from "../../../context/system-sections.ts";
 import { tuningJobLimits } from "../../../tuning.ts";
+import { setListedSkillFolders } from "../../../skills/skill-list.ts";
 import { WorktreeError } from "../../../sessions/child-worktree.ts";
 import { resolveFallbacks } from "../../../profiles/child-work.ts";
 import { catalogSettings, catalogValues, withValues } from "../../../addresses/setting-catalog.ts";
@@ -445,6 +446,8 @@ export async function handleRuntimeRequest(
         if (base !== appliedBasePrompt) configureBasePrompt(base, ctx.workspaceDirectory);
         appliedBasePrompt = base;
         ctx.runTools.jobs.setLimits(tuningJobLimits(transport.liveTuning) ?? {});
+        if (transport.liveTuning.skillFolders)
+          setListedSkillFolders(transport.liveTuning.skillFolders);
       }
       if (transport.pluginIdleStopMinutes !== undefined)
         ctx.pluginIdleStopMinutes = transport.pluginIdleStopMinutes;

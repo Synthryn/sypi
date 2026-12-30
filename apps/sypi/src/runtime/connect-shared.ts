@@ -1,3 +1,4 @@
+import type { liveTuningOf } from "../../../../packages/runtime/src/live-tuning-keys.ts";
 import type { ResetsSource } from "./resets.ts";
 import type { ChildDelegationPolicy } from "./child-delegation.ts";
 import type { PrivateRuntimeCommandApproval } from "../../../../packages/runtime/src/service/application/types.ts";
@@ -184,8 +185,8 @@ export interface RuntimePolicy {
   /** How long an MCP server may take to answer, and how long a remote session lives. */
   readonly mcpBudget: { readonly connectMs: number; readonly sessionMs: number };
   readonly mcpClient: McpClientConfig;
-  /** The tuning that applies while the runtime runs: the base prompt and the job limits. */
-  readonly liveTuning: Readonly<Record<string, string | number | boolean>>;
+  /** The tuning that applies while the runtime runs: the base prompt, the job limits and the skill folders. */
+  readonly liveTuning: ReturnType<typeof liveTuningOf>;
   /** Whether the agent may question the person and how long a question waits by default (0: for ever). */
   readonly ask: {
     readonly enabled: boolean;

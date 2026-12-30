@@ -97,7 +97,7 @@ is sent with that skill's whole `SKILL.md` body and its folder (so relative path
 rest of what you typed follows as your words; an unknown name is refused, nothing is sent. `$name`
 only completes the name. A session's selected skills (chosen per profile) are already part of every
 request. The model is also given the names and file places (not the descriptions) of the other skills
-in `.agents/skills`, and reads a `SKILL.md` itself when a task matches; the profile setting
+in `.agents/skills` and the workspace folders ticked in `skills.sources`, and reads a `SKILL.md` itself when a task matches; the profile setting
 `skillList` turns this off.
 
 ### `!` shell
