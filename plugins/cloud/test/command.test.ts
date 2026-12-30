@@ -168,3 +168,11 @@ it.each([
 ])("never runs %s, which returns a secret", (line) => {
   expect(() => parse(line)).toThrow("returns credentials or secrets");
 });
+
+it.each([
+  "gcloud beta --format=json secrets versions access 1 --secret=s",
+  "gcloud alpha --quiet storage cp gs://b/o /tmp/o",
+  "gcloud beta",
+])("refuses %s: the service must follow the release track", (line) => {
+  expect(() => parse(line)).toThrow("Name the service first");
+});

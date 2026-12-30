@@ -190,8 +190,12 @@ function names(pattern: string, provider: Provider, args: readonly string[]): bo
 
 function refuseSecretsAndFiles(provider: Provider, given: readonly string[]) {
   // `gcloud beta secrets ...` is the same operation as `gcloud secrets ...`.
-  const args =
-    provider === "gcloud" && (given[0] === "alpha" || given[0] === "beta") ? given.slice(1) : given;
+  const track = provider === "gcloud" && (given[0] === "alpha" || given[0] === "beta");
+  const args = track ? given.slice(1) : given;
+  if (track && (args[0] === undefined || args[0].startsWith("-")))
+    throw new CloudError(
+      `Name the service first (gcloud ${given[0]} <service> ...): a flag before it could change what runs.`,
+    );
   const secret = SECRETS.find((pattern) => names(pattern, provider, args));
   if (secret)
     throw new CloudError(
