@@ -51,6 +51,7 @@ export function TextBox({
   value,
   onChange,
   onSubmit,
+  onEscape,
   placeholder,
   autoFocus = false,
   onFocusChange,
@@ -63,6 +64,8 @@ export function TextBox({
   readonly onChange: (value: string) => void;
   /** Enter in the box. */
   readonly onSubmit?: () => void;
+  /** Escape in the box; without it the key goes on to what is behind the box. */
+  readonly onEscape?: () => void;
   readonly placeholder?: string;
   readonly autoFocus?: boolean;
   /** Focus entered (`true`) or left (`false`) the box. */
@@ -89,9 +92,11 @@ export function TextBox({
           onFocus={() => onFocusChange?.(true)}
           onBlur={() => onFocusChange?.(false)}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || onSubmit === undefined) return;
+            const run =
+              event.key === "Enter" ? onSubmit : event.key === "Escape" ? onEscape : undefined;
+            if (run === undefined) return;
             event.preventDefault();
-            onSubmit();
+            run();
           }}
         />
       </FieldFrame>

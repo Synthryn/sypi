@@ -28,8 +28,8 @@ export function shellKeys(actions: ActionRegistry, panelOpen: boolean) {
         void actions.run(COMPOSER_INTERRUPT);
         return;
       }
-      if (event.key === "Escape") noteEscape();
-      if (floatingChords.current?.(event) === true) {
+      const held = event.key === "Escape" && noteEscape();
+      if (held || floatingChords.current?.(event) === true) {
         event.preventDefault();
         event.stopPropagation();
         return;

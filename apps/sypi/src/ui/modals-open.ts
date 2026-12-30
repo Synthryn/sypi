@@ -12,11 +12,31 @@ export const paletteOpen = createStore(false);
 
 let escaping = false;
 
-/** Notes an Escape pressed while a sheet is open: the sheet is gone before the app's key bindings read the same press. */
-export function noteEscape(): void {
-  if (modalsOpen.get() === 0) return;
-  escaping = true;
-  setTimeout(() => void (escaping = false), 0);
+/** How long after an Escape the first repeat of the held key can come, and each later one after that. */
+const FIRST_REPEAT_MS = 700;
+const REPEAT_MS = 150;
+let heldUntil = 0;
+
+/** Notes that an Escape closed something: while the key stays down it must not go on to what lay behind it. */
+export function escapeTaken(): void {
+  heldUntil = Date.now() + FIRST_REPEAT_MS;
+}
+
+/**
+ * Notes an Escape: with a sheet open it is the sheet's, which is gone before the app's key bindings
+ * read the same press. True when the key is only still held down after it closed something: the
+ * caller drops it, or it would stop the run. (Many terminals send a held key as separate presses.)
+ */
+export function noteEscape(): boolean {
+  if (modalsOpen.get() > 0) {
+    escapeTaken();
+    escaping = true;
+    setTimeout(() => void (escaping = false), 0);
+    return false;
+  }
+  if (Date.now() >= heldUntil) return false;
+  heldUntil = Date.now() + REPEAT_MS;
+  return true;
 }
 
 /** Whether a sheet has the keys, so that they do nothing to the page behind it. The palette runs what is chosen in it. */

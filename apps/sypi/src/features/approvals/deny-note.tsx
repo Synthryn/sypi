@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import type { SypiConfig } from "../../config/schema.ts";
+import { escapeTaken } from "../../ui/modals-open.ts";
 import { TextBox } from "../../ui/text-box.tsx";
 import type { Approvals } from "./model.ts";
 
@@ -11,7 +12,7 @@ export function DenyNote({
 }: {
   readonly settings: SypiConfig["approvals"];
   readonly text: string;
-  readonly approvals: Pick<Approvals, "setNote" | "sendNote">;
+  readonly approvals: Pick<Approvals, "setNote" | "sendNote" | "cancelNote">;
 }): ReactElement {
   return (
     <TextBox
@@ -22,6 +23,10 @@ export function DenyNote({
       autoFocus
       onChange={approvals.setNote}
       onSubmit={() => void approvals.sendNote()}
+      onEscape={() => {
+        approvals.cancelNote();
+        escapeTaken();
+      }}
     />
   );
 }
