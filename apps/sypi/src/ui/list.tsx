@@ -193,9 +193,7 @@ export function ListRow({
         // On a sheet's column the row's own padding is the whole of it: the kit's would add to it.
         const skin = bleed ? states.replace(/(?<=^|\s)px-\d+(?=\s|$)/gu, "") : states;
         const own = `${selected ? "bg-selected" : card ? "bg-raised" : ""} ${skin} ${wide} items-center text-left`;
-        const out = `${own} ${px(tight || bleed ? 1 : 2)} ${card ? `rounded-card ${py(1)}` : ""} ${focus} ${className}`;
-        process.stdout.write("CLS " + out + "\n");
-        return out;
+        return `${own} ${px(tight || bleed ? 1 : 2)} ${card ? `rounded-card ${py(1)}` : ""} ${focus} ${className}`;
       }}
     >
       {body}
