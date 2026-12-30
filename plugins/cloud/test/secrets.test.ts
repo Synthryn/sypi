@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "../src/command.ts";
+import { app, calls, cleanup, clients, refusal, type Replies } from "./helpers.ts";
+
+afterEach(cleanup);
 
 describe("commands the cloud plugin never runs", () => {
   it.each([
@@ -65,4 +68,137 @@ it("refuses to send a request unsigned", () => {
   expect(() => parse("aws s3api list-objects-v2 --bucket b --no-sign-request")).toThrow(
     "--no-sign-request",
   );
+});
+
+const run = async (replies: Replies, tool: string, input: unknown) => {
+  const { dir, paths } = clients(replies);
+  const card = await app(paths).call(tool, input);
+  return { dir, card };
+};
+
+describe("secret values in an answer", () => {
+  it.each([
+    [
+      "aws codebuild batch-get-builds --ids b",
+      "codebuild batch-get-builds",
+      {
+        builds: [
+          {
+            environment: {
+              image: "standard:7.0",
+              privilegedMode: false,
+              environmentVariables: [{ name: "API_KEY", value: "hunter2", type: "PLAINTEXT" }],
+            },
+          },
+        ],
+      },
+    ],
+    [
+      "aws amplify list-branches --app-id a",
+      "amplify list-branches",
+      {
+        branches: [{ branchName: "standard:7.0", environmentVariables: { API_KEY: "hunter2" } }],
+      },
+    ],
+    [
+      "aws elasticbeanstalk describe-configuration-settings --application-name a",
+      "elasticbeanstalk describe-configuration-settings",
+      {
+        ConfigurationSettings: [
+          {
+            SolutionStackName: "standard:7.0",
+            OptionSettings: [
+              {
+                Namespace: "aws:elasticbeanstalk:application:environment",
+                OptionName: "API_KEY",
+                Value: "hunter2",
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    [
+      "aws ecs describe-tasks --tasks t",
+      "ecs describe-tasks",
+      {
+        tasks: [
+          {
+            group: "standard:7.0",
+            overrides: {
+              containerOverrides: [{ environment: [{ name: "API_KEY", value: "hunter2" }] }],
+            },
+          },
+        ],
+      },
+    ],
+    [
+      "gcloud run services describe web",
+      "run services describe",
+      {
+        spec: {
+          containers: [{ image: "standard:7.0", env: [{ name: "API_KEY", value: "hunter2" }] }],
+        },
+      },
+    ],
+    [
+      "gcloud functions list",
+      "functions list",
+      [{ name: "standard:7.0", serviceConfig: { environmentVariables: { API_KEY: "hunter2" } } }],
+    ],
+    [
+      "gcloud compute instances describe vm",
+      "compute instances describe",
+      { name: "standard:7.0", metadata: { items: [{ key: "API_KEY", value: "hunter2" }] } },
+    ],
+  ])("are masked in %s, which keeps the rest", async (command, when, out) => {
+    const provider = command.startsWith("aws") ? "aws" : "gcloud";
+    const project = { when: "config list", out: {} };
+    const { card } = await run({ [provider]: [{ when, out }, project] }, "cloud.query", {
+      command,
+    });
+    expect(card.text).not.toContain("hunter2");
+    expect(card.text).toContain("API_KEY");
+    expect(card.text).toContain("standard:7.0");
+  });
+
+  it("are masked in cloud.describe", async () => {
+    const { card } = await run(
+      {
+        aws: [
+          {
+            when: "lambda list-functions",
+            out: {
+              Functions: [
+                { FunctionName: "resize", Environment: { Variables: { API_KEY: "hunter2" } } },
+              ],
+            },
+          },
+        ],
+      },
+      "cloud.describe",
+      { provider: "aws", kind: "functions", name: "resize" },
+    );
+    expect(card.text).not.toContain("hunter2");
+    expect(card.text).toContain("API_KEY");
+  });
+
+  it.each([
+    "aws ecs describe-tasks --tasks t --query tasks[].overrides",
+    "aws ecs describe-tasks --tasks t --que=tasks",
+    "aws ecs describe-tasks --tasks t --output text",
+    "gcloud run services describe web --format=value(spec)",
+    "gcloud beta run services describe web --format yaml",
+    "gcloud functions list --flatten=serviceConfig",
+  ])("cannot be reshaped out of the mask by %s", async (command) => {
+    const { dir, paths } = clients({ aws: [], gcloud: [] });
+    const h = app(paths, { readCommands: ["gcloud beta run"] });
+    const quoted = command.replace("value(spec)", '"value(spec)"');
+    expect(await refusal(h.call("cloud.query", { command: quoted }))).toContain("can hold secrets");
+    expect(calls(dir)).toEqual([]);
+  });
+
+  it("refuses to ask az for a machine's user data", () => {
+    expect(() => parse("az vm show -n v -g g --include-user-data")).toThrow("returns secrets");
+  });
 });

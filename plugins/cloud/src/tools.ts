@@ -11,7 +11,7 @@ import {
   type Card,
 } from "./card.ts";
 import { locate, NOUN, run, type Wanted, type Where } from "./cli.ts";
-import { isAllowed, isRead, parse, type Command } from "./command.ts";
+import { isAllowed, isRead, lineOf, parse, readArgs, type Command } from "./command.ts";
 import {
   ACCOUNT,
   CloudError,
@@ -23,6 +23,7 @@ import {
   isProduction,
 } from "./config.ts";
 import type { Identities, Identity, Target } from "./identity.ts";
+import { maskJson } from "./mask.ts";
 import { KINDS, LOGS, SHAPES, type Kind } from "./shapes.ts";
 
 export interface Call {
@@ -201,7 +202,7 @@ export async function describe(call: Call, input: unknown): Promise<Card> {
   return textCard(
     "describe",
     `${kind.replace(/s$/u, "")} ${name}`,
-    JSON.stringify(item, null, 2),
+    JSON.stringify(maskJson(item), null, 2),
     call.config,
     via(target),
   );
@@ -243,6 +244,18 @@ export async function logs(call: Call, input: unknown): Promise<Card> {
   );
 }
 
+/** A JSON answer with its secret values hidden; any other text as it is. */
+function masked(stdout: string): string {
+  let json: unknown;
+  try {
+    json = JSON.parse(stdout);
+  } catch {
+    return stdout;
+  }
+  const clean = maskJson(json);
+  return clean === json ? stdout : JSON.stringify(clean, null, 2);
+}
+
 const output = (
   type: string,
   summary: string,
@@ -252,7 +265,7 @@ const output = (
   target: Target,
   line: string,
 ) =>
-  textCard(type, summary, stdout.trim() || stderr.trim(), call.config, [
+  textCard(type, summary, masked(stdout.trim()) || stderr.trim(), call.config, [
     { key: "command", value: line },
     ...via(target),
   ]);
@@ -265,9 +278,19 @@ export async function query(call: Call, input: unknown): Promise<Card> {
     throw new CloudError(
       `${command.line} is not on the read-only list (or is blocked because it is paid or returns secrets): nothing ran. A change goes through cloud.run, which only runs commands the settings allow and asks every time.`,
     );
+  const asked = readArgs(command);
   const target = await lookup(call, args, command.provider);
-  const ran = await run(call.config, target.where, command.args, { signal: call.signal });
-  return output("query", `ran ${command.line}`, ran.stdout, ran.stderr, call, target, command.line);
+  const ran = await run(call.config, target.where, asked, { signal: call.signal });
+  // An answer that was to be masked and is no JSON is not shown.
+  if (asked !== command.args && ran.stdout.trim() !== "") {
+    try {
+      JSON.parse(ran.stdout);
+    } catch {
+      throw new CloudError(`${command.line} did not answer with JSON: its output is withheld.`);
+    }
+  }
+  const line = lineOf(command.provider, asked);
+  return output("query", `ran ${line}`, ran.stdout, ran.stderr, call, target, line);
 }
 
 /** cloud.run: a command that may change things, only when the settings allow it, and the person approves this call. */

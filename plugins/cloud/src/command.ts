@@ -98,6 +98,11 @@ const SECRETS = [
   "aws eks get-token",
   "aws connect get-federation-token",
   "aws iam create-service-specific-credential",
+  "aws apigateway get-usage-plan-key*",
+  "aws location describe-key",
+  "aws s3control get-data-access",
+  "aws snowball get-job-unlock-code",
+  "aws snowball get-job-manifest",
   "aws iam reset-service-specific-credential",
   "aws kms decrypt",
   "aws kms generate-data-key*",
@@ -155,6 +160,48 @@ const SECRETS = [
   "az webapp config connection-string",
   "az webapp deployment list-publishing-profiles",
 ];
+/**
+ * Reads whose answer can carry environment variables, start-up scripts or keys. Their answer is taken
+ * as JSON so those values can be masked (see `mask.ts`): a flag that reshapes it would hide them.
+ */
+const CARRIES_SECRETS = [
+  "aws amplify get-branch",
+  "aws amplify list-branches",
+  "aws apigateway get-stage*",
+  "aws apigatewayv2 get-stage*",
+  "aws apprunner describe-service",
+  "aws autoscaling describe-launch-configurations",
+  "aws batch describe-job*",
+  "aws cloudtrail lookup-events",
+  "aws codebuild batch-get-build*",
+  "aws codepipeline get-pipeline*",
+  "aws codepipeline list-action-executions",
+  "aws directconnect describe-virtual-interfaces",
+  "aws ec2 describe-launch-template-versions",
+  "aws ec2 describe-vpn-connections",
+  "aws ec2 get-launch-template-data",
+  "aws ecs describe-tasks",
+  "aws elasticbeanstalk describe-configuration-settings",
+  "aws emr describe-*",
+  "aws events list-targets-by-rule",
+  "aws glue get-dev-endpoint*",
+  "aws glue get-job*",
+  "aws kafkaconnect describe-connector",
+  "aws lightsail get-container-service*",
+  "aws pipes describe-pipe",
+  "aws sagemaker describe-*",
+  "aws scheduler get-schedule",
+  "aws stepfunctions describe-state-machine*",
+  "gcloud compute instances describe",
+  "gcloud compute instances list",
+  "gcloud container clusters describe",
+  "gcloud container clusters list",
+  "gcloud functions describe",
+  "gcloud functions list",
+  "gcloud run * describe",
+  "gcloud run * list",
+];
+
 /** aws operations whose last word names a local file they write. */
 const OUTFILE =
   /^(get-object(-torrent)?|select-object-content|invoke(-\w+)*|get-export|get-job-output|get-snapshot-block|get-media(-for-fragment-list)?|get-clip)$/u;
@@ -215,6 +262,17 @@ function refuseSecretsAndFiles(provider: Provider, given: readonly string[]) {
         `${flag || "An argument"} reads or writes a local file: pass the value itself.`,
       );
   }
+  if (
+    provider === "az" &&
+    args[0] === "vm" &&
+    args.some(
+      (token) =>
+        token === "-u" || (token.startsWith("--inc") && "--include-user-data".startsWith(token)),
+    )
+  )
+    throw new CloudError(
+      "--include-user-data returns secrets: the cloud plugin never asks for it.",
+    );
   const copies = Object.entries(COPIES).find(([pattern]) => names(pattern, provider, args));
   if (
     LOCAL.some((pattern) => names(pattern, provider, args)) ||
@@ -222,6 +280,39 @@ function refuseSecretsAndFiles(provider: Provider, given: readonly string[]) {
     (provider === "aws" && args.some((token, index) => index > 0 && OUTFILE.test(token)))
   )
     throw new CloudError("This command reads or writes a local file, which the plugin refuses.");
+}
+
+/**
+ * The arguments to run a read with. One whose answer can carry secrets is asked for as JSON and
+ * refused with a flag that projects or reformats it.
+ */
+export function readArgs({ provider, args }: Command): readonly string[] {
+  // The service of a beta or alpha gcloud command follows the release track.
+  const operation =
+    provider === "gcloud" && (args[0] === "alpha" || args[0] === "beta") ? args.slice(1) : args;
+  if (!CARRIES_SECRETS.some((pattern) => names(pattern, provider, operation))) return args;
+  const format = provider === "gcloud" ? "--format" : "--output";
+  // aws and az accept any start of a flag's name.
+  const is = (name: string, flag: string) =>
+    name === flag || (provider !== "gcloud" && name.length > 2 && flag.startsWith(name));
+  let asked = false;
+  for (const [index, token] of args.entries()) {
+    const [name = "", attached] = token.split(/=(.*)/su);
+    const short = provider === "az" && name.startsWith("-o") ? name.slice(2) : undefined;
+    let refused = is(name, provider === "gcloud" ? "--flatten" : "--query") ? name : undefined;
+    if (is(name, format) || short !== undefined) {
+      asked = true;
+      if ((short || attached || args[index + 1]) !== "json") refused = token;
+    }
+    if (refused !== undefined)
+      throw new CloudError(
+        `${refused} is not accepted here: this answer can hold secrets, which are masked only in its whole JSON. Leave the flag out.`,
+      );
+  }
+  if (asked) return args;
+  const added = provider === "gcloud" ? ["--format=json"] : ["--output", "json"];
+  const end = args.indexOf("--");
+  return end < 0 ? [...args, ...added] : [...args.slice(0, end), ...added, ...args.slice(end)];
 }
 
 const quoted = (token: string) => (/^[\w./:@=+,%-]+$/u.test(token) ? token : JSON.stringify(token));
@@ -267,9 +358,12 @@ export function parse(line: unknown): Command {
     provider,
     args,
     lead: stop < 0 ? args : args.slice(0, stop),
-    line: [provider, ...args].map(quoted).join(" "),
+    line: lineOf(provider, args),
   };
 }
+
+export const lineOf = (provider: Provider, args: readonly string[]) =>
+  [provider, ...args].map(quoted).join(" ");
 
 const glob = (word: string) =>
   new RegExp(`^${word.replaceAll(/[.+?^${}()|[\]\\]/gu, "\\$&").replaceAll("*", ".*")}$`, "u");
