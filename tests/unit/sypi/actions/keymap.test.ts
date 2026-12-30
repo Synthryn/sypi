@@ -1,4 +1,3 @@
-import { parseKeySequence } from "@synthryn/sytui";
 import { describe, expect, it } from "vitest";
 import {
   actionsCommands,
@@ -26,19 +25,37 @@ describe("keymap and command overrides from settings", () => {
     expect(keyProblems(config)).toEqual([expect.stringContaining('cannot read "crtl+x"')]);
   });
 
-  // Published SyTUI 0.1.0-alpha.1 accepts any key name, so there the chord stays and never fires.
-  it.runIf(!parseKeySequence("ctrl+nosuchkey").ok)(
-    "does the same for a key that does not exist",
-    () => {
-      const config = testConfig({
-        actions: { keymap: { "run.stop": { keys: ["ctrl+nosuchkey", "control+y"] } } },
-      });
-      expect(chords(config, "run.stop")).toEqual(["control+y"]);
-      expect(keyProblems(config)).toEqual([
-        expect.stringContaining('cannot read "ctrl+nosuchkey"'),
-      ]);
-    },
-  );
+  it("does the same for a key that does not exist, naming the setting and the key", () => {
+    const config = testConfig({
+      actions: { keymap: { "run.stop": { keys: ["ctrl+nosuchkey", "control+y"] } } },
+      keys: { themeNext: "alt+f36" },
+    });
+    expect(chords(config, "run.stop")).toEqual(["control+y"]);
+    expect(chords(config, "theme.next")).toEqual([]);
+    expect(keyProblems(config)).toEqual([
+      expect.stringMatching(/keys\.themeNext.*cannot read "alt\+f36"/u),
+      expect.stringMatching(/actions\.keymap\."run\.stop"\.keys.*cannot read "ctrl\+nosuchkey"/u),
+    ]);
+  });
+
+  it("says nothing when the person's own chord wins a default one", () => {
+    const rebound = testConfig({
+      actions: { keymap: { "palette.open": { keys: ["f1"], priority: 10 } } },
+    });
+    expect(defaultCatalog(rebound).byKey("f1")?.id).toBe("palette.open");
+    expect(keyProblems(rebound)).toEqual([]);
+    const bySetting = testConfig({ keys: { quit: "f1" } });
+    expect(defaultCatalog(bySetting).byKey("f1")?.id).toBe("app.quit");
+    expect(keyProblems(bySetting)).toEqual([]);
+  });
+
+  it("reports two of the person's own chords on one key", () => {
+    const config = testConfig({
+      keys: { themeNext: "f8" },
+      actions: { keymap: { "run.stop": { keys: ["f8"] } } },
+    });
+    expect(keyProblems(config)).toEqual([expect.stringMatching(/F8 .*run\.stop.*theme\.next/u)]);
+  });
 
   it("tells which two actions were set to the same key", () => {
     const [clash, ...rest] = keyProblems(testConfig({ keys: { themeNext: "alt+a" } }));

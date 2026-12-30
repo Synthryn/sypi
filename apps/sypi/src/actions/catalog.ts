@@ -62,13 +62,22 @@ function normalizeStroke(stroke: string): string {
 export const normalizeChord = (chord: string): string =>
   chord.trim().toLowerCase().split(/\s+/u).map(normalizeStroke).join(" ");
 
+/** Key names SyTUI reads beside single characters and F1 to F35; published builds accept any name. */
+const KEY_NAMES: ReadonlySet<string> = new Set(
+  "backspace begin caps-lock contextmenu delete down end enter escape home insert left menu num-lock pagedown pageup pause plus print-screen right scroll-lock space tab up kp-begin media-fast-forward media-next media-pause media-play media-play-pause media-previous media-record media-reverse media-rewind media-stop mute volume-down volume-up".split(
+    " ",
+  ),
+);
+const isKeyName = (key: string): boolean =>
+  [...key].length === 1 || KEY_NAMES.has(key) || /^f(?:[1-9]|[12]\d|3[0-5])$/u.test(key);
+
 /**
  * A normalized chord spelled with SyTUI's key names (`esc` is `escape`), or `undefined` when a
  * key or modifier does not exist.
  */
 function canonicalChord(chord: string): string | undefined {
   const parsed = parseKeySequence(chord);
-  if (!parsed.ok) return undefined;
+  if (!parsed.ok || !parsed.value.every(({ key }) => isKeyName(key))) return undefined;
   const strokes = parsed.value.map(({ key, modifiers }) => {
     const mods = (modifiers ?? []).map((m) => (m === "control" ? "ctrl" : m));
     // `+` separates the parts of a chord, so the key itself keeps its name.
