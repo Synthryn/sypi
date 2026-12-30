@@ -1,4 +1,5 @@
-import { run } from "@synthryn/sytui";
+import { createElement, Fragment, useLayoutEffect } from "react";
+import { run, useApp } from "@synthryn/sytui";
 import { rawForLinear } from "./features/linear/support.ts";
 import type { AppStore } from "./state/app-state.ts";
 import { queueThrough } from "./features/terminal-status/osc.ts";
@@ -40,6 +41,13 @@ export function followWorkspace(
   };
 }
 
+/** Gives `attach` the running app's own calls, which `run`'s result does not carry; draws nothing. */
+function AppCalls({ attach }: { readonly attach: (app: object) => () => void }): null {
+  const app = useApp();
+  useLayoutEffect(() => attach(app), [attach, app]);
+  return null;
+}
+
 /** SyTUI's `run`, with what SyPi ties to the terminal for as long as that app holds it. */
 export function runAttached(
   store: AppStore,
@@ -47,26 +55,27 @@ export function runAttached(
   options: NonNullable<Parameters<typeof run>[1]>,
 ): ReturnType<typeof run> {
   const [drawn, firstDraw] = signal();
-  const app = run(root, {
+  const attach = (live: object): (() => void) => {
+    queueThrough(live);
+    const unfollow = followWorkspace(
+      live,
+      store,
+      drawn.then(() => app.whenIdle()),
+    );
+    return () => {
+      unfollow();
+      queueThrough(undefined);
+    };
+  };
+  const app = run(createElement(Fragment, null, root, createElement(AppCalls, { attach })), {
     ...options,
     onCommitted: (...committed) => {
       firstDraw();
       options.onCommitted?.(...committed);
     },
   });
-  queueThrough(app);
   // The published SyTUI's options have no `linear`.
   const restore = rawForLinear((options as { readonly linear?: boolean }).linear === true);
-  const unfollow = followWorkspace(
-    app,
-    store,
-    drawn.then(() => app.whenIdle()),
-  );
-  const detach = (): void => {
-    unfollow();
-    queueThrough(undefined);
-    restore();
-  };
-  void app.waitUntilExit().then(detach, detach);
+  void app.waitUntilExit().then(restore, restore);
   return app;
 }
