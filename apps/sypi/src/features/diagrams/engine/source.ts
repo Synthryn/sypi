@@ -25,7 +25,8 @@ const ENTITIES: Readonly<Record<string, string>> = {
 
 /** Label text as drawn: line breaks, entities and simple formatting resolved, long lines wrapped. */
 export function cleanText(raw: string, wrap = 28): string {
-  let text = raw.trim();
+  // Composed, so a letter and its combining mark count as one when the lines are wrapped.
+  let text = raw.trim().normalize("NFC");
   if (text.startsWith('"') && text.endsWith('"') && text.length >= 2) text = text.slice(1, -1);
   if (text.startsWith("`") && text.endsWith("`") && text.length >= 2) text = text.slice(1, -1);
   text = text

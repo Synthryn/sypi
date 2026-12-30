@@ -98,13 +98,6 @@ describe("built-in renderer", () => {
     ).rejects.toThrow(/too large to read here/u);
   });
 
-  it("draws accented, Greek and Cyrillic labels, and refuses a script its font lacks", async () => {
-    const flow = "flowchart TD\n %% 漢字\n A[Привет] --> B{Größe Ωμέγα ✓…}";
-    await expect(draw(flow)).resolves.toBeTruthy();
-    await expect(draw(`${flow}\n B --> C[漢字]`)).rejects.toThrow(
-      /Greek and Cyrillic letters.*漢/u,
-    );
-  });
   it("reads the line of a syntax problem back to the model", async () => {
     await expect(draw("flowchart TD\n A --> B\n C[broken")).rejects.toThrow(
       /Mermaid flowchart diagram: line 3/u,

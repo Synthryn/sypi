@@ -77,7 +77,8 @@ interface Plan {
 /** The first few characters the built-in font cannot draw; comment lines are never drawn. */
 function undrawableChars(source: string): string {
   const lost = new Set<string>();
-  for (const char of source.replace(/^\s*%%.*$/gmu, "")) {
+  // Composed first, as the font reads it: a letter and its combining mark are one glyph.
+  for (const char of source.replace(/^\s*%%.*$/gmu, "").normalize("NFC")) {
     if (char === "?" || /\s/u.test(char) || drawable(char) !== "?") continue;
     if (lost.add(char).size === 8) break;
   }
