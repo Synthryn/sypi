@@ -10,6 +10,7 @@ import { KeyCatcher, type CaughtKey } from "./key-catcher.tsx";
 
 export interface PageKey {
   readonly key: string;
+  readonly shortcutKey?: string;
   readonly modifiers: readonly string[];
 }
 

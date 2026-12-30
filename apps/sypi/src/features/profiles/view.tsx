@@ -17,6 +17,7 @@ import { fieldInk } from "../../ui/text-box.tsx";
 
 interface KeyEvent {
   readonly key: string;
+  readonly shortcutKey?: string;
   readonly modifiers: readonly string[];
   preventDefault(): void;
   stopPropagation(): void;
@@ -50,6 +51,8 @@ export function ProfilesView({
 
   const onKeyDown = (event: KeyEvent): void => {
     const plain = event.modifiers.length === 0;
+    // The US letter of the pressed key where the layout types another script.
+    const letter = event.shortcutKey ?? event.key;
     const consume = (): void => {
       event.preventDefault();
       event.stopPropagation();
@@ -69,21 +72,21 @@ export function ProfilesView({
     } else if (event.key === "Tab") {
       consume();
       page.toggleFocus();
-    } else if (event.key === "n") {
+    } else if (letter === "n") {
       consume();
       page.startCreate();
-    } else if (event.key === "f" || event.key === "z" || event.key === "d") {
+    } else if (letter === "f" || letter === "z" || letter === "d") {
       consume();
       page.link(
-        { f: "follow", z: "freeze", d: "detach" }[event.key] as "follow" | "freeze" | "detach",
+        { f: "follow", z: "freeze", d: "detach" }[letter] as "follow" | "freeze" | "detach",
       );
-    } else if (event.key === "v") {
+    } else if (letter === "v") {
       consume();
       onRuntime();
-    } else if (event.key === "k") {
+    } else if (letter === "k") {
       consume();
       page.link("freeze");
-    } else if (event.key === "t") {
+    } else if (letter === "t") {
       consume();
       page.link("follow");
     }

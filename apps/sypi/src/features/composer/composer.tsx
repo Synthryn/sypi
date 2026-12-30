@@ -18,7 +18,7 @@ import { ARGUMENT_KINDS } from "./arguments.ts";
 import { findTrigger, shellCommand, type ShellLine } from "./providers.ts";
 import { submitDraft } from "./submit-draft.ts";
 import { useDoubleEscape } from "./use-double-escape.ts";
-import { composerKey } from "./preset-keys.ts";
+import { composerKey, vimLetter, type ComposerKeyEvent } from "./preset-keys.ts";
 import { vimStep, type VimRegister } from "./vim-edit.ts";
 import { useCopy } from "../tool-cards/copy.ts";
 import {
@@ -222,12 +222,7 @@ export function Composer(props: ComposerProps): ReactElement {
     if (done.draft !== draft) setDraft(done.draft);
     if (done.insert === true) void actions.run(VIM_INSERT);
   };
-  const onKeyDown = (event: {
-    readonly key: string;
-    readonly modifiers: readonly string[];
-    preventDefault(): void;
-    stopPropagation(): void;
-  }): void => {
+  const onKeyDown = (event: ComposerKeyEvent): void => {
     const consume = (): void => {
       event.preventDefault();
       event.stopPropagation();
@@ -240,8 +235,8 @@ export function Composer(props: ComposerProps): ReactElement {
     const shortcut = composerKey(event, { context, sessionId, running, catalog, config: app });
     if (shortcut === null) {
       consume();
-      const typed = event.key.length === 1 && event.modifiers.every((mod) => mod === "shift");
-      if (typed) vimKey(event.key);
+      const letter = vimLetter(event);
+      if (letter !== undefined) vimKey(letter);
       return;
     }
     if (shortcut !== undefined) return void [consume(), setVimPending(""), actions.run(shortcut)];

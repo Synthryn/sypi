@@ -138,7 +138,7 @@ export function OnboardingView({
         return;
       }
     }
-    const handler = run[event.key];
+    const handler = run[event.shortcutKey ?? event.key];
     if (handler === undefined) return;
     event.preventDefault();
     event.stopPropagation();

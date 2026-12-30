@@ -18,6 +18,21 @@ interface KeyEvent {
   readonly modifiers: readonly string[];
 }
 
+export interface ComposerKeyEvent extends KeyEvent {
+  preventDefault(): void;
+  stopPropagation(): void;
+}
+
+/**
+ * The vim edit command a typed key spells. Commands are US letters, also where the layout types
+ * another script, and `D` is not `d`: the typed letter's case is kept.
+ */
+export function vimLetter(event: KeyEvent): string | undefined {
+  if (event.key.length !== 1 || !event.modifiers.every((mod) => mod === "shift")) return undefined;
+  const letter = event.shortcutKey ?? event.key;
+  return event.key === event.key.toLowerCase() ? letter : letter.toUpperCase();
+}
+
 /** With the vim preset set to start in normal mode, puts the composer there (at start, after a send). */
 export function enterVimStart(app: AppStore, config: SypiConfig): void {
   const { preset, vimStartMode } = config.keyPresets;

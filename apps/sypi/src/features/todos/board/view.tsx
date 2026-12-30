@@ -226,7 +226,8 @@ export function BoardView({
       return false;
     }
     if (event.modifiers.length > 0) return false;
-    const move = MOVES[event.key];
+    const letter = event.shortcutKey ?? event.key;
+    const move = MOVES[letter];
     if (move !== undefined) {
       page.set((s) => ({
         ...s,
@@ -236,7 +237,7 @@ export function BoardView({
       }));
       return true;
     }
-    switch (event.key) {
+    switch (letter) {
       case "Escape":
         close();
         return true;

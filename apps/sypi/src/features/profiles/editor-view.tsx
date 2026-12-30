@@ -25,6 +25,7 @@ import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 
 interface KeyEvent {
   readonly key: string;
+  readonly shortcutKey?: string;
   readonly text?: string | null;
   readonly target?: unknown;
   readonly modifiers: readonly string[];
@@ -102,9 +103,9 @@ export function RuntimeProfilesView({
         confirmDelete: undefined,
         notice: undefined,
       }));
-    } else if (actions[event.key] !== undefined) {
+    } else if (actions[event.shortcutKey ?? event.key] !== undefined) {
       consume();
-      void actions[event.key]?.();
+      void actions[event.shortcutKey ?? event.key]?.();
     }
   };
 
