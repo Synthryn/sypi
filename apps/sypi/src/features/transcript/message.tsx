@@ -4,11 +4,11 @@ import { Slot, useUiMode } from "../../slots/slot.tsx";
 import type { ClientStore } from "../../state/client-store.ts";
 import { gapY } from "../../ui/space.ts";
 import { selectMessage, selectMessageWaiting } from "../../state/selectors.ts";
-import { useGraphics } from "../../shell/graphics.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { useTicker } from "../ticker.ts";
 import { ControlHeight } from "../../ui/control-size.ts";
+import { useMetrics } from "../../ui/metrics.ts";
 import { PackageRequestLine, isPackageReply, packageRequest } from "./package-request.tsx";
 import { joinBlocks } from "./failure.ts";
 import { FailedCard } from "./failed-card.tsx";
@@ -44,7 +44,7 @@ export interface ThinkingProps {
 
 /** Side margin in columns (a `ch` is one column; a `rem` is one row, nearly two columns wide). */
 const GUTTER_LEFT = ["pl-0", "pl-col-1", "pl-col-2", "pl-col-3"] as const;
-const GUTTER_RIGHT = ["pr-0", "pr-col-1", "pr-col-2", "pr-col-3"] as const;
+export const GUTTER_RIGHT = ["pr-0", "pr-col-1", "pr-col-2", "pr-col-3"] as const;
 /** Rows of padding under a message, by the `spacing` setting. */
 const SPACING_CLASS = ["pb-0", "pb-4", "pb-8", "pb-12"] as const;
 
@@ -323,8 +323,10 @@ export const MessageItem = memo(function MessageItem({
   const { config } = useEnvironment();
   const minimal = useUiMode() !== "full";
   const margin = useTranscriptLayout().gutter;
-  // On cells the bar of `useFeedEdge` takes the margin's first column; as pixels it is a hairline.
-  const left = useGraphics() ? margin : Math.max(0, margin - 1);
+  // The bar of `useFeedEdge` takes the margin's first column (a hairline as pixels, still a column
+  // wide in the layout), so the reply's words start where the composer's box does.
+  const left = Math.max(0, margin - 1);
+  const { touch } = useMetrics();
   const fade = useFadeIn(fresh);
   useEffect(() => onShown?.(messageId), [onShown, messageId]);
   const role = useStore(client, (s) => selectMessage(s, messageId)?.role);
@@ -342,8 +344,11 @@ export const MessageItem = memo(function MessageItem({
     minimal,
   );
   if (hidden) return <></>;
-  // The action bar's row is empty room under the message too, so it counts toward the spacing.
-  const rows = Math.max(0, config.transcript.spacing - (barShown ? 1 : 0));
+  // The action bar's row is empty room under the message too, so it counts toward the spacing. It
+  // is kept here, not by the bar: the bar loads after the first frame and nothing may move then.
+  // A touch bar is three rows tall and opens on a tap, so nothing is kept free for it.
+  const reserved = barShown && config.messageActions.reserveRow && !touch;
+  const rows = Math.max(0, config.transcript.spacing - (reserved ? 1 : 0));
   const gap = group?.continues === true ? "" : (SPACING_CLASS[rows] ?? "");
   return (
     <div
@@ -369,7 +374,9 @@ export const MessageItem = memo(function MessageItem({
           />
           <Slot id="message.branch" props={{ ids: group ?? [messageId] }} />
           {barShown && (
-            <Slot id="message.actions" props={{ ids: group ?? [messageId], visible, role }} />
+            <div className={`flex flex-col ${reserved ? "min-h-[1rem]" : ""}`}>
+              <Slot id="message.actions" props={{ ids: group ?? [messageId], visible, role }} />
+            </div>
           )}
         </>
       )}
