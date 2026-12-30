@@ -67,11 +67,8 @@ const isIndex = (value: unknown): value is Index =>
 
 const fileStem = (sessionId: string) => sessionId.replace(SAFE, "_").slice(0, 120);
 
-/**
- * Erases everything kept for a session in every workspace folder of the package's data folder
- * `data`. `sypi --gc` calls this too: it deletes sessions with no plugin running to be told.
- */
-export function forgetSession(data: string, sessionId: string) {
+/** Erases everything kept for a session in every workspace folder of the package's data folder. */
+function forgetSession(data: string, sessionId: string) {
   if (!existsSync(data)) return;
   const stem = fileStem(sessionId);
   for (const folder of readdirSync(data, { withFileTypes: true })) {
