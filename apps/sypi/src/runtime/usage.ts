@@ -54,7 +54,8 @@ export function summarizeUsage(
   readbacks: readonly UsageReadback[],
   truncated: boolean,
 ): SessionUsage {
-  // A request without readable calls still counts: its numbers are unknown.
+  // A readback is one turn's: each of its calls is a request, and one without readable calls still
+  // counts as one, with unknown numbers.
   const calls = readbacks.flatMap((readback): (ClientTurnUsageCall | undefined)[] => {
     const available =
       readback.status === "available"
@@ -63,7 +64,7 @@ export function summarizeUsage(
     return available.length === 0 ? [undefined] : available.map((call) => call.call);
   });
   return {
-    requests: readbacks.length,
+    requests: calls.length,
     input: total(
       calls.map((call) => (call === undefined ? null : inputOf(call))),
       "input tokens",

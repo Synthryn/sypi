@@ -60,6 +60,14 @@ describe("session usage totals", () => {
     expect(usage.cost).toMatchObject({ value: 0.5, certainty: "estimated" });
   });
 
+  it("counts every model request of a turn that made several", () => {
+    const usage = summarizeUsage(
+      [readback("available", [messages(1, 1, 1), messages(1, 1, 1), messages(1, 1, 1)])],
+      false,
+    );
+    expect(usage.requests).toBe(3);
+  });
+
   it("is a lower-bound estimate when some calls or older requests are missing", () => {
     const partial = summarizeUsage(
       [readback("available", [messages(100, null)]), readback("unknown", [])],
