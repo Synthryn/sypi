@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep, delimiter } from "node:path";
 import {
   below,
+  excludeFromGit,
   gitAccess,
   unique,
   WORKTREE_CONFIG,
@@ -620,12 +621,14 @@ const holders = (hidden: readonly string[], folders: readonly string[]) =>
 /** A mount point cannot be renamed. Parents go first: a later bind covers the mounts below it. */
 const mountedPins = (pinned: readonly string[]) => pinned.toSorted((a, b) => a.length - b.length);
 
-/** Where this user may not write, a sandboxed command cannot create the file either. */
-function createUnlessReadOnly(path: string, on: SandboxHost): void {
+/** Whether it was made: where this user may not write, a sandboxed command cannot create it either. */
+function createUnlessReadOnly(path: string, on: SandboxHost): boolean {
   try {
     on.create(path);
+    return true;
   } catch (error) {
     if (!isPermissionError(error) && (error as NodeJS.ErrnoException).code !== "EROFS") throw error;
+    return false;
   }
 }
 
@@ -692,7 +695,7 @@ export function sandboxed(
       // Under readonly the workspace cannot be written, so nothing needs to be there.
       if (on.exists(path) || (readonly && below(path, workspace))) continue;
       if (!on.exists(dirname(path))) on.mkdir(dirname(path));
-      createUnlessReadOnly(path, on);
+      if (createUnlessReadOnly(path, on) && repository?.home) excludeFromGit(path, repository.home);
     }
     // A mount holds what a link leads to, not the link, which a command could then replace.
     const link = repository?.linked.find((path) => on.exists(path));

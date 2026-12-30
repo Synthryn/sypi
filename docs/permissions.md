@@ -493,7 +493,10 @@ macOS, program names match regardless of case.
   command can commit but cannot plant a hook, set `core.fsmonitor`, repoint another worktree, or
   swap in a copy of `.git`. Linux creates a missing
   `.git/hooks` and an empty `config.worktree` before starting so they can be bound; a missing
-  submodule folder or hooks-path folder that appears later cannot be protected there. Plain folder and file entries
+  submodule folder or hooks-path folder that appears later cannot be protected there. A missing file
+  that git configuration includes from inside a writable folder is created empty there for the same
+  reason. In the repository's working folder SyPi adds it to `.git/info/exclude`, so git does not
+  list it; take that line out if you later want to commit the file. Plain folder and file entries
   of `permissions.deniedPaths` that exist at start are hidden from a sandboxed command at their
   resolved location in the main workspace: a folder cannot be read or written (on Linux it is
   replaced by an empty read-only folder with mode 000), a file cannot be written (on Linux it is

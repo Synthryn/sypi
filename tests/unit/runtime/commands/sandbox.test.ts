@@ -1296,6 +1296,49 @@ it.runIf(available)("refuses a command when git config includes a link it could 
   }
 });
 
+it("keeps the empty files it makes for missing git includes out of git's sight", () => {
+  const workspace = fresh();
+  const outside = join(base, "outside.txt");
+  const inRepo = (...argv: string[]) =>
+    execFileSync("git", ["-C", workspace, ...argv], { encoding: "utf8" });
+  const linux: SandboxHost = {
+    ...outsideTemp,
+    platform: "linux",
+    tool: () => "/usr/bin/bwrap",
+    probe: () => undefined,
+  };
+  const wrap = () =>
+    sandboxed({ executable: "/bin/ls", argv: [], cwd: workspace }, workspace, "workspace", linux);
+  try {
+    inRepo("init", "-q");
+    const exclude = join(workspace, ".git", "info", "exclude");
+    writeFileSync(exclude, "*.log");
+    inRepo("config", "include.path", "../.gitconfig");
+    inRepo("config", "includeIf.onbranch:x.path", "../my conf/[a]*.gitconfig");
+    wrap();
+    expect(existsSync(join(workspace, "my conf", "[a]*.gitconfig"))).toBe(true);
+    expect(inRepo("status", "--porcelain")).toBe("");
+    // Only those files, and the person's own lines still count.
+    writeFileSync(join(workspace, "my conf", "ab.gitconfig"), "");
+    writeFileSync(join(workspace, "x.log"), "");
+    expect(inRepo("status", "--porcelain", "-uall")).toBe('?? "my conf/ab.gitconfig"\n');
+    const before = readFileSync(exclude, "utf8");
+    rmSync(join(workspace, ".gitconfig"));
+    wrap();
+    expect(readFileSync(exclude, "utf8")).toBe(before);
+    // A command can put a link there: nothing is written through it.
+    writeFileSync(outside, "kept");
+    rmSync(exclude);
+    symlinkSync(outside, exclude);
+    rmSync(join(workspace, ".gitconfig"));
+    wrap();
+    expect(readFileSync(outside, "utf8")).toBe("kept");
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+    rmSync(outside, { force: true });
+  }
+});
+
 it("drops every capability and hides the X server's sockets", () => {
   const { argv, at } = mounts(linuxWith(), "/ws");
   expect(at("--cap-drop ALL")).toBeGreaterThan(-1);

@@ -1,14 +1,19 @@
 import { execFileSync } from "node:child_process";
 import {
   accessSync,
+  closeSync,
   constants,
+  fstatSync,
+  mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   lstatSync,
   statSync,
+  writeSync,
   type Dirent,
 } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { realPath } from "../../../protocol/src/real-path.ts";
 import type { SandboxHost } from "./sandbox.ts";
 
@@ -33,6 +38,8 @@ export interface GitAccess {
   readonly included: string[];
   /** Included config files named by a link a command could replace. */
   readonly linked: string[];
+  /** The working folder and the common git directory, when there is a repository git opens. */
+  readonly home?: { readonly root: string; readonly common: string };
 }
 
 export const below = (path: string, folder: string) =>
@@ -232,6 +239,37 @@ function includedFiles(configs: readonly string[], on: SandboxHost): string[] {
 }
 
 /**
+ * Has git leave out `path`, an empty file made to stand in for a missing include, so that nobody
+ * commits it by accident. A command can write git's `info` folder, so no link there is followed.
+ */
+export function excludeFromGit(path: string, home: NonNullable<GitAccess["home"]>): void {
+  if (!below(path, home.root) || /[\r\n]/u.test(path)) return;
+  const line = `/${relative(home.root, path).replaceAll(/[\\*?[\] ]/gu, "\\$&")}`;
+  const info = join(home.common, "info");
+  let file: number | undefined;
+  try {
+    const found = lstatSync(info, { throwIfNoEntry: false });
+    if (found === undefined) mkdirSync(info);
+    else if (!found.isDirectory()) return;
+    const { O_RDWR, O_APPEND, O_CREAT, O_NOFOLLOW, O_NONBLOCK } = constants;
+    file = openSync(
+      join(info, "exclude"),
+      O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW | O_NONBLOCK,
+      0o644,
+    );
+    if (!fstatSync(file).isFile()) return;
+    const text = readFileSync(file, "utf8");
+    if (text.split("\n").includes(line)) return;
+    const start = text === "" || text.endsWith("\n") ? "" : "\n";
+    writeSync(file, `${start}# Empty, made by SyPi's sandbox for a git include:\n${line}\n`);
+  } catch (error) {
+    if (!hasCode(error, "EACCES", "EPERM", "EROFS", "ELOOP")) throw error;
+  } finally {
+    if (file !== undefined) closeSync(file);
+  }
+}
+
+/**
  * The git directories of the repository that holds `root` (the root itself or a parent, as for a
  * subfolder workspace or an isolated worktree), found by reading `.git` rather than running git.
  */
@@ -242,6 +280,7 @@ export function gitAccess(root: string, on: SandboxHost, areas: readonly string[
   const ensure: string[] = [];
   const included: string[] = [];
   const linked: string[] = [];
+  let home: GitAccess["home"];
   let opens = true;
   for (let dir = root; ; dir = dirname(dir)) {
     const dotGit = join(dir, ".git");
@@ -306,6 +345,7 @@ export function gitAccess(root: string, on: SandboxHost, areas: readonly string[
           readdirSync(realCommon);
           accessSync(realCommon, constants.X_OK);
           protect(realCommon);
+          home = { root: on.real(dir), common: realCommon };
           const modules = submoduleGitDirs(realCommon);
           ensure.push(...[realCommon, ...modules.dirs].map((one) => join(one, "hooks")));
           for (const parent of modules.parents) {
@@ -365,5 +405,6 @@ export function gitAccess(root: string, on: SandboxHost, areas: readonly string[
     linked: kept(linked),
     pinned: kept(pinned),
     ensure: kept(ensure),
+    ...(opens && home ? { home } : {}),
   };
 }
