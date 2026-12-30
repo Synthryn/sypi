@@ -71,6 +71,7 @@ export function pluginPlacement(
     if (!declares) return sandboxPlacement;
     const writes = prepares || needs("workspaceWrites");
     return commandPlacement(workspace, {
+      confined: true,
       mode: user.mode === "readonly" || !writes ? "readonly" : "workspace",
       network:
         user.network !== "block" && (needs("network") || needs("listen")) ? "allow" : "block",
@@ -79,7 +80,7 @@ export function pluginPlacement(
   }
   // One that asks the host for `command.prepare` has each command wrapped there instead.
   if (user.mode === "off" || prepares || !needs("programs")) return undefined;
-  return commandPlacement(workspace, { ...user, noFork: false });
+  return commandPlacement(workspace, { ...user, confined: false, noFork: false });
 }
 
 /** What a runtime needs to start: system files, none of them a person's own. */
@@ -119,6 +120,8 @@ function runtimeFiles(executable: string): string[] {
   return installed ? [executable, join(prefix, "lib")] : [executable];
 }
 
+const PLUGIN_SANDBOX = "plugins.sandbox is on, but the plugin sandbox";
+
 const HEAP_FLAG = "--max-old-space-size=256";
 
 const runtimeArgv = (executable: string, argv: readonly string[]) => [
@@ -148,7 +151,7 @@ interface Launch {
  * should be confined never starts without it.
  */
 export function confined(launch: Launch, writable: readonly string[]) {
-  const { name, tool } = platformSandbox("plugins.sandbox is on, but the plugin sandbox");
+  const { name, tool } = platformSandbox(PLUGIN_SANDBOX);
   const cwd = realPath(launch.cwd);
   const executable = realPath(launch.executable);
   const own = ownFolders(writable);
@@ -233,10 +236,12 @@ export const sandboxPlacement: HostPlacement = {
 /** One process per plugin, inside the sandbox the `command` tool uses, with these rules. */
 function commandPlacement(
   workspace: string,
-  rules: { mode: SandboxMode; network: SandboxNetwork; noFork: boolean },
+  rules: { mode: SandboxMode; network: SandboxNetwork; confined: boolean; noFork: boolean },
 ): HostPlacement {
   return {
     start: (launch) => {
+      // Asked first: the command sandbox would blame runtime.sandbox, which may well be off.
+      if (rules.confined) platformSandbox(PLUGIN_SANDBOX, rules.network);
       const cwd = realPath(launch.cwd);
       const executable = realPath(launch.executable);
       return processPlacement.start({

@@ -154,9 +154,12 @@ function unusable(on: SandboxHost, net: SandboxNetwork): string | undefined {
   return failure === undefined ? undefined : `cannot start ${name} here (${failure})`;
 }
 
-/** The platform's sandbox program, for a caller that builds its own rules; throws when it cannot run. */
-export function platformSandbox(what: string): { name: "sandbox-exec" | "bwrap"; tool: string } {
-  const problem = unusable(host, "block");
+/** The platform's sandbox program, for a caller with rules of its own; throws when it cannot run. */
+export function platformSandbox(
+  what: string,
+  net: SandboxNetwork = "block",
+): { name: "sandbox-exec" | "bwrap"; tool: string } {
+  const problem = unusable(host, net);
   const name = toolName(host);
   const tool = name && host.tool(name);
   if (problem !== undefined || name === undefined || tool === undefined)

@@ -325,6 +325,36 @@ describe("the plugin sandbox", () => {
     }
   });
 
+  it("names plugins.sandbox when bubblewrap is missing, whatever the plugin declares", () => {
+    setPluginSandbox(true);
+    setSandbox("off", { ...systemHost, platform: "linux", tool: () => undefined });
+    try {
+      for (const machineUse of [{}, { network: ["x"] }, { programs: ["x"] }]) {
+        const placement = pluginPlacement(
+          { requestedCapabilities: [], machineUse },
+          { origin: "https://example.com", id: "sample", digest: "a" },
+          root,
+          installs,
+        );
+        const start = () =>
+          placement?.start({
+            executable: realpathSync(process.execPath),
+            argv: [],
+            cwd: join(root, "package"),
+            env: {},
+            stateRoot: root,
+            onStdout: () => {},
+          });
+        expect(start).toThrow(
+          /^plugins\.sandbox is on.*bwrap, which is not installed.*bubblewrap/u,
+        );
+        expect(start).not.toThrow("runtime.sandbox");
+      }
+    } finally {
+      setSandbox("off");
+    }
+  });
+
   it("with runtime.sandbox on, holds a program-starting official plugin as the command tool", () => {
     setPluginSandbox(true);
     const entry = readBundledPackageCatalog().packages[0];
