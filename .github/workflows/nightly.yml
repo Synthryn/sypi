@@ -63,6 +63,10 @@ jobs:
         if: success() || failure()
         working-directory: scripts/plugin-lock
         run: pnpm audit --ignore-workspace
+      - name: audit the MCP servers the tests run
+        if: success() || failure()
+        working-directory: scripts/mcp-peers
+        run: pnpm audit --ignore-workspace
 
   # Unit CI skips the measurement workloads and most consumer tests; this shows they still run.
   workloads:
