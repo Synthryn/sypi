@@ -9,7 +9,7 @@ import { promptTooLong } from "../../../../packages/protocol/src/prompt-limit.ts
 import type { ModelRole } from "../../../../packages/protocol/src/model-controls.ts";
 import { failure, type ControlResult, type RuntimeControl } from "./control.ts";
 import type { ClientStore } from "../state/client-store.ts";
-import type { LiveTurn } from "./adapter.ts";
+import type { LiveTurn } from "./adapter-live.ts";
 import { record } from "./connect-shared.ts";
 
 /** What sending a prompt and running the user's own shell command need from the connection. */

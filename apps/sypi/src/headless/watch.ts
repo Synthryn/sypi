@@ -1,3 +1,4 @@
+import { grown, replyOfRound, unshown } from "../runtime/rounds.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { ApprovalDiff } from "../state/entities.ts";
 
@@ -87,9 +88,23 @@ export function watchRun(
   const sessionId = client.get().activeSessionId;
   // The text of each block already reported, to tell growth from a block that was emptied or replaced.
   const written = new Map(Object.values(before.blocks).map((block) => [block.id, block.text]));
-  // Reported text of each turn's live reply that a recorded round took over (see `spentReply`), by turn:
-  // that round's `segment-<turn>-<n>` row repeats it, so it is not reported twice.
+  // Reported text that a live reply no longer holds, by the reply's block: the saved row of its round
+  // repeats it, so only what that row adds is reported.
   const spent = new Map<string, string[]>();
+  /** The part of a round's saved text, seen for the first time, that was not reported while it streamed. */
+  const unreported = (reply: string, text: string): string => {
+    const given = spent.get(reply) ?? [];
+    for (const [at, said] of given.entries()) {
+      const rest = unshown(said, text);
+      if (rest === undefined) continue;
+      given.splice(0, at + 1);
+      return rest;
+    }
+    // The reply can hold the next round already, and that one can begin with the same words.
+    const rest = unshown(written.get(reply) ?? "", text);
+    if (rest !== undefined) written.set(reply, "");
+    return rest ?? text;
+  };
   const shown = new Map(
     Object.values(before.toolCalls).map((call) => [call.id, call.output.length]),
   );
@@ -124,40 +139,29 @@ export function watchRun(
       return message === undefined || message.role !== "assistant" ? [] : [message];
     });
     // Emptied live replies first, so a round row arriving in the same update finds its text spent.
-    for (const message of replies) {
-      const turn = /^assistant-(.+)$/u.exec(message.id)?.[1];
-      for (const blockId of message.blockIds) {
-        const done = written.get(blockId);
-        const text = entities.blocks[blockId]?.text;
-        if (done === undefined || text === undefined || text.startsWith(done)) continue;
-        if (turn !== undefined && done !== "" && blockId === `${message.id}:text`)
-          spent.set(turn, [...(spent.get(turn) ?? []), done]);
-        written.set(blockId, "");
-      }
+    for (const blockId of replies.flatMap((message) => message.blockIds)) {
+      const done = written.get(blockId);
+      const text = entities.blocks[blockId]?.text;
+      if (done === undefined || text === undefined || grown(done, text) !== undefined) continue;
+      spent.set(blockId, [...(spent.get(blockId) ?? []), done]);
+      written.set(blockId, "");
     }
     for (const message of replies) {
-      // The same pairing `spentReply` makes: the turn's round row, whose text ends the spent reply.
-      const turn = /^segment-(.+)-\d+$/u.exec(message.id)?.[1];
+      const reply = replyOfRound(message.id);
       // A failed reply's text is SyPi's explanation, which `done` carries as the error.
       if (message.failure !== undefined) continue;
       for (const blockId of message.blockIds) {
         const block = entities.blocks[blockId];
         if (block === undefined) continue;
-        let done = written.get(blockId);
-        if (done === undefined) {
-          const pending = turn === undefined ? undefined : spent.get(turn);
-          const repeat =
-            pending === undefined || block.text === "" || blockId !== `${message.id}:text`
-              ? -1
-              : pending.findIndex((text) => text.endsWith(block.text));
-          done = repeat === -1 ? "" : block.text;
-          if (repeat !== -1) pending?.splice(repeat, 1);
-          written.set(blockId, done);
-        }
-        if (block.text.length > done.length) {
-          written.set(blockId, block.text);
-          emit({ type: block.kind, blockId, text: block.text.slice(done.length) });
-        }
+        const done = written.get(blockId);
+        const text =
+          done !== undefined
+            ? grown(done, block.text)
+            : reply === undefined
+              ? block.text
+              : unreported(`${reply}:text`, block.text);
+        written.set(blockId, block.text);
+        if (text) emit({ type: block.kind, blockId, text });
       }
       for (const callId of message.toolCallIds) {
         const call = entities.toolCalls[callId];

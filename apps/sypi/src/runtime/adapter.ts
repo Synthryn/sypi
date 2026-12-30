@@ -4,7 +4,8 @@ import type { ApprovalDetail, ToolCallEntity } from "../state/entities.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { UiEvent } from "../state/events.ts";
 import { activityEvents } from "./adapter-activity.ts";
-import { spentReply, trackReply } from "./rounds.ts";
+import { appended, liveTurns, type LiveTurn } from "./adapter-live.ts";
+import { replyOfRound, trackRounds } from "./rounds.ts";
 import { failureOf } from "./adapter-failure.ts";
 
 /** A transcript row as the real client and the fixture produce it; `refused` and `original` are its tool call's. */
@@ -52,14 +53,6 @@ type Draft<E> = E extends UiEvent ? Omit<E, "sessionId" | "seq"> : never;
 /** The words a runtime-supplied system line (a compaction marker) is drawn with; the user's settings own them. */
 export type SystemText = (entry: RuntimeEntry) => string;
 
-/** What a running turn has shown so far; either text may be absent. */
-export interface LiveTurn {
-  readonly sessionId: string;
-  readonly submissionId: string;
-  readonly user?: string;
-  readonly assistant?: string;
-}
-
 /**
  * Turns the runtime's state into `UiEvent`s. Every pass compares the view with what the store
  * already holds, so redelivering a snapshot, reattaching or resyncing emits nothing twice: IDs come
@@ -79,54 +72,11 @@ export function createRuntimeAdapter(
 } {
   /** Blocks drawn from a running turn's progress: the saved entry later replaces them whole. */
   const liveBlocks = new Set<string>();
-  /** Round text rows already seen: each one, once saved, takes over from the live reply that streamed it. */
-  const rounds = new Set<string>();
+  const rounds = trackRounds();
   /** Replies a running turn started: saved rows of that turn belong ahead of them. */
   const liveReplies = new Set<string>();
-  const live = (turn: LiveTurn): void => {
-    const entities = client.pending();
-    const { sessionId, submissionId } = turn;
-    let seq = entities.sessions[sessionId]?.cursor ?? 0;
-    const out: UiEvent[] = [];
-    for (const [messageId, role, text] of [
-      [`user-${submissionId}`, "user", turn.user],
-      [`assistant-${submissionId}`, "assistant", turn.assistant],
-    ] as const) {
-      const blockId = `${messageId}:text`;
-      const shown = entities.blocks[blockId]?.text ?? "";
-      const delta = appended(shown, text ?? "");
-      if (delta === "") continue;
-      if (entities.messages[messageId] === undefined) {
-        out.push({ type: "message.started", messageId, role, sessionId, seq: ++seq });
-      }
-      out.push({
-        type: "block.delta",
-        messageId,
-        blockId,
-        kind: "text",
-        text: delta,
-        sessionId,
-        seq: ++seq,
-      });
-      liveBlocks.add(blockId);
-      if (role === "assistant") liveReplies.add(messageId);
-    }
-    if (out.length > 0) client.push(...out);
-  };
   return {
-    live,
-    /** A `runtime.session.progress` notification: the reply so far of a running turn. */
-    progress(params) {
-      const { identity, submissionId, text } = (params ?? {}) as Record<string, unknown>;
-      const sessionId = (identity as { sessionId?: unknown } | undefined)?.sessionId;
-      if (
-        typeof sessionId === "string" &&
-        typeof submissionId === "string" &&
-        typeof text === "string"
-      ) {
-        live({ sessionId, submissionId, assistant: text });
-      }
-    },
+    ...liveTurns(client, rounds, liveBlocks, liveReplies),
     ingest(view) {
       // Queued events are not in the entities yet; the diff must see them, without a render per view.
       const entities = client.pending();
@@ -141,18 +91,31 @@ export function createRuntimeAdapter(
       if (entities.sessions[sessionId] === undefined) emit({ type: "session.opened", title: "" });
 
       // The nearest already-known message after each row, in one backwards pass (linear in rows).
-      const following = Array.from<string | undefined>({ length: view.transcript.length });
+      const transcript = rounds.rows(view.transcript);
+      const following = Array.from<string | undefined>({ length: transcript.length });
       let nearest: string | undefined;
-      for (let at = view.transcript.length - 1; at >= 0; at--) {
+      for (let at = transcript.length - 1; at >= 0; at--) {
         following[at] = nearest;
-        const id = view.transcript[at]?.id;
+        const id = transcript[at]?.id;
         if (id !== undefined && entities.messages[id] !== undefined) nearest = id;
       }
       // A reply still streaming has no saved row yet; once it has one, the saved row stands in for it.
-      for (const entry of view.transcript) liveReplies.delete(entry.id);
+      for (const entry of transcript) liveReplies.delete(entry.id);
       const streaming = [...liveReplies].findLast((id) => entities.messages[id] !== undefined);
-      for (const [index, entry] of view.transcript.entries()) {
+      /** Live replies this pass has emptied: `entities` still holds them full. */
+      const emptied = new Set<string>();
+      const shownIn = (blockId: string): string =>
+        emptied.has(blockId) ? "" : (entities.blocks[blockId]?.text ?? "");
+      for (const [index, entry] of transcript.entries()) {
         const messageId = entry.id;
+        if (
+          entry.kind === "assistant" &&
+          entry.status === "running" &&
+          rounds.isStale(messageId, entry.content, shownIn(`${messageId}:text`))
+        ) {
+          if (liveBlocks.has(`${messageId}:text`)) liveReplies.add(messageId);
+          continue;
+        }
         if (entities.messages[messageId] === undefined) {
           // A live reply may already stand where saved rows (tool cards) now belong ahead of it.
           const before = following[index] ?? streaming;
@@ -262,7 +225,7 @@ export function createRuntimeAdapter(
         const blockId = `${messageId}:${kind}`;
         const content =
           entry.kind === "system" ? (options.systemText?.(entry) ?? entry.content) : entry.content;
-        const shown = entities.blocks[blockId]?.text ?? "";
+        const shown = shownIn(blockId);
         const delta = appended(shown, content);
         if (delta !== "") emit({ type: "block.delta", messageId, blockId, kind, text: delta });
         else if (
@@ -272,9 +235,29 @@ export function createRuntimeAdapter(
         ) {
           emit({ type: "block.delta", messageId, blockId, kind, text: content, replace: true });
         }
-        trackReply(entry.status === "running", messageId, blockId, liveBlocks, liveReplies);
-        const spent = spentReply(messageId, content, rounds, liveBlocks, entities.blocks);
-        if (spent !== undefined) emit(spent);
+        if (entry.status === "running") {
+          // Joined mid-stream, it is live like a reply built from progress: what follows takes over.
+          liveBlocks.add(blockId);
+          liveReplies.add(messageId);
+        } else {
+          liveBlocks.delete(blockId);
+          rounds.ended(messageId);
+        }
+        const replyId = replyOfRound(messageId);
+        const reply = `${replyId}:text`;
+        const streamed = liveBlocks.has(reply) ? shownIn(reply) : "";
+        if (replyId !== undefined && rounds.takesOver(messageId, content, streamed)) {
+          // The round stands in its own row now, and the reply restarts empty for the next one.
+          emptied.add(reply);
+          emit({
+            type: "block.delta",
+            messageId: replyId,
+            blockId: reply,
+            kind: "text",
+            text: "",
+            replace: true,
+          });
+        }
       }
 
       const { submissions, waitingApprovals, recent } = view.projection;
@@ -389,11 +372,4 @@ export function createRuntimeAdapter(
       if (client.get().activeSessionId === undefined) client.switchSession(sessionId);
     },
   };
-}
-
-/** The part of `next` after `previous`; empty when `next` is not a continuation of it. */
-function appended(previous: string, next: string): string {
-  return next.length > previous.length && next.startsWith(previous)
-    ? next.slice(previous.length)
-    : "";
 }
