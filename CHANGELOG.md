@@ -13,11 +13,37 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A masked value shows its length, a value that runs a command is not masked, and a request with a
   masked or cut part must be opened with "Show all" before it can be allowed. A request of any tool
   that is taller than its card can be allowed only once its end was on screen.
+- Plugins other than the official ones run in an operating-system sandbox on macOS and Linux
+  (`plugins.sandbox`, now on). One that does not declare network, files or programs gets none, and
+  such a plugin does not start where the sandbox cannot.
+- More files have every value masked: `redaction.secretFiles` now also covers `.netrc`, `_netrc`,
+  `.npmrc`, `.pypirc`, `.docker/config.json` and `.kube/config`.
+
+### Added
+
+- Inline mode (`ui.mode` set to `inline`, or `/ui`): SyPi runs under the shell prompt and finished
+  conversation goes into the terminal's scrollback. It is early: find, outline, sidebars and split
+  view are off in it.
+- `sypi --screen-reader`: a conversation in plain lines, with approvals and questions as numbered
+  choices.
+- `sypi --linear` (`appearance.linear`): the app itself for a screen reader, with the same keys and
+  commands. It needs a newer SyTUI than 0.1.0-alpha.1.
+- `/export` writes the open session to one HTML page with secrets masked.
+- `sypi --connect <dir>` attaches to a runtime that is already running and never starts or replaces
+  one.
+- A key sequence waits `keys.chordTimeoutMs` for its next key.
+- Rules files in a subfolder are used once files there are.
 
 ### Changed
 
-- `sypi --screen-reader`: a conversation in plain lines, with approvals and questions as numbered
-  choices.
+- The terminal window or tab is named after the session (`multiplexers.terminalTitle`, now on).
+- The header no longer shows a gear button; `header.showGear` brings it back.
+- Code blocks are filled with the card colour; `chat.codeBackground` set to `sunk` is the old look.
+- One event raises one notification: the system and multiplexer messages stay quiet when the
+  terminal raised one, unless `notifications.nativeAlways` is on, and the terminal raises none while
+  it has the focus, unless `notifications.whileFocused` is on.
+- A skill folder ticked in `skills.sources` reaches the model with the next message, without a
+  restart.
 - Built-in diagrams draw accented, Greek and Cyrillic labels, and a long left-to-right flow wraps into
   rows instead of being refused as too large.
 - Workspace search can be limited to one folder, and a search cut short by its file or byte limit
@@ -25,6 +51,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   and a binary file is left after its first 8 KiB.
 - A long session answers faster: the runtime no longer reads every earlier reply again, several
   times, on each turn.
+
+### Removed
+
+- The settings `palette.chordFirst`, `grants.toolOffLine`, `grants.toolOffer`, `grants.toolOnLine`
+  and `grants.toolWithdraw`. A settings file that still has one is told it is not a setting; delete
+  the line.
 
 ## [0.1.0-alpha.1](https://github.com/Synthryn/sypi/releases/tag/v0.1.0-alpha.1) - 2026-12-23
 
