@@ -193,7 +193,7 @@ export function GroupHeader({ text }: { readonly text: string | undefined }): Re
   const { theme } = useEnvironment();
   return text === undefined ? null : (
     <div className="px-col-2 py-0 text-muted">
-      <span className={theme.typography.strong}>{text}</span>
+      <span className={`block ${theme.typography.strong}`}>{text}</span>
     </div>
   );
 }
