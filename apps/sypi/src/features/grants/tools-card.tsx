@@ -14,18 +14,19 @@ export function ToolsCard({ tools }: { readonly tools: ToolSwitches }): ReactEle
     <Card compact>
       <SectionHeader title={labels.toolsTitle} />
       <span className="text-subtle break-words">{labels.toolsIntro}</span>
-      {TOOL_NAMES.map((tool) => {
-        const offered = on.includes(tool);
-        return (
-          <Switch
-            key={tool}
-            testId={`grants-tool-${tool}`}
-            label={tool}
-            checked={offered}
-            onChange={() => tools.toggle(tool)}
-          />
-        );
-      })}
+      {/* A row and columns apart: stacked tracks would run into one bar. */}
+      <div className="flex flex-row flex-wrap gap-x-col-4 gap-y-row-1">
+        {TOOL_NAMES.map((tool) => (
+          <div key={tool} className="flex flex-row w-[22ch]">
+            <Switch
+              testId={`grants-tool-${tool}`}
+              label={tool}
+              checked={on.includes(tool)}
+              onChange={() => tools.toggle(tool)}
+            />
+          </div>
+        ))}
+      </div>
       {refused === "last" && <Notice tone="warning">{labels.toolsLast}</Notice>}
       {refused === "unsaved" && <Notice tone="danger">{labels.toolsUnsaved}</Notice>}
       {restart && <Notice tone="warning">{labels.toolsRestart}</Notice>}
