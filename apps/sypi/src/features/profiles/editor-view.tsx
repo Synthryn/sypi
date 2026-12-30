@@ -218,7 +218,7 @@ export function RuntimeProfilesView({
             ))}
           </div>
         )}
-        <div className={`flex flex-col ${pad}`}>
+        <div className={`flex flex-col ${pad} ${metrics.tight ? "" : "pb-row-1"}`}>
           {state.profiles.length === 0 && state.status === "ready" && (
             <span className="text-subtle">{text.noProfiles}</span>
           )}

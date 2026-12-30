@@ -1,5 +1,5 @@
-import type { ReactElement } from "react";
-import { useRenderContext } from "@synthryn/sytui";
+import { useState, type ReactElement } from "react";
+import { useRenderContext, type DirectLayoutEvent } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { fitHints, parseHints, type Hint } from "./key-hints.tsx";
 
@@ -23,7 +23,7 @@ export function HintLine({
 }: {
   readonly hints: string;
   readonly align?: string;
-  /** Cells the line may use; the window less its padding by default. The least important hints go first. */
+  /** Cells the line may use; its own box's width by default. The least important hints go first. */
   readonly width?: number;
   /** Keep the line on a narrow window too, for a page whose actions have no other cue. */
   readonly onNarrow?: boolean;
@@ -35,20 +35,27 @@ export function HintLine({
   const { config, theme } = useEnvironment();
   const { columns } = useRenderContext().viewport;
   const oneRow = config.layout.hintsOneRow;
+  // Beside a sidebar the line has less than the window: what it was laid out in is the room.
+  const [measured, setMeasured] = useState<number>();
   const separator = own ?? config.ui.hintSeparator;
   // Each kept hint costs its text and one separator; the last has none, so the room gains one.
   const size = (hint: Hint): number => plain(hint).length + separator.length;
-  const room = (width ?? columns - 4) + separator.length;
+  const room = (width ?? measured ?? columns - 4) + separator.length;
   const line = (oneRow ? fitHints(hints, room, size) : parseHints(hints))
     .map((hint) => plain(capitalize ? caps(hint) : hint))
     .join(separator);
   const narrow = columns < config.responsive.narrowColumns && !onNarrow;
   if (line === "" || !config.ui.pageHints || narrow) return null;
   return (
-    <span
-      className={`${oneRow ? "truncate whitespace-pre" : "whitespace-pre-wrap break-words"} ${align} ${theme.typography.footnote}`}
+    <div
+      className="flex flex-col w-full min-w-0"
+      onLayoutChange={(event: DirectLayoutEvent) => setMeasured(event.contentRect.width)}
     >
-      {line}
-    </span>
+      <span
+        className={`${oneRow ? "truncate whitespace-pre" : "whitespace-pre-wrap break-words"} ${align} ${theme.typography.footnote}`}
+      >
+        {line}
+      </span>
+    </div>
   );
 }
