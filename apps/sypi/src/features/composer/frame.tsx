@@ -11,7 +11,7 @@ import { Badge } from "../../ui/badge.tsx";
 import { Button, ICON_INSET, IconButton } from "../../ui/button.tsx";
 import { Column } from "../../ui/column.tsx";
 import { ControlHeight } from "../../ui/control-size.ts";
-import { useBarHeight, useMetrics } from "../../ui/metrics.ts";
+import { useBoxHeight, useMetrics } from "../../ui/metrics.ts";
 import { gap, px, py } from "../../ui/space.ts";
 import { useStacked } from "./box-form.ts";
 import { useHintText } from "./hint.ts";
@@ -77,7 +77,7 @@ const FIRST_WIDTHS = { attach: 4, main: 14 };
 export function ComposerFrame(props: FrameProps): ReactElement {
   const { config, actions, graphics } = useEnvironment();
   const metrics = useMetrics();
-  const height = useBarHeight();
+  const height = useBoxHeight();
   const { columns } = useRenderContext().viewport;
   const [boxWidth, setBoxWidth] = useState(columns);
   const { ui, composer, responsive } = config;

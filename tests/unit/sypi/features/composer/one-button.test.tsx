@@ -141,6 +141,23 @@ describe("the one button of the message box", () => {
 describe("the form of the message box", () => {
   const LINE = "Explain the retry loop";
 
+  // One row of label and one more below it that a press hits too, whatever the header does.
+  it.each([
+    [50, 16],
+    [60, 16],
+    [60, 20],
+    [60, 24],
+    [70, 20],
+    [80, 24],
+  ])("gives the button two rows on pixels at %dx%d", async (columns, rows) => {
+    const m = await start({}, { columns, rows, graphics: true });
+    await m.view.user.keyboard("next");
+    const at = row(m, "Send");
+    const column = m.view.frame().split("\n")[at]?.indexOf("Send") ?? -1;
+    await m.view.user.pointer({ column, row: at + 1, action: "click" });
+    expect(m.sent).toEqual(["next"]);
+  });
+
   it("keeps text and button on one row while a narrow box holds the draft in one line, then puts the button below", async () => {
     const m = await start({}, { columns: 50 });
     expect(row(m, "Message SyPi")).toBe(row(m, "Send"));

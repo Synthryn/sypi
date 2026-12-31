@@ -97,6 +97,17 @@ export function useBarHeight(): "double" | "compact" {
     : "compact";
 }
 
+/**
+ * What the message box gives its controls. Two rows cost it nothing on pixels, where one row of text
+ * has a row of air above and below anyway, so unlike the header it keeps them in a low window, down
+ * to where even that air goes.
+ */
+export function useBoxHeight(): "double" | "compact" {
+  const { config, graphics } = useEnvironment();
+  const { tight } = useMetrics();
+  return graphics && !tight && config.ui.buttonSize === "regular" ? "double" : "compact";
+}
+
 /** The row-height tokens of the density. A touch window keeps the tall ones: targets never shrink. */
 export function useRowHeights(): Theme["spacing"]["comfortable"] {
   const { config, theme } = useEnvironment();
