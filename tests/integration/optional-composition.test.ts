@@ -171,11 +171,13 @@ const ORDINARY: readonly string[] = [
   "features/plan-mode/role.ts:review", // a plan phase
   "features/profiles/editor-transfer.ts:export", // a preview kind
   "features/statusline/minimal.tsx:git", // the built-in git status segment
+  "features/statusline/layout.ts:git", // the built-in git status segment
   "runtime/login-core.ts:cloud", // a provider sign-in flow kind
   "runtime/models-catalogue.ts:cloud", // a provider auth kind
   "shell/full.tsx:panes", // the host's `panes` slot name
   "shell/inline.tsx:panes", // the host's `panes` slot name
   "headless/args.ts:linear", // the linear screen-reader mode
+  "headless/index.ts:linear", // the linear screen-reader mode
   "shell/minimal.tsx:panes", // the host's `panes` slot name
   "slots/ids.ts:panes", // the host's `panes` slot name
   "testing/fixture/surfaces.ts:panes", // made-up package details in a capture fixture
