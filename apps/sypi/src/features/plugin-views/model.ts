@@ -5,6 +5,7 @@ import { type PublicParams } from "../../../../../packages/protocol/src/public-s
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 import type { PluginViews, ViewDelivery } from "../../runtime/plugin-views.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
+import { wordsOf } from "./approval.ts";
 import { buttonIds, groupIds, type PendingFocus } from "./refocus.ts";
 import { panelDeliveries } from "./status.ts";
 
@@ -33,8 +34,11 @@ export interface PluginViewsModel {
   ) => Promise<boolean>;
   /** Sends a live field's text now rather than after the pause. */
   readonly flushLive: (deliveryId: string, nodeId: string) => void;
-  /** Presses the button `nodeId`, first sending the fields (one line or many) typed into and not yet sent. */
-  readonly press: (deliveryId: string, nodeId: string) => Promise<boolean>;
+  /**
+   * Presses the button `nodeId`, first sending the fields (one line or many) typed into and not yet sent.
+   * `approved` is what the person was shown and approves with it: a view that by then says anything else is not pressed.
+   */
+  readonly press: (deliveryId: string, nodeId: string, approved?: string) => Promise<boolean>;
   /** Shows `text` under the view shown as `deliveryId`. */
   readonly say: (deliveryId: string, text: string) => void;
   /** Closes the panel shown as `deliveryId`. */
@@ -306,7 +310,7 @@ export function createPluginViews(
       if (!result.ok) say(deliveryId, labels.unknownText);
       return result.ok;
     },
-    async press(deliveryId, nodeId) {
+    async press(deliveryId, nodeId, approved) {
       const shown = state.get().deliveries.find((d) => d.deliveryId === deliveryId);
       if (shown === undefined || shown.delivery.kind === "notification")
         return this.dispatch(deliveryId, nodeId, { kind: "press" });
@@ -335,7 +339,18 @@ export function createPluginViews(
           return false;
         await replaced;
       }
-      return this.dispatch(newest()?.deliveryId ?? deliveryId, nodeId, { kind: "press" });
+      const last = newest();
+      // Published again since it was shown, it may say something else.
+      if (
+        approved !== undefined &&
+        (last === undefined ||
+          last.delivery.kind === "notification" ||
+          wordsOf(last.delivery.view) !== approved)
+      ) {
+        say(last?.deliveryId ?? deliveryId, config().unavailableText);
+        return false;
+      }
+      return this.dispatch(last?.deliveryId ?? deliveryId, nodeId, { kind: "press" });
     },
     dispose() {
       disposed = true;

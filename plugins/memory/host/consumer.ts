@@ -476,7 +476,7 @@ export class MemoryConsumer implements Port {
           this.reflection.asDelegate(occurrenceId, scope, remainingMs),
         );
       case "memory-reflect-apply":
-        return this.reflection.apply(occurrenceId, scope, fits);
+        return this.reflection.apply(occurrenceId, scope, args.arguments?.text?.trim() ?? "", fits);
       case "memory-review":
         return this.review.list(occurrenceId, scope);
       case "memory-accept":

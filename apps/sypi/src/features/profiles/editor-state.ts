@@ -13,7 +13,12 @@ export type Preview =
       /** The warnings were read and the document is shown. */
       readonly reviewed: boolean;
     }
-  | { readonly kind: "import"; readonly path: string; readonly view: ImportView }
+  | {
+      readonly kind: "import";
+      readonly view: ImportView;
+      /** The sheet the items were checked on: cancelling goes back to it, and the served profile stays. */
+      readonly sources?: ImportTreeState;
+    }
   /** A starter made this profile; nothing is granted until the person confirms its offer. */
   | { readonly kind: "starter"; readonly profileId: string; readonly offer: StarterOffer }
   /** Other tools' files found on this machine: the checked ones become a disabled copy. */

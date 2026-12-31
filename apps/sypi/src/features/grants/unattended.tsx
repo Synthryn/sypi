@@ -2,9 +2,45 @@ import type { ReactElement } from "react";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button, Card, Notice, Row, SectionHeader, Segmented, testIdKey } from "../../ui/index.ts";
-import { describeName, describeSelector } from "./describe.ts";
-import { defaultPackages, type Grants } from "./model.ts";
+import { GrantButton } from "../../ui/grant-button.tsx";
+import { GrantText, useGrantGate } from "../../ui/grant-text.tsx";
+import { Card, Notice, Row, SectionHeader, Segmented, testIdKey } from "../../ui/index.ts";
+import { describeName, describeScope, describeSelector } from "./describe.ts";
+import { defaultPackages, preApprovedPackages, type Grants } from "./model.ts";
+
+/** One thing a run with nobody there may use: allowed once all of its words were shown, stopped at once. */
+function Choice({
+  words,
+  listed,
+  label,
+  testId,
+  onToggle,
+}: {
+  readonly words: string;
+  readonly listed: boolean;
+  readonly label: string;
+  readonly testId?: string;
+  readonly onToggle: () => void;
+}): ReactElement {
+  const gate = useGrantGate(words);
+  return (
+    <div className="flex flex-col">
+      <GrantText gate={gate}>
+        <span className="text-ink break-words">{words}</span>
+      </GrantText>
+      <Row wrap gap={1}>
+        <GrantButton
+          size="compact"
+          variant="secondary"
+          rest={!listed && gate.rest}
+          label={label}
+          {...(testId === undefined ? {} : { testId })}
+          onPress={() => (listed ? onToggle() : gate.allow(onToggle))}
+        />
+      </Row>
+    </div>
+  );
+}
 
 /**
  * What a scheduled or heartbeat run may do with nobody there: read only, or act on the permissions
@@ -14,76 +50,105 @@ export function UnattendedCard({ grants }: { readonly grants: Grants }): ReactEl
   const { config } = useEnvironment();
   const labels = config.grants;
   const { unattended, view, status } = useStore(grants.state, (s) => s);
-  if (status !== "ready") return null;
   const preApproved = unattended.mode === "pre-approved";
+  const active = (view?.grants ?? [])
+    .filter((grant) => grant.status === "active")
+    .map((grant) => ({
+      grant,
+      selector: describeSelector(grant.selector, labels),
+      words: `${describeSelector(grant.selector, labels)} (${describeScope(grant, labels)})`,
+      listed: unattended.grantIds.includes(grant.id),
+    }));
+  // What pre-approved puts in force at once: the warning, and what was picked before.
+  const starters = preApprovedPackages(unattended, labels);
+  const picked = [...new Set(active.filter(({ listed }) => listed).map(({ words }) => words))];
+  const gate = useGrantGate(JSON.stringify([labels.unattendedWarning, starters, picked]));
+  if (status !== "ready") return null;
+  const warning = <Notice tone="warning">{labels.unattendedWarning}</Notice>;
   // The listed packages plus the suggested ones not yet listed, each one switch away.
   const listedPackages = unattended.packages ?? [];
   const packages = [...new Set([...listedPackages, ...defaultPackages(labels)])];
-  const active = (view?.grants ?? []).filter((grant) => grant.status === "active");
   return (
     <Card compact>
       <SectionHeader title={labels.unattendedTitle} />
       <span className="text-subtle break-words">{labels.unattendedIntro}</span>
+      {preApproved ? (
+        warning
+      ) : (
+        <GrantText gate={gate}>
+          {warning}
+          {[
+            { heading: labels.unattendedPackagesTitle, lines: starters },
+            { heading: labels.unattendedPick, lines: picked },
+          ].map(({ heading, lines }) =>
+            lines.length === 0 ? null : (
+              <div key={heading} className="flex flex-col">
+                <span className="text-ink break-words">{heading}</span>
+                {lines.map((line) => (
+                  <span key={line} className="text-ink break-words">
+                    {line}
+                  </span>
+                ))}
+              </div>
+            ),
+          )}
+        </GrantText>
+      )}
       <Segmented
         sunk
         label={labels.unattendedTitle}
         value={unattended.mode}
         segments={[
           { id: "read-only", label: labels.unattendedReadOnly },
-          { id: "pre-approved", label: labels.unattendedPreApproved },
+          {
+            id: "pre-approved",
+            label:
+              !preApproved && gate.rest
+                ? config.pluginViews.showRest
+                : labels.unattendedPreApproved,
+          },
         ]}
-        onChange={(id) => void grants.setMode(id === "pre-approved" ? id : "read-only")}
+        onChange={(id) =>
+          id === "pre-approved"
+            ? gate.allow(() => void grants.setMode(id))
+            : void grants.setMode("read-only")
+        }
       />
-      {preApproved && <Notice tone="warning">{labels.unattendedWarning}</Notice>}
       {preApproved && (
-        <span className="text-ink">
+        <span className="text-ink break-words">
           {active.length === 0 ? labels.unattendedNoGrants : labels.unattendedPick}
         </span>
       )}
-      {preApproved && (
-        <div className="flex flex-col">
-          <span className="text-ink">{labels.unattendedPackagesTitle}</span>
-          {packages.map((key) => {
-            const allowed = listedPackages.includes(key);
-            const name = key.slice(key.lastIndexOf("/") + 1);
-            return (
-              <Row key={key} wrap gap={1}>
-                <span className="text-ink break-words flex-1 min-w-0">{name}</span>
-                <Button
-                  size="compact"
-                  variant="secondary"
-                  label={fill(
-                    allowed ? labels.unattendedPackageRemove : labels.unattendedPackageAllow,
-                    { package: name },
-                  )}
-                  onPress={() => void grants.togglePackage(key)}
-                />
-              </Row>
-            );
-          })}
-        </div>
+      {preApproved &&
+        active.map(({ grant, selector, words, listed }) => (
+          <Choice
+            key={grant.id}
+            words={words}
+            listed={listed}
+            testId={`grants-${listed ? "stop" : "allow"}-${testIdKey(selector)}`}
+            label={fill(listed ? labels.unattendedRemove : labels.unattendedAllow, {
+              name: describeName(grant.selector),
+              id: grant.id,
+            })}
+            onToggle={() => void grants.toggleApproved(grant)}
+          />
+        ))}
+      {preApproved && packages.length > 0 && (
+        <span className="text-ink break-words">{labels.unattendedPackagesTitle}</span>
       )}
       {preApproved &&
-        active.map((grant) => {
-          const listed = unattended.grantIds.includes(grant.id);
+        packages.map((key) => {
+          const listed = listedPackages.includes(key);
           return (
-            <div key={grant.id} className="flex flex-col">
-              <span className="text-ink break-words">
-                {describeSelector(grant.selector, labels)}
-              </span>
-              <Row wrap gap={1}>
-                <Button
-                  size="compact"
-                  variant="secondary"
-                  testId={`grants-${listed ? "stop" : "allow"}-${testIdKey(describeSelector(grant.selector, labels))}`}
-                  label={fill(listed ? labels.unattendedRemove : labels.unattendedAllow, {
-                    name: describeName(grant.selector),
-                    id: grant.id,
-                  })}
-                  onPress={() => void grants.toggleApproved(grant)}
-                />
-              </Row>
-            </div>
+            <Choice
+              key={key}
+              words={key}
+              listed={listed}
+              label={fill(listed ? labels.unattendedPackageRemove : labels.unattendedPackageAllow, {
+                package: key.slice(key.lastIndexOf("/") + 1),
+              })}
+              onToggle={() => void grants.togglePackage(key)}
+            />
           );
         })}
     </Card>

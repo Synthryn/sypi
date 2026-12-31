@@ -166,8 +166,10 @@ with their own roles (a role is a model, instructions, tools and limits you bind
 - **Longest run.** `subagents.maxRuntimeSeconds` (0, none) stops a child that runs longer, as
   Stop would for that child alone.
 - **Leftovers.** If the runtime itself was killed while an isolated child had unsettled changes,
-  a card at the next start lists each leftover (`branch · N files`) with **Apply** and **Discard**
-  (`leftovers.*`; `leftovers.enabled` hides it). Worktrees with nothing in them are removed
+  a card at the next start lists each leftover (`branch · N files` and every changed file) with
+  **Apply**, which works once all of its files were shown, and **Discard** (`leftovers.*`;
+  `leftovers.enabled` hides it). `/apply-leftovers` lists them all and asks before it applies them;
+  `/discard-leftovers` drops them all. Worktrees with nothing in them are removed
   silently, unless `keep-all` is set. Only copies SyPi made for this repository, on a branch with
   the `subagents.branchPrefix`, whose run is gone, are looked at; a copy another running SyPi owns,
   and anything else in `subagents.worktreeBase`, is left alone. The folder is checked once, when
@@ -263,7 +265,8 @@ The optional [memory package](../plugins/memory/README.md) stores profile-local 
 can write, read, search (exact substring), rank, pin and delete; **Memory** (`memory.open`) lists
 them. `memory.recall` ranks by word match (BM25) scaled by recency and pins, all locally with no
 embeddings. `memory.reflect` asks a `reflect` child role to consolidate memories into a proposal
-that is saved only when you run `/memory-reflect-apply` (`/memory-reflect-discard` drops it). With
+that is saved only when you approve it in the memory list, once all of it was shown, or run
+`/memory-reflect-apply` with the id the proposal names (`/memory-reflect-discard` drops it). With
 `autoRecall` on (off by default) the best matches for your message join the request within a token
 budget, and the memory panel says what was added. It is not a hosted service.
 

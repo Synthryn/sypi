@@ -358,7 +358,8 @@ The file tools (read, search, edit, write, and each file in a patch set) ask bef
 dotenv or secret file: `.env`, `.env.<anything>`, `<anything>.env`, `.envrc`, `.netrc`, `.npmrc`,
 `.pypirc`, `.git-credentials`, `.dockercfg`, `.docker/config.json`, `.kube/config`, `kubeconfig`,
 SSH private keys (`id_rsa`, `id_ed25519` and the like) and `*.pem`, `*.key`, `*.p12`, `*.pfx`.
-Names ending in `.example`, `.sample`, `.template` or `.dist` are templates and are not asked about. The card offers
+Names ending in `.example`, `.sample`, `.template` or `.dist` are templates and are not asked about. The card
+names the file from the workspace folder, or by its whole path when it lies outside, and offers
 exactly four choices: **Yes** (this once), **No** (refuse this call), **Always** (allow dotenv
 files from now on) and **Never** (refuse them from now on).
 

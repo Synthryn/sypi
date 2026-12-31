@@ -5,11 +5,14 @@ import { describeCapabilities, type CapabilityInfo } from "./capabilities.ts";
 
 export function CapabilityList({
   capabilities,
+  added = [],
   emptyText,
   compact = false,
   testId,
 }: {
   readonly capabilities: readonly string[] | readonly CapabilityInfo[];
+  /** Ids marked as new: an update asks for them and the installed version did not have them. */
+  readonly added?: readonly string[];
   /** Shown only when the manifest asks for nothing; defaults to the configured wording. */
   readonly emptyText?: string;
   readonly compact?: boolean;
@@ -40,6 +43,9 @@ export function CapabilityList({
               <span className={`${theme.typography.strong} text-ink break-words`}>
                 {item.title}
               </span>
+              {added.includes(item.id) && (
+                <Badge tone="warning">{config.extensions.newPermissionLabel}</Badge>
+              )}
               {item.care && <Badge tone="warning">{item.known ? "Needs care" : "Unknown"}</Badge>}
             </div>
             {!compact && <span className="text-subtle break-words">{item.detail}</span>}

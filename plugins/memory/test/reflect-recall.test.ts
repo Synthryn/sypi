@@ -4,6 +4,9 @@ import { fakeHost, records, seed, type FakeHost } from "./fake-host.ts";
 const SUMMARY = "The user prefers tabs, a 100 column limit and single quotes.";
 const stored = (host: FakeHost) => host.call("memory-list", null);
 const listed = (host: FakeHost) => records(host).map(({ id }) => id);
+const approve = (proposed: { readonly id?: unknown }) => ({
+  arguments: { text: String(proposed.id) },
+});
 
 it("reflect proposes a summary of the related memories and saves nothing until the user approves", async () => {
   const host = fakeHost({ reflection: SUMMARY });
@@ -21,9 +24,9 @@ it("reflect proposes a summary of the related memories and saves nothing until t
   expect(listed(host)).toEqual(before);
   // The proposal is shown to the user with how to decide.
   const shown = host.effects.filter((effect) => effect.kind === "presentation.publish");
-  expect(JSON.stringify(shown.at(-1))).toContain("/memory-reflect-apply");
+  expect(JSON.stringify(shown.at(-1))).toContain(`/memory-reflect-apply ${String(proposed["id"])}`);
 
-  const applied = await host.call("memory-reflect-apply", null);
+  const applied = await host.call("memory-reflect-apply", approve(proposed));
   expect(applied).toMatchObject({ kind: "applied", id: proposed["id"] });
   expect(listed(host)).toContain(proposed["id"]);
   const record = records(host).find(({ id }) => id === proposed["id"]);
@@ -31,19 +34,23 @@ it("reflect proposes a summary of the related memories and saves nothing until t
   expect(record?.source.label).toContain("style-tabs");
   // The sources stay, and an approved proposal cannot be applied twice.
   expect(listed(host)).toEqual(expect.arrayContaining(before));
-  expect(await host.call("memory-reflect-apply", null)).toMatchObject({ kind: "refused" });
+  expect(await host.call("memory-reflect-apply", approve(proposed))).toMatchObject({
+    kind: "refused",
+  });
 });
 
 it("a discarded proposal is never saved", async () => {
   const host = fakeHost({ reflection: SUMMARY });
   await seed(host);
   const before = listed(host);
-  await host.call("memory-reflect", { arguments: { text: "style" } });
+  const proposed = await host.call("memory-reflect", { arguments: { text: "style" } });
   expect(await host.call("memory-reflect-discard", null)).toEqual({
     kind: "discarded",
     existed: true,
   });
-  expect(await host.call("memory-reflect-apply", null)).toMatchObject({ kind: "refused" });
+  expect(await host.call("memory-reflect-apply", approve(proposed))).toMatchObject({
+    kind: "refused",
+  });
   expect(listed(host)).toEqual(before);
   expect(await stored(host)).toMatchObject({ kind: "listed" });
 });
@@ -57,7 +64,34 @@ it("the model's reflect tool asks through a child and still waits for the user",
     expect.arrayContaining(["child.roles", "child.start", "child.await"]),
   );
   expect(listed(host)).not.toContain(proposed["id"]);
-  expect(await host.call("memory-reflect-apply", null)).toMatchObject({ kind: "applied" });
+  expect(await host.call("memory-reflect-apply", approve(proposed))).toMatchObject({
+    kind: "applied",
+  });
+});
+
+it("approves only the summary the user was shown", async () => {
+  const host = fakeHost({ reflection: SUMMARY });
+  await seed(host);
+  const before = listed(host);
+  const first = await host.call("memory-reflect", { arguments: { text: "style" } });
+  const second = await host.call("memory-reflect", { arguments: { text: "indentation style" } });
+  for (const input of [{ arguments: null }, { arguments: { text: "" } }, approve(first)]) {
+    host.effects.length = 0;
+    expect(await host.call("memory-reflect-apply", input)).toMatchObject({
+      kind: "refused",
+      reason: expect.stringContaining(String(second["id"])) as string,
+    });
+    // The summary that waits is shown again, with its id under it.
+    const shown = JSON.stringify(
+      host.effects.filter(({ kind }) => kind === "presentation.publish").at(-1),
+    );
+    expect(shown).toContain(SUMMARY);
+    expect(shown).toContain(`/memory-reflect-apply ${String(second["id"])}`);
+  }
+  expect(listed(host)).toEqual(before);
+  expect(await host.call("memory-reflect-apply", approve(second))).toMatchObject({
+    kind: "applied",
+  });
 });
 
 it("reflect refuses with setup help when no reflection model is bound, and when too little is related", async () => {
@@ -66,7 +100,9 @@ it("reflect refuses with setup help when no reflection model is bound, and when 
   const refused = await unbound.call("memory.reflect", { topic: "style" });
   expect(refused).toMatchObject({ kind: "refused" });
   expect(refused["reason"]).toContain("reflect");
-  expect(await unbound.call("memory-reflect-apply", null)).toMatchObject({ kind: "refused" });
+  expect(
+    await unbound.call("memory-reflect-apply", { arguments: { text: "summary" } }),
+  ).toMatchObject({ kind: "refused" });
 
   const sparse = fakeHost({ reflection: SUMMARY });
   await sparse.save("only", "A lone memory about deployments");
@@ -104,8 +140,8 @@ it("the list panel carries the pending summary until it is approved or discarded
   await host.call("memory-reflect-discard", null);
   await stored(host);
   expect(pending()).toBeUndefined();
-  await host.call("memory-reflect", { arguments: { text: "style" } });
-  await host.call("memory-reflect-apply", null);
+  const proposed = await host.call("memory-reflect", { arguments: { text: "style" } });
+  await host.call("memory-reflect-apply", approve(proposed));
   await stored(host);
   expect(pending()).toBeUndefined();
 });

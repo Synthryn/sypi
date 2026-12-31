@@ -10,9 +10,11 @@ Extensions tab of Settings under **Plugin bundles**.
 
 Reading a folder only lists it. Every bundle starts **disabled**: its hooks do not run, its MCP
 servers are not saved or started, and its skills and prompts are not offered. **Review and
-enable** shows what the bundle holds (counts, each hook command, each MCP server command or
-address, anything skipped); **Enable exactly this** then agrees to that content. Disabling removes
-the bundle's MCP servers again.
+enable** shows what the bundle holds: the names of its skills, commands and rules, each hook
+command, each MCP server's command or address, the environment variables it sets for a server, and
+anything skipped. A value that looks like a password or key is masked, and its line says so.
+**Enable exactly this** then agrees to that content; while part of it was not on screen yet, the
+button reads **Show rest** and pages on. Disabling removes the bundle's MCP servers again.
 
 The agreement is stored in `pluginBundles.consent` with a fingerprint of everything the bundle
 contributes. If a file of the bundle changes, it is disabled again with "changed since you enabled

@@ -395,7 +395,10 @@ async function textItem(
       ...base,
       preview: body,
       ...(file.kind === "skill"
-        ? { skill: { name: label, source }, mapped: [`${shown} → skill $${label}`] }
+        ? {
+            skill: { name: label, source, from: describe(roots, file.scope, file.path) },
+            mapped: [`${shown} → skill $${label}`],
+          }
         : { instructions: body, mapped: [`${shown} → instructions.text (independent text copy)`] }),
       unsupported:
         file.kind === "skill"

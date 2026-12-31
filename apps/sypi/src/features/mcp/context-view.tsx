@@ -8,6 +8,8 @@ import { ModalSheet } from "../modal-sheet.tsx";
 import { offerFor, type ConsentState, type McpContext } from "./context.ts";
 import { fill } from "../../text/template.ts";
 import { Button } from "../../ui/button.tsx";
+import { GrantButton } from "../../ui/grant-button.tsx";
+import { GrantText, useGrantGate } from "../../ui/grant-text.tsx";
 import { Card, SectionHeader } from "../../ui/surfaces.tsx";
 import { Row } from "../../ui/layout.tsx";
 import { Field } from "../../ui/fields.tsx";
@@ -30,26 +32,36 @@ function Consent({
   const labels = config.mcpContext;
   const ascii = config.appearance.ascii;
   const { consent: asked, offers, defaultId, confirming } = consent;
-  const offer = offers?.find((candidate) => candidate.id === defaultId);
   const confirmed = confirming === undefined ? undefined : offerFor(consent, confirming);
+  const { operation, target, serverId } = asked;
+  // What the buttons may answer with: the exact operation, and the broad choice.
+  const asking = (offers ?? []).filter(
+    (offer) => offer.id === defaultId || offer === offerFor(consent, "always-all"),
+  );
+  const gate = useGrantGate(JSON.stringify([operation, target, serverId, asked.arguments, asking]));
   return (
     <Card compact>
-      <SectionHeader title={labels.consentBanner} />
-      <span className="text-ink break-words">
-        {fill(labels.operationLine, {
-          operation: showForApproval(asked.operation),
-          target: showForApproval(asked.target),
-          server: showForApproval(asked.serverId),
-        })}
-      </span>
-      <span className="text-subtle break-words">
-        {showForApproval(JSON.stringify(asked.arguments) ?? "")}
-      </span>
-      {offer !== undefined && (
-        <span className={offer.highRisk ? "text-warning" : "text-subtle"}>
-          {`${offer.scope}${ascii ? " - " : " \u00b7 "}${offer.risk}`}
+      <GrantText gate={gate}>
+        <SectionHeader title={labels.consentBanner} />
+        <span className="text-ink break-words">
+          {fill(labels.operationLine, {
+            operation: showForApproval(operation),
+            target: showForApproval(target),
+            server: showForApproval(serverId),
+          })}
         </span>
-      )}
+        <span className="text-subtle break-words">
+          {showForApproval(JSON.stringify(asked.arguments) ?? "")}
+        </span>
+        {asking.map((offer) => (
+          <span
+            key={offer.id}
+            className={`break-words ${offer.highRisk ? "text-warning" : "text-subtle"}`}
+          >
+            {`${offer.scope}${ascii ? " - " : " \u00b7 "}${offer.risk}`}
+          </span>
+        ))}
+      </GrantText>
       <Row wrap>
         <Button
           size="compact"
@@ -57,17 +69,18 @@ function Consent({
           onPress={() => void context.answer("deny")}
         />
         {DECISIONS.map(([decision, key]) => (
-          <Button
+          <GrantButton
             size="compact"
             key={decision}
-            variant={decision === "allow-once" ? "primary" : "secondary"}
+            rest={gate.rest}
+            primary={decision === "allow-once"}
             label={
               confirming === decision && confirmed !== undefined
                 ? fill(labels.confirmRisk, { risk: confirmed.risk })
                 : String(labels[key])
             }
             disabled={offerFor(consent, decision) === undefined}
-            onPress={() => void context.answer(decision)}
+            onPress={() => gate.allow(() => void context.answer(decision))}
           />
         ))}
       </Row>

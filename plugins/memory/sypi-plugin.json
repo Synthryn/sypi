@@ -61,7 +61,7 @@
     {
       "id": "memory-reflect-apply",
       "name": "memory-reflect-apply",
-      "description": "Approve the proposed memory summary and save it",
+      "description": "Save the proposed memory summary with this id ({ text: id })",
       "icon": "success"
     },
     {

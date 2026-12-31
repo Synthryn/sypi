@@ -327,7 +327,7 @@ const KITS: readonly ExtensionBundle[] = [
 }));
 
 describe("extension manager bundle review Back", () => {
-  it("hands the focus back to the card the review came from, scrolled into view", async () => {
+  it("leaves the bundles scrolled where they were and the focus on the button that opened it", async () => {
     const from = inMemoryExtensions(
       Object.fromEntries(KITS.map((_, at) => [`catalog:p${at}`, pkg(`p${at}`)])),
       [],
@@ -362,6 +362,8 @@ describe("extension manager bundle review Back", () => {
       .slice(at?.row, (at?.row ?? 0) + (at?.height ?? 0))
       .map((line) => line.slice(at?.column, (at?.column ?? 0) + (at?.width ?? 0)))
       .join("\n");
-    expect(held).toContain("SEVEN");
+    expect(held).toContain("Review 1 plugin");
+    expect(m.view.frame()).toContain("SEVEN");
+    expect(m.view.frame()).not.toMatch(/Plugins {2,}Bundles/u);
   });
 });

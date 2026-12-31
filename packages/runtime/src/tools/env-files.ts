@@ -1,13 +1,16 @@
-import { basename, join } from "node:path";
+import { basename, join, relative } from "node:path";
 import type {
   PluginHostDialogAsk,
   PluginHostDialogValue,
 } from "../../../protocol/src/plugin-host-contract.ts";
+import { showForApproval } from "../redaction/hidden-text.ts";
 import {
   openPrivateSubdirectory,
   readPrivateJson,
   writePrivateJsonAtomic,
 } from "../storage/private-files.ts";
+import { askInFull } from "./ask-in-full.ts";
+import { inside } from "./managed-files/identity.ts";
 
 export const ENV_FILES_MODES = ["ask", "allow", "deny"] as const;
 export type EnvFilesMode = (typeof ENV_FILES_MODES)[number];
@@ -106,10 +109,13 @@ export interface EnvFileGate {
 export function createEnvFileGate(
   options: {
     readonly ask?: Ask;
+    /** The folder the person works in: a file inside it is named from there, any other by its whole path. */
+    readonly workspace?: string;
     readonly mode?: () => EnvFilesMode;
     readonly store?: () => EnvFileStore | undefined;
   } = {},
 ): EnvFileGate {
+  const { ask, workspace } = options;
   const currentMode = options.mode ?? (() => mode);
   const currentStore = options.store ?? (() => store);
   let queue: Promise<unknown> = Promise.resolve();
@@ -122,13 +128,15 @@ export function createEnvFileGate(
     const remembered = currentStore()?.read();
     if (remembered === "always") return undefined;
     if (remembered === "never") return REFUSALS.never;
-    if (options.ask === undefined || withdrawn || signal?.aborted) return REFUSALS.unanswered;
-    const answer = await options.ask(
+    if (ask === undefined || withdrawn || signal?.aborted) return REFUSALS.unanswered;
+    const file =
+      workspace !== undefined && inside(workspace, path) ? relative(workspace, path) : path;
+    const answer = await askInFull(
       {
         kind: "dialog.ask",
         dialog: "select",
         title: "Open a secret file?",
-        message: `The agent wants to open ${basename(path)}, which may hold secrets.`,
+        message: `The agent wants to open ${showForApproval(file)}, which may hold secrets.`,
         options: [
           { label: "Yes", description: "This once" },
           { label: "No", description: "Refuse this call" },
@@ -136,7 +144,7 @@ export function createEnvFileGate(
           { label: "Never", description: "Refuse secret files from now on" },
         ],
       },
-      signal,
+      (card) => ask(card, signal),
     );
     if (answer === "cancelled") withdrawn = true;
     if (answer === "cancelled" || answer.outcome !== "answered") return REFUSALS.unanswered;

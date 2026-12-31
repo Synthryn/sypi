@@ -3,6 +3,7 @@ import type {
   PluginHostDialogValue,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { askInFull } from "../tools/ask-in-full.ts";
 import type { McpClientPolicy } from "./client-policy.ts";
 import type { McpClientContext, McpClientFeature, McpClientHandlers } from "./client-requests.ts";
 import { elicitationFeature } from "./elicitation.ts";
@@ -33,7 +34,7 @@ export function createMcpClientHandlers(
   const context: McpClientContext = {
     server,
     policy: services.policy,
-    dialog: (spec, signal) => services.dialog(server.id, spec, signal),
+    dialog: (spec, signal) => askInFull(spec, (card) => services.dialog(server.id, card, signal)),
   };
   const consentKey = JSON.stringify([profileId, server.id, server.transport]);
   const policy = services.policy();

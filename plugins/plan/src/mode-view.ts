@@ -14,7 +14,13 @@ const INTERACTIONS = ["group", "text", "input", "button"] as const;
 
 type Node =
   | { readonly kind: "text"; readonly nodeId: string; readonly text: string }
-  | { readonly kind: "button"; readonly nodeId: string; readonly label: string }
+  | {
+      readonly kind: "button";
+      readonly nodeId: string;
+      readonly label: string;
+      /** The client takes the press only once all the panel says was on screen. */
+      readonly approves?: true;
+    }
   | {
       readonly kind: "input";
       readonly nodeId: string;
@@ -121,7 +127,7 @@ function modeNodes(mode: Mode, status: string, draft: string, held: readonly str
           value: draft,
           maxBytes: 2000,
         },
-        button("approve", "Approve"),
+        { kind: "button", nodeId: "approve", label: "Approve", approves: true },
         button("revise", "Revise"),
         button("cancel", "Cancel"),
       ];

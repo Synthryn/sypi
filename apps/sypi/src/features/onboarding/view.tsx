@@ -16,6 +16,9 @@ import {
   useMoreBelow,
   Button,
 } from "../../ui/index.ts";
+import { GrantButton } from "../../ui/grant-button.tsx";
+import { ScrollBox, useGrantGate } from "../../ui/grant-text.tsx";
+import { useMainArea } from "../../shell/main-area.ts";
 import { PickFocus } from "../extensions/bundle-views.tsx";
 import { revealIn } from "../extensions/reveal.ts";
 import { wrapRows } from "../page-shell.tsx";
@@ -77,6 +80,12 @@ export function OnboardingView({
     body.current?.scrollTo(0, { smooth: false });
   }, [step, body]);
 
+  const toolsOn = useStore(page.tools.state, (s) => s.on);
+  const offering = id === "grants" && flow.created !== undefined && !flow.confirmed;
+  const gate = useGrantGate(JSON.stringify([flow.created?.offer, toolsOn]));
+  const allow = (): void => gate.allow(() => void page.confirmStarter());
+  const area = useMainArea(false);
+
   const action = id === "provider" ? text["providerAction"] : undefined;
   const move = (delta: number): void => {
     if (id === "theme") page.moveTheme(delta);
@@ -92,28 +101,21 @@ export function OnboardingView({
     if (event.modifiers.length > 0) return;
     if (id === "welcome") intro.end();
     const importing = id === "import";
-    const listing = importing && flow.preview === undefined;
     const run: Record<string, (() => void) | undefined> = importing
       ? {
-          Escape: () => (listing ? page.skipAll() : page.cancelImport()),
+          Escape: () => page.skipAll(),
           Enter: () =>
-            void (!listing
-              ? page.confirmImport()
-              : page.openRow()
-                ? undefined
-                : flow.picked.length > 0
-                  ? page.previewImport()
-                  : page.next()),
-          ...(listing
-            ? {
-                ArrowDown: () => page.moveFound(1),
-                ArrowUp: () => page.moveFound(-1),
-                " ": () => page.togglePick(),
-                Space: () => page.togglePick(),
-                ArrowRight: () => void (page.sideRow(1) || page.next()),
-                ArrowLeft: () => void (page.sideRow(-1) || page.back()),
-              }
-            : {}),
+            void (page.openRow()
+              ? undefined
+              : flow.picked.length > 0
+                ? page.previewImport()
+                : page.next()),
+          ArrowDown: () => page.moveFound(1),
+          ArrowUp: () => page.moveFound(-1),
+          " ": () => page.togglePick(),
+          Space: () => page.togglePick(),
+          ArrowRight: () => void (page.sideRow(1) || page.next()),
+          ArrowLeft: () => void (page.sideRow(-1) || page.back()),
         }
       : {
           Escape: () => (first ? page.skipAll() : page.back()),
@@ -124,8 +126,8 @@ export function OnboardingView({
           t: () => (id === "done" ? page.tour() : undefined),
           a: () => (action === undefined ? undefined : void page.act(action)),
           m: () => (id === "provider" ? page.toggleCatalogs() : undefined),
-          c: () => (id === "grants" ? void page.confirmStarter() : undefined),
-          d: () => (id === "grants" ? page.toggleDetails() : undefined),
+          c: () => (id === "grants" ? allow() : undefined),
+          d: () => (id === "grants" && !offering ? page.toggleDetails() : undefined),
           " ": pressSpace,
           Space: pressSpace,
           ArrowDown: () => move(1),
@@ -190,19 +192,19 @@ export function OnboardingView({
       />
     </div>
   );
-  const keys = cardKeys(field, onKeyDown);
-  const previewing = importing && flow.preview === undefined && flow.picked.length > 0;
-  const deciding = importing && flow.preview !== undefined;
-  const skipLabel = deciding || first || last ? undefined : (text["skip"] ?? "Skip");
-  const nextLabel = deciding
-    ? undefined
-    : ((previewing
-        ? text["importPreview"]
-        : first
-          ? text["start"]
-          : last
-            ? text["finish"]
-            : text["next"]) ?? (last ? "Open SyPi" : "Continue"));
+  const reviewing = useStore(page.bundles.state, (s) => s.review !== undefined);
+  // A sheet over the page has the keys: its arrows scroll what it says.
+  const keys = reviewing || flow.preview !== undefined ? {} : cardKeys(field, onKeyDown);
+  const previewing = importing && flow.picked.length > 0;
+  const skipLabel = first || last ? undefined : (text["skip"] ?? "Skip");
+  const nextLabel =
+    (previewing
+      ? text["importPreview"]
+      : first
+        ? text["start"]
+        : last
+          ? text["finish"]
+          : text["next"]) ?? (last ? "Open SyPi" : "Continue");
   const footerRule = useBarRule("top");
   useStepSpoken({
     id,
@@ -218,6 +220,7 @@ export function OnboardingView({
         data-testid="onboarding-wizard"
         className={`flex flex-col flex-1 min-h-0 h-full w-full bg-canvas text-ink ${theme.typography.body}`}
         {...keys}
+        {...area}
       >
         <div className="mx-auto flex flex-col flex-1 min-h-0 w-full">
           <FullHeader
@@ -252,7 +255,7 @@ export function OnboardingView({
                     className={`mx-auto flex flex-col w-full ${id === "welcome" || fitted ? "flex-1 min-h-0" : "shrink-0"} ${space}`}
                     style={{ maxWidth: `${contentColumns}ch` }}
                   >
-                    <>
+                    <ScrollBox.Provider value={body}>
                       {!rail && <NarrowProgress step={step} total={steps.length} stepId={id} />}
                       {id === "welcome" ? (
                         <WelcomeSlot p={intro.p} screenRows={screenRows} />
@@ -324,14 +327,27 @@ export function OnboardingView({
                           />
                         </PickFocus.Provider>
                       )}
-                      {id === "grants" && <GrantsBody page={page} flow={flow} />}
+                      {id === "grants" && <GrantsBody page={page} flow={flow} gate={gate} />}
                       {importing && <ImportTree page={page} flow={flow} />}
-                      {importing && <ImportPreview page={page} flow={flow} />}
-                    </>
+                    </ScrollBox.Provider>
                   </div>
                 </div>
               </Reveal.Provider>
               <MoreBelow below={below} scroller={body} />
+              {/* Beside the words, which scroll: under them it would leave the window as they are paged. */}
+              {offering && (
+                <div className={`flex flex-row shrink-0 ${px(phone ? 1 : 2)}`}>
+                  <GrantButton
+                    refocus
+                    testId="onboarding-grants-confirm"
+                    size="compact"
+                    rest={gate.rest}
+                    pending={busy}
+                    label={text[phone ? "grantsConfirm" : "grantsConfirmKeyed"] ?? ""}
+                    onPress={allow}
+                  />
+                </div>
+              )}
               {notice !== undefined && (
                 <div className={`shrink-0 ${px(2)}`}>
                   <span className="text-warning break-words">{notice}</span>
@@ -340,6 +356,7 @@ export function OnboardingView({
             </div>
           </div>
           {keyField}
+          {importing && <ImportPreview page={page} flow={flow} notice={notice} />}
           <div
             data-testid="onboarding-footer"
             className={`flex flex-row shrink-0 items-center ${footerRule.frame} bg-surface ${tight ? "" : "min-h-[3rem]"} ${px(phone ? 1 : 2)} ${py(0)} ${gap(1)}`}
@@ -350,7 +367,7 @@ export function OnboardingView({
               variant="quiet"
               lead={ascii ? "<" : "\u2039"}
               label={text["back"] ?? "Back"}
-              disabled={first || deciding}
+              disabled={first}
               onPress={() => page.back()}
             />
             <div className="flex-1" />
@@ -363,17 +380,15 @@ export function OnboardingView({
                 onPress={() => page.skipStep()}
               />
             )}
-            {nextLabel !== undefined && (
-              <Button
-                refocus
-                testId="onboarding-next"
-                variant="primary"
-                label={nextLabel}
-                pending={busy}
-                trailing={wide ? <Kbd keys="Enter" literal on /> : undefined}
-                onPress={() => void (previewing ? page.previewImport() : page.next())}
-              />
-            )}
+            <Button
+              refocus
+              testId="onboarding-next"
+              variant="primary"
+              label={nextLabel}
+              pending={busy}
+              trailing={wide ? <Kbd keys="Enter" literal on /> : undefined}
+              onPress={() => void (previewing ? page.previewImport() : page.next())}
+            />
             {footerRule.rule}
           </div>
         </div>

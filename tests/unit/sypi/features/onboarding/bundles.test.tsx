@@ -151,9 +151,11 @@ describe("onboarding bundles step", () => {
     await press(m, /Everyday software work/u);
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Review 2 plugins");
-    await m.keys("{ArrowLeft}");
+    await m.keys("{ArrowRight}s");
+    expect(m.frame()).toContain("Review 2 plugins");
+    await m.keys("{Escape}");
     expect(m.frame()).toContain("Quick start");
-    expect(m.frame()).not.toContain("Review 2 plugins");
+    expect(m.frame()).not.toContain("Nothing installs until you approve");
     await m.keys("s");
     expect(m.frame()).toContain("Choose a theme");
     expect(await installedIds(source)).toEqual([]);

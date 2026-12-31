@@ -29,7 +29,7 @@ type BundleMcpServer =
       readonly kind: "stdio";
       readonly command: string;
       readonly argv: readonly string[];
-      /** Variables the bundle sets for the server; review shows the names only. */
+      /** Variables the bundle sets for the server; review shows all, a secret-looking value masked. */
       readonly env: Readonly<Record<string, string>>;
     }
   | { readonly name: string; readonly kind: "remote"; readonly url: string };

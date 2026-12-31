@@ -6,9 +6,10 @@ import { describeSelector } from "../grants/describe.ts";
 import { Button } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { Refocus, Reveal } from "../../ui/page-focus.ts";
-import { gap } from "../../ui/space.ts";
+import { GrantText, type GrantGate } from "../../ui/grant-text.tsx";
 import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
 import type { Flow } from "./flow.ts";
+import { ImportSheet } from "./import-sheet.tsx";
 import type { OnboardingPage } from "./page.ts";
 import { RISK_TONE } from "./parts.tsx";
 import { permissionLines } from "./permission-lines.ts";
@@ -16,19 +17,21 @@ import { fill } from "../../text/template.ts";
 
 /**
  * The permissions step: the presets and "Customize" as rows, then three plain lines saying what runs
- * without asking, what asks first and what never runs. The exact rules wait behind "Show details".
+ * without asking, what asks first and what never runs. The exact rules of an offer lie under them, for
+ * the button that allows it waits until all of it was shown; without one they wait behind "Show details".
  */
 export function GrantsBody({
   page,
   flow,
+  gate,
 }: {
   readonly page: OnboardingPage;
   readonly flow: Flow;
+  readonly gate: GrantGate;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.onboarding.text;
   const { on } = useStore(page.tools.state, (s) => s);
-  const busy = useStore(page.state, (s) => s.busy);
   const switches = useStore(page.state, (s) => s.switches);
   const rows = page.permRows();
   const reveal = useContext(Reveal);
@@ -42,10 +45,8 @@ export function GrantsBody({
   }, [flow.details, reveal]);
   const granted = flow.grants ?? [];
   // Once allowed, the lines say what is in effect; before, what the chosen preset would allow.
-  const selectors =
-    flow.confirmed || flow.created === undefined
-      ? granted.map((grant) => grant.selector)
-      : flow.created.offer.selectors;
+  const offered = flow.confirmed ? undefined : flow.created?.offer;
+  const selectors = offered?.selectors ?? granted.map((grant) => grant.selector);
   const lines = permissionLines(selectors, on, {
     inPath: text["grantsInFolder"] ?? "",
     elsewhere: text["grantsElsewhere"] ?? "",
@@ -53,6 +54,32 @@ export function GrantsBody({
   });
   const list = (items: readonly string[]): string =>
     items.length === 0 ? (text["grantsNothing"] ?? "") : items.join(", ");
+  const plain = (
+    <>
+      <span className="text-success break-words">
+        {fill(text["grantsFree"] ?? "", { list: list(lines.free) })}
+      </span>
+      <span className="text-ink break-words">
+        {fill(text["grantsAsks"] ?? "", { list: list(lines.asks) })}
+      </span>
+      <span className="text-subtle break-words">
+        {fill(text["grantsNever"] ?? "", { list: list(lines.never) })}
+      </span>
+    </>
+  );
+  const rules = (
+    <>
+      <SectionHeader
+        title={(flow.confirmed ? text["grantsEffective"] : text["grantsRequested"]) ?? ""}
+      />
+      {selectors.length === 0 && <span className="text-ink">{text["grantsNothing"]}</span>}
+      {selectors.map((selector) => (
+        <span key={JSON.stringify(selector)} className="text-ink break-words">
+          {describeSelector(selector, config.grants)}
+        </span>
+      ))}
+    </>
+  );
   const choose = (at: number): void => {
     void page.choosePerm(at);
     refocus();
@@ -127,19 +154,16 @@ export function GrantsBody({
         <span className="text-subtle break-words">{text["grantsCustomizeText"]}</span>
       )}
       <Card fill="bg-surface" className="shrink-0">
-        <span className="text-success break-words">
-          {fill(text["grantsFree"] ?? "", { list: list(lines.free) })}
-        </span>
-        <span className="text-ink break-words">
-          {fill(text["grantsAsks"] ?? "", { list: list(lines.asks) })}
-        </span>
-        <span className="text-subtle break-words">
-          {fill(text["grantsNever"] ?? "", { list: list(lines.never) })}
-        </span>
-        {flow.created !== undefined && !flow.confirmed && (
-          <span className="text-warning break-words">
-            {fill(text["grantsRisk"] ?? "", { risk: flow.created.offer.risk })}
-          </span>
+        {offered === undefined ? (
+          plain
+        ) : (
+          <GrantText gate={gate}>
+            {plain}
+            <span className="text-warning break-words">
+              {fill(text["grantsRisk"] ?? "", { risk: offered.risk })}
+            </span>
+            {rules}
+          </GrantText>
         )}
         {flow.confirmed && flow.created !== undefined && (
           <span className="text-success break-words">
@@ -148,19 +172,8 @@ export function GrantsBody({
             })}
           </span>
         )}
-        <div className={`flex flex-row ${gap(1)}`}>
-          {flow.created !== undefined && !flow.confirmed && (
-            <Button
-              refocus
-              testId="onboarding-grants-confirm"
-              size="compact"
-              variant="primary"
-              label={text[keyed ? "grantsConfirmKeyed" : "grantsConfirm"] ?? ""}
-              pending={busy}
-              onPress={() => void page.confirmStarter()}
-            />
-          )}
-          {selectors.length > 0 && (
+        {offered === undefined && selectors.length > 0 && (
+          <div className="flex flex-row">
             <Button
               refocus
               testId="onboarding-grants-details"
@@ -171,78 +184,49 @@ export function GrantsBody({
               }
               onPress={() => page.toggleDetails()}
             />
-          )}
-        </div>
+          </div>
+        )}
       </Card>
-      {flow.details && (
+      {offered === undefined && flow.details && (
         <div ref={details} className="flex flex-col shrink-0">
-          <Card fill="bg-surface">
-            <SectionHeader
-              title={(flow.confirmed ? text["grantsEffective"] : text["grantsRequested"]) ?? ""}
-            />
-            {selectors.length === 0 && <span className="text-ink">{text["grantsNothing"]}</span>}
-            {selectors.map((selector) => (
-              <span key={JSON.stringify(selector)} className="text-ink break-words">
-                {describeSelector(selector, config.grants)}
-              </span>
-            ))}
-          </Card>
+          <Card fill="bg-surface">{rules}</Card>
         </div>
       )}
     </>
   );
 }
 
+/** What the picked items would become, over the import step. */
 export function ImportPreview({
   page,
   flow,
+  notice,
 }: {
   readonly page: OnboardingPage;
   readonly flow: Flow;
+  readonly notice: string | undefined;
 }): ReactElement | null {
-  const { config } = useEnvironment();
-  const text = config.onboarding.text;
+  const text = useEnvironment().config.onboarding.text;
   const busy = useStore(page.state, (s) => s.busy);
   if (flow.preview === undefined) return null;
-  const sections = [
-    ["importTaken", flow.preview.mapped],
-    ["importLeft", flow.preview.unsupported],
-    ["importSecrets", flow.preview.secretReferences],
-    ["importServers", flow.preview.servers.map((server) => server.id)],
-  ] as const;
   return (
-    <>
-      <span className="text-success">{text["importNothing"]}</span>
-      {/* Above the lists: a long preview would push the buttons and their keys out of the window. */}
-      <div className={`flex flex-row ${gap(1)}`}>
-        <Button
-          refocus
-          testId="onboarding-import-confirm"
-          variant="primary"
-          label={text["importConfirm"] ?? ""}
-          pending={busy}
-          onPress={() => void page.confirmImport()}
-        />
-        <Button
-          refocus
-          testId="onboarding-import-cancel"
-          label={text["importCancel"] ?? ""}
-          onPress={() => page.cancelImport()}
-        />
-      </div>
-      <span className="text-subtle text-center">{text["importPreviewHints"]}</span>
-      {sections.map(([heading, items]) =>
-        items.length === 0 ? null : (
-          <Card key={heading} fill="bg-surface" className="shrink-0">
-            <SectionHeader title={text[heading] ?? ""} />
-            {items.map((item) => (
-              <span key={item} className="text-ink break-words">
-                {item}
-              </span>
-            ))}
-          </Card>
-        ),
-      )}
-    </>
+    <ImportSheet
+      view={flow.preview}
+      text={{
+        title: text["importPreview"] ?? "",
+        nothing: text["importNothing"] ?? "",
+        taken: text["importTaken"] ?? "",
+        left: text["importLeft"] ?? "",
+        secrets: text["importSecrets"] ?? "",
+        servers: text["importServers"] ?? "",
+        confirm: text["importConfirm"] ?? "",
+        cancel: text["importCancel"] ?? "",
+      }}
+      testId="onboarding-import"
+      notice={notice}
+      busy={busy}
+      onConfirm={() => page.confirmImport()}
+      onCancel={() => page.cancelImport()}
+    />
   );
 }

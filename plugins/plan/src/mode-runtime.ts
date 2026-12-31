@@ -117,7 +117,11 @@ export class PlanMode {
     const rest = line.slice(word.length).trim();
     switch (word.toLowerCase()) {
       case "approve":
-        return this.move(occurrenceId, scope, approve);
+        // A typed word cannot tell whether the plan was read: the panel's button can.
+        return this.move(occurrenceId, scope, (mode) => {
+          approve(mode);
+          throw new ModeError("Read the plan here, then press Approve in this panel.");
+        });
       case "revise":
         return this.move(occurrenceId, scope, (mode) => revise(mode, rest));
       case "cancel":

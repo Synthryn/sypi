@@ -16,8 +16,11 @@ import { useEnvironment } from "../theme/context.tsx";
 import { useOverPage } from "./modals-open.ts";
 import { afterQuiet } from "./press-guard.ts";
 
+/** What the rule asks of a box that scrolls. */
+export type ScrollingBox = Pick<DirectHandle, "getRect" | "getScroll" | "scrollTo">;
+
 /** The box that scrolls what is in it: a sheet's content box, a page's. */
-export const ScrollBox = createContext<RefObject<DirectHandle | null> | undefined>(undefined);
+export const ScrollBox = createContext<RefObject<ScrollingBox | null> | undefined>(undefined);
 
 /** Whether another sheet lies over the one this is in; undefined outside a sheet. */
 export const SheetCovered = createContext<boolean | undefined>(undefined);

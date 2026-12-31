@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import { isHidden, type McpServerView } from "../../runtime/mcp.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -104,24 +105,34 @@ export function Limits({
   );
 }
 
+/** What a server is given besides its command or address: the names of its variables or headers, never a value. */
+export function Carried({ server }: { readonly server: McpServerView }): ReactElement | null {
+  const { config } = useEnvironment();
+  const labels = config.mcp;
+  const { transport, envSet, headersSet = [] } = server;
+  const stdio = transport.kind === "stdio";
+  const names = (stdio ? transport.env : transport.headers) ?? [];
+  if (names.length === 0) return null;
+  const stored = stdio ? envSet : headersSet;
+  const [set, unset] = stdio
+    ? [labels.envKeep, labels.envEmpty]
+    : [labels.headerSet, labels.headerUnset];
+  return (
+    <span className="text-subtle break-words">
+      {fill(stdio ? labels.envSummary : labels.headersSummary, {
+        names: names
+          .map((name) => `${showForApproval(name)} (${stored.includes(name) ? set : unset})`)
+          .join(", "),
+      })}
+    </span>
+  );
+}
+
 export function Extras({ server }: { readonly server: McpServerView }): ReactElement {
   const { config } = useEnvironment();
   const labels = config.mcp;
-  const names = server.transport.kind === "remote" ? (server.transport.headers ?? []) : [];
   return (
     <>
-      {names.length > 0 && (
-        <span className="text-subtle break-words">
-          {fill(labels.headersSummary, {
-            names: names
-              .map(
-                (name) =>
-                  `${name} (${server.headersSet?.includes(name) ? labels.headerSet : labels.headerUnset})`,
-              )
-              .join(", "),
-          })}
-        </span>
-      )}
       {server.timeoutSeconds !== undefined && (
         <span className="text-subtle">
           {fill(labels.timeoutSummary, { seconds: server.timeoutSeconds })}

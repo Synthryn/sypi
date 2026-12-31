@@ -6,8 +6,10 @@ import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
-import { gap, px } from "../../ui/space.ts";
+import { GrantButton } from "../../ui/grant-button.tsx";
+import { GrantText, useGrantGate } from "../../ui/grant-text.tsx";
 import { describeSelector } from "../grants/describe.ts";
+import { ReadingSheet } from "../reading-sheet.tsx";
 import type { EditorPage } from "./editor-page.ts";
 
 const LINE: Readonly<Record<Starter | "none", keyof ProfileEditorConfig>> = {
@@ -55,41 +57,61 @@ export function StarterChoices({
   );
 }
 
-/** What the starter profile just made would be allowed to do: nothing is granted until this is confirmed. */
-export function StarterOfferPanel({
+/** What the starter profile just made would be allowed to do: nothing is granted until this was read and confirmed. */
+export function StarterOfferSheet({
   page,
   offer,
+  notice,
 }: {
   readonly page: EditorPage;
   readonly offer: StarterOffer;
+  /** Why the last attempt was refused; the page's own notice lies under the sheet. */
+  readonly notice: string | undefined;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.profileEditor;
+  const title = fill(text.starterGrantHeading, { starter: offer.starter });
+  const gate = useGrantGate(JSON.stringify(offer));
   return (
-    <div className={`flex flex-col flex-1 min-h-0 ${px(1)} overflow-y-auto`}>
-      <span className={`${theme.typography.strong} text-primary`}>
-        {fill(text.starterGrantHeading, { starter: offer.starter })}
-      </span>
-      {offer.selectors.length === 0 && <span className="text-ink">{text.starterGrantNone}</span>}
-      {offer.selectors.map((selector) => (
-        <span key={JSON.stringify(selector)} className="text-ink break-words">
-          {describeSelector(selector, config.grants)}
-        </span>
-      ))}
-      <span className="text-warning break-words">{offer.risk}</span>
-      <div className={`flex flex-row ${gap(1)}`}>
-        <Button
-          testId="profile-starter-grant"
-          variant="primary"
-          label={text.starterGrantLabel}
-          onPress={() => void page.confirmStarter()}
-        />
-        <Button
-          testId="profile-starter-skip"
-          label={text.starterSkipLabel}
-          onPress={() => page.closePreview()}
-        />
-      </div>
-    </div>
+    <ReadingSheet
+      label={title}
+      title={title}
+      width={config.extensions.reviewWidth}
+      onClose={() => page.closePreview()}
+      {...(notice === undefined || notice === ""
+        ? {}
+        : { pinned: <span className="text-warning break-words">{notice}</span> })}
+      footer={
+        <>
+          <Button
+            testId="profile-starter-skip"
+            variant="cancel"
+            label={text.starterSkipLabel}
+            onPress={() => page.closePreview()}
+          />
+          <GrantButton
+            testId="profile-starter-grant"
+            autoFocus
+            rest={gate.rest}
+            label={text.starterGrantLabel}
+            onPress={() => gate.allow(() => void page.confirmStarter())}
+          />
+        </>
+      }
+    >
+      <GrantText gate={gate} className={theme.spacing[config.density].gap}>
+        <div className="flex flex-col">
+          {offer.selectors.length === 0 && (
+            <span className="text-ink">{text.starterGrantNone}</span>
+          )}
+          {offer.selectors.map((selector) => (
+            <span key={JSON.stringify(selector)} className="text-ink break-words">
+              {describeSelector(selector, config.grants)}
+            </span>
+          ))}
+        </div>
+        <span className="text-warning break-words">{offer.risk}</span>
+      </GrantText>
+    </ReadingSheet>
   );
 }

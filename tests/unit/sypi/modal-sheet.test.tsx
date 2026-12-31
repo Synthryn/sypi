@@ -96,3 +96,46 @@ describe("ModalSheet scrim and fixed size", () => {
     }
   });
 });
+
+function GrowingFooter() {
+  const [chosen, setChosen] = useState(false);
+  return (
+    <ModalSheet
+      label="Kits"
+      title="Kits"
+      width={60}
+      onClose={() => undefined}
+      footer={
+        <div className="flex flex-col">
+          <span>Hint line</span>
+          {chosen && <Button label="Review one" onPress={() => undefined} />}
+        </div>
+      }
+    >
+      {Array.from({ length: 60 }, (_, index) => (
+        <span key={index}>{`Entry ${index + 1}`}</span>
+      ))}
+      <Button label="Choose" onPress={() => setChosen(true)} />
+    </ModalSheet>
+  );
+}
+
+describe("ModalSheet footer that grows", () => {
+  it("takes its rows from a full body scrolled to its end", async () => {
+    const t = await mountKit(<GrowingFooter />, settings, { columns: 100, rows: 30 });
+    try {
+      // The focus brings the last row, and with it the end of the body, into view.
+      await t.view.user.keyboard("{Tab}");
+      expect(t.view.frame()).toContain("Choose");
+      await t.view.user.keyboard("{Enter}");
+      const lines = t.view.frame().split("\n");
+      const at = (words: string): number => lines.findIndex((line) => line.includes(words));
+      expect(at("Hint line"), t.view.frame()).toBeGreaterThan(at("Entry 5"));
+      expect(at("Review one"), t.view.frame()).toBeGreaterThan(at("Hint line"));
+      // All three rows of the button lie above the card's lower edge.
+      expect(at("╰──"), t.view.frame()).toBeGreaterThan(at("Review one") + 1);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});

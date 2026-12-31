@@ -61,6 +61,8 @@ export interface OnboardingPage {
   goTo(index: number): void;
   /** Keep this step's choice and go on; the starter step makes its profile first and stays if that fails. */
   next(): Promise<void>;
+  /** Install the bundles that were reviewed and go on; what failed is listed and the step stays. */
+  installBundles(): Promise<void>;
   back(): void;
   /** Leave this step's choice undone (a previewed theme goes back) and go on. */
   skipStep(): void;
@@ -197,26 +199,12 @@ export function createOnboardingPage(deps: {
     confirmRemove: () => false,
     offered: firstRunBundles,
   });
-  /** The bundles step's Next: review what is chosen, install what was reviewed, then go on. */
-  const bundlesNext = async (): Promise<{
-    readonly stay: boolean;
-    readonly notice?: string;
-  }> => {
-    const before = bundles.state.get();
-    if (before.outcome !== undefined && before.outcome.failed.length > 0) return { stay: false };
-    if (before.review !== undefined) {
-      await bundles.installReviewed();
-      const { outcome } = bundles.state.get();
-      if (outcome === undefined || outcome.failed.length > 0) return { stay: true };
-      const text = deps.config().onboarding.text["bundleInstalledNotice"] ?? "";
-      return {
-        stay: false,
-        notice: fill(text, { done: outcome.done.length, total: outcome.total }),
-      };
-    }
-    if (before.chosen.length === 0 && before.custom.length === 0) return { stay: false };
-    await bundles.reviewChosen();
-    return { stay: bundles.state.get().review !== undefined };
+  /** The bundles step's Next: true when nothing is left to review. It never installs. */
+  const bundlesNext = async (): Promise<boolean> => {
+    const { outcome, review, chosen, custom } = bundles.state.get();
+    if (outcome !== undefined && outcome.failed.length > 0) return true;
+    if (review === undefined && chosen.length + custom.length > 0) await bundles.reviewChosen();
+    return bundles.state.get().review === undefined;
   };
   const go = (to: number): void => {
     const { steps } = state.get();
@@ -241,12 +229,9 @@ export function createOnboardingPage(deps: {
     const id = s.steps[s.step];
     if (id === "bundles") {
       const settled = await track(bundlesNext());
-      if (gen !== generation || !state.get().open) return;
-      if (settled.stay) return;
+      if (!settled || gen !== generation || !state.get().open) return;
       bundles.clear();
-      go(s.step + 1);
-      if (settled.notice !== undefined) patch({ notice: settled.notice });
-      return;
+      return go(s.step + 1);
     }
     const started = id === "starter" ? await track(flow.start()) : { ok: true };
     if (gen !== generation || !state.get().open) return;
@@ -257,7 +242,24 @@ export function createOnboardingPage(deps: {
     go(s.step + 1);
     if ("notice" in started) patch({ notice: started.notice });
   };
+  const installBundles = async (): Promise<void> => {
+    const gen = generation;
+    if (bundles.state.get().review === undefined) return;
+    await track(bundles.installReviewed());
+    const { outcome } = bundles.state.get();
+    if (gen !== generation || outcome === undefined || outcome.failed.length > 0) return;
+    const text = deps.config().onboarding.text["bundleInstalledNotice"] ?? "";
+    bundles.clear();
+    go(state.get().step + 1);
+    patch({ notice: fill(text, { done: outcome.done.length, total: outcome.total }) });
+  };
   let queued: Promise<unknown> = Promise.resolve();
+  /** Typed-ahead Nexts go one after another: each starts from the step the one before reached. */
+  const inTurn = (work: () => Promise<void>): Promise<void> => {
+    const run = queued.then(work);
+    queued = run.catch(() => undefined);
+    return run;
+  };
 
   return {
     state,
@@ -302,11 +304,9 @@ export function createOnboardingPage(deps: {
     next() {
       const at = state.get();
       patch({ skipped: at.skipped.filter((id) => id !== at.steps[at.step]) });
-      // Typed-ahead Nexts go one after another: each starts from the step the one before reached.
-      const run = queued.then(advance);
-      queued = run.catch(() => undefined);
-      return run;
+      return inTurn(advance);
     },
+    installBundles: () => inTurn(installBundles),
     back() {
       const s = state.get();
       if (s.steps[s.step] === "bundles" && bundles.state.get().review !== undefined)

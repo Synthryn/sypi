@@ -260,7 +260,8 @@ it("auto-recall puts the matching memory in the model's request and shows a chip
     expect(pendingList).toContain('"nodeId":"pending"');
     expect(pendingList).not.toContain('"nodeId":"record-3"');
     // Approving saves it as a memory beside its sources.
-    await app.command("memory-reflect-apply");
+    const id = /"label":"(summary-[^"]+)"/u.exec(pendingList)?.[1];
+    await app.command("memory-reflect-apply", id);
     const listed = await app.command("memory-list");
     expect(listed).toContain('"label":"summary-');
     expect(listed).toContain("style-tabs");

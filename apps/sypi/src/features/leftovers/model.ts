@@ -18,28 +18,52 @@ export function rowText(template: string, item: LeftoverView): string {
 
 interface LeftoversUi {
   readonly failure: string | undefined;
+  /** The leftovers a question lists before all of them are applied. */
+  readonly asking: readonly LeftoverView[] | undefined;
 }
 
 export interface LeftoverControl {
   readonly ui: Store<LeftoversUi>;
-  /** One leftover, or every one when `id` is omitted; stops at the first the runtime refuses. */
-  readonly settle: (action: "apply" | "discard", id?: string) => Promise<ControlResult>;
+  /** The leftovers `ids`, or every one when omitted; stops at the first the runtime refuses. */
+  readonly settle: (action: "apply" | "discard", ids?: readonly string[]) => Promise<ControlResult>;
+  /** Shows what applying every leftover would change; `applyAsked` applies exactly those. */
+  readonly askApply: () => ControlResult;
+  readonly applyAsked: () => Promise<ControlResult>;
+  readonly cancel: () => void;
 }
 
+const NOTHING_LEFT: ControlResult = { ok: false, reason: "nothing was left over" };
+
 export function createLeftoverControl(source: LeftoverSource): LeftoverControl {
-  const ui = createStore<LeftoversUi>({ failure: undefined });
-  const settle = async (action: "apply" | "discard", id?: string): Promise<ControlResult> => {
-    const targets = source.items.get().filter((item) => id === undefined || item.id === id);
-    if (targets.length === 0) return { ok: false, reason: "nothing was left over" };
+  const ui = createStore<LeftoversUi>({ failure: undefined, asking: undefined });
+  const settle: LeftoverControl["settle"] = async (action, ids) => {
+    const targets = source.items.get().filter((item) => ids === undefined || ids.includes(item.id));
+    if (targets.length === 0) return NOTHING_LEFT;
     for (const item of targets) {
       const result = await source.settle(item.id, action);
       if (!result.ok) {
-        ui.set({ failure: result.reason });
+        ui.set((state) => ({ ...state, failure: result.reason }));
         return result;
       }
     }
-    ui.set({ failure: undefined });
+    ui.set((state) => ({ ...state, failure: undefined }));
     return { ok: true };
   };
-  return { ui, settle };
+  const cancel = (): void => ui.set((state) => ({ ...state, asking: undefined }));
+  return {
+    ui,
+    settle,
+    askApply() {
+      const asking = source.items.get();
+      if (asking.length === 0) return NOTHING_LEFT;
+      ui.set((state) => ({ ...state, asking }));
+      return { ok: true };
+    },
+    applyAsked() {
+      const ids = (ui.get().asking ?? []).map(({ id }) => id);
+      cancel();
+      return settle("apply", ids);
+    },
+    cancel,
+  };
 }

@@ -66,16 +66,10 @@ describe("provider sign-in", () => {
     expect(shown).toContain("Install Agent host's agent?");
     expect(shown).toContain("https://dl.example/agent-1.5.2.zip");
     expect(shown).toContain("50.0 MiB");
-    // The warning and the choice stay in view while the release details scroll.
     expect(shown).toContain("edits files and runs commands itself");
+    expect(shown).toContain("ab".repeat(32));
+    expect(shown).toContain("proprietary");
     expect(shown).toContain("Install this release");
-    await m.view.user.scroll(m.view.getByText(/Downloaded from/u), 4);
-    await m.settle();
-    expect(m.frame()).toContain("ab".repeat(32));
-    await m.view.user.scroll(m.view.getByText(/SHA-256$/u), 20);
-    await m.settle();
-    expect(m.frame()).toContain("proprietary");
-    expect(m.frame()).toContain("Install this release");
     expect(source.agentCalls).toEqual(["status", "disclose"]);
     // Declining downloads nothing.
     await m.press(/Cancel/u);

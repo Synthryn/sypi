@@ -10,6 +10,7 @@ import {
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 import { MODELS_CATALOG_SETTINGS, modelsCatalogConfig } from "./models-catalogs.ts";
+import { MODELS_CONSENT_TEXT } from "./models-consent.ts";
 import { MODELS_SIGN_IN_TEXT, modelsLoginDetailsWidth, modelsSignInText } from "./models-signin.ts";
 import {
   MODEL_ROLES,
@@ -189,17 +190,6 @@ const EXTRA_TEXT = textTable(
       "No reasoning refusal",
       "Said when /effort is used with a model that has no reasoning levels; {model}.",
     ],
-    confirmTitle: [
-      "Send your prompts to {origin}?",
-      "Host confirmation title",
-      "Heading of the card that asks before a remote host is used; {origin}.",
-    ],
-    confirmBody: [
-      "Your prompts and the code in them will be sent to this host. Allow it only if you trust it.",
-      "Host confirmation warning",
-      "Warning on the card that asks before a remote host is used.",
-    ],
-    confirmAllow: ["Allow", "Allow button", "Confirms the remote host."],
     flowAgent: [
       "provider's own agent",
       "Agent flow",
@@ -210,17 +200,6 @@ const EXTRA_TEXT = textTable(
       "Agent sign-in instruction",
       "Tells how to finish a sign-in done inside a provider's own agent.",
     ],
-    installTitle: [
-      "Install {provider}'s agent?",
-      "Agent install title",
-      "Heading of the card that asks before a provider's agent program is downloaded; {provider}.",
-    ],
-    installBody: [
-      "This downloads a program from the source below and runs it on this machine. Nothing is downloaded until you approve this exact release.",
-      "Agent install notice",
-      "Warning on the card that asks before a provider's agent program is downloaded.",
-    ],
-    installApprove: ["Install this release", "Agent install button", "Approves the shown release."],
     urlLabel: [
       "Endpoint URL",
       "Endpoint address label",
@@ -261,19 +240,6 @@ const EXTRA_TEXT = textTable(
       "Agent signed-out text",
       "Shown after signing out of a provider that signs in through its own agent; {provider}.",
     ],
-    installVersion: ["Version", "Agent version label", "Label of the release version."],
-    installSource: ["Downloaded from", "Agent source label", "Label of the download address."],
-    installSize: ["Size", "Agent size label", "Label of the download size."],
-    installChecksum: ["SHA-256", "Agent checksum label", "Label of the published checksum."],
-    installVerification: [
-      "Verification",
-      "Agent verification label",
-      "Label of how the download is checked.",
-    ],
-    installLocation: ["Installed to", "Agent location label", "Label of the install folder."],
-    installRuns: ["Runs", "Agent program label", "Label of the program and its arguments."],
-    installLicense: ["License", "Agent license label", "Label of the program's license."],
-    installUnknownSize: ["not published", "Unknown size text", "Said when the size is unknown."],
   },
 );
 
@@ -344,6 +310,7 @@ export const modelsRecent = sensitive(
 
 export const MODELS_EXTRA_SETTINGS: readonly SettingDefinition[] = [
   ...Object.values(EXTRA_TEXT),
+  ...Object.values(MODELS_CONSENT_TEXT),
   modelsCycleFavourites,
   modelsMaxResults,
   modelsRecent,
@@ -360,6 +327,7 @@ export const MODELS_EXTRA_SETTINGS: readonly SettingDefinition[] = [
 ] as readonly SettingDefinition[];
 
 export type ModelsExtraConfig = TextValues<typeof EXTRA_TEXT> &
+  TextValues<typeof MODELS_CONSENT_TEXT> &
   ReturnType<typeof modelsCatalogConfig> &
   ReturnType<typeof modelsSignInText> &
   ModelTuningConfig &
@@ -377,6 +345,7 @@ export type ModelsExtraConfig = TextValues<typeof EXTRA_TEXT> &
 
 export const modelsExtraConfig = (get: ReadSetting): ModelsExtraConfig => ({
   ...textValues(EXTRA_TEXT, get),
+  ...textValues(MODELS_CONSENT_TEXT, get),
   ...modelsCatalogConfig(get),
   ...modelsSignInText(get),
   ...modelTuningConfig(get),

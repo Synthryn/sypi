@@ -8,6 +8,7 @@ import {
 import { useGraphics } from "../shell/graphics.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "./button.tsx";
+import { ControlHeight } from "./control-size.ts";
 import { ScrollBox } from "./grant-text.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { MoreBelow, useMoreBelow } from "./more-below.tsx";
@@ -15,6 +16,9 @@ import { useMetrics } from "./metrics.ts";
 import { aboveSheets } from "./modals-open.ts";
 import { useStore } from "../state/store.ts";
 import { gap, px } from "./space.ts";
+
+/** Rows of its content a sheet keeps in sight, whatever its footer wants. */
+const KEPT_ROWS = 2;
 
 /**
  * The frame of a modal: the title at the left, a close icon at the right, scrolling content below
@@ -67,14 +71,14 @@ export function SheetFrame({
     },
     [scroller, scrollRef],
   );
-  // The tallest the content box has been at this window height; it is held as the box's minimum.
+  // The tallest the content box has been at this window height; the card keeps it while it has the rows.
   const { rows } = useRenderContext().viewport;
   const [held, setHeld] = useState({ rows, height: 0 });
   // A waiting card at the foot of the window takes rows from an open sheet, as a resize does.
   const shared = useStore(aboveSheets, (value) => value);
-  // A box with more below is as tall as it can be: holding it would push the cue off the card.
-  const settled = held.rows === rows && !shared && more.below !== true;
-  const minimum = fullscreen || !settled ? 0 : held.height;
+  const hold = fullscreen || shared || held.rows !== rows ? 0 : held.height;
+  // Two rows of the content stay in sight, or all of it: past that the footer scrolls.
+  const [kept, setKept] = useState(0);
   const track = {
     ...more.track,
     onScroll: (event: DirectScrollEvent): void => {
@@ -83,6 +87,7 @@ export function SheetFrame({
     },
     onLayoutChange: (event: DirectLayoutEvent): void => {
       more.track.onLayoutChange(event);
+      setKept(Math.min(KEPT_ROWS, event.scrollExtent.height));
       const height = event.contentRect.height;
       if (!fullscreen && (held.rows !== rows || height > held.height)) setHeld({ rows, height });
     },
@@ -108,17 +113,23 @@ export function SheetFrame({
             {pinned}
           </div>
         )}
-        {/* The padding sits inside the scrolling box: on it, the last row would be clipped by it. */}
         <div
-          {...track}
-          ref={box}
-          className={`order-2 flex flex-col min-h-0 overflow-y-auto ${fullscreen ? "flex-1" : "shrink"}`}
-          {...(minimum > 0 ? { style: { minHeight: `${minimum}rem` } } : {})}
+          className={`order-2 flex flex-row min-h-0 ${fullscreen ? "flex-1" : "shrink-[100]"}`}
+          {...(kept > 0 ? { style: { minHeight: `${kept}rem` } } : {})}
         >
-          <div className={`flex flex-col shrink-0 ${side} ${below}`}>
-            <OnCardProvider value="sheet">
-              <ScrollBox.Provider value={scroller}>{children}</ScrollBox.Provider>
-            </OnCardProvider>
+          {/* Holds the height without being a minimum: a footer that grows takes its rows from it. */}
+          {hold > 0 && <div className="shrink-0 w-0" style={{ height: `${hold}rem` }} />}
+          {/* The padding sits inside the scrolling box: on it, the last row would be clipped by it. */}
+          <div
+            {...track}
+            ref={box}
+            className="flex flex-col flex-1 min-w-0 min-h-0 overflow-y-auto"
+          >
+            <div className={`flex flex-col shrink-0 ${side} ${below}`}>
+              <OnCardProvider value="sheet">
+                <ScrollBox.Provider value={scroller}>{children}</ScrollBox.Provider>
+              </OnCardProvider>
+            </div>
           </div>
         </div>
         {/* Content cut off by the sheet's edge or footer says so. A full-screen box keeps its height, so
@@ -132,9 +143,11 @@ export function SheetFrame({
         {footer === undefined ? null : (
           <div
             // A row off the content above, which is cut at the scrolling box's edge.
-            className={`order-3 flex flex-row flex-wrap items-center justify-end ${gap(1)} ${side} ${below} ${metrics.tight ? "" : "pt-row-1"}`}
+            className={`order-3 flex flex-row flex-wrap items-center justify-end min-h-0 shrink overflow-y-auto ${metrics.tight ? "gap-x-col-1" : `${gap(1)} pt-row-1`} ${side} ${below}`}
           >
-            {footer}
+            <ControlHeight value={metrics.tight ? "row" : short ? "compact" : undefined}>
+              {footer}
+            </ControlHeight>
           </div>
         )}
         {/* After the content in focus order, so a modal opens with its own controls focused. */}

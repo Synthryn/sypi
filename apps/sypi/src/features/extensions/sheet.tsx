@@ -39,10 +39,7 @@ export function ExtensionsSheet({
       label="Plugins"
       title={labels.title}
       closeLabel={labels.closeLabel}
-      // Esc inside the combined review goes back to the bundle list, not out of the page.
-      onClose={() =>
-        bundles?.state.get().review === undefined ? extensions.close() : bundles.cancelReview()
-      }
+      onClose={extensions.close}
       footer={onBundles ? <BundleActions bundles={bundles} /> : undefined}
     >
       <ExtensionsManager

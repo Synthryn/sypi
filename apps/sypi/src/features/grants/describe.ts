@@ -1,5 +1,6 @@
 import type { GrantsConfig } from "../../config/domains/grants.ts";
 import type { GrantRecord } from "../../runtime/grants.ts";
+import { position } from "../../runtime/approval-patterns.ts";
 import { fill } from "../../text/template.ts";
 
 type Selector = GrantRecord["selector"];
@@ -18,11 +19,14 @@ export function describeSelector(selector: Selector, labels: GrantsConfig): stri
         exact: labels.modeExact,
         positions: labels.modePositions,
       };
-      return fill(labels.commandLine, {
+      const line = fill(labels.commandLine, {
         executable: selector.executable,
         cwd: selector.cwd.path,
         mode: modes[selector.mode] ?? labels.modeProgram,
       });
+      if (selector.mode === "program-in-folder") return line;
+      // Always there, however the line is worded: they are what is allowed.
+      return `${line}: ${selector.argv.map(position).join(" ") || "<none>"}`;
     }
     case "plugin":
       return fill(labels.pluginLine, {

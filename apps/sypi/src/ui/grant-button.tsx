@@ -2,8 +2,8 @@ import type { ComponentProps, ReactElement } from "react";
 import { useEnvironment } from "../theme/context.tsx";
 import { Button, type ButtonVariant } from "./button.tsx";
 
-/** Cells a button takes beside its label, at most. */
-const PADDING = 4;
+/** Cells a button takes beside its label, at most: its padding and a focus frame. */
+const PADDING = 6;
 
 /**
  * A button that grants something, on a card with an `AllowGate`, or on a sheet with a `GrantGate`. While words are unread (`rest`)
@@ -18,6 +18,8 @@ export function GrantButton({
   variant = primary ? "primary" : "secondary",
   disabled = false,
   autoFocus = false,
+  pending = false,
+  refocus = false,
   size,
   onPress,
 }: {
@@ -28,6 +30,10 @@ export function GrantButton({
   readonly variant?: ButtonVariant;
   readonly disabled?: boolean;
   readonly autoFocus?: boolean;
+  /** What was allowed is being done. */
+  readonly pending?: boolean;
+  /** A press leaves the focus with the page's key field. */
+  readonly refocus?: boolean;
   readonly size?: ComponentProps<typeof Button>["size"];
   readonly onPress: () => void;
 }): ReactElement {
@@ -42,9 +48,12 @@ export function GrantButton({
       {...(size === undefined ? {} : { size })}
       variant={variant}
       autoFocus={autoFocus}
+      pending={pending}
+      refocus={refocus}
       disabled={disabled || (rest && !primary)}
       iconOnly={false}
-      className={shows ? `w-[${cells}ch] max-w-full` : "max-w-full"}
+      // `!`: the kit's button has a width of its own, which wins otherwise.
+      className={shows ? `!w-[${cells}ch] max-w-full` : "max-w-full"}
       onPress={onPress}
     />
   );

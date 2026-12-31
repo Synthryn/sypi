@@ -22,6 +22,8 @@ export interface ExternalImportPreview {
 export interface ImportedSkill {
   readonly name: string;
   readonly source: string;
+  /** The skills folder it was read from, as a person reads it. */
+  readonly from: string;
 }
 const secretKey = /(?:key|token|secret|password|authorization|credential)/iu;
 const looksSecret = (text: string) => redactStructured(text).changed;
@@ -435,7 +437,7 @@ export async function previewExternalImport(path: string): Promise<ExternalImpor
           `skills/${entry.name}/SKILL.md: secret-like content omitted; configure credentials separately`,
         );
       else {
-        skills.push({ name: entry.name, source });
+        skills.push({ name: entry.name, source, from: path });
         mapped.push(`skills/${entry.name}/SKILL.md → skill $${entry.name}`);
       }
       unsupported.push(

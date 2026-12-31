@@ -4,6 +4,8 @@ import type { MemoryItem, PendingReflection } from "../../runtime/memory.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
+import { GrantButton } from "../../ui/grant-button.tsx";
+import { GrantText, useGrantGate } from "../../ui/grant-text.tsx";
 import { SearchSheet } from "../../ui/search-sheet.tsx";
 import { EmptyState } from "../../ui/card.tsx";
 import { Card } from "../../ui/surfaces.tsx";
@@ -80,21 +82,24 @@ function Pending({
   const { config, theme } = useEnvironment();
   const labels = config.memory;
   const { gap } = theme.spacing[config.density];
+  const gate = useGrantGate(JSON.stringify(pending));
   return (
     <Card compact={config.density === "compact"}>
-      <span className={`text-primary ${theme.typography.headline}`}>{labels.pendingLabel}</span>
-      <p className="text-ink break-words">{pending.text}</p>
-      {pending.sources.length > 0 && (
-        <span className="text-subtle">
-          {labels.pendingSourcesLabel.replace("{sources}", pending.sources.join(", "))}
-        </span>
-      )}
-      <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
-        <Button
+      <GrantText gate={gate} className={gap}>
+        <span className={`text-primary ${theme.typography.headline}`}>{labels.pendingLabel}</span>
+        <p className="text-ink break-words">{pending.text}</p>
+        {pending.sources.length > 0 && (
+          <span className="text-subtle break-words">
+            {labels.pendingSourcesLabel.replace("{sources}", pending.sources.join(", "))}
+          </span>
+        )}
+      </GrantText>
+      <div className={`flex flex-row flex-wrap items-center ${gap} ${theme.typography.chrome}`}>
+        <GrantButton
+          rest={gate.rest}
           label={labels.approveLabel}
           size="compact"
-          variant="primary"
-          onPress={() => void memory.approveReflection()}
+          onPress={() => gate.allow(() => void memory.approveReflection(pending.id))}
         />
         <Button
           label={labels.discardLabel}

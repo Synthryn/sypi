@@ -11,7 +11,8 @@ import {
 import { ScrollBox, SheetCovered } from "../ui/grant-text.tsx";
 import { SheetFrame } from "../ui/sheet.tsx";
 import { Contained } from "../ui/contained.tsx";
-import { FramedCard } from "../ui/surfaces.tsx";
+import { OnCardProvider } from "../ui/ground.ts";
+import { frame as framed } from "../ui/surfaces.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { sheetCardRows } from "../shell/shell-classes.ts";
 import { dockAir, useMetrics } from "../ui/metrics.ts";
@@ -208,18 +209,17 @@ export function ModalSheet({
           {...(fullscreen ? {} : { style: { width: `${Math.min(width, columns - 2)}ch` } })}
         >
           {/* No rise-in: a dialog must already be where it stays, or a click or a measure just after it opens lands a row off. */}
-          {fullscreen ? (
-            keyed
-          ) : (
-            <FramedCard
-              square
-              fill="bg-overlay"
-              // The ring takes no room: the card pads what the cells' border takes, on every side.
-              className="rounded-dialog pixel:ring-inset pixel:px-col-1 pixel:py-row-1 min-h-0 shrink max-h-full"
-            >
-              {keyed}
-            </FramedCard>
-          )}
+          {/* One element in both shapes: a resize that rebuilt the content would also rebuild a sheet opened inside it. */}
+          <div
+            // The ring takes no room: the card pads what the cells' border takes, on every side.
+            className={`flex flex-col min-h-0 ${
+              fullscreen
+                ? "flex-1"
+                : `bg-overlay ${framed("border-input", true)} rounded-dialog pixel:ring-inset pixel:px-col-1 pixel:py-row-1 shrink max-h-full`
+            }`}
+          >
+            <OnCardProvider value={!fullscreen}>{keyed}</OnCardProvider>
+          </div>
         </Dialog>
       </Modal>
       <SheetCard top={top} />

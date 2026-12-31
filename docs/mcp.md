@@ -13,6 +13,13 @@ case-insensitive, and names the transport owns (`Authorization`, `Host`, `Cookie
 runtime. A value is plain printable characters, up to 8192, with no spaces at either end (a pasted token with a
 trailing space is refused before anything is saved). A server's card shows the names with their set state.
 
+## Enabling a server
+
+The card of a server that is off shows its whole command or address, and the names of its
+environment variables or request headers with their set state. **Enable** works once all of that
+was on screen; until then the button reads **Show rest** and pages on. Arguments with spaces are
+quoted, and characters that cannot be seen are written out as their code.
+
 ## Timeout
 
 **Timeout in seconds** in the form (1 to 600) replaces `mcp.connectTimeoutSeconds` for that server from its next connection.
@@ -34,12 +41,13 @@ shows:
 
 - its state: `not approved yet` (pending), `approved`, `changed since you approved it` (a saved server of that name has another
   command or address) or `cannot be used`, with the reason;
-- the command as the file wrote it and the absolute program that would run (a bare name is looked up on the runtime's PATH),
+- the command as the file wrote it, arguments with spaces quoted, and the absolute program that would run (a bare name is looked up on the runtime's PATH),
   or the address of a remote server;
 - the names of environment variables and headers the file gave values for: the values are ignored, never taken;
 - a short digest of the exact command or address.
 
-**Approve** saves the server turned off. The approval is bound to the digest on screen: if the file changed after you looked,
+**Approve** saves the server turned off, once all of the entry was on screen (until then the button
+reads **Show rest** and pages on). The approval is bound to the digest on screen: if the file changed after you looked,
 the runtime refuses it, the list reloads, and you read and approve the new command with its own digest. With
 `mcp.readProjectFile` off the page says so instead of listing.
 

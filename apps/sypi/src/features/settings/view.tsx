@@ -12,6 +12,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { SearchField } from "../../ui/list.tsx";
 import { formatCount } from "../ledger/format.ts";
 import { Divider, EmptyState, gapY, px, useMetrics } from "../../ui/index.ts";
+import { ScrollBox } from "../../ui/grant-text.tsx";
 import { focusInPlace, Refocus, useTextPress } from "../../ui/page-focus.ts";
 import { useCellCorners } from "../../ui/rounded.tsx";
 import { createSettingsKeyHandlers, type SettingsKeyEvent } from "./keys.ts";
@@ -19,6 +20,7 @@ import { hitCounts, slug, tabDescription } from "./model.ts";
 import { useReveal } from "./reveal.ts";
 import { fill } from "../../text/template.ts";
 import { EditField, SettingCard } from "./row.tsx";
+import { useSectionBox } from "./section-box.ts";
 import { KeySink, Mounted, PageFooter } from "./feed-parts.tsx";
 import { DiscardNotice, Sidebar, TabStepper, TopBar } from "./tabs.tsx";
 import type { Panels } from "./panels/index.tsx";
@@ -107,6 +109,8 @@ export function SettingsView({
     indexOf: () =>
       items.findIndex((item) => item.kind === "slice" && item.rows.some((d) => d === selected)),
   });
+
+  const sectionBox = useSectionBox(body, section, feed);
 
   // The field is the first item of the list: a new query starts the list at its top, field in view (clearing it leaves the list to the selected row), and keeps the field mounted.
   useEffect(() => {
@@ -282,7 +286,9 @@ export function SettingsView({
                       <span className={`${theme.typography.headline} text-ink`}>{state.tab}</span>
                       <span className={theme.typography.footnote}>{tabDescription(state.tab)}</span>
                     </div>
-                    <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
+                    <ScrollBox.Provider value={sectionBox}>
+                      <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
+                    </ScrollBox.Provider>
                   </div>
                 );
               return (

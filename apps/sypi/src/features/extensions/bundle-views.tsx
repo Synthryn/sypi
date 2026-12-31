@@ -7,13 +7,16 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { useFocusManagerRef, type DirectHandle } from "@synthryn/sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 import type { ExtensionBundle } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Refocus, Reveal } from "../../ui/page-focus.ts";
 import { bundleCoverage, missingPlugins, type BundleOutcome, type Bundles } from "./bundles.ts";
 import { Button } from "../../ui/button.tsx";
+import { GrantButton } from "../../ui/grant-button.tsx";
+import { GrantText, useGrantGate } from "../../ui/grant-text.tsx";
+import { ReadingSheet } from "../reading-sheet.tsx";
 import { Card, Chip, SectionHeader } from "../../ui/surfaces.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { EDGE_PAD, gap, gapY, px } from "../../ui/space.ts";
@@ -66,29 +69,10 @@ function BundleCard({
   const reveal = useContext(Reveal);
   const onPickFocus = useContext(PickFocus);
   const node = useRef<DirectHandle>(null);
-  const focus = useFocusManagerRef(node);
   const [open, setOpen] = useState(false);
-  const back = useStore(bundles.state, (s) => s.back === bundle.id);
   useEffect(() => {
     if (focused && node.current !== null) reveal(node.current);
   }, [focused, reveal]);
-  // Back from the review: the card the person came from takes the focus, so
-  // focus is not left to the sheet's repair, which picks the first thing drawn. The card has no place
-  // until its first layout, so it scrolls into view then.
-  const returning = useRef(false);
-  useEffect(() => {
-    if (!back) return;
-    bundles.state.set((s) => ({ ...s, back: undefined }));
-    // A key field keeps the focus and its cursor card is revealed already.
-    if (keyed) return refocus();
-    returning.current = true;
-    focus.focusFirst();
-  }, [back, bundles, focus, keyed, refocus]);
-  const placed = (): void => {
-    if (!returning.current || node.current === null) return;
-    returning.current = false;
-    reveal(node.current);
-  };
   const { done, total } = bundleCoverage(bundle, installed);
   const glyph = bundleGlyph(text, bundle.icon);
   const count =
@@ -139,7 +123,6 @@ function BundleCard({
     <Card
       ref={node}
       data-testid={`bundle-card-${bundle.id}`}
-      onLayoutChange={placed}
       flush
       fill={chosen ? "bg-selected" : "bg-surface"}
       outline={focused ? "border-ring" : chosen ? "border-primary" : "border-border"}
@@ -276,61 +259,89 @@ export function BundleGrid({
   );
 }
 
-/** The combined review: every package's impact, one after the other, then what could not be read. */
-export function BundleReviewBody({ bundles }: { readonly bundles: Bundles }): ReactElement | null {
+/**
+ * The combined review as a modal: every package's impact, one after the other, then what could not
+ * be read. Install waits until all of it was shown, and is absent when nothing could be read.
+ */
+export function BundleReviewSheet({
+  bundles,
+  onInstall = bundles.installReviewed,
+}: {
+  readonly bundles: Bundles;
+  /** Installs what was reviewed; a page that goes on afterwards brings its own. */
+  readonly onInstall?: () => Promise<void>;
+}): ReactElement | null {
   const { config, theme } = useEnvironment();
   const text = config.onboarding.text;
-  const review = useStore(bundles.state, (s) => s.review);
+  const { review, busy } = useStore(bundles.state, (s) => s);
+  const gate = useGrantGate(JSON.stringify(review ?? null));
   if (review === undefined) return null;
-  const labels = config.extensions;
+  const count = review.reviews.length;
+  const title = fill(text["bundleReviewTitle"] ?? "", { count });
   return (
-    <div className={`flex flex-col ${theme.spacing[config.density].gap}`}>
-      <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-        {fill(text["bundleReviewTitle"] ?? "", { count: review.reviews.length })}
-      </span>
-      <span className="text-subtle break-words">{text["bundleReviewNote"]}</span>
-      {review.failures.length > 0 && (
-        <div className="flex flex-col">
-          <SectionHeader title={text["bundleFailedHeading"] ?? ""} />
-          {review.failures.map(({ id, reason }) => (
-            <span key={id} className="text-warning break-words">
-              {fill(text["bundleFailedLine"] ?? "", { id, reason })}
-            </span>
-          ))}
-        </div>
-      )}
-      {review.reviews.map((item) => (
-        <Card key={item.token} className={gapY(1)}>
-          <Row wrap>
-            <span className={`${theme.typography.strong} text-ink`}>{item.details.name}</span>
-            <Chip
-              tone="accent"
-              text={fill(labels.versionLabel, { version: item.details.version })}
+    <ReadingSheet
+      closeTestId="bundles-review-close"
+      label={title}
+      title={title}
+      width={config.extensions.reviewWidth}
+      onClose={bundles.cancelReview}
+      footer={
+        <>
+          <Button
+            testId="bundles-review-back"
+            variant="cancel"
+            autoFocus={count === 0}
+            disabled={busy}
+            label={text["bundleBack"] ?? ""}
+            onPress={bundles.cancelReview}
+          />
+          {count > 0 && (
+            <GrantButton
+              testId="bundles-review-install"
+              autoFocus
+              rest={gate.rest}
+              pending={busy}
+              label={fill(text["bundleInstallAll"] ?? "", { count })}
+              onPress={() => gate.allow(() => void onInstall())}
             />
-          </Row>
-          <ReviewBody details={item.details} review={item} />
-        </Card>
-      ))}
-    </div>
+          )}
+        </>
+      }
+    >
+      <GrantText gate={gate} className={theme.spacing[config.density].gap}>
+        <span className="text-subtle break-words">{text["bundleReviewNote"]}</span>
+        {review.failures.length > 0 && (
+          <div className="flex flex-col">
+            <SectionHeader title={text["bundleFailedHeading"] ?? ""} />
+            {review.failures.map(({ id, reason }) => (
+              <span key={id} className="text-warning break-words">
+                {fill(text["bundleFailedLine"] ?? "", { id, reason })}
+              </span>
+            ))}
+          </div>
+        )}
+        {review.reviews.map((item) => (
+          <Card key={item.token} className={gapY(1)}>
+            <Row wrap>
+              <span className={`${theme.typography.strong} text-ink`}>{item.details.name}</span>
+              <Chip
+                tone="accent"
+                text={fill(config.extensions.versionLabel, { version: item.details.version })}
+              />
+            </Row>
+            <ReviewBody review={item} />
+          </Card>
+        ))}
+      </GrantText>
+    </ReadingSheet>
   );
 }
 
-/**
- * What the Bundles tab can do next: Review the chosen bundles, or Install / Back once the combined
- * review is up. Nothing when no bundle is chosen. A sheet draws it in its footer so it stays in view.
- */
+/** What the Bundles tab can do next: review the chosen bundles. Nothing when no bundle is chosen. A sheet draws it in its footer so it stays in view. */
 export function BundleActions({ bundles }: { readonly bundles: Bundles }): ReactElement | null {
   const { config } = useEnvironment();
   const text = config.onboarding.text;
   const state = useStore(bundles.state, (s) => s);
-  if (state.review !== undefined)
-    return (
-      <BundleReviewButtons
-        bundles={bundles}
-        count={state.review.reviews.length}
-        busy={state.busy}
-      />
-    );
   if (state.chosen.length === 0 && state.custom.length === 0) return null;
   return (
     <Row wrap>
@@ -343,40 +354,6 @@ export function BundleActions({ bundles }: { readonly bundles: Bundles }): React
         })}
         onPress={() => void bundles.reviewChosen()}
       />
-    </Row>
-  );
-}
-
-/** Install every reviewed package, or go back; Install is absent when nothing could be read. */
-export function BundleReviewButtons({
-  bundles,
-  count,
-  busy,
-}: {
-  readonly bundles: Bundles;
-  readonly count: number;
-  readonly busy: boolean;
-}): ReactElement {
-  const { config } = useEnvironment();
-  const text = config.onboarding.text;
-  return (
-    <Row wrap>
-      <Button
-        testId="bundles-review-back"
-        variant="cancel"
-        disabled={busy}
-        label={text["bundleBack"] ?? ""}
-        onPress={bundles.cancelReview}
-      />
-      {count > 0 && (
-        <Button
-          testId="bundles-review-install"
-          variant="primary"
-          disabled={busy}
-          label={fill(text["bundleInstallAll"] ?? "", { count })}
-          onPress={() => void bundles.installReviewed()}
-        />
-      )}
     </Row>
   );
 }

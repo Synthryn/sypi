@@ -45,8 +45,8 @@ export interface EditorPage {
   sideRow(direction: 1 | -1): boolean;
   /** Show the next entries of the folder whose "load more" row is `at`. */
   loadMore(at: number): void;
-  /** Create a profile from the checked items; MCP servers stay disabled and the served profile stays. */
-  confirmSources(): Promise<void>;
+  /** Show what a profile made from the checked items would hold; creates nothing. */
+  previewSources(): Promise<void>;
   closePreview(): void;
   /** Escape: leave the topmost layer only: the typed field, else the sheet (or its read), else the page. */
   escape(): void;

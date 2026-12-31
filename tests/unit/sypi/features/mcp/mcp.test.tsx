@@ -108,7 +108,7 @@ describe("MCP settings", () => {
     const m = await mount();
     const frame = m.view.frame();
     expect(frame).toContain("Docs");
-    expect(frame).toContain('/usr/bin/docs-server --fast "my dir"');
+    expect(frame).toContain("/usr/bin/docs-server --fast 'my dir'");
     expect(frame).toContain("https://example.com/mcp");
     expect(frame).toContain("token set");
     expect(frame).toContain("off");
@@ -179,7 +179,7 @@ describe("MCP settings", () => {
         },
       ],
     });
-    expect(m.view.frame()).toContain('/opt/notes --root "a b"');
+    expect(m.view.frame()).toContain("/opt/notes --root 'a b'");
   });
 
   it("edits a server; the source holds the change", async () => {

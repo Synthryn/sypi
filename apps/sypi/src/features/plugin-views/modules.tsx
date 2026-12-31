@@ -56,7 +56,8 @@ export function Modules({
     (node, tone) => {
       const intent =
         node.kind === "button" && labels.intents ? parseIntent(node.nodeId) : undefined;
-      if (node.kind !== "button" || intent === undefined) return null;
+      // Nothing here measures what was shown, so a button that approves it stays inert too.
+      if (node.kind !== "button" || intent === undefined || node.approves === true) return null;
       return (
         <ViewButton
           label={node.label}

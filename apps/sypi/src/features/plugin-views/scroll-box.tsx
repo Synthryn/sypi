@@ -5,6 +5,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { revealOffset } from "../extensions/reveal.ts";
 import { Reveal } from "../../ui/page-focus.ts";
+import { ScrollBox as Scroller } from "../../ui/grant-text.tsx";
 import { RevealNew } from "./fresh.tsx";
 
 /**
@@ -148,7 +149,7 @@ export function ScrollBox({
             onScroll={more.track.onScroll}
             className="flex flex-col shrink min-h-0 overflow-y-auto px-1"
           >
-            {children}
+            <Scroller.Provider value={box}>{children}</Scroller.Provider>
           </div>
           <MoreBelow below={more.below} scroller={box} />
         </div>

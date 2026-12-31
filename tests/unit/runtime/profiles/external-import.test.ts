@@ -69,7 +69,7 @@ it("offline format fixtures preview independent instructions skills and disabled
     const skillPreview = await previewExternalImport(skills);
     // A skill comes in as a skill: its text never joins the profile's instructions.
     expect(skillPreview.document.instructions.text).toBe("");
-    expect(skillPreview.skills).toEqual([{ name: "review", source: skill }]);
+    expect(skillPreview.skills).toEqual([{ name: "review", source: skill, from: skills }]);
     expect(skillPreview.unsupported[0]).toContain(
       "scripts, assets and tool permissions are not imported",
     );

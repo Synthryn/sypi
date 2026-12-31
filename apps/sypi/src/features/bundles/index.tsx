@@ -7,13 +7,12 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
-import { Badge, Notice } from "../../ui/index.ts";
+import { Notice } from "../../ui/index.ts";
 import type { Feature } from "../feature.ts";
 import { showToast } from "../toasts/hub.ts";
 import { provideBundleSkillRoots } from "../composer/shell.ts";
-import { Button } from "../../ui/button.tsx";
-import { Card, SectionHeader } from "../../ui/surfaces.tsx";
-import { Row } from "../../ui/layout.tsx";
+import { SectionHeader } from "../../ui/surfaces.tsx";
+import { BundleCard } from "./card.tsx";
 
 interface PanelState {
   /** The bundle being reviewed: nothing it holds has started. */
@@ -47,89 +46,22 @@ function BundlesPanel({
       {bundles.length === 0 && problems.length === 0 && (
         <span className="text-subtle">{text.empty}</span>
       )}
-      {bundles.map(({ bundle, state: status, changed }) => (
-        <Card compact key={bundle.id}>
-          <Row wrap>
-            <span className="font-bold">{`${bundle.id} ${bundle.version}`}</span>
-            <Badge tone={status === "enabled" ? "success" : "muted"}>
-              {status === "enabled" ? text.enabledText : text.disabledText}
-            </Badge>
-            <div className="flex-1" />
-            {status === "enabled" ? (
-              <Button
-                size="compact"
-                testId="bundle-disable"
-                label={text.disableLabel}
-                onPress={() => act(host.disable(bundle.id))}
-              />
-            ) : (
-              <Button
-                size="compact"
-                testId="bundle-review"
-                label={text.enableLabel}
-                onPress={() => state.set({ reviewing: bundle.id, error: undefined })}
-              />
-            )}
-          </Row>
-          {bundle.description !== "" && (
-            <span className="text-subtle break-words">{bundle.description}</span>
-          )}
-          {changed && <span className="text-warning">{text.changedText}</span>}
-          <span className="text-subtle">
-            {fill(text.contents, {
-              skills: bundle.skills.length,
-              commands: bundle.commands.length,
-              rules: bundle.rules.length,
-              hooks: bundle.hooks.length,
-              servers: bundle.mcpServers.length,
-            })}
-          </span>
-          {(reviewing === bundle.id || status === "enabled") &&
-            bundle.hooks.map((hook) => (
-              <span key={`${hook.event}-${hook.command}`} className="break-words">
-                {fill(text.hookLine, { event: hook.event, command: hook.command })}
-              </span>
-            ))}
-          {(reviewing === bundle.id || status === "enabled") &&
-            bundle.mcpServers.map((server) => (
-              <span key={server.name} className="break-words">
-                {fill(text.serverLine, {
-                  name: server.name,
-                  command:
-                    server.kind === "remote"
-                      ? server.url
-                      : [server.command, ...server.argv].join(" "),
-                })}
-              </span>
-            ))}
-          {reviewing === bundle.id &&
-            bundle.notes.map((note) => (
-              <span key={note} className="text-subtle break-words">
-                {note}
-              </span>
-            ))}
-          {reviewing === bundle.id && status !== "enabled" && (
-            <Row wrap>
-              <Button
-                size="compact"
-                testId="bundle-enable"
-                variant="primary"
-                label={text.confirmLabel}
-                onPress={() => {
-                  state.set({ reviewing: undefined, error: undefined });
-                  act(host.enable(bundle.id, bundle.fingerprint));
-                }}
-              />
-              <Button
-                size="compact"
-                testId="bundle-cancel"
-                label={text.cancelLabel}
-                onPress={() => state.set({ reviewing: undefined, error: undefined })}
-              />
-            </Row>
-          )}
-        </Card>
-      ))}
+      {bundles.map((view) => {
+        const { id, fingerprint } = view.bundle;
+        return (
+          <BundleCard
+            key={id}
+            view={view}
+            reviewing={reviewing === id}
+            review={(open) => state.set({ reviewing: open ? id : undefined, error: undefined })}
+            enable={() => {
+              state.set({ reviewing: undefined, error: undefined });
+              act(host.enable(id, fingerprint));
+            }}
+            disable={() => act(host.disable(id))}
+          />
+        );
+      })}
     </>
   );
 }

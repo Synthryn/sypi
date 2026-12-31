@@ -11,6 +11,7 @@ import { PaletteSheet } from "../palette/sheet.tsx";
 import { LoginNotes } from "./login-notes.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { signInId } from "./model.ts";
+import { HostCard } from "./host-card.tsx";
 import { InstallCard } from "./install-card.tsx";
 import { LoginDone } from "./login-done.tsx";
 import { providerSources } from "./login-sources.ts";
@@ -176,16 +177,12 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
         style={{ height: `${paletteBodyRows(rows)}rem` }}
       >
         {state.stage === "form" && provider !== undefined && state.confirm !== undefined && (
-          <div className={`flex flex-col shrink-0 ${gap}`}>
-            <span className={`${theme.typography.strong} text-ink`}>
-              {fill(text.confirmTitle, { origin: state.confirm })}
-            </span>
-            <span className="text-warning">{text.confirmBody}</span>
-            <div className={`flex flex-row ${gap}`}>
-              {button("login-allow", text.confirmAllow, () => void login.allow(), true)}
-              {button("login-decline", text.cancelButton, () => login.decline(), "cancel")}
-            </div>
-          </div>
+          <HostCard
+            origin={state.confirm}
+            busy={state.busy}
+            allow={() => void login.allow()}
+            decline={() => login.decline()}
+          />
         )}
         {state.stage === "form" && provider !== undefined && state.install !== undefined && (
           <InstallCard

@@ -357,3 +357,32 @@ describe("modal sheet list", () => {
     }
   });
 });
+
+describe("a sheet opened inside another", () => {
+  it.each([
+    [40, 12],
+    [40, 30],
+  ])("stays open when the window becomes %i x %i and wide again", async (columns, rows) => {
+    const inner = (
+      <ModalSheet label="Inner" title="Inner sheet" width={40} onClose={() => undefined}>
+        <span>inner words</span>
+      </ModalSheet>
+    );
+    const t = await mountKit(
+      <ModalSheet label="Outer" title="Outer sheet" width={60} onClose={() => undefined}>
+        <span>outer words</span>
+        {inner}
+      </ModalSheet>,
+      settings,
+      { columns: 100, rows: 30 },
+    );
+    try {
+      await t.view.user.resize(columns, rows);
+      expect(t.view.frame()).toContain("inner words");
+      await t.view.user.resize(100, 30);
+      expect(t.view.frame()).toContain("inner words");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});

@@ -149,13 +149,16 @@ export function InstalledPluginRow({
         {extension.permission !== undefined && (
           <div className={`flex flex-row flex-wrap items-center ${gap(1)}`}>
             <span className="text-warning break-words">{labels.needsPermissionLabel}</span>
+            {/* The row does not say what the permission covers: the details do, and give it. */}
             <Button
               testId={`extension-permission-${extension.id}`}
               variant="secondary"
               size="compact"
               disabled={busy}
-              label={switching && !removing ? labels.pendingLabel : labels.givePermissionLabel}
-              onPress={() => void extensions.givePermission(extension.id)}
+              label={
+                switching && !removing ? labels.pendingLabel : `${labels.givePermissionLabel}…`
+              }
+              onPress={onInspect}
             />
           </div>
         )}

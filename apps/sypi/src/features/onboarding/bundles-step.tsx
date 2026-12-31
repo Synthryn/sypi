@@ -1,10 +1,6 @@
 import type { ReactElement } from "react";
 import { useStore } from "../../state/store.ts";
-import {
-  BundleOutcomeNote,
-  BundleReviewBody,
-  BundleReviewButtons,
-} from "../extensions/bundle-views.tsx";
+import { BundleOutcomeNote, BundleReviewSheet } from "../extensions/bundle-views.tsx";
 import { BundleWorkspace } from "../extensions/bundle-preview.tsx";
 import type { OnboardingPage } from "./page.ts";
 
@@ -23,14 +19,7 @@ export function BundlesStep({
   readonly focus: boolean;
 }): ReactElement {
   const { bundles } = page;
-  const { review, outcome, busy } = useStore(bundles.state, (s) => s);
-  if (review !== undefined)
-    return (
-      <>
-        <BundleReviewBody bundles={bundles} />
-        <BundleReviewButtons bundles={bundles} count={review.reviews.length} busy={busy} />
-      </>
-    );
+  const outcome = useStore(bundles.state, (s) => s.outcome);
   return (
     <>
       {outcome !== undefined && <BundleOutcomeNote outcome={outcome} />}
@@ -41,6 +30,7 @@ export function BundlesStep({
         compact={compact}
         keyed
       />
+      <BundleReviewSheet bundles={bundles} onInstall={() => page.installBundles()} />
     </>
   );
 }

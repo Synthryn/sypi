@@ -234,6 +234,7 @@ export function executeAdmission(
       const envFiles = createEnvFileGate(
         attended && runTools
           ? {
+              workspace: frozen?.workspaceRoot ?? ctx.workspaceRoot,
               ask: async (spec, signal) => {
                 const sink = runTools.sinkFor(admission.scope);
                 if (sink === undefined) return { outcome: "unavailable", selected: [], text: null };

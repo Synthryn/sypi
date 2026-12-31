@@ -1,6 +1,7 @@
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import type { ButtonTone } from "./controls.tsx";
+import { asksApproval } from "./approval.ts";
 import { isHiddenNode } from "./payloads.ts";
 import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
 
@@ -170,11 +171,15 @@ export function newestPerView(deliveries: readonly ViewDelivery[]): readonly Vie
   );
 }
 
-/** Whether `delivery` is a view of a package named in the `pluginViews.dockedPanels` list. */
+/**
+ * Whether `delivery` is a view of a package named in the `pluginViews.dockedPanels` list. One that asks for
+ * approval is not docked meanwhile: a sidebar may cut it, and all of it has to be shown.
+ */
 export function isDocked(ids: string, delivery: ViewDelivery): boolean {
   const { delivery: shown } = delivery;
   return (
     shown.kind !== "notification" &&
+    !asksApproval(shown.view.root) &&
     ids.split(",").some((id) => id.trim() === shown.view.scope.pluginId)
   );
 }

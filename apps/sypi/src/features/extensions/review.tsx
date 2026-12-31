@@ -1,10 +1,17 @@
-import { useRef, type ReactElement } from "react";
-import { useRenderContext, type DirectHandle } from "@synthryn/sytui";
-import { ModalSheet, scrollKey } from "../modal-sheet.tsx";
-import { Button, Chip, Notice, Reveal } from "../../ui/index.ts";
+import type { ReactElement } from "react";
+import { useRenderContext } from "@synthryn/sytui";
+import { ReadingSheet } from "../reading-sheet.tsx";
+import { Badge, Button, Chip, Notice } from "../../ui/index.ts";
+import { GrantButton } from "../../ui/grant-button.tsx";
+import { GrantText, useGrantGate } from "../../ui/grant-text.tsx";
+import { useStore } from "../../state/store.ts";
 import type { PluginHostValue } from "../../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ExtensionsConfig } from "../../config/domains/extensions.ts";
-import type { ExtensionDetails, ExtensionReview } from "../../runtime/extensions.ts";
+import type {
+  ExtensionDetails,
+  ExtensionReview,
+  InstalledExtension,
+} from "../../runtime/extensions.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { CapabilityList } from "./capability-list.tsx";
@@ -15,18 +22,10 @@ import { Row } from "../../ui/layout.tsx";
 import { gapY } from "../../ui/space.ts";
 
 /**
- * A line of a review section: plain text, a name (in code type) with its description under it, a
- * path that wraps at its separators, or a digest shown shortened beside a button that copies it.
+ * A line of a review section: plain text, a name (in code type) with its description under it, or a
+ * path or digest that wraps at its separators.
  */
-type Item =
-  | string
-  | { readonly name: string; readonly detail: string }
-  | { readonly path: string }
-  | { readonly digest: string };
-
-/** `digest` with its middle cut out: both ends stay, which is what a person compares. */
-export const shortDigest = (digest: string): string =>
-  digest.length <= 24 ? digest : `${digest.slice(0, 12)}\u2026${digest.slice(-8)}`;
+type Item = string | { readonly name: string; readonly detail: string } | { readonly path: string };
 
 /** Columns the sheet's border and padding take from its width. */
 const SHEET_CHROME = 8;
@@ -52,36 +51,6 @@ export function wrapPath(path: string, width: number): string[] {
   return line === "" ? lines : [...lines, line];
 }
 
-function Permissions({
-  details,
-  labels,
-  everyFolder = false,
-}: {
-  readonly details: ExtensionDetails;
-  readonly labels: ExtensionsConfig;
-  /** An install or update grants what it asks for in every folder; the review says so. */
-  readonly everyFolder?: boolean;
-}): ReactElement {
-  const { permissions } = details;
-  return (
-    <div className={`flex flex-col ${gapY(1)}`}>
-      <SectionHeader title={labels.permissionsLabel} />
-      {everyFolder && permissions.mode === "required" && permissions.capabilities.length > 0 && (
-        <span className="text-subtle break-words">{labels.everyFolderLabel}</span>
-      )}
-      {permissions.mode === "inherit-profile" ? (
-        <Notice tone="info">{labels.inheritLabel}</Notice>
-      ) : (
-        <CapabilityList
-          capabilities={permissions.capabilities}
-          emptyText={labels.noPermissionsLabel}
-          testId="extension-review-capabilities"
-        />
-      )}
-    </div>
-  );
-}
-
 const hostValueLabels = (labels: ExtensionsConfig): Record<PluginHostValue, string> => ({
   userThemesDirectory: labels.hostValueUserThemesDirectory,
   sshAgentSocket: labels.hostValueSshAgentSocket,
@@ -90,6 +59,58 @@ const hostValueLabels = (labels: ExtensionsConfig): Record<PluginHostValue, stri
   homeDirectory: labels.hostValueHomeDirectory,
   environmentPassthrough: labels.hostValueEnvironmentPassthrough,
 });
+
+type AskedPermissions = ExtensionDetails["permissions"];
+
+/** The permissions `asked` has beyond what the version it replaces had; none on a first install. */
+const addedTo = (asked: AskedPermissions, had: AskedPermissions | undefined): readonly string[] =>
+  asked.mode !== "required" || had === undefined
+    ? []
+    : asked.capabilities.filter((id) => had.mode !== "required" || !had.capabilities.includes(id));
+
+function Permissions({
+  details,
+  everyFolder,
+  replaced,
+}: {
+  readonly details: ExtensionDetails;
+  /** What is granted here holds in every folder; the list says so. */
+  readonly everyFolder: boolean;
+  /** What the installed version an update replaces asks for: what it did not have is marked. */
+  readonly replaced?: AskedPermissions | undefined;
+}): ReactElement {
+  const labels = useEnvironment().config.extensions;
+  const { permissions } = details;
+  return (
+    <>
+      <div className={`flex flex-col ${gapY(1)}`}>
+        <SectionHeader title={labels.permissionsLabel} />
+        {everyFolder && permissions.mode === "required" && permissions.capabilities.length > 0 && (
+          <span className="text-subtle break-words">{labels.everyFolderLabel}</span>
+        )}
+        {permissions.mode === "inherit-profile" ? (
+          <>
+            {replaced?.mode === "required" && (
+              <Badge tone="warning">{labels.newPermissionLabel}</Badge>
+            )}
+            <Notice tone="info">{labels.inheritLabel}</Notice>
+          </>
+        ) : (
+          <CapabilityList
+            capabilities={permissions.capabilities}
+            added={addedTo(permissions, replaced)}
+            emptyText={labels.noPermissionsLabel}
+            testId="extension-review-capabilities"
+          />
+        )}
+      </div>
+      <Listed
+        heading={labels.hostValuesLabel}
+        items={(details.hostValues ?? []).map((value) => hostValueLabels(labels)[value])}
+      />
+    </>
+  );
+}
 
 function Listed({
   heading,
@@ -101,7 +122,6 @@ function Listed({
   const { config, theme } = useEnvironment();
   const { columns } = useRenderContext().viewport;
   const width = Math.max(10, Math.min(config.extensions.reviewWidth, columns) - SHEET_CHROME);
-  const copy = useCopy();
   if (items.length === 0) return null;
   return (
     <div className="flex flex-col">
@@ -118,20 +138,6 @@ function Listed({
                 {line}
               </span>
             ))}
-          </div>
-        ) : "digest" in item ? (
-          <div
-            key={`${at}:${item.digest}`}
-            className={`flex flex-row flex-wrap items-center gap-col-1`}
-          >
-            <span className={`text-ink ${theme.typography.mono}`}>
-              {fill(config.extensions.digestLabel, { digest: shortDigest(item.digest) })}
-            </span>
-            <Button
-              size="compact"
-              label={config.extensions.copyDigestLabel}
-              onPress={() => copy(item.digest)}
-            />
           </div>
         ) : (
           <div key={`${at}:${item.name}`} className="flex flex-col">
@@ -188,13 +194,12 @@ function CommandsAndTools({ details }: { readonly details: ExtensionDetails }): 
 export function InstalledDetails({
   details,
 }: {
-  readonly details: ExtensionDetails;
+  readonly details: InstalledExtension;
 }): ReactElement {
-  const labels = useEnvironment().config.extensions;
   return (
     <div className={`flex flex-col ${gapY(1)}`}>
       <ProgramAndTrust details={details} />
-      <Permissions details={details} labels={labels} />
+      <Permissions details={details} everyFolder={details.permission !== undefined} />
       <CommandsAndTools details={details} />
     </div>
   );
@@ -202,31 +207,27 @@ export function InstalledDetails({
 
 /** Everything the install would give the package, shown before anything is installed. */
 export function ReviewBody({
-  details,
   review,
+  replaced,
 }: {
-  readonly details: ExtensionDetails;
   readonly review: ExtensionReview;
+  /** What the installed version asks for, when this review updates it. */
+  readonly replaced?: AskedPermissions | undefined;
 }): ReactElement {
   const { config } = useEnvironment();
   const labels = config.extensions;
-  const shownFiles = details.files.slice(0, labels.maxFiles);
-  const more = details.files.length - shownFiles.length;
+  const { details } = review;
   return (
     <>
       <span className="text-subtle break-words">{details.description}</span>
       <ProgramAndTrust details={details} />
-      <Permissions details={details} labels={labels} everyFolder />
-      <Listed
-        heading={labels.hostValuesLabel}
-        items={(details.hostValues ?? []).map((value) => hostValueLabels(labels)[value])}
-      />
+      <Permissions details={details} everyFolder replaced={replaced} />
       {review.fetch !== undefined && (
         <Listed
           heading={labels.sourceLabel}
           items={[
             { path: review.fetch.from },
-            { digest: review.fetch.sha256 },
+            { path: fill(labels.digestLabel, { digest: review.fetch.sha256 }) },
             ...(review.fetch.pinned === review.fetch.sha256 ? [labels.pinnedLabel] : []),
             ...(review.fetch.downloads?.length
               ? [labels.downloadsLabel, ...review.fetch.downloads.map((path) => ({ path }))]
@@ -268,11 +269,8 @@ export function ReviewBody({
         items={details.surfaces.actions.map((a) => ({ name: `/${a.command}`, detail: a.title }))}
       />
       <Listed
-        heading={labels.filesLabel}
-        items={[
-          ...shownFiles.map((name) => ({ name, detail: "" })),
-          ...(more > 0 ? [fill(labels.moreFiles, { count: more })] : []),
-        ]}
+        heading={`${labels.filesLabel} (${details.files.length})`}
+        items={details.files.map((name) => ({ name, detail: "" }))}
       />
     </>
   );
@@ -280,7 +278,8 @@ export function ReviewBody({
 
 /**
  * The review as a modal over the page: the package's name as the title, a body that scrolls and
- * the Install and Cancel buttons that stay in view. Fullscreen on a phone. Escape cancels.
+ * the Install and Cancel buttons that stay in view. Nothing installs before the body was read to
+ * its end. Fullscreen on a phone. Escape cancels.
  */
 export function ReviewSheet({
   extensions,
@@ -291,79 +290,79 @@ export function ReviewSheet({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const labels = config.extensions;
-  const { details } = review;
+  const { details, fetch, installedVersion } = review;
+  const replaced = useStore(extensions.state, (s) =>
+    installedVersion === undefined
+      ? undefined
+      : s.installed.find((item) => item.id === details.id && item.origin === details.origin)
+          ?.permissions,
+  );
+  const gate = useGrantGate(JSON.stringify([review, replaced]));
+  const copy = useCopy();
   const { gap } = theme.spacing[config.density];
   const version = fill(labels.versionLabel, { version: details.version });
-  const body = useRef<DirectHandle>(null);
+  const install = (options?: { readonly enable: boolean }) => () =>
+    gate.allow(() => void extensions.install(options));
   return (
-    // The modal floats over the page: its buttons never scroll the page behind it.
-    <Reveal.Provider value={() => undefined}>
-      <ModalSheet
-        closeTestId="extension-review-close"
-        label={labels.reviewTitle}
-        title={details.name}
-        onClose={extensions.cancelReview}
-        width={labels.reviewWidth}
-        scrollRef={body}
-        onKeyDown={(event) => {
-          // Focus sits on Install, so the page keys scroll the list the person is reading.
-          if (event.modifiers.length === 0 && scrollKey(body.current, event.key))
-            event.preventDefault();
-        }}
-        footer={
-          <>
-            <Button
-              testId="extension-review-cancel"
-              variant="cancel"
-              label={labels.cancelLabel}
-              onPress={extensions.cancelReview}
+    <ReadingSheet
+      closeTestId="extension-review-close"
+      label={labels.reviewTitle}
+      title={details.name}
+      onClose={extensions.cancelReview}
+      width={labels.reviewWidth}
+      footer={
+        <>
+          <Button
+            testId="extension-review-cancel"
+            variant="cancel"
+            label={labels.cancelLabel}
+            onPress={extensions.cancelReview}
+          />
+          {installedVersion === undefined && (
+            <GrantButton
+              testId="extension-review-install-off"
+              primary={false}
+              rest={gate.rest}
+              label={labels.installLabel}
+              onPress={install({ enable: false })}
             />
-            {review.installedVersion === undefined ? (
-              <>
-                <Button
-                  testId="extension-review-install-off"
-                  variant="secondary"
-                  label={labels.installLabel}
-                  onPress={() => void extensions.install({ enable: false })}
-                />
-                <Button
-                  testId="extension-review-confirm"
-                  variant="primary"
-                  autoFocus
-                  label="Install and enable"
-                  onPress={() => void extensions.install({ enable: true })}
-                />
-              </>
-            ) : (
-              <Button
-                testId="extension-review-confirm"
-                variant="primary"
-                autoFocus
-                label={labels.updateLabel}
-                onPress={() => void extensions.install()}
-              />
-            )}
-          </>
-        }
-      >
-        <div className={`flex flex-col ${gap}`}>
-          <Row wrap>
-            <Chip
-              tone="accent"
-              text={
-                review.installedVersion === undefined
-                  ? version
-                  : fill(labels.upgradeLabel, {
-                      from: fill(labels.versionLabel, { version: review.installedVersion }),
-                      to: version,
-                    })
-              }
-            />
-            <span className="text-subtle">{labels.reviewTitle}</span>
-          </Row>
-          <ReviewBody details={details} review={review} />
+          )}
+          <GrantButton
+            testId="extension-review-confirm"
+            autoFocus
+            rest={gate.rest}
+            label={installedVersion === undefined ? "Install and enable" : labels.updateLabel}
+            onPress={installedVersion === undefined ? install({ enable: true }) : install()}
+          />
+        </>
+      }
+    >
+      <GrantText gate={gate} className={gap}>
+        <Row wrap>
+          <Chip
+            tone="accent"
+            text={
+              installedVersion === undefined
+                ? version
+                : fill(labels.upgradeLabel, {
+                    from: fill(labels.versionLabel, { version: installedVersion }),
+                    to: version,
+                  })
+            }
+          />
+          <span className="text-subtle">{labels.reviewTitle}</span>
+        </Row>
+        <ReviewBody review={review} replaced={replaced} />
+      </GrantText>
+      {fetch !== undefined && (
+        <div className="flex flex-row pt-row-1">
+          <Button
+            size="compact"
+            label={labels.copyDigestLabel}
+            onPress={() => copy(fetch.sha256)}
+          />
         </div>
-      </ModalSheet>
-    </Reveal.Provider>
+      )}
+    </ReadingSheet>
   );
 }

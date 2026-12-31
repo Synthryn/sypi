@@ -60,18 +60,22 @@ export function createTransferActions(deps: {
     const { preview } = state.get();
     if (preview?.kind === "export") patch({ preview: { ...preview, reviewed: true } });
   };
-  const create = async (view: ImportView, serve: boolean, notice: string): Promise<void> => {
+  const create = async (view: ImportView, serve: boolean): Promise<void> => {
     const made = await transfer.confirmImport(view, text().importName, serve);
     if (!made.ok) return refused(made.reason);
     patch({ preview: undefined });
     await readList(made.value.profile.id);
     await openDraft(state.get().selected);
+    const notice = serve ? text().imported : text().sourcesImported;
     patch({ notice: fill(notice, { name: made.value.profile.name }), row: 0 });
   };
   const confirmImport = async () => {
-    const { preview } = state.get();
-    if (preview?.kind !== "import") return;
-    await create(preview.view, true, text().imported);
+    const { preview, creating } = state.get();
+    if (preview?.kind !== "import" || creating) return;
+    patch({ creating: true });
+    await create(preview.view, preview.sources === undefined).finally(() =>
+      patch({ creating: false }),
+    );
   };
   const confirmStarter = async (): Promise<void> => {
     const { preview } = state.get();
@@ -112,7 +116,7 @@ export function createTransferActions(deps: {
   const loadMore = (at: number): void => {
     sheet((open) => loadMoreTree(open, folderRows(), at));
   };
-  const confirmSources = async () => {
+  const previewSources = async () => {
     const { preview } = state.get();
     if (preview?.kind !== "sources") return;
     const items = pickedItems(preview);
@@ -120,7 +124,8 @@ export function createTransferActions(deps: {
     const view = await reading(() => transfer.previewItems(items));
     if (view === undefined) return;
     if (!view.ok) return refused(view.reason);
-    await create(view.value, false, text().sourcesImported);
+    const { kind: _kind, ...sources } = preview;
+    patch({ preview: { kind: "import", view: view.value, sources }, notice: undefined });
   };
 
   return {
@@ -134,6 +139,6 @@ export function createTransferActions(deps: {
     openRow,
     sideRow,
     loadMore,
-    confirmSources,
+    previewSources,
   };
 }
