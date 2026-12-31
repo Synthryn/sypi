@@ -1233,7 +1233,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Keys: Key sequences
 
 - `keys.chordTimeoutMs` (integer, default `1000`; 0 to 60000): Milliseconds a key sequence waits for its next key; 0 waits for it.
-- `keys.chordHint` (string, default `"{keys} … waiting for the next key"`): Shown while a key sequence waits; {keys} is what was pressed. Needs a SyTUI that reports it.
+- `keys.chordHint` (string, default `"{keys} … waiting for the next key"`): Shown while a key sequence waits; {keys} is what was pressed.
 
 ### Theme: Theme
 
@@ -1684,7 +1684,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Accessibility: Accessibility
 
 - `appearance.ascii` (boolean, default `false`): Draw every glyph (icons, markers, separators, spinners) with plain ASCII, for terminals and fonts without symbols.
-- `appearance.linear` (boolean, default `false`): Linear mode for screen readers: nothing is drawn; the focused control and new replies, tool calls, approvals and questions are written as plain lines, and animations, spinners and the intro stay still. `--linear` does the same for one run, as does SYTUI\_LINEAR=1. Needs a newer SyTUI than 0.1.0-alpha.1. Applies after the client remounts, which happens on change.
+- `appearance.linear` (boolean, default `false`): Linear mode for screen readers: nothing is drawn; the focused control and new replies, tool calls, approvals and questions are written as plain lines, and animations, spinners and the intro stay still. `--linear` does the same for one run, as does SYTUI\_LINEAR=1. Applies after the client remounts, which happens on change.
 - `appearance.highContrast` (boolean, default `false`): Raise the contrast of text, accent and status colours over the active theme.
 - `appearance.contrastRatio` (integer, default `7`; 4 to 21): Contrast ratio (WCAG) text reaches against its surfaces in high contrast mode.
 - `appearance.colorVision` (enum, default `"off"`; one of `"off"`, `"deuteranopia"`, `"protanopia"`, `"tritanopia"`): Shift the status colours (success, danger, warning, info) of any theme to hues that stay apart for this kind of colour vision: deuteranopia and protanopia (red-green) use blue and orange; tritanopia (blue-yellow) keeps green and red and moves warning and info.
@@ -4808,7 +4808,6 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `editors.wordOn` (default `"on"`): On word
 - `editors.wordOff` (default `"off"`): Off word
 - `editors.staged` (default `"selected"`): Selected word
-- `editors.noTerminal` (default `"needs a newer SyTUI"`): Terminal unavailable note
 
 ### Panel and dialog text: Environment
 

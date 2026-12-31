@@ -2,25 +2,16 @@ import { expect, it } from "vitest";
 import { PROGRESS_ACTIVE } from "../../../../apps/sypi/src/features/terminal-status/osc.ts";
 import { bytesInTerminal } from "./terminal.ts";
 
-/**
- * SyPi's `runAttached` around the real `run`. The two calls stand on what `useApp()` returns: the
- * installed SyTUI's own, or, where it has none yet, ones that write the same bytes.
- */
+/** SyPi's `runAttached` around the real `run`, whose `useApp()` gives the two calls. */
 const APP = `
 import { writeSync } from "node:fs";
 import { createElement as h } from "react";
-import { useApp } from "@synthryn/sytui";
 import { runAttached } from "./src/run-app.ts";
 import { liveWriter } from "./src/features/terminal-status/osc.ts";
 import { createAppStore } from "./src/state/app-state.ts";
 const { progress } = JSON.parse(process.argv[1]);
 const write = (text) => writeSync(1, text);
-function Root() {
-  const app = useApp();
-  app.writeSequence ??= async (text) => (write(text), { written: true });
-  app.setWorkingDirectory ??= (path) => write("\\u001b]7;file://host" + path + "\\u001b\\\\");
-  return h("span", null, "ROOT");
-}
+const Root = () => h("span", null, "ROOT");
 const runtime = (workspace) => ({ profile: "p", workspace });
 const store = createAppStore({ themeId: "dark", runtime: runtime("/first-folder") });
 const send = liveWriter(() => write("PAST THE QUEUE"));

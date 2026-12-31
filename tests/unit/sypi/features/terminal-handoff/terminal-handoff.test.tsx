@@ -47,7 +47,7 @@ async function mount(
     readonly history?: HistoryControl;
     readonly env?: Record<string, string>;
     readonly settings?: Record<string, Record<string, unknown>>;
-    readonly handoff?: WithTerminal | null;
+    readonly handoff?: WithTerminal;
     readonly empty?: boolean;
   } = {},
 ) {
@@ -64,7 +64,7 @@ async function mount(
   const m = await mountFeature(
     terminalHandoffFeature({
       control: { history: options.history },
-      useHandoff: () => (options.handoff === null ? undefined : (options.handoff ?? handoff)),
+      useHandoff: () => options.handoff ?? handoff,
       write: (text) => written.push({ text, away }),
       env: options.env ?? {},
     }),
@@ -146,10 +146,4 @@ describe("/open-in-editor", () => {
       reason: "Set $VISUAL or $EDITOR to edit the conversation in an editor.",
     });
   });
-});
-
-it("offers neither command when SyTUI cannot hand the terminal over", async () => {
-  const m = await mount({ handoff: null });
-  expect(m.actions.get("session.scrollback")).toBeUndefined();
-  expect(m.actions.get("session.openInEditor")).toBeUndefined();
 });

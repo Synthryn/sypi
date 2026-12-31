@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { useApp } from "@synthryn/sytui";
+import { useApp, type AppControls } from "@synthryn/sytui";
 import { useEffect } from "react";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { HistoryControl } from "../../runtime/control.ts";
@@ -9,13 +9,9 @@ import type { Feature } from "../feature.ts";
 import { wholeConversation } from "./conversation.ts";
 
 /** Gives the terminal back to the shell's screen while `work` runs, then draws the app again. */
-export type WithTerminal = <Result>(work: () => Promise<Result> | Result) => Promise<Result>;
+export type WithTerminal = AppControls["withTerminal"];
 
-/** The published SyTUI alpha cannot hand its terminal over yet. */
-function useWithTerminal(): WithTerminal | undefined {
-  const app: ReturnType<typeof useApp> & { readonly withTerminal?: WithTerminal } = useApp();
-  return app.withTerminal;
-}
+const useWithTerminal = (): WithTerminal => useApp().withTerminal;
 
 /** Runs the editor on the real terminal; resolves with its exit code, null when a signal ended it. */
 function runEditor({ command, args, file, cwd }: EditSession): Promise<number | null> {
@@ -33,11 +29,11 @@ const failure = (error: unknown): ActionResult => ({
 
 /**
  * `/scrollback` and `/open-in-editor`: the whole conversation on the terminal's normal screen, or in
- * the person's editor. Neither exists while SyTUI cannot leave and re-enter its own screen.
+ * the person's editor. Neither exists on Windows, where SyTUI cannot lend its terminal.
  */
 export function terminalHandoffFeature(deps: {
   readonly control: { readonly history?: HistoryControl | undefined };
-  readonly useHandoff?: () => WithTerminal | undefined;
+  readonly useHandoff?: () => WithTerminal;
   readonly write?: (text: string) => void;
   readonly env?: Readonly<Record<string, string | undefined>>;
 }): Feature {
@@ -60,7 +56,7 @@ export function terminalHandoffFeature(deps: {
       function Commands(): null {
         const withTerminal = useHandoff();
         useEffect(() => {
-          if (withTerminal === undefined || process.platform === "win32") return undefined;
+          if (process.platform === "win32") return undefined;
           const undo = [
             actions.register({
               id: "session.scrollback",

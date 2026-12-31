@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { openSync, writeSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import type { AppControls } from "@synthryn/sytui";
 import { clipLine } from "../../../../../packages/plugin-sdk/src/text.ts";
 
 /** What OSC 7501 reports about the agent. */
@@ -141,23 +142,17 @@ export function ttyWriter(platform: NodeJS.Platform = process.platform): (text: 
   };
 }
 
-/** The app's own writer for complete OSC strings; only the newer SyTUI has one. */
-type WriteSequence = (
-  sequence: string,
-) => Promise<{ readonly written: boolean; readonly reason?: string }>;
-
-let queued: WriteSequence | undefined;
+let queued: AppControls["writeSequence"] | undefined;
 
 /** Hands {@link liveWriter} the running app; none once it has left the terminal. */
-export function queueThrough(app: object | undefined): void {
-  const live: { readonly writeSequence?: WriteSequence } | undefined = app;
-  queued = live?.writeSequence;
+export function queueThrough(app: Pick<AppControls, "writeSequence"> | undefined): void {
+  queued = app?.writeSequence;
 }
 
 /**
  * The writer for the OSC strings sent while the app runs (9;4, 7501, 7577): through SyTUI's
- * `writeSequence`, which keeps each one in order with frames. `direct` writes where the app has no
- * such call (the published SyTUI), is not started, or has no terminal of its own to queue on.
+ * `writeSequence`, which keeps each one in order with frames. `direct` writes while no app runs, and
+ * where it has not started yet or has no terminal of its own to queue on.
  * Records sent while quitting stay on {@link ttyWriter}, which writes at once.
  */
 export function liveWriter(

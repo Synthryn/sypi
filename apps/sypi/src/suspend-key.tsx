@@ -11,12 +11,9 @@ const STOPPED_LINE = "\nSyPi is stopped. Type fg to return.\n";
 export const NO_SHELL =
   "SyPi was not suspended: no shell is here to bring it back. Start it from a shell to suspend it.";
 
-type WithTerminal = (work: () => void) => Promise<unknown>;
-
 /** Gives `app.suspend` its behaviour: a job-control stop, which repaints after `fg`. */
 export function SuspendKey({ actions }: { readonly actions: ActionRegistry }): null {
-  // The published SyTUI alpha cannot lend its terminal, so it stops without the line about `fg`.
-  const app: ReturnType<typeof useApp> & { readonly withTerminal?: WithTerminal } = useApp();
+  const app = useApp();
   useEffect(
     () =>
       actions.provide({
@@ -29,13 +26,11 @@ export function SuspendKey({ actions }: { readonly actions: ActionRegistry }): n
             void actions.run("toast.show", JSON.stringify({ text: NO_SHELL, tone: "warning" }));
             return { ok: false, reason: NO_SHELL };
           }
-          if (app.withTerminal === undefined) app.suspend();
-          else
-            await app.withTerminal(() => {
-              process.stdout.write(STOPPED_LINE);
-              // What SyTUI's own suspend does: stop the whole job, and go on after `fg`.
-              process.kill(0, "SIGSTOP");
-            });
+          await app.withTerminal(() => {
+            process.stdout.write(STOPPED_LINE);
+            // What SyTUI's own suspend does: stop the whole job, and go on after `fg`.
+            process.kill(0, "SIGSTOP");
+          });
           return { ok: true };
         },
       }),

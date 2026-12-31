@@ -6,7 +6,7 @@ import {
   useSyncExternalStore,
   type ReactElement,
 } from "react";
-import { Scrollback, useRenderContext } from "@synthryn/sytui";
+import { Scrollback, useRenderContext, type ScrollbackMark } from "@synthryn/sytui";
 import { MessageItem } from "../features/transcript/message.tsx";
 import { regionRef } from "../features/tour/regions.ts";
 import { CONNECTING_SESSION } from "../runtime/pending.ts";
@@ -20,13 +20,7 @@ import { Column } from "../ui/column.tsx";
 import { ShelfProvider, type Shelf } from "../ui/loaded.ts";
 import { modalsOpen } from "../ui/modals-open.ts";
 import { PrintedRows } from "./graphics.tsx";
-import {
-  finishedCount,
-  withFinished,
-  writtenStore,
-  type Entry,
-  type Mark,
-} from "./inline-written.ts";
+import { finishedCount, withFinished, writtenStore, type Entry } from "./inline-written.ts";
 import { regionProps, useRegionFocus } from "./region-focus.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 import { cappedClass } from "./shell-classes.ts";
@@ -99,10 +93,8 @@ function Final({ shelves, ...item }: ItemProps & { readonly shelves: Shelves }):
   );
 }
 
-/** The published SyTUI's `<Scrollback>` has no `mark`, and ignores one spread into it. */
-const MARKS: { readonly mark?: (entry: Entry) => Mark | undefined } = {
-  mark: (entry) => (entry.kind === "session" ? undefined : entry.mark),
-};
+const markOf = (entry: Entry): ScrollbackMark | undefined =>
+  entry.kind === "session" ? undefined : entry.mark;
 
 /** The finished messages, written once into scrollback, and below them the ones that may still change. */
 function Conversation({
@@ -140,7 +132,7 @@ function Conversation({
   const above = last?.kind === "message" ? last.id : undefined;
   return (
     <>
-      <Scrollback items={items} {...MARKS}>
+      <Scrollback items={items} mark={markOf}>
         {(entry, at) =>
           entry.kind === "message" ? (
             <Final

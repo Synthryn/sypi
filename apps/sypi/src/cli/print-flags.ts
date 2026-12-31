@@ -17,7 +17,7 @@ export const PRINT_FLAGS: readonly FlagSpec[] = [
     setting: "appearance.linear",
     summary: "Run the app in linear mode for a screen reader: plain lines, nothing drawn.",
     detail:
-      "The same app and keys as on screen. The focused control, replies, tool calls, approvals and questions are written as lines. Needs a newer SyTUI than 0.1.0-alpha.1.",
+      "The same app and keys as on screen. The focused control, replies, tool calls, approvals and questions are written as lines.",
   },
   {
     flag: "--screen-reader",

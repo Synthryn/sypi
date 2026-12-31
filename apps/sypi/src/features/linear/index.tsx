@@ -8,7 +8,6 @@ import type { Feature } from "../feature.ts";
 import { announced } from "./announce.ts";
 import { createNarrator, HEAR_MORE, type Spoken } from "./narrator.ts";
 import { Button } from "../../ui/button.tsx";
-import { LINEAR_SUPPORTED } from "./support.ts";
 
 /** After the first frame, which is what a region must appear after to be read. */
 const GREET_AFTER_MS = 100;
@@ -126,7 +125,7 @@ function WhenLinear(props: {
   readonly answered: () => void;
 }): ReactElement | null {
   const linear = useStore(props.config, (c) => c.appearance.linear);
-  return linear && LINEAR_SUPPORTED ? <Narration {...props} /> : null;
+  return linear ? <Narration {...props} /> : null;
 }
 
 /** What linear mode says beyond the focused control: see {@link createNarrator}. */

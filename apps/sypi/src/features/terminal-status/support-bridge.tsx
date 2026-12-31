@@ -1,17 +1,12 @@
-import * as sytui from "@synthryn/sytui";
+import { useProgramStatusSupport } from "@synthryn/sytui";
 import { useEffect, type ReactElement } from "react";
 
 /** Asks the terminal whether it keeps OSC 7501 records; one that answers late counts on the next call. */
 export type AskStatusSupport = () => Promise<boolean>;
 
-/** The published SyTUI alpha has no such hook yet; without it only the environment decides. */
-const useStatusSupport: () => AskStatusSupport | undefined =
-  (sytui as { readonly useProgramStatusSupport?: () => AskStatusSupport })
-    .useProgramStatusSupport ?? (() => undefined);
-
-function useOptionalSupport(): AskStatusSupport | undefined {
+function useSupport(): AskStatusSupport | undefined {
   try {
-    return useStatusSupport();
+    return useProgramStatusSupport();
   } catch {
     return undefined; // no running SyTUI app (unit tests)
   }
@@ -23,7 +18,7 @@ export function SupportBridge({
 }: {
   readonly onSupport: (ask: AskStatusSupport | undefined) => void;
 }): ReactElement {
-  const ask = useOptionalSupport();
+  const ask = useSupport();
   useEffect(() => onSupport(ask), [ask, onSupport]);
   return <span />;
 }

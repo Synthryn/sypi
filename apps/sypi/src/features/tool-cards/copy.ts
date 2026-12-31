@@ -56,9 +56,7 @@ export async function writeClipboard(
   const receipt = await deps.terminal.write(text, { target: "clipboard" });
   if (!receipt.ok) return { kind: "failed", reason: receipt.message };
   if (receipt.transport === "tmux-buffer") return { kind: "tmux" };
-  // Older SyTUI versions only ever answer `unconfirmed`.
-  const acceptance: string = receipt.acceptance;
-  return { kind: acceptance === "expected" ? "copied" : "sent" };
+  return { kind: receipt.acceptance === "expected" ? "copied" : "sent" };
 }
 
 /** Copies text to the person's clipboard; a tree outside a SyTUI app copies nowhere. */

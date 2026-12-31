@@ -3,7 +3,6 @@ import { keyBindings } from "./actions/defaults.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { setPollFocus } from "./state/frame.ts";
 import { noteKey } from "./actions/chord-hint.tsx";
-import { LINEAR_SUPPORTED } from "./features/linear/support.ts";
 
 /** What is fixed for one mount: the terminal options and the presentation; a change remounts. */
 export const mountKey = (c: SypiConfig): string => {
@@ -16,8 +15,8 @@ export const keysKey = (c: SypiConfig): string =>
   JSON.stringify([keyBindings(c), c.keys.chordTimeoutMs]);
 /**
  * The inline presentation's terminal options. "preserve": "rebuild" can erase the shell's earlier
- * history. "clear": the message box and menus do not stay behind after quitting (the published SyTUI
- * ignores it). No `footerAnchor: "cursor"`: a footer that grows there erases written rows.
+ * history. "clear": the message box and menus do not stay behind after quitting. No
+ * `footerAnchor: "cursor"`: a footer that grows there erases written rows.
  * "passthrough": the wheel and plain drag stay the terminal's; the footer is keyed.
  */
 const INLINE_TERMINAL = {
@@ -29,7 +28,7 @@ const INLINE_TERMINAL = {
 } as const;
 export const terminalOptions = ({ environment: e, progress, ui, appearance }: SypiConfig) => ({
   // Absent rather than false: SyTUI reads SYTUI_LINEAR itself when it is not named.
-  ...(appearance.linear && LINEAR_SUPPORTED ? { linear: true } : {}),
+  ...(appearance.linear ? { linear: true } : {}),
   // Unset, SyTUI's own reading of the system stands.
   ...(progress.motionChoice === undefined
     ? {}

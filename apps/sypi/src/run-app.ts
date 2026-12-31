@@ -1,5 +1,5 @@
 import { createElement, Fragment, useLayoutEffect } from "react";
-import { run, useApp } from "@synthryn/sytui";
+import { run, useApp, type AppControls } from "@synthryn/sytui";
 import type { AppStore } from "./state/app-state.ts";
 import { queueThrough } from "./features/terminal-status/osc.ts";
 import { signal } from "./runtime/signal.ts";
@@ -7,14 +7,13 @@ import { signal } from "./runtime/signal.ts";
 /**
  * Tells the terminal where the session works (OSC 7), so that new tabs start there: after `ready`,
  * which must come after SyTUI's own report of the process directory, and at each change. Returns
- * the way to stop. The published SyTUI has no `setWorkingDirectory`.
+ * the way to stop.
  */
 export function followWorkspace(
-  app: object,
+  app: Pick<AppControls, "setWorkingDirectory">,
   store: Pick<AppStore, "get" | "subscribe">,
   ready: Promise<unknown>,
 ): () => void {
-  const live: { readonly setWorkingDirectory?: (path: string) => void } | undefined = app;
   let reported: string | undefined;
   let stopped = false;
   let stop: (() => void) | undefined;
@@ -23,7 +22,7 @@ export function followWorkspace(
     // A control character would end the sequence early, and SyTUI refuses the path.
     if (path === undefined || path === reported || /\p{Cc}/u.test(path)) return;
     reported = path;
-    live?.setWorkingDirectory?.(path);
+    app.setWorkingDirectory(path);
   };
   void ready.then(
     () => {
@@ -41,7 +40,7 @@ export function followWorkspace(
 }
 
 /** Gives `attach` the running app's own calls, which `run`'s result does not carry; draws nothing. */
-function AppCalls({ attach }: { readonly attach: (app: object) => () => void }): null {
+function AppCalls({ attach }: { readonly attach: (app: AppControls) => () => void }): null {
   const app = useApp();
   useLayoutEffect(() => attach(app), [attach, app]);
   return null;
@@ -54,7 +53,7 @@ export function runAttached(
   options: NonNullable<Parameters<typeof run>[1]>,
 ): ReturnType<typeof run> {
   const [drawn, firstDraw] = signal();
-  const attach = (live: object): (() => void) => {
+  const attach = (live: AppControls): (() => void) => {
     queueThrough(live);
     const unfollow = followWorkspace(
       live,

@@ -32,21 +32,21 @@ describe("status sequences while the app runs", () => {
     expect(direct).toEqual([]);
   });
 
-  it("go straight to the terminal where the app has no writer, or no app is running", () => {
+  it("go straight to the terminal while no app is running", () => {
     const { direct, write } = rig();
     write(PROGRESS_ACTIVE);
-    queueThrough({});
-    write(PROGRESS_CLEAR);
-    expect(direct).toEqual([PROGRESS_ACTIVE, PROGRESS_CLEAR]);
+    expect(direct).toEqual([PROGRESS_ACTIVE]);
   });
 
   it("are not lost when the writer cannot queue, nor written twice when the write failed", async () => {
     const { direct, write } = rig();
     queueThrough({
-      writeSequence: () => Promise.resolve({ written: false, reason: "unavailable" }),
+      writeSequence: () => Promise.resolve({ written: false, reason: "unavailable", message: "" }),
     });
     write(PROGRESS_ACTIVE);
-    queueThrough({ writeSequence: () => Promise.resolve({ written: false, reason: "failed" }) });
+    queueThrough({
+      writeSequence: () => Promise.resolve({ written: false, reason: "failed", message: "" }),
+    });
     write(PROGRESS_CLEAR);
     queueThrough({ writeSequence: () => Promise.reject(new Error("not started")) });
     write(PROGRESS_CLEAR);

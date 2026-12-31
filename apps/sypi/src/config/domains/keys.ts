@@ -196,8 +196,7 @@ const chordTimeoutMs = intSetting({
 const chordHint = textSetting({
   id: "keys.chordHint",
   default: "{keys} … waiting for the next key",
-  description:
-    "Shown while a key sequence waits; {keys} is what was pressed. Needs a SyTUI that reports it.",
+  description: "Shown while a key sequence waits; {keys} is what was pressed.",
   ui: { ...chordWait, label: "Waiting text" },
 });
 

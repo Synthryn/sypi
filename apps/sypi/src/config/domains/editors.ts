@@ -193,11 +193,6 @@ const TEXTS = {
   wordOn: ["on", "On word", "Marks a listed choice that is on."],
   wordOff: ["off", "Off word", "Marks a listed choice that is off."],
   staged: ["selected", "Selected word", "Marks the theme kept in this editor."],
-  noTerminal: [
-    "needs a newer SyTUI",
-    "Terminal unavailable note",
-    "Marks the Terminal theme where SyTUI cannot read the terminal's colours.",
-  ],
 } as const;
 
 export type EditorsConfig = TextValues<typeof TEXTS>;

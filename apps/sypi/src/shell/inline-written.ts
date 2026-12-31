@@ -1,3 +1,4 @@
+import type { ScrollbackMark } from "@synthryn/sytui";
 import type { ClientState, ClientStore } from "../state/client-store.ts";
 import { createStore, type Store } from "../state/create-store.ts";
 import { selectWaiting } from "../state/selectors.ts";
@@ -46,9 +47,6 @@ export function finishedCount(s: ClientState, sessionId: string): number {
   return ids.length;
 }
 
-/** What a terminal with shell integration marks (OSC 133) makes of an entry, as SyTUI names it. */
-export type Mark = "prompt" | "output" | { readonly end: number };
-
 /**
  * One row block of scrollback: a message, the line naming the session the following ones are of, or
  * the empty row that closes a finished turn.
@@ -58,10 +56,10 @@ export type Entry =
       readonly kind: "message";
       readonly id: string;
       readonly previous: string | undefined;
-      readonly mark: Mark | undefined;
+      readonly mark: ScrollbackMark | undefined;
     }
   | { readonly kind: "session"; readonly title: string }
-  | { readonly kind: "end"; readonly mark: Mark };
+  | { readonly kind: "end"; readonly mark: ScrollbackMark };
 
 /** Everything this run wrote to the terminal's scrollback, in order; it only grows. */
 export interface Written {

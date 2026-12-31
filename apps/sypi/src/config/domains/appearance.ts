@@ -25,7 +25,7 @@ const appearanceLinear = boolSetting({
   id: "appearance.linear",
   default: false,
   description:
-    "Linear mode for screen readers: nothing is drawn; the focused control and new replies, tool calls, approvals and questions are written as plain lines, and animations, spinners and the intro stay still. `--linear` does the same for one run, as does SYTUI_LINEAR=1. Needs a newer SyTUI than 0.1.0-alpha.1. Applies after the client remounts, which happens on change.",
+    "Linear mode for screen readers: nothing is drawn; the focused control and new replies, tool calls, approvals and questions are written as plain lines, and animations, spinners and the intro stay still. `--linear` does the same for one run, as does SYTUI_LINEAR=1. Applies after the client remounts, which happens on change.",
   ui: ui("Linear mode (screen reader)"),
 });
 
