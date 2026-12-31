@@ -197,7 +197,7 @@ export function ListRow({
           `${hugging(size)} ${wide} items-center text-left ${px(tight || bleed ? 1 : 2)}`,
           // The kit's hover would paint over the selected fill: a chosen row keeps it under the pointer.
           selected ? "bg-selected data-[hovered]:bg-selected" : card ? "bg-raised" : "",
-          card ? `rounded-card ${py(1)}` : "",
+          card ? py(1) : "",
           // On cells a focused row shows the tint only: a ring is a box painted over its neighbours.
           graphics
             ? INSET_RING

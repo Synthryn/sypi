@@ -251,7 +251,7 @@ export function Header({
               className={({ defaultClassName, isHovered }) =>
                 cn(
                   defaultClassName,
-                  `${hugging("small")} ${graphics ? INSET_RING : kitRowFocus()} self-stretch shrink min-w-0 rounded-button pl-col-1 ${tall} ${gap(1)} ${theme.typography.chrome} text-ink ${
+                  `${hugging("small")} ${graphics ? INSET_RING : kitRowFocus()} self-stretch shrink min-w-0 pl-col-1 ${tall} ${gap(1)} ${theme.typography.chrome} text-ink ${
                     isHovered ? "bg-mist" : ""
                   }`,
                 )
