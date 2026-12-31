@@ -293,6 +293,9 @@ jobs:
         run: node scripts/setup.mjs
       - name: build private package
         run: pnpm run build
+      # The one budget that does not depend on how busy the machine is.
+      - name: hold the start-up script to its budget
+        run: node scripts/perf/run.mjs --only startScript --runs 1
       # The catalog installs and builds every package itself.
       - name: build official catalog archives and plugin packs
         run: |
