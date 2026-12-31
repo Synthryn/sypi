@@ -419,9 +419,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Read-only aws, gcloud and az tools with pinned accounts, allowlisted approved changes and a production guard, /cloud",
-      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/cloud",
+      "source": "https://github.com/Synthryn/sypi/tree/7d1af99ffac6421d220c34ed0f43c154e4d8ac03/plugins/cloud",
       "manifestSha256": "sha256:f1bcad12f97e2bb385be25b5f0b78008c4725dd64ae58b4be0c6c98530e6161f",
-      "artifactSha256": "sha256:c0164a63bb17de85497d3836531e004c326828bc52fd2fbe6178bb4302562f35"
+      "artifactSha256": "sha256:1c670abcdf86daa2ed9c0e63c65e7ab89450fd466f1da830cf02edb08eb7178d"
     },
     {
       "id": "coverage",
