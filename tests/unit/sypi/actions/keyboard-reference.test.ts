@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { expect, it } from "vitest";
 import { shippedCatalog } from "../../../../apps/sypi/src/actions/defaults.ts";
 import { defaultConfig } from "../../../../apps/sypi/src/config/schema.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { formatChord } from "../../../../apps/sypi/src/actions/chord-text.ts";
 
 const PAGE = new URL("../../../../docs/keyboard.md", import.meta.url);
@@ -22,6 +23,19 @@ function tables(): string {
     .map(([scope, lines]) => `### Scope: ${scope}\n\n${lines.join("\n")}`)
     .join("\n\n");
 }
+
+it("docs/keyboard.md quotes the notice two bindings of one chord bring", () => {
+  const { actions } = testConfig({
+    actions: {
+      keymap: { "palette.open": { keys: ["f9"] }, "settings.open": { keys: ["f9"] } },
+    },
+  });
+  const { clashes } = shippedCatalog(defaultConfig(homedir()), actions);
+  const quoted = readFileSync(PAGE, "utf8")
+    .split("\n")
+    .filter((line) => line.startsWith("key "));
+  expect(quoted).toEqual(clashes);
+});
 
 it("docs/keyboard.md lists the keys of every action as the catalogue has them", async () => {
   const page = readFileSync(PAGE, "utf8");
