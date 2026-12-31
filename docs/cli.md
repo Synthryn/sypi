@@ -87,7 +87,7 @@ leaves. Slash commands are not available in it. For a single answer, use `sypi -
 `sypi --linear` runs the app itself in linear mode, with the same keys and commands: nothing is drawn,
 and the focused control, new replies, tool calls, approvals and questions are written as lines.
 Animations, spinners and the intro stay still. The setting `appearance.linear` and `SYTUI_LINEAR=1`
-do the same. It needs a newer SyTUI than 0.1.0-alpha.1.
+do the same.
 
 | Flag                               | Value    | Does                                                                                                                   |
 | ---------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -398,8 +398,8 @@ hidden in the slash list. Show one with `commands.<id>.hidden=false`, for exampl
 first reply) without the list, `/copy last` the last reply, `/copy code [N]` a code block of the last reply (OSC 52, so it
 works over SSH). `/scrollback` writes the whole conversation to the terminal's normal screen, where it stays in the scrollback,
 and returns to SyPi. `/open-in-editor` opens it in `$VISUAL` (else `$EDITOR`) as a temporary file that is deleted when the
-editor ends; changes made there are not kept. Both are refused in a private session, and are listed only when the installed SyTUI
-can hand the terminal over (not on Windows). `/scrollback` is refused in inline mode, where the conversation is in the
+editor ends; changes made there are not kept. Both are refused in a private session, and are not offered on
+Windows. `/scrollback` is refused in inline mode, where the conversation is in the
 scrollback already. `/fast [on|off]` exists only while `models.fastCommand` is on (see Providers). `/providers` opens sign-in; `/tools` opens permissions.
 
 A package command whose name SyPi already uses is offered as `/<package>:<name>`: with the `export`

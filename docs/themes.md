@@ -18,10 +18,8 @@ focus ring at 3:1). `synthryn` (Synthryn Dark) is the default.
 
 **Terminal** (`terminal`) is made from your terminal's own background, text and ANSI colours, each
 moved only as far as it takes to stay readable. It looks like Synthryn Dark until the terminal
-answers, and stays so where the terminal does not tell its background. It needs a SyTUI that can ask
-the terminal for its colours. Where the installed one cannot, as with the one SyPi pins today, the
-theme always looks like Synthryn Dark, the picker says so, and `theme.auto` cannot follow the
-terminal (the system appearance below still works).
+answers, and stays so where the terminal does not tell its background. When the terminal turns light
+or dark, its colours are asked for again.
 
 The palettes beyond the first seven are parsed the first time a list of themes is needed, so a
 start does not pay for them. Colour palettes that recreate another project's are written from
@@ -107,7 +105,7 @@ switches while the app runs; the defaults are Synthryn Dark and GitHub Light. Yo
 
 Where the appearance comes from:
 
-- **The terminal,** where it reports its background colour and the installed SyTUI passes that on:
+- **The terminal,** where it reports its background colour:
   followed as it changes, on every system, and ahead of the two below.
 - **macOS otherwise:** the system appearance, read with `defaults read -g AppleInterfaceStyle` every five
   seconds (no shell, one short process). A terminal that does not report its

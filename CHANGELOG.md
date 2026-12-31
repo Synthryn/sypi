@@ -33,7 +33,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - `sypi --screen-reader`: a conversation in plain lines, with approvals and questions as numbered
   choices.
 - `sypi --linear` (`appearance.linear`): the app itself for a screen reader, with the same keys and
-  commands. It needs a newer SyTUI than 0.1.0-alpha.1.
+  commands.
+- `/scrollback` writes the conversation to the terminal's normal screen, and `/open-in-editor` opens it
+  in your editor.
+- The theme Terminal is made from your terminal's own colours, and `theme.auto` follows the terminal
+  when it turns light or dark.
+- The message box's menu has "Select all".
 - `/export` writes the open session to one HTML page with secrets masked.
 - `sypi --connect <dir>` attaches to a runtime that is already running and never starts or replaces
   one.
@@ -62,6 +67,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A paste longer than the message box holds is sent whole; its end was lost.
+- Ctrl and Alt shortcuts work while the keyboard types Cyrillic, Greek or another script, in terminals
+  that report the key as well as the letter (the Kitty keyboard protocol).
 - Deleting a session also deletes its checkpoints when it was opened under another profile, and after
   `/undo` the agent is still told that its files were put back when the plugin has restarted.
 - An edit in the replace format that would lose a malformed block is refused instead of reported as
