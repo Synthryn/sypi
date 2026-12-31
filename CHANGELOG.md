@@ -98,6 +98,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A paste longer than the message box holds is sent whole; its end was lost.
 - Ctrl and Alt shortcuts work while the keyboard types Cyrillic, Greek or another script, in terminals
   that report the key as well as the letter (the Kitty keyboard protocol).
+- After a restart the newest turns show their tool calls with name, file and changes again, as the
+  older ones do, instead of as a closed card called "tool".
 - A dialog opened over another one survives a window that becomes narrow or wide.
 - On a short window a dialog keeps rows for its text: its buttons become one row tall.
 - On a small window a question, a permission and a settings change keep every answer inside their card,

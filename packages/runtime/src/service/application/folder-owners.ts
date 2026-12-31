@@ -67,19 +67,21 @@ export function ownersOf(ctx: RuntimeContext, workspace: WorkspaceContext): Prom
 
 /**
  * The owners of the folder a run was admitted in, as its frozen selection names it; a run admitted
- * before folders were recorded ran in the launch folder. A folder with no owners is refused.
+ * before folders were recorded ran in the launch folder. A folder no window has open is refused.
  */
-export function ownersOfAdmitted(
+export async function ownersOfAdmitted(
   ctx: RuntimeContext,
   frozen: { readonly execution?: unknown } | undefined,
 ): Promise<FolderOwners> {
   const identity =
     (frozen?.execution as FrozenFileSelection | undefined)?.workspaceIdentity ||
     ctx.launchWorkspace.identity;
-  return (
-    ctx.folderOwners.get(identity) ??
-    Promise.reject(new Error("this run's folder is not open in this runtime"))
-  );
+  const built = ctx.folderOwners.get(identity);
+  if (built !== undefined) return built;
+  // A window shows its chat before its first request has built the folder's owners.
+  const workspace = ctx.workspaces.get(identity);
+  if (workspace === undefined) throw new Error("this run's folder is not open in this runtime");
+  return ownersOf(ctx, workspace);
 }
 
 /** The folder a run was admitted in; one admitted before folders were recorded ran in the launch folder. */
