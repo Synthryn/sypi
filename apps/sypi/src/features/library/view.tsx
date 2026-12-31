@@ -91,7 +91,7 @@ export function LibraryView({
     if (previewShown && state.selected !== undefined) void library.loadPreview(state.selected);
   }, [library, previewShown, state.selected, state.status]);
   // The page took the composer's place: the field takes its focus, again after each mode switch.
-  useEffect(() => field.current?.focus(), [renaming, importing]);
+  useEffect(() => field.current?.focus(), [renaming, importing, saved?.kind]);
   const refocus = useCallback(() => field.current?.focus(), []);
 
   const onKeyDown = (event: KeyEvent): void => {
