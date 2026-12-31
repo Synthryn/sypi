@@ -31,7 +31,7 @@ export const rightSidebarMinColumns = intSetting({
 
 export const leftSidebarWidth = intSetting({
   id: "layout.leftSidebarWidth",
-  default: 28,
+  default: 30,
   min: 8,
   max: 80,
   description: "Columns taken by the left sidebar.",

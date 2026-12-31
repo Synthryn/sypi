@@ -1532,7 +1532,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `layout.leftSidebarMinColumns` (integer, default `110`; 20 to 400): Terminal width from which the left sidebar shows (Full interface).
 - `layout.rightSidebarMinColumns` (integer, default `100`; 20 to 400): Terminal width from which the right sidebar shows (Full interface).
-- `layout.leftSidebarWidth` (integer, default `28`; 8 to 80): Columns taken by the left sidebar.
+- `layout.leftSidebarWidth` (integer, default `30`; 8 to 80): Columns taken by the left sidebar.
 - `layout.rightSidebarWidth` (integer, default `32`; 8 to 80): Columns taken by the right sidebar.
 - `layout.todosInSidebar` (boolean, default `true`): Show the todo stack in the right sidebar when it is wide enough to show.
 - `outline.sidebar` (boolean, default `false`): List the turns in the right sidebar (when it is wide enough to show).

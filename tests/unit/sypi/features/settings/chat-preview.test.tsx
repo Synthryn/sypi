@@ -50,11 +50,11 @@ describe("the live preview in Settings", () => {
     const m = await mountSettings({}, [], { rows: 60, columns: 120 });
     await m.open("layout.leftSidebarWidth");
     expect(m.frame()).toContain("Your 120×60 terminal");
-    expect(m.frame()).toContain("28 columns");
+    expect(m.frame()).toContain("30 columns");
     expect(m.frame()).toContain("32 columns");
     expect(m.frame()).toContain("Approval panel, 6 to 16 rows");
     await m.keys("{ArrowRight}");
-    expect(m.frame()).toContain("29 columns");
+    expect(m.frame()).toContain("31 columns");
     expect(m.read("global")).toBe("");
   });
 
@@ -67,7 +67,7 @@ describe("the live preview in Settings", () => {
     await m.open("layout.leftSidebarMinColumns");
     expect(m.frame()).toContain("Left sidebar: hidden below 130 columns.");
     expect(m.frame()).toContain("Todos and intent line: hidden below 80 rows.");
-    expect(m.frame()).not.toContain("28 columns");
+    expect(m.frame()).not.toMatch(/\b30 columns/u);
     expect(m.frame()).toContain("32 columns");
     expect(m.frame()).not.toContain("Right sidebar: hidden");
   });
