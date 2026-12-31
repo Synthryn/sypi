@@ -193,8 +193,10 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     ctx.queueFollowers.delete(connectionId);
     ctx.clientInstances.delete(connectionId);
     ctx.clientActivity.delete(connectionId);
+    if (ctx.runTools.addresses.privateConnections.delete(connectionId))
+      for (const id of ctx.openedSessions.get(connectionId) ?? [])
+        ctx.leftPrivate.set(id, Date.now());
     ctx.openedSessions.delete(connectionId);
-    ctx.runTools.addresses.privateConnections.delete(connectionId);
     // The closed window's session stays wherever a run, queue entry or other window keeps it.
     if (ctx.windows.delete(connectionId)) void ctx.reconcileSessionHosts();
     if (

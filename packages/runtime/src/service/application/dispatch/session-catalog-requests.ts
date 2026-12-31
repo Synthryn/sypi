@@ -32,7 +32,7 @@ import { CLIENT_ID, HISTORY_ID } from "../runtime-state.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 import { ownersOf } from "../folder-owners.ts";
-import { chatElsewhere, folderElsewhere } from "../session-home.ts";
+import { chatElsewhere, folderElsewhere, inTurn, renewSeed } from "../session-home.ts";
 
 export async function handleSessionCatalogRequest(
   ctx: RuntimeContext,
@@ -63,6 +63,45 @@ export async function handleSessionCatalogRequest(
     );
   };
   const { activeTurns, profileCatalog, views, workspaceDirectory, stateDirectory } = ctx;
+  const deleteUnopened = async (target: string) => {
+    if (target === own().identity.sessionId)
+      return response(call, {
+        status: "refused",
+        reason: "this is the open session; switch to another one first",
+      });
+    if ([...ctx.windows.values()].some(({ session }) => session.identity.sessionId === target))
+      return response(call, {
+        status: "refused",
+        reason: "this session is open in another window; close it there first",
+      });
+    const { runtimeId } = sessionIdentity(stateDirectory, own().profile.id);
+    const { helpers = [], ...result } = await ctx.journal.deleteSession({
+      runtimeId,
+      historyId: HISTORY_ID,
+      sessionId: target,
+    });
+    const gone = ctx.sessions.get(target);
+    if (result.status === "deleted") {
+      if (gone !== undefined) releaseDirenv(gone.identity);
+      const serving = ctx.pluginSessions.get(own().identity.sessionId);
+      // Its helpers have sessions of their own, erased with it.
+      for (const sessionId of [target, ...helpers]) {
+        // A session never loaded here is announced from the serving one, under its own id.
+        if (serving && !ctx.pluginSessions.has(sessionId))
+          ctx.pluginSessions.set(sessionId, {
+            ...serving,
+            context: { kind: "session", runtimeId, historyId: HISTORY_ID, sessionId },
+          });
+        // Plugins keep state by session: closed ends it for now, deleted means erase it.
+        ctx.sessionPluginEvent(sessionId, "session.closed");
+        ctx.sessionPluginEvent(sessionId, "session.deleted");
+        ctx.pluginSessions.delete(sessionId);
+        ctx.sessions.delete(sessionId);
+      }
+      if (ctx.seed.identity.sessionId === target) await renewSeed(ctx, true);
+    }
+    return response(call, result);
+  };
   switch (call.method) {
     case "client.session.fork": {
       const params = objectParamsWithOptional(
@@ -169,6 +208,9 @@ export async function handleSessionCatalogRequest(
           profileCatalog.loadProfile(own().profile.id)?.status !== "available"
         )
           return rpcError(call, -32004, "the profile is unavailable");
+        const sessionId = randomUUID();
+        // Before its text is stored: an import that fails half-way must not leave it unmarked.
+        if (params["apply"] === true) await keepPrivate(sessionId);
         const unpacked = await (params["history"] === true ? importHistorySession : unpackSession)(
           deps,
           own().identity,
@@ -177,9 +219,9 @@ export async function handleSessionCatalogRequest(
             path,
             maxBytes: maxBytes as number,
             apply: params["apply"] as boolean,
+            sessionId,
           },
         );
-        if (unpacked.imported) await keepPrivate(unpacked.imported.sessionId);
         return response(call, unpacked);
       } catch (error) {
         return rpcError(
@@ -326,46 +368,10 @@ export async function handleSessionCatalogRequest(
       if (!params || !catalogIdentifier(params["sessionId"]))
         return rpcError(call, -32602, "invalid session delete target");
       // A private window that changed its folder still erases what it started in the first one.
-      const refused = await elsewhere(params["sessionId"]);
-      if (refused && !(await privateToo(params["sessionId"]))) return refused;
-      if (params["sessionId"] === own().identity.sessionId)
-        return response(call, {
-          status: "refused",
-          reason: "this is the open session; switch to another one first",
-        });
-      if (
-        [...ctx.shownSessions()].some((shown) => shown.identity.sessionId === params["sessionId"])
-      )
-        return response(call, {
-          status: "refused",
-          reason: "this session is open in another window; close it there first",
-        });
-      const { runtimeId } = sessionIdentity(stateDirectory, own().profile.id);
-      const { helpers = [], ...result } = await ctx.journal.deleteSession({
-        runtimeId,
-        historyId: HISTORY_ID,
-        sessionId: params["sessionId"],
-      });
-      const gone = ctx.sessions.get(params["sessionId"]);
-      if (result.status === "deleted") {
-        if (gone !== undefined) releaseDirenv(gone.identity);
-        const serving = ctx.pluginSessions.get(own().identity.sessionId);
-        // Its helpers have sessions of their own, erased with it.
-        for (const sessionId of [params["sessionId"], ...helpers]) {
-          // A session never loaded here is announced from the serving one, under its own id.
-          if (serving && !ctx.pluginSessions.has(sessionId))
-            ctx.pluginSessions.set(sessionId, {
-              ...serving,
-              context: { kind: "session", runtimeId, historyId: HISTORY_ID, sessionId },
-            });
-          // Plugins keep state by session: closed ends it for now, deleted means erase it.
-          ctx.sessionPluginEvent(sessionId, "session.closed");
-          ctx.sessionPluginEvent(sessionId, "session.deleted");
-          ctx.pluginSessions.delete(sessionId);
-          ctx.sessions.delete(sessionId);
-        }
-      }
-      return response(call, result);
+      const target = params["sessionId"];
+      const refused = await elsewhere(target);
+      if (refused && !(await privateToo(target))) return refused;
+      return inTurn(ctx, () => deleteUnopened(target));
     }
     case "client.session.context.blocks": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");

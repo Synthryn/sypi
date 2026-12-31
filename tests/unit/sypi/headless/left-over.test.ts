@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { leftPrivateNotice } from "../../../../apps/sypi/src/features/private/left-over.ts";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { start } from "./harness.ts";
@@ -6,7 +6,13 @@ import { open, privateWindow } from "./launch-fixture.ts";
 
 const LEFT = "Private sessions left over in this folder: ";
 const closing: { close(): Promise<void> }[] = [];
+/** Goes on once a window that closed is not expected back. */
+async function longAfter(runtime: Awaited<ReturnType<typeof start>>) {
+  await (await open(runtime)).close(); // the runtime has seen the other one go
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 11 * 60_000 });
+}
 afterEach(async () => {
+  vi.useRealTimers();
   for (const window of closing.splice(0)) await window.close();
 });
 
@@ -23,6 +29,7 @@ it("says how many private sessions were left behind, until they are deleted", as
   // Closed without erasing, as a killed window: two with messages and one never used.
   for (const text of ["a secret", "another", undefined])
     await (await privateWindow(runtime, text)).close();
+  await longAfter(runtime);
   const { window, line } = await said(runtime);
   expect(line).toContain(`${LEFT}2.`);
   expect((await said(runtime, "--private")).line).toContain(`${LEFT}2.`);
@@ -48,7 +55,9 @@ it("counts none that a window shows", async () => {
   const runtime = await start();
   const left = await privateWindow(runtime, "a secret");
   await left.close();
-  const { window } = await said(runtime);
+  await longAfter(runtime);
+  const { window, line } = await said(runtime);
+  expect(line).toContain(`${LEFT}1.`);
   expect(await window.control.library?.resume?.({ id: left.id(), title: null })).toMatchObject({
     ok: true,
   });

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
@@ -79,6 +78,14 @@ export async function packSession(
   };
 }
 
+interface UnpackRequest {
+  readonly path: string;
+  readonly maxBytes: number;
+  readonly apply: boolean;
+  /** The id the copy gets. */
+  readonly sessionId: string;
+}
+
 /**
  * What the pack at `path` holds and whether this journal already has its session; with `apply`,
  * also copies it into a new session of `profileId` (a fork when the source is already here). Its
@@ -88,7 +95,7 @@ export async function unpackSession(
   deps: PackDeps,
   identity: EventHistoryIdentity,
   profileId: string,
-  request: { readonly path: string; readonly maxBytes: number; readonly apply: boolean },
+  request: UnpackRequest,
 ): Promise<SessionUnpackResult> {
   if (statSync(request.path).size > request.maxBytes) throw new Error("the pack is too large");
   const pack = readPack(readFileSync(request.path), request.maxBytes);
@@ -104,7 +111,7 @@ export async function unpackSession(
     exists: existing !== undefined,
   };
   if (!request.apply) return summary;
-  const sessionId = randomUUID();
+  const { sessionId } = request;
   const target = { ...identity, sessionId };
   // Files go down first: when they cannot be written nothing is imported.
   let folder: string | null = null;
@@ -146,7 +153,7 @@ export async function importHistorySession(
   deps: PackDeps,
   identity: EventHistoryIdentity,
   profileId: string,
-  request: { readonly path: string; readonly maxBytes: number; readonly apply: boolean },
+  request: UnpackRequest,
 ): Promise<SessionUnpackResult> {
   const { session, sha256 } = await readHistoryFile(request.path, request.maxBytes);
   const submissions = toPackedSubmissions(session);
@@ -175,7 +182,7 @@ export async function importHistorySession(
     exists: existing !== undefined,
   };
   if (!request.apply) return summary;
-  const sessionId = randomUUID();
+  const { sessionId } = request;
   const imported = await deps.journal.importSessionPack({
     identity,
     clientId: deps.clientId,

@@ -27,6 +27,7 @@ import {
   chatElsewhere,
   folderElsewhere,
   homeOfSession,
+  inTurn,
   recordSessionCwd,
   renewSeed,
   restoredSession,
@@ -83,9 +84,11 @@ export async function handleProfileLifecycleRequest(
       if ("workspace" in params) {
         const unbound = ctx.windows.get(connectionId)?.workspace === undefined;
         if (unbound && !ctx.openedSessions.has(connectionId)) {
-          await renewSeed(ctx);
-          if (ctx.windowOf(connectionId).session !== ctx.seed)
-            ctx.enterWindow(connectionId, ctx.seed);
+          await inTurn(ctx, async () => {
+            await renewSeed(ctx);
+            if (ctx.windowOf(connectionId).session !== ctx.seed)
+              ctx.enterWindow(connectionId, ctx.seed);
+          });
         }
         const refused = bindWorkspace(ctx, connectionId, params["workspace"]);
         if (refused) return rpcError(call, refused.code, refused.message);
@@ -93,7 +96,7 @@ export async function handleProfileLifecycleRequest(
         // A window opening another folder starts on that folder's profile and chat, never on one
         // recorded in the launch folder.
         if (unbound && workspace !== undefined && workspace !== ctx.launchWorkspace)
-          await startIn(ctx, connectionId, workspace);
+          await inTurn(ctx, () => startIn(ctx, connectionId, workspace));
       }
       const current = ctx.windowOf(connectionId).session;
       await refreshRunningWindow(current);
@@ -463,13 +466,15 @@ export async function handleProfileLifecycleRequest(
       if ("error" in entry) return rpcError(call, entry.error.code, entry.error.message);
       // Opening the profile in use stays in its session. Another returns to the session last open in
       // it while this runtime runs, else resumes the one it worked in last, else starts one.
-      const sessionId = await sessionToResume(
-        ctx,
-        windowFolder(ctx, connectionId),
-        entry.profile.definition.id,
-        ctx.windowOf(connectionId).session,
-      );
-      return enterSession(ctx, rpcRequest, entry.profile, sessionId);
+      return inTurn(ctx, async () => {
+        const sessionId = await sessionToResume(
+          ctx,
+          windowFolder(ctx, connectionId),
+          entry.profile.definition.id,
+          ctx.windowOf(connectionId).session,
+        );
+        return enterSession(ctx, rpcRequest, entry.profile, sessionId);
+      });
     }
     case "client.session.create": {
       const params = objectParamsWithOptional(call.params, ["profileId"], ["whileIdle"]);
@@ -484,21 +489,20 @@ export async function handleProfileLifecycleRequest(
       const params = objectParamsWithOptional(call.params, ["sessionId"], ["whileIdle"]);
       if (!params || !identifier(params["sessionId"]))
         return rpcError(call, -32602, "invalid session identity");
-      const elsewhere = await folderElsewhere(
-        ctx,
-        windowFolder(ctx, connectionId),
-        params["sessionId"],
-      );
-      if (elsewhere !== undefined) return rpcError(call, -32004, chatElsewhere(elsewhere));
-      const home = await homeOfSession(ctx, params["sessionId"]);
-      const entry = idleProfileEntry(ctx, { ...params, profileId: home });
-      if ("error" in entry)
-        return rpcError(
-          call,
-          entry.error.code,
-          entry.error.code === -32004 ? "session is unavailable" : entry.error.message,
-        );
-      return enterSession(ctx, rpcRequest, entry.profile, params["sessionId"], { owns: true });
+      const { sessionId } = params;
+      return inTurn(ctx, async () => {
+        const elsewhere = await folderElsewhere(ctx, windowFolder(ctx, connectionId), sessionId);
+        if (elsewhere !== undefined) return rpcError(call, -32004, chatElsewhere(elsewhere));
+        const home = await homeOfSession(ctx, sessionId);
+        const entry = idleProfileEntry(ctx, { ...params, profileId: home });
+        if ("error" in entry)
+          return rpcError(
+            call,
+            entry.error.code,
+            entry.error.code === -32004 ? "session is unavailable" : entry.error.message,
+          );
+        return enterSession(ctx, rpcRequest, entry.profile, sessionId, { owns: true });
+      });
     }
     default:
       return UNHANDLED;

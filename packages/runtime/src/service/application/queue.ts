@@ -315,6 +315,8 @@ export function installQueue(ctx: RuntimeContext): void {
       },
     };
   }
+  /** What a selection is offered against for a profile no session is open in. */
+  const unopened = new Map<string, SessionContext>();
   function selectionToken(profileId: string, connectionId: string): string {
     // The asking window's own chat, so its token names the chat it submits in.
     const own = ctx.windows.get(connectionId)?.session;
@@ -322,8 +324,11 @@ export function installQueue(ctx: RuntimeContext): void {
     if (!current) {
       const profile = ctx.profileCatalog.loadProfile(profileId);
       if (profile?.status !== "available") throw new Error("selection profile unavailable");
-      current = initialSession(ctx.stateDirectory, profile.definition, ctx.providers.length > 0);
-      ctx.rememberSession(current);
+      // Only a stand-in: the profile's own session is read from the journal when a window opens it.
+      current =
+        unopened.get(profileId) ??
+        initialSession(ctx.stateDirectory, profile.definition, ctx.providers.length > 0);
+      unopened.set(profileId, current);
     }
     return issueClientSelectionToken(trustedSelection(current, connectionId));
   }
