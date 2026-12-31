@@ -26,7 +26,7 @@ export function useToastFocus(
     });
     return () => {
       hub.focusers.delete(key);
-      // After the commit: the newer SyTUI's region would otherwise move the keys on to the next toast.
+      // After the commit: SyTUI's region would otherwise move the keys on to the next toast.
       if (within.current) queueMicrotask(() => origin.current?.focus());
     };
   }, [hub, key, manager]);

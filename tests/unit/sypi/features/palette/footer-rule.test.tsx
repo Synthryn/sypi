@@ -28,9 +28,9 @@ describe("the palette's footer rule", () => {
     const lines = m.view.frame().split("\n");
     const top = lines.find((line) => line.includes("╭")) ?? "";
     const rule = lines.find((line) => /─{20}/u.test(line) && !/[╭╰]/u.test(line)) ?? "";
-    // A newer SyTUI joins the rule to the border it touches.
-    expect(rule[top.indexOf("╭")]).toMatch(/[│├]/u);
-    expect(rule[top.lastIndexOf("╮")]).toMatch(/[│┤]/u);
+    // SyTUI joins the rule to the border it touches.
+    expect(rule[top.indexOf("╭")]).toBe("├");
+    expect(rule[top.lastIndexOf("╮")]).toBe("┤");
     expect(rule[top.indexOf("╭") + 1]).toBe("─");
     expect(rule[top.lastIndexOf("╮") - 1]).toBe("─");
   });

@@ -11,7 +11,6 @@ import { useEnvironment } from "../theme/context.tsx";
 import { Icon, MoreBelow, Muted, px, py, useMoreBelow } from "../ui/index.ts";
 import { TabStrip, type TabItem } from "../ui/tabs.tsx";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
-import { SMALL_CONTROL } from "../ui/control-size.ts";
 import { HALF_PAD_Y } from "../ui/space.ts";
 
 export interface RightRailProps {
@@ -149,7 +148,7 @@ export function RightRail({
         </div>
         <Pressable
           variant="quiet"
-          size={SMALL_CONTROL}
+          size="small"
           excludeFromTabOrder
           aria-label={config.responsive.closeLabel}
           data-testid="right-rail-close"

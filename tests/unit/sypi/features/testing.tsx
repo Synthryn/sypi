@@ -27,8 +27,8 @@ import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts
 import type { UiEvent } from "../../../../apps/sypi/src/state/events.ts";
 import type { Feature } from "../../../../apps/sypi/src/features/feature.ts";
 
-/** A loading spinner's glyph: a quarter arc on the published SyTUI, braille on the newer one. */
-export const SPINNER = /[\u25DC\u2800-\u28FF]/u;
+/** A loading spinner's glyph. */
+export const SPINNER = /[\u2800-\u28FF]/u;
 
 /** One cell as a press or wheel target, for a spot no query names. */
 export const cellAt = (column: number, row: number, text = "") => ({
@@ -44,8 +44,8 @@ export const cellAt = (column: number, row: number, text = "") => ({
 type Wheel = { scroll(over: TestHandle, rows: number): Promise<void> };
 
 /**
- * The newer SyTUI puts a list back on its focused row at the first wheel report after a re-render,
- * so one spare report goes first; on the published version it is one row of the same scroll.
+ * SyTUI puts a list back on its focused row at the first wheel report after a re-render, so one
+ * spare report goes first.
  */
 export async function wheel(user: Wheel, over: TestHandle, rows: number): Promise<void> {
   await user.scroll(over, 1);

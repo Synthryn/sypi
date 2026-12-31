@@ -1,4 +1,3 @@
-import { CHOICE_ROLE } from "../../../../helpers/sytui-version.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import type { SettingDefinition } from "../../../../../apps/sypi/src/config/registry.ts";
@@ -98,7 +97,7 @@ type Mounted = Awaited<ReturnType<typeof mount>>;
 /** A cell in the middle of the page body, where the wheel scrolls it. */
 const BODY = cellAt(50, 35);
 /** Presses a button as a person would: wheel the page down until it is on screen, then click it. */
-const press = async (m: Mounted, name: RegExp, role: typeof CHOICE_ROLE | "switch" = "button") => {
+const press = async (m: Mounted, name: RegExp, role: "button" | "radio" | "switch" = "button") => {
   for (let notch = 0; notch < 40 && m.view.getByRole(role, { name }).row === null; notch++) {
     await m.view.user.scroll(BODY, 1);
     await m.settle();
@@ -327,7 +326,7 @@ describe("effective grants", () => {
     });
     expect(m.view.frame()).toContain("Scheduled and heartbeat runs");
     expect(m.view.frame()).not.toContain("Warning: with pre-approved on");
-    await press(m, /^Pre-approved$/u, CHOICE_ROLE);
+    await press(m, /^Pre-approved$/u, "radio");
     expect(m.view.frame()).toContain("Warning: with pre-approved on");
     expect(m.view.frame()).toContain("Saved. Runs that start from now on follow it.");
     await press(m, /^Allow src\/note in scheduled runs$/u);
@@ -347,7 +346,7 @@ describe("effective grants", () => {
       value: { packages: ["local:sypi-scheduler/scheduler"] },
     });
     await press(m, /^Stop allowing src\/note$/u);
-    await press(m, /^Read only$/u, CHOICE_ROLE);
+    await press(m, /^Read only$/u, "radio");
     expect(await source.unattended("main")).toMatchObject({
       value: { mode: "read-only", grantIds: [] },
     });
@@ -359,7 +358,7 @@ describe("effective grants", () => {
       grants: { unattendedTitle: "While you are away", unattendedPreApproved: "Pre-agreed" },
     });
     expect(m.view.frame()).toContain("While you are away");
-    await press(m, /^Pre-agreed$/u, CHOICE_ROLE);
+    await press(m, /^Pre-agreed$/u, "radio");
     expect(m.view.frame()).toContain("Allow src/note in scheduled runs");
   });
 });

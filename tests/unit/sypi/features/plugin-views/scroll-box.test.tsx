@@ -1,4 +1,4 @@
-import { showFocus } from "../../../../helpers/sytui-version.ts";
+import { showFocus } from "../../../../helpers/show-focus.ts";
 import { Fragment, type ReactNode } from "react";
 import { render } from "@synthryn/sytui/testing";
 import { describe, expect, it } from "vitest";

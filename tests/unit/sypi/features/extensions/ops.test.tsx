@@ -1,4 +1,4 @@
-import { showFocus } from "../../../../helpers/sytui-version.ts";
+import { showFocus } from "../../../../helpers/show-focus.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { eventually } from "../../../../helpers/eventually.ts";
 import {

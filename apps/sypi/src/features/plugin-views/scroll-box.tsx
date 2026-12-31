@@ -88,7 +88,6 @@ export function ScrollBox({
     share.current.down = false;
     if (share.current.waiting) grow();
   };
-  // Spread onto the box: the host element has these handlers, its prop type does not list them.
   const within = {
     onPointerDown: () => {
       share.current.down = true;

@@ -11,7 +11,6 @@ import { Appear } from "../../ui/appear.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
 import { Button as KitButton } from "../../ui/button.tsx";
 import { ROW_SURFACE } from "../../ui/surfaces.tsx";
-import { newerSyTUI } from "../../ui/control-size.ts";
 import { lerpCells, useMotion } from "../../ui/motion.ts";
 import { FloatingSurface } from "../../ui/menu.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
@@ -48,7 +47,6 @@ function ToastCard({
       ? -1
       : 0;
   const [held, setHeld] = useState(false);
-  // The host element takes focus-within handlers that its prop type does not list.
   const within = {
     ref: focus.ref,
     onFocusWithin: () => {
@@ -89,8 +87,6 @@ function ToastCard({
       </div>
     </>
   );
-  // The row between two toasts: the newer SyTUI's stack leaves it itself.
-  const apart = newerSyTUI ? "" : config.toasts.placement.startsWith("top") ? "mb-1" : "mt-1";
   return (
     <Toast
       toast={toast}
@@ -100,9 +96,7 @@ function ToastCard({
         maxWidth: "100%",
         ...(edge === 0 || slide >= 1 ? {} : { left: `${edge * lerpCells(12, 0, slide)}ch` }),
       }}
-      className={() =>
-        `relative flex flex-row items-start ${apart} rounded-card ${theme.typography.body}`
-      }
+      className={() => `relative flex flex-row items-start rounded-card ${theme.typography.body}`}
     >
       <FloatingSurface className="w-full" onLayoutChange={place}>
         <Appear size="micro" rise={1} className="w-full">

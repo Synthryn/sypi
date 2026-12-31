@@ -5,7 +5,6 @@ import { Button } from "./button.tsx";
 import { gap, px, py } from "./space.ts";
 import { ProgressBar } from "./spinner.tsx";
 import { TONE_TEXT, type Tone } from "./tone.ts";
-import { SMALL_CONTROL } from "./control-size.ts";
 
 export function contextGaugeTone(pct: number): Tone {
   if (pct >= 90) return "danger";
@@ -64,7 +63,7 @@ export function ContextGauge({
   return (
     <Pressable
       variant="quiet"
-      size={SMALL_CONTROL}
+      size="small"
       aria-label={`${label} ${clamped}%`}
       data-testid={testId}
       data-tone={tone}

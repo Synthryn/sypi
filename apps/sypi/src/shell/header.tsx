@@ -33,7 +33,6 @@ import { PanelsButton, SIDEBAR_TOGGLE, useDrawn } from "./sidebars.tsx";
 import {
   ControlHeight,
   DOUBLE_HEIGHT,
-  SMALL_CONTROL,
   contentSized,
   withoutFocusColors,
 } from "../ui/control-size.ts";
@@ -218,7 +217,7 @@ export function Header({
           ) : (
             <Pressable
               variant="quiet"
-              size={SMALL_CONTROL}
+              size="small"
               aria-label={`Rename session: ${displayTitle}`}
               data-testid="header-session-title"
               onPress={() => {
@@ -249,7 +248,7 @@ export function Header({
           {!narrow && model !== undefined && model.head !== "" && (
             <Pressable
               variant="quiet"
-              size={SMALL_CONTROL}
+              size="small"
               aria-label={`Model: ${model.head}`}
               data-testid="header-model"
               onPress={() => void actions.run("model.pick")}

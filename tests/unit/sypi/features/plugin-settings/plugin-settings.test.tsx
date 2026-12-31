@@ -1,4 +1,3 @@
-import { CHOICE_ROLE } from "../../../../helpers/sytui-version.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   inMemoryExtensions,
@@ -76,7 +75,7 @@ async function mount(
   return { ...m, extensions, editor };
 }
 type Mounted = Awaited<ReturnType<typeof mount>>;
-const press = async (m: Mounted, name: RegExp, role: typeof CHOICE_ROLE = "button") => {
+const press = async (m: Mounted, name: RegExp, role: "button" | "radio" = "button") => {
   await m.view.user.press(m.view.getByRole(role, { name }));
   await m.settle();
 };
@@ -104,8 +103,8 @@ describe("package settings form", () => {
   it("saves the typed fields into the package's profile settings and keeps every other key", async () => {
     const m = await mount();
     await typeInto(m, /default 10/u, "15");
-    await press(m, /^On$/u, CHOICE_ROLE);
-    await press(m, /^self$/u, CHOICE_ROLE);
+    await press(m, /^On$/u, "radio");
+    await press(m, /^self$/u, "radio");
     await press(m, /Save settings/u);
     expect(m.view.frame()).toContain("Settings saved");
     expect(savedOf(m)).toEqual({ ...OLD, limit: 15, notes: true, flavor: "self" });

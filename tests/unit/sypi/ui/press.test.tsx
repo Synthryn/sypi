@@ -1,4 +1,4 @@
-import { showFocus } from "../../../helpers/sytui-version.ts";
+import { showFocus } from "../../../helpers/show-focus.ts";
 import { describe, expect, it } from "vitest";
 import { Button as Pressable } from "@synthryn/sytui";
 import { contrast, flatten } from "../../../../apps/sypi/src/theme/color.ts";
@@ -11,7 +11,6 @@ import {
   ROW_FOCUS,
   ROW_SURFACE,
 } from "../../../../apps/sypi/src/ui/surfaces.tsx";
-import { SMALL_CONTROL } from "../../../../apps/sypi/src/ui/control-size.ts";
 import { mountKit } from "./testing.tsx";
 import { eventually } from "../../../helpers/eventually.ts";
 
@@ -44,7 +43,7 @@ describe("the pressed fill of a plain click surface", () => {
   });
 });
 
-// By column, since the renamed SyTUI build draws a focus edge in the first cell.
+// By column, since SyTUI draws a focus edge in the first cell.
 const indented = (frame: string, label: string): boolean =>
   frame.split("\n").some((line) => line.indexOf(label) === 2);
 
@@ -80,15 +79,15 @@ describe("a row that is itself the click surface", () => {
 describe("keyboard focus on a row", () => {
   it("shows on a row that is already selected, with a fill that is not the selected one", async () => {
     // The frame shows text, not colour: the focus fill is probed with an indent in its place.
-    // The renamed SyTUI build centres a small button in its column; the probe needs it at the left.
+    // SyTUI centres a small button in its column; the probe needs it at the left.
     const probe = `self-start ${ROW_FOCUS.replace(/bg-\[[^ ]*/u, "pl-4")}`;
     expect(ROW_FOCUS).not.toContain("bg-selected");
     const t = await mountKit(
       <div className="flex flex-col">
-        <Pressable variant="quiet" size={SMALL_CONTROL} className={probe}>
+        <Pressable variant="quiet" size="small" className={probe}>
           Alpha
         </Pressable>
-        <Pressable variant="quiet" size={SMALL_CONTROL} className={probe}>
+        <Pressable variant="quiet" size="small" className={probe}>
           Beta
         </Pressable>
       </div>,

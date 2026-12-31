@@ -1,4 +1,4 @@
-import { showFocus } from "../../../helpers/sytui-version.ts";
+import { showFocus } from "../../../helpers/show-focus.ts";
 import { useState } from "react";
 import { eventually } from "../../../helpers/eventually.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";

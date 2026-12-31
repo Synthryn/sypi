@@ -1,4 +1,3 @@
-import { CHOICE_ROLE } from "../../../../helpers/sytui-version.ts";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { parsePluginSettings } from "../../../../../packages/protocol/src/schemas/plugin-settings.ts";
@@ -76,7 +75,7 @@ async function mount(plugin: string, columns: number, without: readonly string[]
   });
   unmount = () => m.view.unmount();
   await m.settle();
-  const press = async (name: RegExp, role: typeof CHOICE_ROLE = "button") => {
+  const press = async (name: RegExp, role: "button" | "radio" = "button") => {
     await m.view.user.press(m.view.getByRole(role, { name }));
     await m.settle();
   };
@@ -157,7 +156,7 @@ describe("editing the shipped plugin settings", () => {
 
   it("advisor: the cadence choice and the bounded integers are saved; out of range is refused", async () => {
     const { m, press, typeIn, type, saved } = await mount("advisor", 100);
-    await press(/^every-n-turns$/u, CHOICE_ROLE);
+    await press(/^every-n-turns$/u, "radio");
     await typeIn("Turns between consults", "default 3", "5");
     await press(/Save settings/u);
     expect(saved()).toMatchObject({ cadence: "every-n-turns", everyN: 5 });

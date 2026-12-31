@@ -16,14 +16,7 @@ import { px } from "./space.ts";
 import { useMetrics } from "./metrics.ts";
 import { testIdKey } from "./test-id.ts";
 import { INSET_RING, ROW_FOCUS } from "./surfaces.tsx";
-import {
-  ControlHeight,
-  DOUBLE_HEIGHT,
-  REGULAR_CONTROL,
-  SMALL_CONTROL,
-  contentSized,
-  withoutFocusColors,
-} from "./control-size.ts";
+import { ControlHeight, DOUBLE_HEIGHT, contentSized, withoutFocusColors } from "./control-size.ts";
 
 /**
  * `cancel` is the soft red of a Cancel/Deny; `close` is a quiet round control that turns red on hover
@@ -169,13 +162,12 @@ export function Button(props: ButtonProps): ReactElement {
   const large = iconOnly && config.ui.iconSize === "large";
   const height = useContext(ControlHeight);
   const asked = props.size ?? height;
-  const size =
-    asked === undefined ? metrics.button : asked === "regular" ? REGULAR_CONTROL : SMALL_CONTROL;
-  const drawn = asked !== "row" && (metrics.touch || large) ? REGULAR_CONTROL : size;
+  const size = asked === undefined ? metrics.button : asked === "regular" ? "default" : "small";
+  const drawn = asked !== "row" && (metrics.touch || large) ? "default" : size;
   // `ui.iconSize`: compact squeezes an icon-only button to its glyph, regular keeps the button's padding, large adds height and width.
   const side = iconOnly
     ? iconPadding[config.ui.iconSize]
-    : drawn === REGULAR_CONTROL
+    : drawn === "default"
       ? "px-button-x"
       : "px-button-compact-x";
   // A `text-*` class of the caller replaces the variant's own ink.

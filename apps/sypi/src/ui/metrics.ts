@@ -1,11 +1,10 @@
 import { useContext } from "react";
-import { useRenderContext } from "@synthryn/sytui";
+import { useRenderContext, type ControlSize } from "@synthryn/sytui";
 import type { SypiConfig } from "../config/schema.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import type { Theme } from "../theme/tokens.ts";
 import { LowControls } from "./card-rows.ts";
 import type { Cols } from "./space.ts";
-import { REGULAR_CONTROL, SMALL_CONTROL, type ControlSize } from "./control-size.ts";
 
 /** The sizes every control and region of the kit follows, resolved from the settings and the window. */
 interface Metrics {
@@ -13,7 +12,7 @@ interface Metrics {
   readonly touch: boolean;
   /** Fingers press the controls, also where the window is too short for tall ones. */
   readonly fingers: boolean;
-  /** SyTUI's button size: `md` is three rows, `sm` one. */
+  /** SyTUI's button size: `default` is three rows, `small` one. */
   readonly button: ControlSize;
   /** Rows a button occupies. */
   readonly buttonRows: number;
@@ -72,7 +71,7 @@ export function metricsFor(
   return {
     touch,
     fingers,
-    button: buttonRows > FLOOR_ROWS ? REGULAR_CONTROL : SMALL_CONTROL,
+    button: buttonRows > FLOOR_ROWS ? "default" : "small",
     buttonRows,
     minColumns: touch ? ui.minTargetColumns : FLOOR_COLUMNS,
     headerRows: compactHeader || config.gem.mark === "none" ? FLOOR_ROWS : config.gem.rows,

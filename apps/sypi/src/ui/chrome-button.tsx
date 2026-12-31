@@ -7,13 +7,7 @@ import { Kbd } from "./kbd.tsx";
 import { gap, px } from "./space.ts";
 import { useRowHeights } from "./metrics.ts";
 import { INSET_RING, ROW_FOCUS } from "./surfaces.tsx";
-import {
-  ControlHeight,
-  DOUBLE_HEIGHT,
-  SMALL_CONTROL,
-  contentSized,
-  withoutFocusColors,
-} from "./control-size.ts";
+import { ControlHeight, DOUBLE_HEIGHT, contentSized, withoutFocusColors } from "./control-size.ts";
 
 interface ChromeButtonProps {
   readonly icon: IconId;
@@ -41,7 +35,7 @@ export function ChromeButton(props: ChromeButtonProps): ReactElement {
   return (
     <Pressable
       variant="quiet"
-      size={SMALL_CONTROL}
+      size="small"
       aria-label={props.ariaLabel ?? props.label}
       data-testid={props.testId}
       onPress={props.onPress}

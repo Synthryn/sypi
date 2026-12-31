@@ -1,4 +1,4 @@
-import { showFocus } from "../../../../helpers/sytui-version.ts";
+import { showFocus } from "../../../../helpers/show-focus.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 import { mountMenu, unmountMenu } from "../context-menu/harness.tsx";

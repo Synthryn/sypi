@@ -3,7 +3,6 @@ import { Disclosure as Expander, Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { Chevron, Collapse } from "./collapse.tsx";
 import { gap, px, py, type Cols } from "./space.ts";
-import { SMALL_CONTROL } from "./control-size.ts";
 import { INSET_RING, ROW_FOCUS } from "./surfaces.tsx";
 
 export { List, ListHeading } from "./list-item.tsx";
@@ -52,7 +51,7 @@ export function Disclosure({
       >
         <Pressable
           variant="quiet"
-          size={SMALL_CONTROL}
+          size="small"
           slot="trigger"
           aria-label={title}
           className={({ isHovered }) =>

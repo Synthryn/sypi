@@ -1,4 +1,4 @@
-import { showFocus } from "../../../../helpers/sytui-version.ts";
+import { showFocus } from "../../../../helpers/show-focus.ts";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SlotRegistry } from "../../../../../apps/sypi/src/slots/registry.ts";

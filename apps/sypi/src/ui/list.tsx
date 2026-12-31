@@ -21,7 +21,7 @@ import { gap, px, py, SHEET_BLEED } from "./space.ts";
 import { testIdKey } from "./test-id.ts";
 import { useRevealSelf } from "./reveal-on-select.ts";
 import { fill } from "../text/template.ts";
-import { SMALL_CONTROL, contentSized, focusClasses, withoutFocusColors } from "./control-size.ts";
+import { contentSized, focusClasses, withoutFocusColors } from "./control-size.ts";
 
 /**
  * The one row of a list or menu: an icon in a column of its own (so titles align), a title with an
@@ -175,7 +175,7 @@ export function ListRow({
       {...(title === undefined ? {} : { "aria-label": title })}
       {...attributes}
       variant="quiet"
-      size={look !== undefined || (dense && !metrics.touch) ? SMALL_CONTROL : metrics.button}
+      size={look !== undefined || (dense && !metrics.touch) ? "small" : metrics.button}
       isDisabled={disabled}
       excludeFromTabOrder={!tabStop}
       onPress={onPress}

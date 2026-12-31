@@ -4,7 +4,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { INSET_RING, ROW_FOCUS } from "../../ui/surfaces.tsx";
 import type { Placed } from "./layout.ts";
-import { SMALL_CONTROL, withoutFocusColors } from "../../ui/control-size.ts";
+import { withoutFocusColors } from "../../ui/control-size.ts";
 
 /** A desktop segment drops the kit's column of padding, so the separator alone spaces the bar. */
 export const bareSegment = (kit: string): string => kit.replace("px-2", "").replace("rounded", "");
@@ -37,7 +37,7 @@ function PressSegment({
       aria-label={label}
       data-testid={`statusline-${action}`}
       variant="quiet"
-      size={metrics.touch ? metrics.button : SMALL_CONTROL}
+      size={metrics.touch ? metrics.button : "small"}
       onPress={() => void actions.run(action)}
       className={({ defaultClassName }) => {
         const kit = withoutFocusColors(defaultClassName);
