@@ -19,11 +19,11 @@ import {
 } from "../../ui/index.ts";
 import { useBarHeight } from "../../ui/metrics.ts";
 import { matchesChord } from "../composer/model.ts";
+import { keyHints } from "../hint-keys.ts";
 import { HintLine } from "../hint-line.tsx";
 import { SearchField } from "../../ui/list.tsx";
 import { DeleteConfirm } from "./delete-view.tsx";
 import { EmptyList } from "./empty-list.tsx";
-import { keyHints } from "./hint-keys.ts";
 import { drawn } from "./order.ts";
 import { SessionPreviewPane } from "./preview-view.tsx";
 import { GroupHeader, LibraryRow } from "./row-view.tsx";

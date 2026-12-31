@@ -160,7 +160,12 @@ const label = (id: string, value: string, description: string, name: string) =>
     ui: { tab: "Labels", group: "Stop and continue", label: name },
   });
 
-export const labelStop = label("stop", "Esc to stop", "Hint while a run is going.", "Stop hint");
+export const labelStop = label(
+  "stop",
+  "{key} to stop",
+  "Hint while a run is going; {key} is the key that stops it.",
+  "Stop hint",
+);
 export const labelStopping = label(
   "stopping",
   "Stopping\u2026",
@@ -175,14 +180,14 @@ export const labelStopped = label(
 );
 export const labelContinue = label(
   "continue",
-  "Enter to continue",
-  "Offered after a stop when Esc or Enter is pressed again.",
+  "{key} to continue",
+  "Offered after a stop when the stop or send key is pressed again; {key} is the send key.",
   "Continue offer",
 );
 export const labelConfirmStop = label(
   "confirmStop",
-  "Press Esc again to stop",
-  "Shown after the first press when stopping needs a second one.",
+  "Press {key} again to stop",
+  "Shown after the first press when stopping needs a second one; {key} is the key that stops.",
   "Confirm stop",
 );
 export const labelStopFailed = label(

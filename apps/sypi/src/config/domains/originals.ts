@@ -122,9 +122,9 @@ const ORIGINALS_TEXT = textTable("originals", UI, {
   keyRaw: ["r", "Raw key", "Switches between the cards and the raw stored JSON."],
   keyDetails: ["i", "Details key", "Shows or hides the runtime's ids and permissions."],
   hints: [
-    "Left/Right byte window  Up/Down scroll  p pin  d retention  r raw  i details  Esc close",
+    "{previous}/{next} byte window  Up/Down scroll  {pin} pin  {retention} retention  {raw} raw  {details} details  Esc close",
     "Hints",
-    "Key hints at the bottom of the view.",
+    "Key hints at the bottom of the view; {pin}, {raw} and the other names become the keys set for them.",
   ],
   hintsRetention: [
     "Enter save  Esc cancel",

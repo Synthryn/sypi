@@ -72,6 +72,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A plugin built with the SDK's manifest generator installs when it has an observer or a notification.
 - Nothing in the conversation moves when a code block closes or the message buttons load, and the
   button that jumps to the live reply no longer covers its last words.
+- Hints on every page, in the settings editors, beside a running turn and in the first-run tour name
+  the keys that are set, in one spelling, and leave out a key that is switched off.
 
 ### Removed
 

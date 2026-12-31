@@ -188,17 +188,17 @@ const RECEIPTS_TEXT = textTable("receipts", UI, {
     "One contributor; {kind}, {format}, {source} and {checksum}.",
   ],
   hintsList: [
-    "r read  Enter open  Up/Down select  m older  Esc close",
+    "{refresh} read  Enter open  {up}/{down} select  {more} older  Esc close",
     "List hints",
-    "Key hints under the request list.",
+    "Key hints under the request list; {refresh}, {more} and the other names become the keys set for them.",
   ],
   hintsReceipt: [
-    "r refresh  i inspect contributors  Left/Right call  Esc back",
+    "{refresh} refresh  {inspect} inspect contributors  {previous}/{next} call  Esc back",
     "Receipt hints",
     "Key hints under a request's receipts.",
   ],
   hintsContributors: [
-    "Left/Right request  Up/Down contributor  Home/End first/last  Esc back",
+    "{previous}/{next} request  {up}/{down} contributor  {first}/{last} first/last  Esc back",
     "Contributor hints",
     "Key hints under the contributors.",
   ],

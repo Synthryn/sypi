@@ -3,6 +3,9 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { useSlots } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { fill } from "../../text/template.ts";
+import { useShortcut } from "../../ui/shortcut.ts";
+import { useStopHint } from "./stop-hint.ts";
 import { selectRunView, type RunControl, type RunView } from "./model.ts";
 
 /** The line under the transcript that says what Esc will do and what the runtime has confirmed. */
@@ -28,13 +31,17 @@ export function StopLine({
   // The user's own requests live in `run.ui`; this re-renders on them through the second store.
   useStore(run.ui, (state) => state);
   const labels = config.runControl;
+  const stopHint = useStopHint();
+  // Without a key the Stop button is what is pressed again.
+  const stopKey = useShortcut("run.stop") ?? config.composer.stopLabel;
+  const sendKey = useShortcut("session.send") ?? config.composer.sendLabel;
   const text = {
     idle: "",
-    running: view.confirming ? labels.confirmStop : labels.stop,
+    running: view.confirming ? fill(labels.confirmStop, { key: stopKey }) : stopHint,
     stopping: labels.stopping,
     stopFailed: `${labels.stopFailed}: ${view.reason ?? ""}`,
     // "Stopped" itself is the reply's footnote; this line only offers the way on.
-    stopped: view.continueOffered ? labels.continue : "",
+    stopped: view.continueOffered ? fill(labels.continue, { key: sendKey }) : "",
   }[view.phase];
   // The working line carries the hint while it is shown: one row for both.
   if (view.phase === "idle" || text === "" || (view.phase === "running" && intentRow)) return null;

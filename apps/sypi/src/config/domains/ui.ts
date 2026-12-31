@@ -101,17 +101,17 @@ const hintText = textSetting({
 });
 const cliHintText = textSetting({
   id: "ui.cliHintText",
-  default: "\u21e7\u21e5 effort",
+  default: "Shift+Tab effort",
   empty: true,
   description: "The hint at the right of the Minimal prompt while it is empty. Empty shows none.",
   ui: { tab: "Composer", group: "Hint", label: "Minimal hint text" },
 });
 const cliBusyHintText = textSetting({
   id: "ui.cliBusyHintText",
-  default: "esc to interrupt",
+  default: "{stop} to interrupt",
   empty: true,
   description:
-    "The hint at the right of the Minimal prompt while a turn is running. Empty shows none.",
+    "The hint at the right of the Minimal prompt while a turn is running; {stop} becomes the key that stops it. Empty shows none.",
   ui: { tab: "Composer", group: "Hint", label: "Minimal hint while running" },
 });
 const pageHints = boolSetting({

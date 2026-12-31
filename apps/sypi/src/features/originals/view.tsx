@@ -1,3 +1,4 @@
+import { keyHints } from "../hint-keys.ts";
 import { LongCode } from "../../ui/long-text-view.tsx";
 import { useMemo, useRef, type ReactElement } from "react";
 import { useRenderContext, type DirectHandle } from "@synthryn/sytui";
@@ -95,7 +96,7 @@ export function OriginalsView({ page }: { readonly page: Originals }): ReactElem
           (labels.reduce((sum, label) => sum + label.length, 0) + 2 * labels.length) / width,
         );
   const titleRows = wrapRows(`${ui.title} ${ui.close}`, columns - 2).length;
-  const hints = editing ? ui.hintsRetention : ui.hints;
+  const hints = keyHints(editing ? ui.hintsRetention : ui.hints, ui);
   const hintRows = wrapRows(hints, columns - 2).length;
   const fit = Math.max(1, rows - SHELL_ROWS - titleRows - hintRows - top.length - buttonRows);
   const shownText =

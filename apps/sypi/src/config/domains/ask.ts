@@ -253,7 +253,7 @@ const ASK_TEXT = textTable(
       "Note after the question's heading in the Zen interface while it waits for an answer.",
     ],
     cliSkip: [
-      "esc to skip",
+      "Esc to skip",
       "Minimal, skip hint",
       "Line under the options of a question in the Minimal interface.",
     ],

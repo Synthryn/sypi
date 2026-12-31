@@ -18,7 +18,7 @@ export const keyPreset = choiceSetting({
   default: "default",
   options: KEY_PRESETS,
   description:
-    "Key binding preset: default, vim (Esc on an empty composer enters a normal mode with j/k/g/G/ctrl-d/ctrl-u scrolling, / find and : palette) or emacs (ctrl-n/ctrl-p, ctrl-v/alt-v scrolling, ctrl-s find) or lean (ctrl-o expands the last tool card, ctrl-t shows or hides thinking, shift-tab picks the reasoning effort). Your own key bindings always win over the preset.",
+    "Key binding preset: default, vim (Esc on an empty composer enters a normal mode with j/k/g/G/Ctrl+D/Ctrl+U scrolling, / find and : palette) or emacs (Ctrl+N/Ctrl+P, Ctrl+V/Alt+V scrolling, Ctrl+S find) or lean (Ctrl+O expands the last tool card, Ctrl+T shows or hides thinking, shift-tab picks the reasoning effort). Your own key bindings always win over the preset.",
   ui: ui("Preset"),
 });
 const VIM = { setting: { id: "keys.preset", value: "vim" } } as const;

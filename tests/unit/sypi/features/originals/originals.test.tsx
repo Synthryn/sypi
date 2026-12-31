@@ -23,6 +23,7 @@ describe("original output page", () => {
     expect(m.frame()).not.toContain("TRANSCRIPT");
     expect(originals.reads).toEqual([REF]);
     expect(m.frame()).toContain("STORED BYTES");
+    expect(m.frame()).toContain("Left/Right byte window");
     expect(m.frame()).toContain("Stored original.");
     expect(m.flat()).toContain("Only original bytes expire. History and receipts are kept.");
     expect(m.frame()).toContain("Retention: 7 days");

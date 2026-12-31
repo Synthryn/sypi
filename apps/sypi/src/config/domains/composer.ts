@@ -210,8 +210,9 @@ export const composerNoFilesLabel = textSetting({
 
 export const composerQuitArmedLabel = textSetting({
   id: "composer.quitArmedLabel",
-  default: "Turn stopped. Press Ctrl+C again to quit",
-  description: "Toast shown when Ctrl+C stopped a turn and a second press would quit.",
+  default: "Turn stopped. Press {key} again to quit",
+  description:
+    "Toast shown when the interrupt key ({key}, Ctrl+C unless rebound) stopped a turn and a second press would quit.",
   ui: { tab: "Labels", group: "Composer", label: "Quit armed label" },
 });
 

@@ -7,6 +7,7 @@ import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { EmptyState, Notice, useRevealOnSelect } from "../../ui/index.ts";
 import { matchesChord } from "../composer/model.ts";
+import { keyHints } from "../hint-keys.ts";
 import { PageShell, type PageKey } from "../page-shell.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { FileList } from "./file-list.tsx";
@@ -92,7 +93,7 @@ export function ReviewView({
   return (
     <PageShell
       title={ui.title}
-      hints={ui.hints}
+      hints={keyHints(ui.hints, ui)}
       onKey={onKey}
       close={{ label: ui.close, run: () => review.close() }}
     >

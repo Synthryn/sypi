@@ -90,6 +90,7 @@ describe("instruction preview", () => {
     expect(m.frame()).not.toContain("TRANSCRIPT");
     expect(m.frame()).toContain("Be careful.");
     expect(m.frame()).toContain("Use tests.");
+    expect(m.frame()).toContain("PgUp/PgDn page");
     expect(m.flat()).toContain("not an admitted task or a future request");
     expect(m.flat()).toContain("Settings revision 4 · 2 skills");
     expect(m.flat()).toContain("sent and queued messages keep their captured instructions");

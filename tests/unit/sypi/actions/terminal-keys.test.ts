@@ -150,8 +150,8 @@ describe("settings without enhanced key reporting", () => {
   it("hints name Ctrl+, with enhanced keys and the fallback without", () => {
     const config = testConfig({});
     const actions = createActionRegistry();
-    expect(actionLabel(config, actions, "settings.open", true)).toBe("ctrl+,");
-    expect(actionLabel(config, actions, "settings.open", false)).toBe("ctrl+s");
+    expect(actionLabel(config, actions, "settings.open", true)).toBe("Ctrl+,");
+    expect(actionLabel(config, actions, "settings.open", false)).toBe("Ctrl+S");
   });
 
   it("a hint whose keys all need enhanced reporting names the slash command instead", () => {

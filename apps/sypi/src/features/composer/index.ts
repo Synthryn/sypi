@@ -1,4 +1,8 @@
 import { createElement } from "react";
+import { buildCatalog } from "../../actions/catalog.ts";
+import { formatChord } from "../../actions/chord-text.ts";
+import { hintKey } from "../../actions/hint-keys.ts";
+import { fill } from "../../text/template.ts";
 import type { Feature } from "../feature.ts";
 import type { HarIntake } from "../har/intake.ts";
 import type { ImageIntake } from "../images/intake.ts";
@@ -73,7 +77,15 @@ export const createComposerFeature = (
             ...exit,
             state: interrupt,
             stopId: RUN_STOP,
-            armedLabel: () => context.config.get().composer.quitArmedLabel,
+            armedLabel: () => {
+              const { actions, composer } = context.config.get();
+              const key = hintKey(
+                buildCatalog(context.actions.list(), actions).actions.find(
+                  (action) => action.id === COMPOSER_INTERRUPT,
+                )?.keys ?? [],
+              );
+              return fill(composer.quitArmedLabel, { key: formatChord(key ?? "ctrl+c") });
+            },
           }),
       }),
       context.actions.provide({

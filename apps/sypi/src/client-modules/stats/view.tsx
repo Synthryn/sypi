@@ -1,3 +1,4 @@
+import { keyHints, keyText } from "../../features/hint-keys.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import { Chart, useRenderContext, type DirectLayoutEvent } from "@synthryn/sytui";
 import type { StatsConfig, StatsMetric, StatsRange } from "../../config/domains/stats.ts";
@@ -310,14 +311,14 @@ export function StatsView({
       : state.unsupported
         ? ui.unsupported
         : state.more
-          ? fill(ui.more, { key: ui.keySync })
+          ? fill(ui.more, { key: keyText(ui.keySync) })
           : report.undated > 0
             ? fill(ui.undated, { count: formatTokens(report.undated, ui) })
             : undefined;
   return (
     <PageShell
       title={ui.title}
-      hints={ui.hints}
+      hints={keyHints(ui.hints, ui)}
       onKey={onKey}
       close={{ label: ui.close, run: actions.close }}
     >

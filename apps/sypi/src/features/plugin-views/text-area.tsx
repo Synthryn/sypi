@@ -1,3 +1,4 @@
+import { formatChord } from "../../actions/chord-text.ts";
 import { hintKey } from "../../actions/hint-keys.ts";
 import { testIdKey } from "../../ui/test-id.ts";
 import { useContext, useRef, type ReactElement, type RefCallback } from "react";
@@ -56,7 +57,10 @@ export function TextAreaControl({
   const reveal = useContext(Reveal);
   // The whole box is brought into view, not the one text row the caret is on.
   const box = useRef<DirectHandle>(null);
-  const hint = textAreaHint.replaceAll("{key}", hintKey(sendKeys(submitKey)) ?? submitKey);
+  const hint = textAreaHint.replaceAll(
+    "{key}",
+    formatChord(hintKey(sendKeys(submitKey)) ?? submitKey),
+  );
   return (
     <div className="flex flex-col">
       <span className={theme.typography.footnote}>{label}</span>

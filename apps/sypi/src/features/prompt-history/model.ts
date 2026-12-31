@@ -97,11 +97,3 @@ export function messageBefore(
 export function messageNumber(state: ClientState, sessionId: string, messageId: string): number {
   return userMessages(state, sessionId).findIndex((message) => message.id === messageId) + 1;
 }
-
-/** `enter` as a person reads it on a key: `Enter`, `Esc`, `Ctrl+R`. */
-export function keyName(chord: string): string {
-  return chord
-    .split("+")
-    .map((part) => (part === "escape" ? "Esc" : part.charAt(0).toUpperCase() + part.slice(1)))
-    .join("+");
-}

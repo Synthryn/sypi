@@ -86,9 +86,9 @@ const REPLAY_TEXT = textTable("replay", UI, {
   moreFiles: ["… {n} more files", "More files", "Line after the files list when it is cut; {n}."],
   close: ["Close", "Close button", "Closes the page."],
   hints: [
-    "←/→ step  [/] turn  Home/End ends  1-5 kinds  s statistics  Enter show  Esc close",
+    "{prev}/{next} step  {prevTurn}/{nextTurn} turn  {first}/{last} ends  {messages}/{tools}/{edits}/{approvals}/{errors} kinds  {stats} statistics  {jump} show  Esc close",
     "Hints",
-    "Key hints at the bottom of the page.",
+    "Key hints at the bottom of the page; {prev}, {stats} and the other names become the first key set for them.",
   ],
   barFull: ["━", "Duration bar fill", "Glyph of the filled part of a duration bar."],
   barEmpty: ["─", "Duration bar rest", "Glyph of the unfilled part of a duration bar."],

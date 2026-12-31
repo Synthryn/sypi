@@ -1195,7 +1195,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Keys: Key presets
 
-- `keys.preset` (enum, default `"default"`; one of `"default"`, `"vim"`, `"emacs"`, `"lean"`): Key binding preset: default, vim (Esc on an empty composer enters a normal mode with j/k/g/G/ctrl-d/ctrl-u scrolling, / find and : palette) or emacs (ctrl-n/ctrl-p, ctrl-v/alt-v scrolling, ctrl-s find) or lean (ctrl-o expands the last tool card, ctrl-t shows or hides thinking, shift-tab picks the reasoning effort). Your own key bindings always win over the preset.
+- `keys.preset` (enum, default `"default"`; one of `"default"`, `"vim"`, `"emacs"`, `"lean"`): Key binding preset: default, vim (Esc on an empty composer enters a normal mode with j/k/g/G/Ctrl+D/Ctrl+U scrolling, / find and : palette) or emacs (Ctrl+N/Ctrl+P, Ctrl+V/Alt+V scrolling, Ctrl+S find) or lean (Ctrl+O expands the last tool card, Ctrl+T shows or hides thinking, shift-tab picks the reasoning effort). Your own key bindings always win over the preset.
 - `keys.vimNormal` (string, default `"escape"`): The key that leaves insert mode (vim preset), pressed on an empty composer.
 - `keys.vimStartMode` (enum, default `"insert"`; one of `"insert"`, `"normal"`): Mode the vim preset starts in, and returns to after each message is sent: insert (type at once) or normal (press i to type).
 - `vim.yankToClipboard` (boolean, default `false`): Vim preset: y, yy and the deleting commands also copy what they took to the system clipboard.
@@ -1990,7 +1990,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `editors.keyMoveDown` (string, default `"shift+down"`): Moves a segment later in its group.
 - `editors.keyPriorityUp` (string, default `"alt+up"`): Makes a segment survive longer.
 - `editors.keyPriorityDown` (string, default `"alt+down"`): Makes a segment drop sooner.
-- `editors.hintKeymap` (string, default `"Up/Down choose  Enter rebind  Reset key restores the default  Esc back"`): Key hints of the key binding editor.
+- `editors.hintKeymap` (string, default `"Up/Down choose  Enter rebind  {reset} restores the default  Esc back"`): Key hints of the key binding editor; {reset} becomes the settings page's reset key.
 - `editors.keySwap` (string, default `"ctrl+w"`): Confirms taking a chord from another action.
 - `editors.lostKeys` (string, default `"conflict: {keys}"`): Shown on an action that asked for keys another action holds; {keys} stands for them.
 - `editors.keyEditTheme` (string, default `"alt+shift+i"`): Edits the theme under the cursor in the theme studio.
@@ -2277,7 +2277,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Onboarding and tips: Tips
 
-- `tour.tips` (default `"Press {palette.open} to run any command, switch sessions or change a setting | Type / in the composer to list the slash commands | Type @ in the composer to attach a file | Start a line with ! to run a shell command and keep its output in the conversation | Press {settings.open} to open Settings; every label, colour and key can be changed there | Press {sidebar.left.toggle} to show or hide the left sidebar | Press {session.new} to start a new session without losing this one | Press {session.switch} to jump between sessions | Press Esc while the agent works to stop it | Run /tour any time to see the guided tour again"`): Tips
+- `tour.tips` (default `"Press {palette.open} to run any command, switch sessions or change a setting | Type / in the composer to list the slash commands | Type @ in the composer to attach a file | Start a line with ! to run a shell command and keep its output in the conversation | Press {settings.open} to open Settings; every label, colour and key can be changed there | Press {sidebar.left.toggle} to show or hide the left sidebar | Press {session.new} to start a new session without losing this one | Press {session.switch} to jump between sessions | Press {run.stop} while the agent works to stop it | Run /tour any time to see the guided tour again"`): Tips
 
 ### Theme: Theme
 
@@ -2530,11 +2530,11 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Chat and tool text: Stop and continue
 
-- `runControl.confirmStop` (default `"Press Esc again to stop"`): Confirm stop
-- `runControl.stop` (default `"Esc to stop"`): Stop hint
+- `runControl.confirmStop` (default `"Press {key} again to stop"`): Confirm stop
+- `runControl.stop` (default `"{key} to stop"`): Stop hint
 - `runControl.stopping` (default `"Stopping…"`): Stopping
 - `runControl.stopped` (default `"Stopped"`): Stopped
-- `runControl.continue` (default `"Enter to continue"`): Continue offer
+- `runControl.continue` (default `"{key} to continue"`): Continue offer
 - `runControl.stopFailed` (default `"Could not stop"`): Stop failed
 
 ### Chat and tool text: Changed files
@@ -3076,7 +3076,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `ask.hintsDialogMultiple` (default `"↑↓ move  Space tick  Enter submit  Esc skip"`): Hints, plugin multiple choice
 - `ask.hintsText` (default `"Enter submit  Esc skip"`): Hints, free text
 - `ask.zenWaiting` (default `"waiting for you"`): Zen, waiting note
-- `ask.cliSkip` (default `"esc to skip"`): Minimal, skip hint
+- `ask.cliSkip` (default `"Esc to skip"`): Minimal, skip hint
 
 ### Approval and permission text: Permissions
 
@@ -3348,8 +3348,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `library.profileDeletedMark` (default `"profile deleted"`): Deleted-profile mark
 - `library.profileGone` (default `"{title} ran under a profile that was deleted. It stays listed to read, but cannot be opened."`): Deleted-profile refusal
 - `library.renaming` (default `"Rename"`): Rename prompt
-- `library.hints` (default `"Enter open  {preview} preview  {pin} pin  {archive} archive  {delete} delete  {deleteAll} delete all  {rename} rename  {sort} sort  {mark} mark  {admissions} admissions  {find} find  {scope} profiles  Tab view  Esc close"`): Hints
-- `library.hintsZen` (default `"Enter open  {preview} preview  {pin} pin  {archive} archive  {delete} delete  {deleteAll} delete all  {rename} rename  {sort} sort  {mark} mark  {admissions} admissions  {find} find  {scope} profiles  Tab view"`): Hints, Zen
+- `library.hints` (default `"Enter open  {preview} preview  {pin} pin  {archive} archive  {delete} delete  {deleteAll} delete all  {rename} rename  {sort} sort  {mark} mark  {admissions} admissions  {search} find  {scope} profiles  Tab view  Esc close"`): Hints
+- `library.hintsZen` (default `"Enter open  {preview} preview  {pin} pin  {archive} archive  {delete} delete  {deleteAll} delete all  {rename} rename  {sort} sort  {mark} mark  {admissions} admissions  {search} find  {scope} profiles  Tab view"`): Hints, Zen
 - `library.capNew` (default `"New"`): Zen new cap
 - `library.capAdmissions` (default `"Admissions"`): Zen admissions cap
 - `library.capFind` (default `"Find"`): Zen find cap
@@ -3476,7 +3476,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `replay.kindRow` (default `"{kind}  {count}×  {time}"`): Tool kind row
 - `replay.fileRow` (default `"{path}  {reads} read  {changes} changed"`): File row
 - `replay.close` (default `"Close"`): Close button
-- `replay.hints` (default `"←/→ step  [/] turn  Home/End ends  1-5 kinds  s statistics  Enter show  Esc close"`): Hints
+- `replay.hints` (default `"{prev}/{next} step  {prevTurn}/{nextTurn} turn  {first}/{last} ends  {messages}/{tools}/{edits}/{approvals}/{errors} kinds  {stats} statistics  {jump} show  Esc close"`): Hints
 - `replay.barFull` (default `"━"`): Duration bar fill
 - `replay.barEmpty` (default `"─"`): Duration bar rest
 - `replay.cell` (default `"▪"`): Scrubber cell
@@ -3688,7 +3688,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `stats.detailLine` (default `"{model} via {provider}: {outcome}, {duration}, first {ttft}, {tokens} out"`): Detail line
 - `stats.noRollups` (default `"Could not be stored: {reason}"`): Storage failure
 - `stats.close` (default `"Close"`): Close button
-- `stats.hints` (default `"1/2/3 range  t tab  m metric  r read history  Esc close"`): Hints
+- `stats.hints` (default `"{short}/{medium}/{long} range  {tab} tab  {metric} metric  {sync} read history  Esc close"`): Hints
 
 ### Session text: Review changes
 
@@ -3722,7 +3722,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `changesReview.revertNote` (default `"I reverted this change: the file no longer contains it. Do not make it again unless asked."`): Revert note
 - `changesReview.disabled` (default `"{action} is turned off in settings."`): Action off notice
 - `changesReview.reworkPrompt` (default `"Please rework this change in {path}{line}:\n\n```diff\n{hunk}\n```\n\nWhat should be different: "`): Rework prompt
-- `changesReview.hints` (default `"n/p file  j/k change  y keep  r revert  c copy  o open  a rework  m annotate  Esc close"`): Hints
+- `changesReview.hints` (default `"{nextFile}/{prevFile} file  {nextHunk}/{prevHunk} change  {keep} keep  {revert} revert  {copy} copy  {open} open  {rework} rework  {annotate} annotate  Esc close"`): Hints
 - `changesReview.compactActionLabel` (default `"{key}"`): Compact action label
 
 ### Session text: Context
@@ -3890,9 +3890,9 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `receipts.contributorRequest` (default `"Request {n} of {total}: {effect}; {status}. Contributor {at} of {count}."`): Contributor request line
 - `receipts.contributorEmpty` (default `"No saved contributors for this request."`): No contributors
 - `receipts.contributorLine` (default `"{kind}; {format}; sourceId: {source}; checksum: {checksum}; content: redacted"`): Contributor line
-- `receipts.hintsList` (default `"r read  Enter open  Up/Down select  m older  Esc close"`): List hints
-- `receipts.hintsReceipt` (default `"r refresh  i inspect contributors  Left/Right call  Esc back"`): Receipt hints
-- `receipts.hintsContributors` (default `"Left/Right request  Up/Down contributor  Home/End first/last  Esc back"`): Contributor hints
+- `receipts.hintsList` (default `"{refresh} read  Enter open  {up}/{down} select  {more} older  Esc close"`): List hints
+- `receipts.hintsReceipt` (default `"{refresh} refresh  {inspect} inspect contributors  {previous}/{next} call  Esc back"`): Receipt hints
+- `receipts.hintsContributors` (default `"{previous}/{next} request  {up}/{down} contributor  {first}/{last} first/last  Esc back"`): Contributor hints
 - `receipts.close` (default `"Close"`): Close button
 
 ### Session text: Original outputs
@@ -3932,7 +3932,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `originals.resultLabel` (default `"Result"`): Result heading
 - `originals.partialChip` (default `"Partial capture"`): Partial chip
 - `originals.pinnedChip` (default `"Pinned"`): Pinned chip
-- `originals.hints` (default `"Left/Right byte window  Up/Down scroll  p pin  d retention  r raw  i details  Esc close"`): Hints
+- `originals.hints` (default `"{previous}/{next} byte window  Up/Down scroll  {pin} pin  {retention} retention  {raw} raw  {details} details  Esc close"`): Hints
 - `originals.hintsRetention` (default `"Enter save  Esc cancel"`): Retention hints
 
 ### Session text: Instruction preview
@@ -3951,8 +3951,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `instructions.revisionLine` (default `"{profile}: {status} {revision}"`): Revision entry
 - `instructions.revisionsUnavailable` (default `"Profile revisions unavailable"`): Revisions unavailable
 - `instructions.close` (default `"Close"`): Close button
-- `instructions.hints` (default `"r refresh  Up/Down scroll  PageUp/PageDown page  Esc close"`): Hints
-- `instructions.unreadLine` (default `"Not read: {sources}. Press u to turn them on."`): Unread files line
+- `instructions.hints` (default `"{refresh} refresh  {up}/{down} scroll  {pageUp}/{pageDown} page  Esc close"`): Hints
+- `instructions.unreadLine` (default `"Not read: {sources}.  Press {useUnread} to turn them on."`): Unread files line
 
 ### Session text: Meta addresses
 
@@ -4555,7 +4555,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `composer.sendLabel` (default `"Send"`): Send label
 - `composer.stopLabel` (default `"Stop"`): Stop label
 - `composer.noFilesLabel` (default `"No matching files"`): No files label
-- `composer.quitArmedLabel` (default `"Turn stopped. Press Ctrl+C again to quit"`): Quit armed label
+- `composer.quitArmedLabel` (default `"Turn stopped. Press {key} again to quit"`): Quit armed label
 - `composer.noSkillsLabel` (default `"No matching skills"`): No skills label
 - `composer.cutFilesLabel` (default `"File list cut: not every file is offered"`): Cut file list label
 
@@ -4777,8 +4777,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `editors.buttonRight` (default `"Right"`): Move right button
 - `editors.buttonUp` (default `"Up"`): Move up button
 - `editors.buttonDown` (default `"Down"`): Move down button
-- `editors.hintStatusline` (default `"Up/Down choose  Shift+Left/Right change group  Shift+Up/Down reorder  Alt+Up/Down priority  Esc back"`): Status line hints
-- `editors.hintThemes` (default `"Type to search  Up/Down preview  Enter keep  Alt+Shift+I edit{newTheme}  Left/Right option  Esc back"`): Themes hints
+- `editors.hintStatusline` (default `"Up/Down choose  {moveLeft}/{moveRight} change group  {moveUp}/{moveDown} reorder  {priorityUp}/{priorityDown} priority  Esc back"`): Status line hints
+- `editors.hintThemes` (default `"Type to search  Up/Down preview  Enter keep  {editTheme} edit{newTheme}  Left/Right option  Esc back"`): Themes hints
 - `editors.capture` (default `"Press the new keys (Esc cancels)"`): Capture prompt
 - `editors.conflict` (default `"{keys} already runs {action}"`): Conflict notice
 - `editors.swapHint` (default `"press {swap} to swap, anything else to cancel"`): Swap hint
@@ -4799,7 +4799,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `editors.buttonEditTheme` (default `"Edit theme"`): Edit theme button
 - `editors.buttonNewTheme` (default `"New theme"`): New theme button
 - `editors.options` (default `"Options"`): Options heading
-- `editors.hintList` (default `"Up/Down choose  Enter or Space turn on or off  Shift+Up/Down reorder  Esc back"`): List hints
+- `editors.hintList` (default `"Up/Down choose  Enter or Space turn on or off  {moveUp}/{moveDown} reorder  Esc back"`): List hints
 - `editors.hintLimits` (default `"Up/Down choose  Right more  Left fewer, below the lowest removes the cap  Esc back"`): Limits hints
 - `editors.buttonToggle` (default `"Turn on/off"`): Toggle button
 - `editors.buttonMore` (default `"More"`): More button
@@ -4895,8 +4895,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Interface text: Hint
 
 - `ui.hintText` (default `"{newline} newline"`): Hint text
-- `ui.cliHintText` (default `"⇧⇥ effort"`): Minimal hint text
-- `ui.cliBusyHintText` (default `"esc to interrupt"`): Minimal hint while running
+- `ui.cliHintText` (default `"Shift+Tab effort"`): Minimal hint text
+- `ui.cliBusyHintText` (default `"{stop} to interrupt"`): Minimal hint while running
 - `labels.composerPlaceholder` (default `"Message SyPi"`): Placeholder
 
 ### Interface text: Header
@@ -5214,9 +5214,9 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `onboarding.cliProvider` (default `"Which provider do you use?"`): Provider question
 - `onboarding.cliModel` (default `"Which model should answer by default?"`): Model question
-- `onboarding.cliDone` (default `"You are all set. Press enter to start."`): Done line
-- `onboarding.cliHints` (default `"↑↓ to choose · enter to select · esc to skip setup"`): Key hints
-- `onboarding.cliStartHint` (default `"enter to start"`): Start hint
+- `onboarding.cliDone` (default `"You are all set. Press Enter to start."`): Done line
+- `onboarding.cliHints` (default `"↑↓ to choose · Enter to select · Esc to skip setup"`): Key hints
+- `onboarding.cliStartHint` (default `"Enter to start"`): Start hint
 - `onboarding.cliStart` (default `"Start"`): Start row
 - `onboarding.cliStartNote` (default `"Send a message to begin"`): Start note
 - `onboarding.cliContext` (default `"{context} context"`): Model note

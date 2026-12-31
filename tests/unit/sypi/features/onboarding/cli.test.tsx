@@ -53,7 +53,7 @@ describe("minimal onboarding", () => {
     expect(m.frame()).toContain("Which model should answer by default?");
     expect(m.frame()).toContain("400k context");
     await m.keys("{ArrowDown}{Enter}");
-    expect(m.frame()).toContain("Press enter to start");
+    expect(m.frame()).toContain("Press Enter to start");
     expect(models.selected.map((s) => [s.entry.model, s.asDefault])).toEqual([["small", true]]);
   });
 });

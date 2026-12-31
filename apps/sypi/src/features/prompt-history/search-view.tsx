@@ -1,3 +1,4 @@
+import { formatChord } from "../../actions/chord-text.ts";
 import { oneLine } from "../../../../../packages/plugin-sdk/src/text.ts";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { buildCatalog } from "../../actions/catalog.ts";
@@ -10,7 +11,7 @@ import { Button } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { SearchSheet } from "../../ui/search-sheet.tsx";
 import { PROMPT_SEARCH } from "./ids.ts";
-import { keyName, loadedPrompts, rankPrompts, type Prompt } from "./model.ts";
+import { loadedPrompts, rankPrompts, type Prompt } from "./model.ts";
 import type { Recall, SearchState } from "./recall.ts";
 import { fill } from "../../text/template.ts";
 
@@ -158,7 +159,7 @@ export function SearchView({
       width={ui.width}
       footer={
         <span className={`flex-1 truncate ${theme.typography.footnote} text-subtle`}>
-          {fill(ui.hints, { key: keyName(cycleKeys[0] ?? "") })}
+          {fill(ui.hints, { key: formatChord(cycleKeys[0] ?? "") })}
         </span>
       }
       search={{

@@ -1,3 +1,4 @@
+import { keyHints } from "../hint-keys.ts";
 import { useCallback, type ReactElement } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -20,12 +21,22 @@ import { StatsPanel } from "./stats-panel.tsx";
 const CHROME_ROWS = 9;
 
 /** Several chords separated by commas; `left` and its kin are the arrow keys. */
-function pressed(event: PageKey, chords: string): boolean {
-  return chords
+const chordsOf = (chords: string): readonly string[] =>
+  chords
     .split(",")
     .map((chord) => chord.trim().replace(/^(left|right|up|down)$/u, "arrow$1"))
-    .some((chord) => chord !== "" && matchesChord(event, chord));
-}
+    .filter((chord) => chord !== "");
+
+const pressed = (event: PageKey, chords: string): boolean =>
+  chordsOf(chords).some((chord) => matchesChord(event, chord));
+
+/** The key settings with the first chord of each, which the hints name. */
+const firstKeys = (settings: object): object =>
+  Object.fromEntries(
+    Object.entries(settings).flatMap(([name, value]: [string, unknown]) =>
+      typeof value === "string" ? [[name, chordsOf(value)[0] ?? ""]] : [],
+    ),
+  );
 
 /** The timeline page: filters and scrubber on top, the events beside or over the selected event's detail. */
 export function ReplayView({
@@ -87,9 +98,7 @@ export function ReplayView({
     time: formatElapsed(stats.totalMs, config.intent),
   });
   const summary = ascii ? summaryRaw.replaceAll("\u00b7", "-") : summaryRaw;
-  const hints = ascii
-    ? t.hints.replaceAll("\u2190", "Left").replaceAll("\u2192", "Right")
-    : t.hints;
+  const hints = keyHints(t.hints, firstKeys(t));
   const detail =
     state.stats || selected === undefined ? (
       <StatsPanel stats={stats} />

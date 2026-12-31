@@ -1,5 +1,6 @@
 import { useContext, type ReactElement } from "react";
 import { useRenderContext } from "@synthryn/sytui";
+import { keyHints } from "../hint-keys.ts";
 import type { ReceiptsConfig } from "../../config/domains/receipts.ts";
 import type { SavedRequest } from "../../runtime/saved-requests.ts";
 import { useStore } from "../../state/store.ts";
@@ -289,7 +290,7 @@ export function SavedView({
   return (
     <PageShell
       title={ui.title}
-      hints={hints[state.level]}
+      hints={keyHints(hints[state.level], ui)}
       onKey={onKey}
       close={{ label: ui.close, run: () => page.back() }}
     >

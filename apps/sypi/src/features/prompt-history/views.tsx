@@ -1,12 +1,12 @@
 import { useState, type ReactElement } from "react";
 import { buildCatalog } from "../../actions/catalog.ts";
+import { formatChord } from "../../actions/chord-text.ts";
 import { selectSessionUi } from "../../state/selectors.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button, IconButton } from "../../ui/button.tsx";
 import { MESSAGE_EDIT, MESSAGE_EDIT_CANCEL } from "./ids.ts";
-import { keyName } from "./model.ts";
 import { fill } from "../../text/template.ts";
 
 /** The line above the composer while a past message is being edited, with a Cancel button. */
@@ -24,8 +24,8 @@ export function EditBanner({ client }: { readonly client: ClientStore }): ReactE
       <span className="flex-1 overflow-hidden whitespace-nowrap text-ellipsis">
         {fill(ui.editBanner, {
           n: editing.number,
-          send: keyName(send ?? "enter"),
-          cancel: ui.cancelKey === "" ? ui.cancelLabel : keyName(ui.cancelKey),
+          send: formatChord(send ?? "enter"),
+          cancel: ui.cancelKey === "" ? ui.cancelLabel : formatChord(ui.cancelKey),
         })}
       </span>
       <Button

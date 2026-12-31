@@ -122,7 +122,7 @@ const tourTips = textSetting({
     "Press {sidebar.left.toggle} to show or hide the left sidebar",
     "Press {session.new} to start a new session without losing this one",
     "Press {session.switch} to jump between sessions",
-    "Press Esc while the agent works to stop it",
+    "Press {run.stop} while the agent works to stop it",
     "Run /tour any time to see the guided tour again",
   ].join(" | "),
   empty: true,

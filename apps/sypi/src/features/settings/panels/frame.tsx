@@ -4,11 +4,13 @@ import { useEnvironment } from "../../../theme/context.tsx";
 import { formatChord } from "../../../actions/chord-text.ts";
 import { useMetrics } from "../../../ui/metrics.ts";
 import { px } from "../../../ui/space.ts";
+import { keyHints } from "../../hint-keys.ts";
 import { HintLine } from "../../hint-line.tsx";
 
 /** `hints` led by the save chord, so every page that stages changes says how to keep them. */
-function withSave(hints: string, config: SypiConfig): string {
-  const { keySave, save } = config.settingsUi;
+function withSave(text: string, config: SypiConfig): string {
+  const { keySave, keyReset, save } = config.settingsUi;
+  const hints = keyHints(text, { ...config.editors, keyReset });
   if (hints === "" || keySave === "") return hints;
   return `${formatChord(keySave)} ${save.toLowerCase()}  ${hints}`;
 }

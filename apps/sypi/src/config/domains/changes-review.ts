@@ -107,9 +107,9 @@ const REVIEW_TEXT = textTable("changesReview", UI, {
     "Text put into the prompt; {path}, {line} (` at line N`, or empty) and {hunk} (the diff).",
   ],
   hints: [
-    "n/p file  j/k change  y keep  r revert  c copy  o open  a rework  m annotate  Esc close",
+    "{nextFile}/{prevFile} file  {nextHunk}/{prevHunk} change  {keep} keep  {revert} revert  {copy} copy  {open} open  {rework} rework  {annotate} annotate  Esc close",
     "Hints",
-    "Key hints at the bottom of the page.",
+    "Key hints at the bottom of the page; {keep}, {revert} and the other names become the keys set for them.",
   ],
   keyNextFile: ["n", "Next file key", "Selects the next changed file."],
   keyPrevFile: ["p", "Previous file key", "Selects the previous changed file."],

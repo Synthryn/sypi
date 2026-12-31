@@ -176,9 +176,9 @@ const STATS_TEXT = textTable("stats", VIEW, {
   noRollups: ["Could not be stored: {reason}", "Storage failure", "Store error; {reason}."],
   close: ["Close", "Close button", "Label of the button that closes the stats page."],
   hints: [
-    "1/2/3 range  t tab  m metric  r read history  Esc close",
+    "{short}/{medium}/{long} range  {tab} tab  {metric} metric  {sync} read history  Esc close",
     "Hints",
-    "Key hints at the bottom of the stats page.",
+    "Key hints at the bottom of the stats page; {tab}, {metric} and the other names become the keys set for them.",
   ],
 });
 

@@ -23,6 +23,7 @@ describe("saved request list", () => {
     await m.open();
     expect(m.frame()).not.toContain("TRANSCRIPT");
     expect(m.frame()).toContain("Nothing read yet");
+    expect(m.frame()).toContain("r read");
     expect(saved.pageCalls).toEqual([]);
     await m.keys("r");
     expect(saved.pageCalls).toEqual([undefined]);

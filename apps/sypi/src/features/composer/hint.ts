@@ -15,5 +15,9 @@ export function useHintText(): string {
 /** The Minimal prompt's hint: the idle one, or the running one while a turn is in progress. */
 export function useCliHint(running: boolean): string {
   const { cliHintText, cliBusyHintText } = useEnvironment().config.ui;
-  return running ? cliBusyHintText : cliHintText;
+  const stopKey = useShortcut("run.stop");
+  if (!running) return cliHintText;
+  return stopKey === undefined && cliBusyHintText.includes("{stop}")
+    ? ""
+    : cliBusyHintText.replaceAll("{stop}", stopKey ?? "");
 }

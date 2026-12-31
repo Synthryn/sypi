@@ -1,3 +1,4 @@
+import { keyText } from "../hint-keys.ts";
 import { useContext, type ReactElement, type Ref } from "react";
 import type { DirectHandle } from "@synthryn/sytui";
 import type { ChangesReviewConfig } from "../../config/domains/changes-review.ts";
@@ -87,7 +88,7 @@ export function HunkCard({
             refocus();
           }}
         >
-          {fill(ui.compactActionLabel, { key })}
+          {fill(ui.compactActionLabel, { key: keyText(key) })}
         </button>
       ) : (
         <Button

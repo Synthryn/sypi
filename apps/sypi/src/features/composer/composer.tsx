@@ -240,7 +240,7 @@ export function Composer(props: ComposerProps): ReactElement {
       return;
     }
     if (shortcut !== undefined) return void [consume(), setVimPending(""), actions.run(shortcut)];
-    // The Minimal prompt hints "⇧⇥ effort".
+    // The Minimal prompt hints "Shift+Tab effort".
     if (mode === "minimal" && event.key === "Tab" && matchesChord(event, "shift+tab"))
       return void [consume(), actions.run("model.effort")];
     const cut = matchesChord(event, "alt+d") ? cutWord(draft, cursor.current) : undefined;

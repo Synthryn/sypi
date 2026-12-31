@@ -72,14 +72,14 @@ const LIBRARY_TEXT = textTable("library", UI, {
   ],
   renaming: ["Rename", "Rename prompt", "Shown before the field while renaming a session."],
   hints: [
-    "Enter open  {preview} preview  {pin} pin  {archive} archive  {delete} delete  {deleteAll} delete all  {rename} rename  {sort} sort  {mark} mark  {admissions} admissions  {find} find  {scope} profiles  Tab view  Esc close",
+    "Enter open  {preview} preview  {pin} pin  {archive} archive  {delete} delete  {deleteAll} delete all  {rename} rename  {sort} sort  {mark} mark  {admissions} admissions  {search} find  {scope} profiles  Tab view  Esc close",
     "Hints",
     "Key hints at the bottom of the library; {preview}, {pin} and the other names become the keys set for them.",
   ],
   hintsZen: [
-    "Enter open  {preview} preview  {pin} pin  {archive} archive  {delete} delete  {deleteAll} delete all  {rename} rename  {sort} sort  {mark} mark  {admissions} admissions  {find} find  {scope} profiles  Tab view",
+    "Enter open  {preview} preview  {pin} pin  {archive} archive  {delete} delete  {deleteAll} delete all  {rename} rename  {sort} sort  {mark} mark  {admissions} admissions  {search} find  {scope} profiles  Tab view",
     "Hints, Zen",
-    "Key hints at the bottom of Zen's session list; its header already says esc close.",
+    "Key hints at the bottom of Zen's session list; its header already says Esc close.",
   ],
   keyPin: ["ctrl+t", "Pin key", "Pins or unpins the selected session."],
   keyArchive: ["ctrl+d", "Archive key", "Archives or restores the selected session."],

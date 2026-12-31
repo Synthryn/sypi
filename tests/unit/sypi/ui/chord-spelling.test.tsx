@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatChord } from "../../../../apps/sypi/src/actions/chord-text.ts";
-import { keyHints } from "../../../../apps/sypi/src/features/library/hint-keys.ts";
+import { keyHints } from "../../../../apps/sypi/src/features/hint-keys.ts";
 import { HintLine } from "../../../../apps/sypi/src/features/hint-line.tsx";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { mountKit } from "./testing.tsx";

@@ -1,5 +1,6 @@
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { shippedCatalog } from "../../actions/defaults.ts";
+import { formatChord } from "../../actions/chord-text.ts";
 import { sendableKeys } from "../../actions/legacy-keys.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { tourDone, type TourConfig } from "../../config/domains/tour.ts";
@@ -66,7 +67,7 @@ export function actionLabel(
   const spec = actions.get(id);
   const key =
     sendableKeys(shipped?.keys ?? [], enhanced)[0] ?? sendableKeys(spec?.keys ?? [], enhanced)[0];
-  if (key !== undefined) return key;
+  if (key !== undefined) return formatChord(key);
   const slash = shipped?.slash[0] ?? spec?.slash?.[0];
   return slash === undefined ? (shipped?.title ?? spec?.title ?? id) : `/${slash}`;
 }

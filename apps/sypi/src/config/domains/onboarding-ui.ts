@@ -21,13 +21,13 @@ const cli = labelSettings("onboarding", "Onboarding in Minimal", {
     "Which model should answer by default?",
     "The question above the model list.",
   ],
-  cliDone: ["Done line", "You are all set. Press enter to start.", "The closing line of the flow."],
+  cliDone: ["Done line", "You are all set. Press Enter to start.", "The closing line of the flow."],
   cliHints: [
     "Key hints",
-    "\u2191\u2193 to choose \u00b7 enter to select \u00b7 esc to skip setup",
+    "\u2191\u2193 to choose \u00b7 Enter to select \u00b7 Esc to skip setup",
     "The hint on the prompt row of the provider and model steps.",
   ],
-  cliStartHint: ["Start hint", "enter to start", "The hint on the prompt row of the last step."],
+  cliStartHint: ["Start hint", "Enter to start", "The hint on the prompt row of the last step."],
   cliStart: ["Start row", "Start", "The last step's only choice."],
   cliStartNote: [
     "Start note",

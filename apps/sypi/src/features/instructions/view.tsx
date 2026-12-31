@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { keyHints } from "../hint-keys.ts";
 import { useRenderContext } from "@synthryn/sytui";
 import type { InstructionsConfig } from "../../config/domains/instructions.ts";
 import { maskForDisplay } from "../../redaction.ts";
@@ -47,7 +48,9 @@ function header(ui: InstructionsConfig, state: InstructionsState): HeaderLine[] 
             ? []
             : [
                 {
-                  text: fill(ui.unreadLine, { sources: unreadSources(preview).join(", ") }),
+                  text: fill(keyHints(ui.unreadLine, ui), {
+                    sources: unreadSources(preview).join(", "),
+                  }),
                   tone: "text-primary",
                 },
               ]),
@@ -86,7 +89,8 @@ export function InstructionsView({ page }: { readonly page: Instructions }): Rea
   const width = Math.max(1, columns - 4);
   const top = headerRows(header(ui, state), width);
   const titleRows = wrapRows(`${ui.title} ${ui.close}`, columns - 2).length;
-  const hintRows = wrapRows(ui.hints, columns - 2).length;
+  const hints = keyHints(ui.hints, ui);
+  const hintRows = wrapRows(hints, columns - 2).length;
   const fit = Math.max(1, rows - SHELL_ROWS - titleRows - hintRows - top.length);
   const lines = wrapRows(maskForDisplay(state.preview?.text ?? "", config), width);
   const max = Math.max(0, lines.length - fit);
@@ -106,7 +110,7 @@ export function InstructionsView({ page }: { readonly page: Instructions }): Rea
   return (
     <PageShell
       title={ui.title}
-      hints={ui.hints}
+      hints={hints}
       onKey={onKey}
       close={{ label: ui.close, run: () => page.close() }}
     >

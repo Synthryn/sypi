@@ -104,7 +104,7 @@ describe("a package's multi-line text field", () => {
 
   it("the hint names the chosen key and its wording is a setting", async () => {
     const { m } = await mount({ pluginViews: { textAreaHint: "go with {key}" } });
-    expect(m.view.frame()).toContain("go with ctrl+enter");
+    expect(m.view.frame()).toContain("go with Ctrl+Enter");
   });
 
   it("the lines setting caps how tall the field is drawn", async () => {

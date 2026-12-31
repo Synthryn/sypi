@@ -94,19 +94,19 @@ const TEXTS = {
   buttonUp: ["Up", "Move up button", "Button moving a segment earlier."],
   buttonDown: ["Down", "Move down button", "Button moving a segment later."],
   hintStatusline: [
-    "Up/Down choose  Shift+Left/Right change group  Shift+Up/Down reorder  Alt+Up/Down priority  Esc back",
+    "Up/Down choose  {moveLeft}/{moveRight} change group  {moveUp}/{moveDown} reorder  {priorityUp}/{priorityDown} priority  Esc back",
     "Status line hints",
-    "Key hints of the status line editor.",
+    "Key hints of the status line editor; {moveUp}, {priorityUp} and the other names become the keys set for them.",
   ],
   hintThemes: [
-    "Type to search  Up/Down preview  Enter keep  Alt+Shift+I edit{newTheme}  Left/Right option  Esc back",
+    "Type to search  Up/Down preview  Enter keep  {editTheme} edit{newTheme}  Left/Right option  Esc back",
     "Themes hints",
     "Key hints of the themes editor.",
   ],
   hintKeymap: [
-    "Up/Down choose  Enter rebind  Reset key restores the default  Esc back",
+    "Up/Down choose  Enter rebind  {reset} restores the default  Esc back",
     "Key binding hints",
-    "Key hints of the key binding editor.",
+    "Key hints of the key binding editor; {reset} becomes the settings page's reset key.",
   ],
   capture: [
     "Press the new keys (Esc cancels)",
@@ -177,7 +177,7 @@ const TEXTS = {
     "Heading of the appearance options in the themes editor.",
   ],
   hintList: [
-    "Up/Down choose  Enter or Space turn on or off  Shift+Up/Down reorder  Esc back",
+    "Up/Down choose  Enter or Space turn on or off  {moveUp}/{moveDown} reorder  Esc back",
     "List hints",
     "Key hints of the editor for a list of choices.",
   ],
