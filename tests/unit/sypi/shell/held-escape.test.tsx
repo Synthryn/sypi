@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { shellKeys } from "../../../../apps/sypi/src/shell/shell-keys.ts";
 import { modalsOpen } from "../../../../apps/sypi/src/ui/modals-open.ts";
 import { shippedActionRegistry } from "../../../helpers/shipped-actions.ts";
-import { COMMAND, mount } from "../features/approvals/harness.tsx";
+import { changePreview } from "../../../../packages/runtime/src/service/approval-preview.ts";
+import { COMMAND, EDIT, mount } from "../features/approvals/harness.tsx";
 
 let day = 0;
 beforeEach(() => {
@@ -35,6 +36,9 @@ const goesOnWhileHeld = (): boolean[] => {
   });
 };
 
+const lines = (word: string): string =>
+  Array.from({ length: 30 }, (_, at) => `${at === 2 || at === 25 ? word : "row"}${at}\n`).join("");
+
 describe("an Escape that closed something", () => {
   it("does nothing more while it is held down, and stops the run when pressed again", () => {
     expect(goesOn()).toBe(true);
@@ -58,6 +62,42 @@ describe("an Escape that closed something", () => {
       expect(t.approvals.ui.get().note).toBeUndefined();
       expect(t.control.answers).toEqual([]);
       expect(goesOnWhileHeld()).not.toContain(true);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("leaves the menu, the rewritten text and the review, each with a press of its own", async () => {
+    const diff = changePreview("src/app.ts", lines("old"), lines("new"));
+    if (diff === undefined) throw new Error("no change");
+    const t = await mount({}, 40, 100);
+    const escape = async (): Promise<void> => {
+      vi.advanceTimersByTime(5000);
+      await t.view.user.keyboard("{Escape}");
+    };
+    try {
+      await t.ask("a1", { ...EDIT, diff });
+      const editing = (): boolean => t.approvals.review.state.get().editing;
+      const reviewing = (): boolean => t.view.frame().includes("Change 1 of 2");
+      t.approvals.review.startEdit();
+      await t.refresh();
+      expect(editing()).toBe(true);
+      await escape();
+      expect(editing()).toBe(false);
+      expect(goesOnWhileHeld()).not.toContain(true);
+      await t.refresh();
+      expect(reviewing()).toBe(true);
+      await escape();
+      await t.refresh();
+      expect(reviewing()).toBe(false);
+      expect(goesOnWhileHeld()).not.toContain(true);
+      await t.view.user.press(t.view.getByRole("button", { name: "More answers" }));
+      expect(t.view.queryByRole("menu")).not.toBeNull();
+      await escape();
+      expect(t.view.queryByRole("menu")).toBeNull();
+      expect(goesOnWhileHeld()).not.toContain(true);
+      vi.advanceTimersByTime(1000);
+      expect(goesOn()).toBe(true);
     } finally {
       await t.view.unmount();
     }

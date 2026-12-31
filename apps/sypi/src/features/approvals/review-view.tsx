@@ -11,7 +11,7 @@ import { showForApproval } from "../../../../../packages/runtime/src/redaction/h
 import { Button } from "../../ui/button.tsx";
 import { DockActions } from "../../ui/dock-card.tsx";
 import { Chip, ROW_SURFACE } from "../../ui/surfaces.tsx";
-import { modalsOpen } from "../../ui/modals-open.ts";
+import { escapeTaken, modalsOpen } from "../../ui/modals-open.ts";
 import { cardFocus } from "./above-sheets.tsx";
 import type { Approvals } from "./model.ts";
 import { fill } from "../../text/template.ts";
@@ -55,7 +55,11 @@ function RewriteField({
   const field = useRef<DirectHandle>(null);
   useEffect(() => field.current?.focus(), []);
   const onKeyDown = (event: KeyEvent): void => {
-    if (event.key === "Escape") handled(event, () => review.stopEdit());
+    if (event.key === "Escape")
+      handled(event, () => {
+        escapeTaken();
+        review.stopEdit();
+      });
     else if (event.modifiers.includes("ctrl") && keyName(event) === config.approvals.reviewKeyReset)
       handled(event, () => review.undoTyped());
   };
@@ -235,7 +239,11 @@ export function ReviewKeys({
         if (settings.reviewEdit && !masked.includes(state.cursor)) review.startEdit();
       });
     else if (key === "enter") handled(event, () => void approvals.decide(approvalId, "once"));
-    else if (key === "escape") handled(event, onLeave);
+    else if (key === "escape")
+      handled(event, () => {
+        escapeTaken();
+        onLeave();
+      });
     else if (event.key.length === 1) event.preventDefault();
   };
 

@@ -1,9 +1,10 @@
-import type { ReactElement } from "react";
+import { useRef, type ReactElement } from "react";
 import { Menu, MenuItem, MenuTrigger } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { IconButton } from "../../ui/button.tsx";
 import { MENU_ITEM, MenuPopover } from "../../ui/menu.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
+import { escapeTaken } from "../../ui/modals-open.ts";
 import type { Approvals } from "./model.ts";
 
 export interface MoreItem {
@@ -26,11 +27,18 @@ export function MoreMenu({
   const { theme, config } = useEnvironment();
   const { touch, buttonRows } = useMetrics();
   const settings = config.approvals;
+  const chosen = useRef(false);
   return more.length === 0 ? null : (
     <MenuTrigger
       onOpenChange={(open) => {
-        if (open) approvals.menuOpen.current = true;
-        else setTimeout(() => void (approvals.menuOpen.current = false), 0);
+        if (open) {
+          approvals.menuOpen.current = true;
+          chosen.current = false;
+        } else {
+          // Closed without a choice: by Escape, which may still be held down.
+          if (!chosen.current) escapeTaken();
+          setTimeout(() => void (approvals.menuOpen.current = false), 0);
+        }
       }}
     >
       <IconButton
@@ -44,7 +52,10 @@ export function MoreMenu({
         <Menu
           aria-label={settings.moreLabel}
           className={() => "flex flex-col"}
-          onAction={(key) => more.find((item) => item.id === key)?.run()}
+          onAction={(key) => {
+            chosen.current = true;
+            more.find((item) => item.id === key)?.run();
+          }}
         >
           {more.map((item) => (
             <MenuItem
