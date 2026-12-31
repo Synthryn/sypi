@@ -36,6 +36,7 @@ import {
 import { historyScope, sessionIdentity } from "../session-state.ts";
 import { prewarmSession } from "../prewarm.ts";
 import type { RuntimeContext } from "../context.ts";
+import { knownTo } from "../private-work.ts";
 import type { SessionContext } from "../runtime-state.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -108,8 +109,8 @@ export async function handleProfileLifecycleRequest(
           views,
           providers,
           connectionId,
-          pendingApprovalSnapshot(),
-          activeStopSnapshot(),
+          pendingApprovalSnapshot(connectionId),
+          activeStopSnapshot(connectionId),
         ),
       );
       const encoded = parseRpcEnvelope(outgoing);
@@ -125,12 +126,17 @@ export async function handleProfileLifecycleRequest(
         trackSessionAttachment(connectionId, current.identity.sessionId, encoded);
       // A request is pushed once, to whoever was connected: a client attaching later asks again.
       if (call.method === "client.runtime.open") {
+        const known = knownTo(ctx, connectionId);
         for (const pending of pendingPluginApprovals.values())
-          notify(sendFrame, "runtime.plugin.approval.pending", pending.target.target);
+          if (known(pending.target.execution.runId ?? undefined))
+            notify(sendFrame, "runtime.plugin.approval.pending", pending.target.target);
         // Only at the first open: a program that reads these as events would act on one twice.
         if (attaching)
           for (const { target } of pendingMcpApprovals.values())
-            if (target.target.selector.family === "mcp")
+            if (
+              target.target.selector.family === "mcp" &&
+              known(target.execution.runId ?? undefined)
+            )
               notify(sendFrame, "runtime.mcp.approval.pending", target.target);
       }
       return outgoing;
@@ -448,8 +454,8 @@ export async function handleProfileLifecycleRequest(
           views,
           providers,
           connectionId,
-          pendingApprovalSnapshot(),
-          activeStopSnapshot(),
+          pendingApprovalSnapshot(connectionId),
+          activeStopSnapshot(connectionId),
         ),
       });
       if (options.pluginRoute)
@@ -617,8 +623,8 @@ async function enterSession(
       views,
       providers,
       connectionId,
-      ctx.pendingApprovalSnapshot(),
-      ctx.activeStopSnapshot(),
+      ctx.pendingApprovalSnapshot(connectionId),
+      ctx.activeStopSnapshot(connectionId),
     ),
   );
   if (ctx.options.pluginRoute)

@@ -52,6 +52,7 @@ import {
 import { sameExecution } from "../../sessions/command-result.ts";
 import { appendEvent } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
+import { knownTo } from "./private-work.ts";
 import {
   addedRootsIn,
   commandOwnerIn,
@@ -407,15 +408,21 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
   const commandApprovalSettingsSnapshot = (profileId: string): RuntimeCommandSettingsSummary =>
     commandExecution.settingsSummary(commandApprovalOptionsFor(profileId));
   ctx.commandApprovalSettingsSnapshot = commandApprovalSettingsSnapshot;
-  const pendingApprovalSnapshot = (): PrivateRuntimeApproval | undefined => {
+  const pendingApprovalSnapshot = (connectionId: string): PrivateRuntimeApproval | undefined => {
+    const known = knownTo(ctx, connectionId);
     for (const [approvalId, pending] of pendingApprovals) {
+      if (!known(pending.request.target.journalScope.identity.sessionId)) continue;
       return publicApproval(approvalId, pending.request, ctx.redactor);
     }
     return undefined;
   };
   ctx.pendingApprovalSnapshot = pendingApprovalSnapshot;
-  const pendingCommandApprovalSnapshot = (): PrivateRuntimeCommandApproval | undefined => {
-    for (const pending of pendingCommandApprovals.values()) return pending.request;
+  const pendingCommandApprovalSnapshot = (
+    connectionId: string,
+  ): PrivateRuntimeCommandApproval | undefined => {
+    const known = knownTo(ctx, connectionId);
+    for (const { request } of pendingCommandApprovals.values())
+      if (known(request.execution.runId)) return request;
     return undefined;
   };
   ctx.pendingCommandApprovalSnapshot = pendingCommandApprovalSnapshot;

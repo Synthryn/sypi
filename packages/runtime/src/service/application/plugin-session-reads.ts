@@ -16,7 +16,7 @@ export interface SessionReadDeps {
 /**
  * Past sessions for packages: the journal's recorded user and assistant text of one profile's turns,
  * in this workspace's history only. A turn counts for the profile the saved view names; turns of
- * other profiles in the same session are neither counted nor read.
+ * other profiles in the same session are neither counted nor read. Private sessions are not listed.
  */
 export function sessionReadPorts(deps: SessionReadDeps): SessionReadPorts {
   const { journal, views } = deps;
@@ -43,7 +43,7 @@ export function sessionReadPorts(deps: SessionReadDeps): SessionReadPorts {
           { ...DEFAULT_SESSION_CATALOG_QUERY, profileId },
           cursor,
         );
-        rows.push(...page.sessions);
+        rows.push(...page.sessions.filter((row) => row.private !== true));
         cursor = page.nextCursor ?? undefined;
       } while (cursor !== undefined && rows.length < limit);
       const listed = [];

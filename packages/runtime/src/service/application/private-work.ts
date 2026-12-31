@@ -1,0 +1,99 @@
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
+import type {
+  SessionCatalogQuery,
+  SessionCatalogRow,
+} from "../../../../protocol/src/session-catalog.ts";
+import type { RuntimeContext } from "./context.ts";
+
+// What goes on in a private session is known only to the windows that are, or were, in it. For
+// every other window it reads as nothing: no message, no count, no id.
+
+export function markPrivate(ctx: RuntimeContext, sessionId: string): void {
+  ctx.privateWork.set(sessionId, sessionId);
+}
+
+/** Counts `id`, a run or a session started from `from`, to the private session `from` belongs to. */
+export function joinPrivate(ctx: RuntimeContext, id: string, from: string): void {
+  const owner = ctx.privateWork.get(from);
+  if (owner !== undefined) ctx.privateWork.set(id, owner);
+}
+
+/** Tells for a session or run id whether the window on `connectionId` may know of its work. */
+export function knownTo(
+  ctx: RuntimeContext,
+  connectionId: string,
+): (id: string | undefined) => boolean {
+  const answers = new Map<string, boolean>();
+  return (id) => {
+    const owner = id === undefined ? undefined : ctx.privateWork.get(id);
+    if (owner === undefined) return true;
+    let known = answers.get(owner);
+    if (known === undefined) answers.set(owner, (known = wasIn(ctx, connectionId, owner)));
+    return known;
+  };
+}
+
+function wasIn(ctx: RuntimeContext, connectionId: string, owner: string): boolean {
+  if (
+    ctx.windows.get(connectionId)?.session.identity.sessionId === owner ||
+    ctx.openedSessions.get(connectionId)?.has(owner) === true
+  )
+    return true;
+  // One that came back after losing its connection knows what it sent before.
+  const client = ctx.clientInstances.get(connectionId);
+  if (client === undefined) return false;
+  for (const receipts of [ctx.visibleQueue, ctx.recentTerminal])
+    for (const { scope } of receipts.values())
+      if (scope.clientId === client && ctx.privateWork.get(scope.identity.sessionId) === owner)
+        return true;
+  return false;
+}
+
+/** Whether another window is in the private session, so this one does not learn that it exists. */
+export function hiddenFrom(ctx: RuntimeContext, connectionId: string, sessionId: string): boolean {
+  if (knownTo(ctx, connectionId)(sessionId)) return false;
+  const owner = ctx.privateWork.get(sessionId) ?? sessionId;
+  for (const { session } of ctx.windows.values())
+    if (session.identity.sessionId === owner) return true;
+  for (const opened of ctx.openedSessions.values()) if (opened.has(owner)) return true;
+  return false;
+}
+
+/** The rows a window lists. One a private run left behind stays, to be deleted, without its queue. */
+export function listedRows(
+  ctx: RuntimeContext,
+  connectionId: string,
+  rows: readonly SessionCatalogRow[],
+  recovery: SessionCatalogQuery["recovery"],
+): SessionCatalogRow[] {
+  const known = knownTo(ctx, connectionId);
+  return rows.flatMap((row) => {
+    const { sessionId } = row.identity;
+    if (known(sessionId)) return [row];
+    if (hiddenFrom(ctx, connectionId, sessionId)) return [];
+    const shown = row.recovery === "pending" ? "outcome-unknown" : row.recovery;
+    return recovery === null || recovery === shown ? [{ ...row, recovery: shown }] : [];
+  });
+}
+
+const NAMES = [
+  ["sessionId"],
+  ["runId"],
+  ["identity", "sessionId"],
+  ["scope", "identity", "sessionId"],
+  ["execution", "runId"],
+  ["target", "runId"],
+  ["approval", "execution", "runId"],
+  ["activeStop", "identity", "sessionId"],
+];
+
+/** The session or run a notification's parameters name when it belongs to a private session. */
+export function privateSubject(ctx: RuntimeContext, params: unknown): string | undefined {
+  if (ctx.privateWork.size === 0) return undefined;
+  for (const path of NAMES) {
+    let value = params;
+    for (const key of path) value = isRecord(value) ? value[key] : undefined;
+    if (typeof value === "string" && ctx.privateWork.has(value)) return value;
+  }
+  return undefined;
+}

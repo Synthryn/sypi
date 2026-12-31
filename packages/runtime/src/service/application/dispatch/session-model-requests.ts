@@ -43,8 +43,8 @@ export async function handleSessionModelRequest(
       ctx.views,
       ctx.providers,
       connectionId,
-      ctx.pendingApprovalSnapshot(),
-      ctx.activeStopSnapshot(),
+      ctx.pendingApprovalSnapshot(connectionId),
+      ctx.activeStopSnapshot(connectionId),
     );
   if (selecting) {
     if (!identifier(params["credentialReference"]) || !identifier(params["modelReference"]))

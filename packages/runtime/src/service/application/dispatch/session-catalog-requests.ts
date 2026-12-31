@@ -33,6 +33,7 @@ import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 import { ownersOf } from "../folder-owners.ts";
 import { chatElsewhere, folderElsewhere, inTurn, renewSeed } from "../session-home.ts";
+import { hiddenFrom, listedRows, markPrivate } from "../private-work.ts";
 
 export async function handleSessionCatalogRequest(
   ctx: RuntimeContext,
@@ -55,6 +56,7 @@ export async function handleSessionCatalogRequest(
   // `session.create` marks the sessions it starts; a copy or an import comes about without it.
   const keepPrivate = async (sessionId: string) => {
     if (!ctx.runTools.addresses.privateConnections.has(connectionId)) return;
+    markPrivate(ctx, sessionId);
     const state: SessionState = { version: 1, private: true };
     await ctx.journal.writeSessionState(
       { ...own().identity, sessionId },
@@ -312,15 +314,16 @@ export async function handleSessionCatalogRequest(
         return rpcError(call, -32602, "invalid session catalogue query");
       }
       const { runtimeId } = sessionIdentity(stateDirectory, own().profile.id);
-      return response(
-        call,
-        await ctx.journal.pageSessionCatalog(
-          { runtimeId, historyId: HISTORY_ID, clientId: null },
-          query,
-          typeof cursor === "string" ? cursor : undefined,
-          windowFolder().directory,
-        ),
+      const page = await ctx.journal.pageSessionCatalog(
+        { runtimeId, historyId: HISTORY_ID, clientId: null },
+        query,
+        typeof cursor === "string" ? cursor : undefined,
+        windowFolder().directory,
       );
+      return response(call, {
+        ...page,
+        sessions: listedRows(ctx, connectionId, page.sessions, query.recovery),
+      });
     }
     case "client.session.metadata.get": {
       const params = objectParams(call.params, ["sessionId"]);
@@ -404,7 +407,9 @@ export async function handleSessionCatalogRequest(
         typeof cursor === "string" ? cursor : undefined,
       );
       return response(call, {
-        sessions: page.sessions,
+        sessions: page.sessions.filter(
+          ({ sessionId }) => !hiddenFrom(ctx, connectionId, sessionId),
+        ),
         nextCursor: page.nextCursor ?? null,
         truncated: page.truncated,
       });

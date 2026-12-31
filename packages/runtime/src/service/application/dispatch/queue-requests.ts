@@ -26,6 +26,7 @@ import { providerBindingIdentity, providerBindingFor } from "../provider-binding
 import type { RuntimeContext } from "../context.ts";
 import { admittedFolder, ownersToResume } from "../folder-owners.ts";
 import { sessionFolder } from "../queue-folders.ts";
+import { joinPrivate, knownTo } from "../private-work.ts";
 import { restoredSession } from "../session-home.ts";
 import { MAX_MESSAGE_BYTES, sessionMailbox } from "../../../addresses/kinds-session.ts";
 import { personPoster } from "../../../sessions/child-steer.ts";
@@ -86,6 +87,8 @@ export async function handleQueueRequest(
     pluginOwners,
     indexQueue,
   } = ctx;
+  // Asked anew by a queued operation: the window may have opened the session meanwhile.
+  const known = (sessionId: string) => knownTo(ctx, connectionId)(sessionId);
   switch (call.method) {
     case "client.queue.snapshot": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
@@ -138,7 +141,10 @@ export async function handleQueueRequest(
       if (text.trim() === "") return rpcError(call, -32602, "the message is empty");
       if (Buffer.byteLength(text) > MAX_MESSAGE_BYTES)
         return rpcError(call, -32602, `the message is longer than ${MAX_MESSAGE_BYTES} bytes`);
-      if (sessionFolder(ctx, sessionId) !== ctx.workspaceOf(connectionId).identity)
+      if (
+        sessionFolder(ctx, sessionId) !== ctx.workspaceOf(connectionId).identity ||
+        !known(sessionId)
+      )
         return rpcError(call, -32008, "that session is unknown");
       if (![...activeTurns.values()].some((active) => active.identity.sessionId === sessionId))
         return rpcError(call, -32006, "no turn is running to steer");
@@ -194,7 +200,9 @@ export async function handleQueueRequest(
         scope.identity.historyId !== local.historyId
       )
         return rpcError(call, -32001, "queue target unavailable");
-      const receipt = await ctx.journal.readQueue(scope);
+      const receipt = known(scope.identity.sessionId)
+        ? await ctx.journal.readQueue(scope)
+        : undefined;
       return response(call, receipt ? queueRow(receipt) : null);
     }
     case "client.queue.follow": {
@@ -258,7 +266,8 @@ export async function handleQueueRequest(
       const folder = ctx.workspaceOf(connectionId).identity;
       const held = (identity: EventHistoryIdentity) =>
         (target === undefined || pauseKey(identity) === pauseKey(target)) &&
-        sessionFolder(ctx, identity.sessionId) === folder;
+        sessionFolder(ctx, identity.sessionId) === folder &&
+        known(identity.sessionId);
       return serializeQueue(async () => {
         if (
           [...activeTurns.values()].some(
@@ -289,7 +298,8 @@ export async function handleQueueRequest(
             sameHistoryIdentity(receipt.scope.identity, scope.identity) &&
             receipt.scope.clientId === scope.clientId &&
             receipt.scope.submissionId === scope.submissionId &&
-            admittedFolder(ctx, receipt.enqueue.frozenSelection) === folder,
+            admittedFolder(ctx, receipt.enqueue.frozenSelection) === folder &&
+            known(receipt.scope.identity.sessionId),
         );
         if (
           !entry ||
@@ -324,6 +334,7 @@ export async function handleQueueRequest(
           return rpcError(call, -32004, "frozen selection could not be revalidated");
         current ??= await restoredSession(ctx, available.definition, scope.identity);
         rememberSession(current);
+        joinPrivate(ctx, admitted.execution.runId, current.identity.sessionId);
         if (
           !current.projection.submissions.some(
             (submission) =>
@@ -366,7 +377,7 @@ export async function handleQueueRequest(
         entry.releaseCustomization = preparedPlugins.release;
         entry.forget = () => void owners.then(({ files }) => files.forget(scope));
         entry.run = () =>
-          executeQueued(retained, admitted, connectionId, fanout, approvalSettings, [
+          executeQueued(retained, admitted, connectionId, approvalSettings, [
             ...restoredMcp,
             ...preparedPlugins.tools,
           ]);

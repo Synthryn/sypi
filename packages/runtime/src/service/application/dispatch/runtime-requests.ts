@@ -37,6 +37,7 @@ import { prewarmSession } from "../prewarm.ts";
 import { approvalWaitMinutes, stopWorkOf, workState } from "../run-window.ts";
 import { leftPrivateSessions } from "../session-home.ts";
 import type { RuntimeContext } from "../context.ts";
+import { knownTo } from "../private-work.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 const inRange = (value: unknown, min: number, max: number): boolean =>
@@ -89,17 +90,22 @@ export async function handleRuntimeRequest(
     runTools,
     redactor,
   } = ctx;
+  const atWork = (known: (sessionId: string) => boolean) =>
+    [...activeTurns.values()].some((turn) => known(turn.identity.sessionId)) ||
+    [...queue.values()].some(
+      ({ receipt }) => receipt.state === "queued" && known(receipt.scope.identity.sessionId),
+    );
   switch (call.method) {
     case "client.runtime.quitState": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
       return response(call, {
-        active:
-          activeTurns.size > 0 ||
-          [...queue.values()].some((entry) => entry.receipt.state === "queued"),
+        active: atWork(knownTo(ctx, rpcRequest.connectionId)),
         choice: quitSettings.read(),
         // Minutes a run waiting on an approval outlives the client (0: for ever); null when none waits.
         approvalWaitMinutes: [...activeTurns.values()].some(
-          (turn) => pendingApprovalIds(turn).length > 0,
+          (turn) =>
+            pendingApprovalIds(turn).length > 0 &&
+            knownTo(ctx, rpcRequest.connectionId)(turn.identity.sessionId),
         )
           ? approvalWaitMinutes(ctx)
           : null,
@@ -145,12 +151,12 @@ export async function handleRuntimeRequest(
     }
     case "client.runtime.retire": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
-      const busy =
-        activeTurns.size > 0 ||
-        [...queue.values()].some((entry) => entry.receipt.state === "queued")
-          ? "a run is active or queued"
-          : controllingUsers.size > 1
-            ? "another client is attached to this runtime"
+      const busy = atWork(knownTo(ctx, rpcRequest.connectionId))
+        ? "a run is active or queued"
+        : controllingUsers.size > 1
+          ? "another client is attached to this runtime"
+          : atWork(() => true)
+            ? "this runtime cannot close yet"
             : undefined;
       if (busy !== undefined) return response(call, { status: "busy", reason: busy });
       ctx.retiring = true;

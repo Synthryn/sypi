@@ -1,4 +1,5 @@
 import type { ChildWorkSnapshot } from "../../../../protocol/src/child-work-contract.ts";
+import { parseSessionState } from "../../sessions/session-state.ts";
 import { isPluginSlotSelections } from "../../../../protocol/src/plugin-customization-contract.ts";
 import { createOriginalCollector } from "../../artifacts/originals.ts";
 import { originalRetentionSettings } from "../../artifacts/retention.ts";
@@ -17,6 +18,7 @@ import { sessionIdentity, pauseKey } from "./session-state.ts";
 import type { Admitted } from "./queued-execution.ts";
 import { digest } from "./rpc-frames.ts";
 import type { RuntimeContext } from "./context.ts";
+import { joinPrivate, markPrivate } from "./private-work.ts";
 
 export function installSharedState(ctx: RuntimeContext): void {
   ctx.indexQueue = indexQueue;
@@ -65,6 +67,7 @@ export function installSharedState(ctx: RuntimeContext): void {
   ctx.childProgress = new Map();
   ctx.clientActivity = new Map();
   ctx.openedSessions = new Map();
+  ctx.privateWork = new Map();
   ctx.leftPrivate = new Map();
   ctx.sessionMoves = Promise.resolve();
   /** What each child's provider calls reported; kept after it ends. */
@@ -96,6 +99,12 @@ export function installSharedState(ctx: RuntimeContext): void {
       }
     }
   }
+  /** The queue is served before any of its sessions is open, so their marks are read here. */
+  async function learnPrivate(identity: EventHistoryIdentity): Promise<void> {
+    if (ctx.privateWork.has(identity.sessionId)) return;
+    if (parseSessionState(await ctx.journal.readSessionState(identity)).private === true)
+      markPrivate(ctx, identity.sessionId);
+  }
   async function restoreQueue(): Promise<void> {
     try {
       const identity = sessionIdentity(ctx.stateDirectory, "");
@@ -105,12 +114,17 @@ export function installSharedState(ctx: RuntimeContext): void {
         for (const receipt of page.receipts) {
           queue.set(JSON.stringify(receipt.scope), { receipt });
           indexQueue(receipt);
+          await learnPrivate(receipt.scope.identity);
           const child = receipt.enqueue.child;
           if (child) {
+            const { parent } = child.snapshot;
+            await learnPrivate(parent.identity);
+            joinPrivate(ctx, receipt.scope.identity.sessionId, parent.identity.sessionId);
             for (const snapshot of await ctx.journal.children.read(
               child.snapshot.parent.execution.runId,
             ))
               childSnapshots.set(snapshot.child.execution.runId, snapshot);
+            joinPrivate(ctx, child.snapshot.child.execution.runId, parent.identity.sessionId);
           }
         }
         afterSequence = page.nextSequence;

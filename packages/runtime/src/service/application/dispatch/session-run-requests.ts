@@ -20,6 +20,7 @@ import { providerBindingFor, providerBindingForReferences } from "../provider-bi
 import { neverUsed, recordSessionCwd } from "../session-home.ts";
 import { withSessionModel } from "../../../sessions/session-state.ts";
 import type { RuntimeContext } from "../context.ts";
+import { joinPrivate } from "../private-work.ts";
 import { ownersOf, type FolderOwners } from "../folder-owners.ts";
 import { queuePolicyOf } from "../queue-folders.ts";
 import { selectWithAcp } from "./acp-mcp-requests.ts";
@@ -107,12 +108,12 @@ export async function handleSessionRunRequest(
           views,
           providers,
           active.connectionId,
-          pendingApprovalSnapshot(),
-          activeStopSnapshot(),
+          pendingApprovalSnapshot(active.connectionId),
+          activeStopSnapshot(active.connectionId),
         );
         notify(active.sendFrame, "runtime.session.stop.state", { snapshot: activeSnapshot });
         notify(active.sendFrame, "runtime.command.stop.state", {
-          activeStop: activeStopSnapshot() ?? null,
+          activeStop: activeStopSnapshot(active.connectionId) ?? null,
         });
         if (active.connectionId !== connectionId) {
           const callerSnapshot = snapshotFor(
@@ -121,12 +122,12 @@ export async function handleSessionRunRequest(
             views,
             providers,
             connectionId,
-            pendingApprovalSnapshot(),
-            activeStopSnapshot(),
+            pendingApprovalSnapshot(connectionId),
+            activeStopSnapshot(connectionId),
           );
           notify(sendFrame, "runtime.session.stop.state", { snapshot: callerSnapshot });
           notify(sendFrame, "runtime.command.stop.state", {
-            activeStop: activeStopSnapshot() ?? null,
+            activeStop: activeStopSnapshot(connectionId) ?? null,
           });
         }
       }
@@ -283,6 +284,7 @@ export async function handleSessionRunRequest(
           );
           untransferredLease = admitted.admission.generationLease;
           const key = JSON.stringify(admitted.admission.scope);
+          joinPrivate(ctx, admitted.execution.runId, current.identity.sessionId);
           if (!queue.has(key)) {
             const preparedPlugins = prepareQueuedPlugins(admitted, current);
             const releaseCustomization = preparedPlugins.release;
@@ -328,7 +330,6 @@ export async function handleSessionRunRequest(
                   current,
                   admitted,
                   connectionId,
-                  fanout,
                   approvalSettingsForRequest,
                   capturedTools,
                   packageDelegations.get(admitted.admission.scope.submissionId)?.signal,

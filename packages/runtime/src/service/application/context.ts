@@ -269,6 +269,8 @@ export interface RuntimeContext {
   clientActivity: Map<string, { sessionId: string | undefined; lastActiveMs: number }>;
   /** The sessions each connection created or opened, by connection ID: the ones it may attach ACP MCP servers to. */
   openedSessions: Map<string, Set<string>>;
+  /** Every private session's id, and the runs and sessions started from one, to that session's id. */
+  privateWork: Map<string, string>;
   /** The sessions of private connections that closed, with when. */
   leftPrivate: Map<string, number>;
   /** The last deletion or opening of a session; the next one waits for it (`inTurn`). */
@@ -426,6 +428,8 @@ export interface RuntimeContext {
   /** A queue change as the window on `connectionId` may see it. */
   queueFrame: (snapshot: WholeQueue, connectionId: string) => Uint8Array;
   fanout: (frame: Uint8Array) => boolean;
+  /** `fanout` for what a run in this session reports, whether or not the frame names the session. */
+  fanoutOf: (sessionId: string) => (frame: Uint8Array) => boolean;
   publishQueue: () => void;
   trustedSelection: (
     current: SessionContext,
@@ -513,8 +517,10 @@ export interface RuntimeContext {
   commandModes: Map<string, CommandApprovalMode | undefined>;
   commandApprovalOptionsFor: (profileId: string) => RuntimeCommandApprovalOptions;
   commandApprovalSettingsSnapshot: (profileId: string) => RuntimeCommandSettingsSummary;
-  pendingApprovalSnapshot: () => PrivateRuntimeApproval | undefined;
-  pendingCommandApprovalSnapshot: () => PrivateRuntimeCommandApproval | undefined;
+  pendingApprovalSnapshot: (connectionId: string) => PrivateRuntimeApproval | undefined;
+  pendingCommandApprovalSnapshot: (
+    connectionId: string,
+  ) => PrivateRuntimeCommandApproval | undefined;
   fileApprovalCeiling: (
     target: Pick<
       ManagedFileApprovalRequest,
@@ -588,7 +594,7 @@ export interface RuntimeContext {
     | { readonly status: "started"; readonly id: string }
     | { readonly status: "refused"; readonly reason: string }
   >;
-  activeStopSnapshot: () => PrivateRuntimeSnapshot["activeStop"];
+  activeStopSnapshot: (connectionId: string) => PrivateRuntimeSnapshot["activeStop"];
 
   // idle-lifecycle.ts
   modelCatalogueControllers: Set<AbortController>;
@@ -695,7 +701,6 @@ export interface RuntimeContext {
     current: SessionContext,
     admitted: Admitted,
     connectionId: string,
-    sendFrame: (frame: Uint8Array) => boolean,
     approvalSettingsForRequest: RuntimeCommandApprovalOptions,
     mcpTools?: readonly SelectedModelTool[],
     childSignal?: AbortSignal,

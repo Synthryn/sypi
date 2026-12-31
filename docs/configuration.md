@@ -319,24 +319,26 @@ and `--offline`, and shown on the status line while on (`privacy.privateLabel`,
 `privacy.offlineLabel`; an empty label hides the mark). Settings, Behaviour, Privacy.
 
 - **Private session** (`session.private`, off). The sessions this run starts (the new session it
-  opens at launch, in each folder it moves to and under each profile it switches to, `/new`, forks and handoffs) are erased from the
-  saved history when SyPi closes, and no resume command is printed. A session the run only opened,
-  by `--continue`, `--resume` or the library, is never erased: the status line then says
-  `privacy.keptLabel`, and when SyPi closes it names the sessions that keep what you sent. Nothing
-  is hidden while SyPi runs: the messages are saved like any session's, and a crash or a killed
-  terminal leaves them until you delete the session in the library, where it is marked. SyPi never
-  deletes such a session by itself; the next start in the folder says how many there are
-  (`privacy.leftOver`), unless another private window is open, which may still erase its own. Those of
-  one that closed in the last ten minutes are not counted yet: it may only have lost its connection. SyPi
-  never opens a private session by itself: a new window, `--continue` without an id and
-  `launch.resumeLast` pass over it. A private run that cannot start a new session ends. A run
-  without the screen (`sypi --print`) erases the sessions it started when it ends. Erasing also
-  removes the session's stored originals and saved views, the checkpoints plugin's prompts and
-  file copies, and the change review's kept and reverted marks; a private session's title is never
-  written to `home-activity.json`. It leaves usage receipts, permissions that are still active,
-  package permission receipts, and MCP server launch and context records. The inline interface
-  writes the conversation into your terminal's scrollback, which outlives SyPi, so a private
-  session starts in Minimal instead and `/ui inline` is refused.
+  opens at launch, in each folder it moves to and under each profile it switches to, `/new`, forks
+  and handoffs) are erased from the saved history when SyPi closes, and no resume command is
+  printed. A session the run only opened, by `--continue`, `--resume` or the library, is never
+  erased: the status line then says `privacy.keptLabel`, and when SyPi closes it names the
+  sessions that keep what you sent. Other windows do not see what runs or waits in it, nor list it
+  while a window has it open; a message of theirs can wait for one they are not told about. On
+  disk nothing is hidden while SyPi runs: the messages are saved like any session's, and a crash
+  or a killed terminal leaves them until you delete the session in the library, where it is
+  marked. SyPi never deletes such a session by itself; the next start in the folder says how many
+  there are (`privacy.leftOver`), unless another private window is open, which may still erase its
+  own. Those of one that closed in the last ten minutes are not counted yet: it may only have lost
+  its connection. SyPi never opens a private session by itself: a new window, `--continue` without
+  an id and `launch.resumeLast` pass over it. A private run that cannot start a new session ends.
+  A run without the screen (`sypi --print`) erases the sessions it started when it ends. Erasing
+  also removes the session's stored originals and saved views, the checkpoints plugin's prompts
+  and file copies, and the change review's kept and reverted marks; a private session's title is
+  never written to `home-activity.json`. It leaves usage receipts, permissions that are still
+  active, package permission receipts, and MCP server launch and context records. The inline
+  interface writes the conversation into your terminal's scrollback, which outlives SyPi, so a
+  private session starts in Minimal instead and `/ui inline` is refused.
 - **Offline mode** (`privacy.offline`, off). Every network request and background model call a
   plugin makes (prompt suggestions, for one) is refused with "offline mode is on" before any
   approval is asked, and the version check is skipped. The extension manager does not fetch a catalog source either (it says "offline mode is on"). The conversation's own model requests and

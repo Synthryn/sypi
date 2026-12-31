@@ -347,6 +347,12 @@ export function installPluginSessions(ctx: RuntimeContext): void {
   ): void {
     if (!ctx.pluginLifecycleActive || !ctx.options.pluginRoute?.events.hasConsumers) return;
     const { scope } = admitted.admission;
+    // Plugins serve every window, so none is told that a private session has a message waiting.
+    if (
+      (phase === "run.admitted" || phase === "message.admitted") &&
+      ctx.privateWork.has(scope.identity.sessionId)
+    )
+      return;
     const value: CommittedPluginEvent = {
       admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
       origin: {

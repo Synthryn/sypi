@@ -34,8 +34,8 @@ export async function handleGrantRequest(
   switch (call.method) {
     case "client.command.state.get": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
-      const activeStop = activeStopSnapshot();
-      const pendingApproval = pendingCommandApprovalSnapshot();
+      const activeStop = activeStopSnapshot(connectionId);
+      const pendingApproval = pendingCommandApprovalSnapshot(connectionId);
       return response(call, {
         settings: commandApprovalSettingsSnapshot(profileId),
         ...(pendingApproval === undefined ? {} : { pendingApproval }),

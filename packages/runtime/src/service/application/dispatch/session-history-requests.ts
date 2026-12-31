@@ -21,6 +21,7 @@ import {
 } from "../rpc-frames.ts";
 import { sameHistoryIdentity, sessionIdentity } from "../session-state.ts";
 import { HISTORY_ID } from "../runtime-state.ts";
+import { hiddenFrom } from "../private-work.ts";
 import type { RuntimeContext } from "../context.ts";
 import { withHistoryTools } from "../history-tools.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
@@ -325,13 +326,15 @@ export async function handleSessionHistoryRequest(
         const parsed = parseRecordedSessionFilterPage({
           scope: { runtimeId, historyId: HISTORY_ID },
           filter: page.filter,
-          sessions: page.sessions.map((row) => ({
-            identity: { runtimeId, historyId: HISTORY_ID, sessionId: row.sessionId },
-            submissionId: row.submissionId,
-            admissionSequence: row.admissionSequence,
-            profileId: row.profileId,
-            recovery: row.recovery,
-          })),
+          sessions: page.sessions
+            .filter(({ sessionId }) => !hiddenFrom(ctx, connectionId, sessionId))
+            .map((row) => ({
+              identity: { runtimeId, historyId: HISTORY_ID, sessionId: row.sessionId },
+              submissionId: row.submissionId,
+              admissionSequence: row.admissionSequence,
+              profileId: row.profileId,
+              recovery: row.recovery,
+            })),
           cursor: page.cursor,
           nextCursor: page.nextCursor ?? null,
           metadataTiming: "current-records",
@@ -431,6 +434,7 @@ export async function handleSessionHistoryRequest(
       );
       const summaries = [];
       for (const identity of page.sessions) {
+        if (hiddenFrom(ctx, connectionId, identity.sessionId)) continue;
         const summary = await ctx.journal.readLatestAdmission(identity, null);
         if (!summary) throw new Error("recorded summary admission unavailable");
         summaries.push(summary);

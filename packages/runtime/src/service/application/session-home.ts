@@ -10,6 +10,7 @@ import type { WorkspaceContext } from "./workspace-context.ts";
 import type { ProfileDefinition } from "../../profiles/resolve.ts";
 import type { SessionContext } from "./runtime-state.ts";
 import type { RuntimeContext } from "./context.ts";
+import { markPrivate } from "./private-work.ts";
 
 /**
  * The profile a session is homed on. A session the journal holds no home for is a legacy one:
@@ -188,6 +189,7 @@ export async function restoredSession(
 ): Promise<SessionContext> {
   const session = initialSession(ctx.stateDirectory, profile, ctx.providers.length > 0, identity);
   session.state = parseSessionState(await ctx.journal.readSessionState(identity));
+  if (session.state.private === true) markPrivate(ctx, identity.sessionId);
   return session;
 }
 
@@ -207,6 +209,7 @@ export async function recordSessionCwd(
     ...(priv ? { private: true as const } : {}),
   };
   if (state.cwd === session.state.cwd && state.private === session.state.private) return;
+  if (state.private === true) markPrivate(ctx, session.identity.sessionId);
   await ctx.journal.writeSessionState(session.identity, session.profile.id, JSON.stringify(state));
   session.state = state;
 }
