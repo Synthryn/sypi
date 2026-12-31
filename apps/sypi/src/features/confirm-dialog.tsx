@@ -1,6 +1,8 @@
 import type { ReactElement, ReactNode } from "react";
 import { useEnvironment } from "../theme/context.tsx";
 import { Button } from "../ui/button.tsx";
+import { GrantButton } from "../ui/grant-button.tsx";
+import { GrantText, useGrantGate } from "../ui/grant-text.tsx";
 import { isDangerTone, type Tone } from "../ui/tone.ts";
 import { ModalSheet } from "./modal-sheet.tsx";
 
@@ -12,6 +14,7 @@ export function ConfirmDialog({
   confirm = "Confirm",
   cancel = "Cancel",
   tone = "accent",
+  grants,
   width = 56,
   onConfirm,
   onClose,
@@ -23,6 +26,8 @@ export function ConfirmDialog({
   readonly confirm?: string;
   readonly cancel?: string;
   readonly tone?: Extract<Tone, "accent" | "danger" | "error">;
+  /** Set where Confirm grants, installs, enables or saves something: names what `message` holds, which is then shown to its end first. */
+  readonly grants?: string;
   /** Columns wanted on a window that has room. */
   readonly width?: number;
   readonly onConfirm: () => void;
@@ -30,7 +35,9 @@ export function ConfirmDialog({
   readonly testId?: string;
 }): ReactElement | null {
   const { theme } = useEnvironment();
+  const gate = useGrantGate(grants ?? "");
   if (!isOpen) return null;
+  const rest = grants !== undefined && gate.rest;
   return (
     <ModalSheet
       label={title}
@@ -42,16 +49,19 @@ export function ConfirmDialog({
       footer={
         <>
           <Button label={cancel} variant="secondary" onPress={onClose} />
-          <Button
+          <GrantButton
+            rest={rest}
             label={confirm}
             variant={isDangerTone(tone) ? "destructive" : "primary"}
-            onPress={onConfirm}
+            onPress={grants === undefined ? onConfirm : () => gate.allow(onConfirm)}
             autoFocus
           />
         </>
       }
     >
-      <div className={`flex flex-col ${theme.typography.body} text-subtle`}>{message}</div>
+      <GrantText gate={gate} className={`${theme.typography.body} text-subtle`}>
+        {message}
+      </GrantText>
     </ModalSheet>
   );
 }

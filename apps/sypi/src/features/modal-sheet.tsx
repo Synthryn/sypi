@@ -8,6 +8,7 @@ import {
   useRenderContext,
   type DirectHandle,
 } from "@synthryn/sytui";
+import { ScrollBox, SheetCovered } from "../ui/grant-text.tsx";
 import { SheetFrame } from "../ui/sheet.tsx";
 import { Contained } from "../ui/contained.tsx";
 import { FramedCard } from "../ui/surfaces.tsx";
@@ -139,7 +140,7 @@ export function ModalSheet({
     useMetrics().page === 2 ? ["-mx-col-2", "px-col-2"] : ["-mx-col-1", "px-col-1"];
   const body = (
     <Contained what={label} onClose={onClose}>
-      {children}
+      <SheetCovered.Provider value={!top}>{children}</SheetCovered.Provider>
     </Contained>
   );
   const frame = (
@@ -164,7 +165,9 @@ export function ModalSheet({
           className={`flex flex-col min-h-0 overflow-y-auto ${out}`}
           style={{ height: `${fixedBodyHeight}rem` }}
         >
-          <div className={`flex flex-col shrink-0 ${side}`}>{body}</div>
+          <div className={`flex flex-col shrink-0 ${side}`}>
+            <ScrollBox.Provider value={fixedHandle}>{body}</ScrollBox.Provider>
+          </div>
         </div>
       )}
     </SheetFrame>

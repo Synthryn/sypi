@@ -49,6 +49,7 @@ export function ConsentSheet({ consent }: { readonly consent: Consent }): ReactE
         </>
       }
       confirm="Run"
+      grants={JSON.stringify(asked.commands)}
       width={72}
       testId="prompt-consent"
       onConfirm={() => asked.answer(true)}

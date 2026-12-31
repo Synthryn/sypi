@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import { MoreBelow, Reveal, useMoreBelow } from "../../ui/index.ts";
+import { ScrollBox } from "../../ui/grant-text.tsx";
 import { revealIn } from "../extensions/reveal.ts";
 
 const ROW_GAP = "1rem";
@@ -15,7 +16,7 @@ export function FitScroll({ children }: { readonly children: ReactNode }): React
           className="flex flex-col flex-1 min-h-0 overflow-y-auto"
           style={{ rowGap: ROW_GAP }}
         >
-          {children}
+          <ScrollBox.Provider value={scroller}>{children}</ScrollBox.Provider>
         </div>
       </Reveal.Provider>
       <MoreBelow below={below} scroller={scroller} />
