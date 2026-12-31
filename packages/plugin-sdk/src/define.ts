@@ -46,7 +46,7 @@ export interface PluginCall extends PluginContext {
   readonly publish: (contributionId: string, root: PublicNode, fallback: string) => Promise<void>;
 }
 
-/** One observed event, for the `observer` declarations. */
+/** One observed event, for the `observer` and `session-event` declarations. */
 export interface PluginObservation extends PluginContext {
   readonly occurrenceId: string;
   readonly event: PluginObserverInput;
@@ -61,7 +61,7 @@ export interface PluginDefinition {
   start?(context: PluginContext): void | Promise<void>;
   /** Answers one admitted call with its output; throwing fails the call. */
   invoke?(call: PluginCall): PluginHostJson | Promise<PluginHostJson>;
-  /** Handles one event; every `observer` declaration is subscribed for it. */
+  /** Handles one event; every `observer` and `session-event` declaration is subscribed for it. */
   observe?(observation: PluginObservation): void | Promise<void>;
   /** Releases what the plugin holds. The process exits once it settles; SyPi ends it after half a second. */
   stop?(): void | Promise<void>;
@@ -76,12 +76,16 @@ const PROTOCOL = { major: 1, minor: 1 };
 /** How long a plugin's own cleanup may take: under the half second after which SyPi ends it. */
 const STOP_MS = 400;
 
+/** Whether `observe` handles the events of a declaration. */
+const observed = ({ kind }: ContributionDescriptor): boolean =>
+  kind === "observer" || kind === "session-event";
+
 /**
  * EXPERIMENTAL. Runs this process as one SyPi plugin: the handshake, the declarations, the frame
  * loop, pings, cancel and shutdown. Call it once, from the plugin's entry file.
  */
 export function definePlugin(plugin: PluginDefinition): void {
-  const observes = plugin.declarations.some((declaration) => declaration.kind === "observer");
+  const observes = plugin.declarations.some(observed);
   const draws = plugin.declarations.some(
     (declaration) => declaration.kind === "view" || declaration.kind === "component",
   );
@@ -165,7 +169,12 @@ export function definePlugin(plugin: PluginDefinition): void {
     const described = await request("host.contributions.describe", {
       instanceId,
       expectedRegistryRevision: revision,
-      mutations: plugin.declarations.map((descriptor) => ({ kind: "add", descriptor })),
+      mutations: plugin.declarations.map((descriptor) => ({
+        kind: "add",
+        // The host wants it said that a view has nothing to press.
+        descriptor:
+          descriptor.kind === "view" ? { actionHandler: null, ...descriptor } : descriptor,
+      })),
     });
     if (described.status !== "described") throw new Error(described.reason);
     for (const [index, declaration] of plugin.declarations.entries()) {
@@ -176,7 +185,7 @@ export function definePlugin(plugin: PluginDefinition): void {
     await plugin.start?.(context);
     if (plugin.observe)
       for (const [index, declaration] of plugin.declarations.entries()) {
-        if (declaration.kind !== "observer") continue;
+        if (!observed(declaration)) continue;
         const registration = described.results[index];
         if (!registration) throw new Error(`Missing registration ${declaration.contributionId}`);
         await request("host.events.subscribe", {

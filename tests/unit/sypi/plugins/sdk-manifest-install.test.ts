@@ -121,12 +121,17 @@ const DECLARATIONS = {
       ...text("side"),
     },
     {
+      kind: "session-event",
+      contributionId: "attached",
+      phase: "session.attached",
+      handler: seen("attached"),
+    },
+    {
       kind: "view",
       contributionId: "rows",
       viewId: "rows",
       placement: { surface: "session-panel", position: 0 },
       rich: { kind: "table", columns: ["State"], rows: [["Ready"]] },
-      actionHandler: null,
       ...text("rows"),
     },
   ],
@@ -239,11 +244,22 @@ it("installs and runs a plugin whose manifest the SDK generated from its declara
           payload: { text: "hello" },
         }),
       );
-      const ran = ["before", "model", "settle", "message.committed", "run.settled"];
-      await eventually(() => {
-        const lines = readFileSync(log, "utf8").split("\n");
-        expect(lines).toEqual(expect.arrayContaining(ran));
+      const logged = async (...ran: string[]) =>
+        eventually(() => {
+          const lines = readFileSync(log, "utf8").split("\n");
+          expect(lines).toEqual(expect.arrayContaining(ran));
+        });
+      await logged("before", "model", "settle", "message.committed", "run.settled");
+      const second = await connectPrivateLocalService({
+        socketPath: app.socketPath,
+        credentialPath: app.credentialPaths.user,
       });
+      try {
+        await createRemoteProfilePeer(second).openWorkspace();
+        await logged("session.attached");
+      } finally {
+        await second.close();
+      }
     } finally {
       await connection.close();
       await app.close();

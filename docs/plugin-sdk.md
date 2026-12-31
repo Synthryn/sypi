@@ -111,14 +111,15 @@ again, `sypi --plugin remove hello`, and install.
 ## The start sequence
 
 `definePlugin` does this for you, in this order: handshake, ready, negotiate contributions,
-describe the declarations, your `start`, subscribe each `observer` declaration. A call that
-arrives earlier waits. A failure in any step ends the process with the error on stderr.
+describe the declarations, your `start`, subscribe each `observer` and
+`session-event` declaration. A call that arrives earlier waits. A failure in any step ends the
+process with the error on stderr.
 
 | You give  | When it runs                                                        |
 | --------- | ------------------------------------------------------------------- |
 | `start`   | Once, after the declarations are registered                         |
 | `invoke`  | For each call of a declared tool or command; a throw fails the call |
-| `observe` | For each event of a declared `observer`                             |
+| `observe` | For each event of a declared `observer` or `session-event`          |
 | `stop`    | Before the process exits; SyPi waits up to half a second for it     |
 
 SyPi starts the process with `SYPI_PLUGIN_PACKAGE` (its identity) and
