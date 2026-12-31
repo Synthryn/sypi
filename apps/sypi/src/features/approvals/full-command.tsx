@@ -83,7 +83,7 @@ export function FullCommandCard({
       {moreBelow}
       <div className={`flex flex-col shrink-0 ${px(2)}`}>{status}</div>
       <div
-        className={`flex flex-row items-center shrink-0 ${rule} ${gap(1)} pl-col-2 pr-col-1 ${py(0)} ${HALF_PAD_Y}`}
+        className={`flex flex-row flex-wrap items-center shrink-0 ${rule} gap-x-col-1 pl-col-2 pr-col-1 ${py(0)} ${HALF_PAD_Y}`}
       >
         {answers}
       </div>
@@ -194,7 +194,7 @@ export function ApprovalStatus({
   );
 }
 
-/** The card's answers in one row, each with its key cap; Deny is quiet red text. */
+/** The card's answers, in one row where they fit, each with its key cap; Deny is quiet red text. */
 export function FullAnswers({
   choices,
   chords,
