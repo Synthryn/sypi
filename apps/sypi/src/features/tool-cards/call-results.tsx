@@ -120,7 +120,9 @@ function AnswerChips({ answer }: { readonly answer: Answer | undefined }): React
       {answer.outcome === "timed-out" && <Chip tone="warning" text={t.askTimedOut} />}
       {chosen}
       {answer.text !== "" && (
-        <span className={`px-2 bg-raised text-ink break-words rounded-block`}>{answer.text}</span>
+        <span selectable className={`px-2 bg-raised text-ink break-words rounded-block`}>
+          {answer.text}
+        </span>
       )}
     </div>
   );

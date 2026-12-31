@@ -19,7 +19,7 @@ export function AnsiRow({
       {(pieces.length === 0 ? [{ text: " ", className: "" }] : pieces).flatMap((piece, at) =>
         cutLine(piece.text).map((part, cut) => (
           // Pieces have no identity but their position in the text.
-          <span key={`${at}:${cut}`} className={`${piece.className || tone} ${face}`}>
+          <span selectable key={`${at}:${cut}`} className={`${piece.className || tone} ${face}`}>
             {part}
           </span>
         )),

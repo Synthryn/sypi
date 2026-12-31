@@ -30,7 +30,10 @@ function EntryRow({ entry }: { readonly entry: Entry }): ReactElement {
       <span className={entry.dir ? "text-primary" : "text-subtle"}>
         {entry.dir ? config.tools.openGlyph : " "}
       </span>
-      <span className={`flex-1 min-w-0 break-words ${entry.dir ? "text-primary" : "text-ink"}`}>
+      <span
+        selectable
+        className={`flex-1 min-w-0 break-words ${entry.dir ? "text-primary" : "text-ink"}`}
+      >
         {name}
       </span>
       {entry.size !== undefined && !entry.dir && (
@@ -89,7 +92,7 @@ function ReadingCard({ reading }: { readonly reading: Reading }): ReactElement {
             <Limited
               items={lines}
               render={(shown) => (
-                <span className={`text-ink break-words ${theme.typography.mono}`}>
+                <span selectable className={`text-ink break-words ${theme.typography.mono}`}>
                   {shown.join("\n")}
                 </span>
               )}
@@ -122,7 +125,9 @@ function SearchCard({ search }: { readonly search: Search }): ReactElement {
       <div className={`flex flex-row flex-wrap items-center ${gap}`}>
         {search.language !== "" && <Chip tone="info">{search.language}</Chip>}
         {search.pattern !== "" && (
-          <span className={`text-ink break-words ${theme.typography.mono}`}>{search.pattern}</span>
+          <span selectable className={`text-ink break-words ${theme.typography.mono}`}>
+            {search.pattern}
+          </span>
         )}
         <div className="flex-1" />
         {search.truncated && <Chip tone="warning">{labels.truncatedLabel}</Chip>}
@@ -139,7 +144,7 @@ function SearchCard({ search }: { readonly search: Search }): ReactElement {
           <div className={`flex flex-col ${gap}`}>
             {byFile(shown).map(([path, hits]) => (
               <div key={path} className="flex flex-col">
-                <span className={`${theme.typography.strong} text-primary break-words`}>
+                <span selectable className={`${theme.typography.strong} text-primary break-words`}>
                   {path}
                 </span>
                 {hits.map((hit, at) => (
@@ -151,7 +156,7 @@ function SearchCard({ search }: { readonly search: Search }): ReactElement {
                       firstLineNumber={hit.startLine}
                     />
                     {hit.captures.length > 0 && (
-                      <span className="text-subtle break-words">
+                      <span selectable className="text-subtle break-words">
                         {hit.captures.map(([name, value]) => `${name} = ${value}`).join("  ")}
                       </span>
                     )}
@@ -187,7 +192,9 @@ function Node({
     return (
       <div className="flex flex-row gap-2">
         <span className="text-subtle shrink-0">{name}</span>
-        <span className="text-ink break-words flex-1 min-w-0">{scalar(value)}</span>
+        <span selectable className="text-ink break-words flex-1 min-w-0">
+          {scalar(value)}
+        </span>
       </div>
     );
   }

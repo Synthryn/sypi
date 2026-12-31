@@ -292,6 +292,7 @@ export function Body(props: BodyProps): ReactElement | null {
           {/* The header already says a one-line command; a script is shown whole. */}
           {command.includes("\n") && (
             <span
+              selectable
               className={`text-ink break-words ${theme.typography.mono}`}
             >{`$ ${command}`}</span>
           )}

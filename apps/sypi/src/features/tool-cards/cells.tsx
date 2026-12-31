@@ -8,7 +8,11 @@ import { Limited } from "./limited.tsx";
 function Output({ kind, text }: { readonly kind: string; readonly text: string }): ReactElement {
   const { theme } = useEnvironment();
   const tone = kind === "error" ? "text-danger" : kind === "stream" ? "text-subtle" : "text-ink";
-  return <span className={`${tone} break-words ${theme.typography.mono}`}>{text}</span>;
+  return (
+    <span selectable className={`${tone} break-words ${theme.typography.mono}`}>
+      {text}
+    </span>
+  );
 }
 
 /** One cell: its `In [n]` input (code, markdown or raw text), then an `Out [n]` block with what it printed. */
