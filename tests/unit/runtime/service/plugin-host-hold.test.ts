@@ -33,6 +33,14 @@ const noop = (): void => undefined;
 // A host's own awake clock; a raw clock jump would count as a runtime freeze and be left out.
 const clockOf = (host: ProcessPluginHost) =>
   (host as unknown as { clock: { now: () => number } }).clock;
+// A jump also runs out the few seconds the worker has for an open request, so none may be waiting.
+const settled = (host: ProcessPluginHost) =>
+  eventually(() =>
+    expect(
+      (host as unknown as { live: { model: { hasLiveDeadlines: boolean } } }).live.model
+        .hasLiveDeadlines,
+    ).toBe(false),
+  );
 
 it("an open panel keeps the host from parking; closing it lets the host park", async () => {
   const hosts: ProcessPluginHost[] = [];
@@ -117,6 +125,7 @@ it("an open panel keeps the host from parking; closing it lets the host park", a
             ).toBe(true),
           );
 
+          await settled(host);
           // The next quiet check finds the minute gone but the panel holding the host.
           skipped += 61_000;
           holds.mockClear();
@@ -125,6 +134,8 @@ it("an open panel keeps the host from parking; closing it lets the host park", a
 
           await detach();
           detach = undefined;
+          // The first jump made the host ping its worker.
+          await settled(host);
           skipped += 61_000;
           await eventually(() => expect(host.isParked).toBe(true));
         } finally {
