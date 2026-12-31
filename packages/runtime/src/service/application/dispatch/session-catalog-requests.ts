@@ -46,6 +46,16 @@ export async function handleSessionCatalogRequest(
     const cwd = await folderElsewhere(ctx, windowFolder(), sessionId);
     return cwd === undefined ? undefined : rpcError(call, -32004, chatElsewhere(cwd));
   };
+  // A session is marked when its first message is sent; a copy or an import already holds messages.
+  const keepPrivate = async (sessionId: string) => {
+    if (!ctx.runTools.addresses.privateConnections.has(connectionId)) return;
+    const state: SessionState = { version: 1, private: true };
+    await ctx.journal.writeSessionState(
+      { ...own().identity, sessionId },
+      own().profile.id,
+      JSON.stringify(state),
+    );
+  };
   const { activeTurns, profileCatalog, views, workspaceDirectory, stateDirectory } = ctx;
   switch (call.method) {
     case "client.session.fork": {
@@ -82,15 +92,7 @@ export async function handleSessionCatalogRequest(
             ...(typeof title === "string" ? { title } : {}),
           },
         );
-        // A session is marked when its first message is sent, and a copy already holds messages.
-        if (ctx.runTools.addresses.privateConnections.has(connectionId)) {
-          const state: SessionState = { version: 1, private: true };
-          await ctx.journal.writeSessionState(
-            { ...own().identity, sessionId },
-            own().profile.id,
-            JSON.stringify(state),
-          );
-        }
+        await keepPrivate(sessionId);
         return response(call, {
           sessionId,
           messageId: fork.messageId,
@@ -161,19 +163,18 @@ export async function handleSessionCatalogRequest(
           profileCatalog.loadProfile(own().profile.id)?.status !== "available"
         )
           return rpcError(call, -32004, "the profile is unavailable");
-        return response(
-          call,
-          await (params["history"] === true ? importHistorySession : unpackSession)(
-            deps,
-            own().identity,
-            own().profile.id,
-            {
-              path,
-              maxBytes: maxBytes as number,
-              apply: params["apply"] as boolean,
-            },
-          ),
+        const unpacked = await (params["history"] === true ? importHistorySession : unpackSession)(
+          deps,
+          own().identity,
+          own().profile.id,
+          {
+            path,
+            maxBytes: maxBytes as number,
+            apply: params["apply"] as boolean,
+          },
         );
+        if (unpacked.imported) await keepPrivate(unpacked.imported.sessionId);
+        return response(call, unpacked);
       } catch (error) {
         return rpcError(
           call,

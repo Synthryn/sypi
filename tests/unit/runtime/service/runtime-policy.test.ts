@@ -1035,7 +1035,7 @@ it("keeps the catalog a policy sent without holding the frame it came in", async
   expect(used() - before).toBeLessThan(400_000);
 });
 
-it("keeps out of searches what a private connection starts, a copy too, and not a session it joined", async () => {
+it("keeps out of searches what a private connection starts, a copy or an import too, and not a session it joined", async () => {
   const run = await start();
   await run.call("client.runtime.policy.set", policy(addressPolicy(false)));
   await run.say();
@@ -1049,5 +1049,21 @@ it("keeps out of searches what a private connection starts, a copy too, and not 
   if (fork.kind !== "response" || "error" in fork) throw new Error(JSON.stringify(fork));
   const sessionId = (fork.result as ControlObject)["sessionId"] as string;
   expect(await found()).not.toContain(sessionId);
+
+  const path = join(run.workspace, "copy.tar.gz");
+  await run.call("client.session.pack", {
+    sessionId: run.sessionId,
+    path,
+    includeFiles: false,
+    maxBytes: 1_000_000,
+  });
+  const unpacked = await run.call("client.session.unpack", {
+    path,
+    maxBytes: 1_000_000,
+    apply: true,
+  });
+  const { imported } = (unpacked as unknown as { result: { imported: { sessionId: string } } })
+    .result;
+  expect(await found()).not.toContain(imported.sessionId);
   expect(await found()).toContain(run.sessionId);
 });
