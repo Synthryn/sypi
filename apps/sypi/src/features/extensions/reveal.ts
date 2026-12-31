@@ -5,11 +5,16 @@ interface Span {
   readonly height: number;
 }
 
-/** The scroll offset that brings `target` into `frame`; undefined when all of it is in view already. */
+/**
+ * The scroll offset that brings `target` into `frame`; undefined when all of it is in view already.
+ * One taller than the frame shows its start, and stays where it is while it fills the frame: its two
+ * ends never fit together, so following each in turn would scroll for ever.
+ */
 export function revealOffset(frame: Span, target: Span, offset: number): number | undefined {
   const above = frame.row - target.row;
   const below = target.row + target.height - (frame.row + frame.height);
-  if (above > 0) return Math.max(0, offset - above);
+  if (above >= 0 && below >= 0) return undefined;
+  if (above > 0 || (below > 0 && target.height > frame.height)) return Math.max(0, offset - above);
   if (below > 0) return offset + below;
   return undefined;
 }
