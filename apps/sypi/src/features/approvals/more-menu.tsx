@@ -1,4 +1,4 @@
-import { useRef, type ReactElement } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
 import { Menu, MenuItem, MenuTrigger } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { IconButton } from "../../ui/button.tsx";
@@ -28,7 +28,10 @@ export function MoreMenu({
   const { touch, buttonRows } = useMetrics();
   const settings = config.approvals;
   const chosen = useRef(false);
-  return more.length === 0 ? null : (
+  const none = more.length === 0;
+  // The request can end while its menu is open, which then goes without being closed.
+  useEffect(() => () => void (approvals.menuOpen.current = false), [approvals, none]);
+  return none ? null : (
     <MenuTrigger
       onOpenChange={(open) => {
         if (open) {

@@ -3,8 +3,10 @@ import {
   requestKey,
   selectApprovalQueue,
 } from "../../../../apps/sypi/src/features/approvals/model.ts";
+import { modelsFeature } from "../../../../apps/sypi/src/features/models/index.tsx";
 import { useVeil } from "../../../../apps/sypi/src/ui/modals-open.ts";
 import { splitFeature } from "../../../../apps/sypi/src/client-modules/split/index.tsx";
+import { seededSource } from "../features/models/harness.tsx";
 import { installLiveClock, type mountLive, waiting } from "./live-client.tsx";
 
 installLiveClock();
@@ -27,6 +29,7 @@ async function asked(
   size: { columns: number; rows: number },
   args = ARGUMENTS,
   settings: Record<string, Record<string, unknown>> = {},
+  tool = "files.write",
 ) {
   const t = await waiting(size, { ...QUICK, ...settings });
   let seq = 1_000_000;
@@ -41,7 +44,7 @@ async function asked(
       approvalId: "approval-1",
       prompt: "",
       detail: {
-        tool: "files.write",
+        tool,
         session: true,
         scope: "tool.invoke for files",
         arguments: words,
@@ -265,17 +268,79 @@ it.each([
   expect(t.approvals.armed.current).toBe("");
 });
 
+/** Opens the menu of the card that waits. */
+const more = async (t: Live): Promise<void> => {
+  const { moreLabel } = t.configStore.get().approvals;
+  await t.view.user.press(t.view.getByRole("button", { name: moreLabel }));
+  await settled(t);
+  expect(t.approvals.menuOpen.current).toBe(true);
+};
+
 it("keeps a request that was read allowable from its own menu, and no other", async () => {
   const t = await asked({ columns: 110, rows: 24 }, "path: a.ts");
   const { current: armed } = t.approvals.armed;
   expect(armed).not.toBe("");
-  await t.view.user.press(
-    t.view.getByRole("button", { name: t.configStore.get().approvals.moreLabel }),
-  );
-  await settled(t);
-  expect(t.approvals.menuOpen.current).toBe(true);
+  await more(t);
   expect(t.approvals.armed.current).toBe(armed);
   await t.say("path: b.ts");
   expect(t.read()).toBe(false);
+  expect(t.approvals.armed.current).toBe("");
+});
+
+it("allows no details that came under the open menu, also where the card leaves them out", async () => {
+  const hidden = { approvals: { smoothScroll: false, showArguments: false } };
+  const t = await asked({ columns: 110, rows: 24 }, "command: ls", hidden, "command");
+  await more(t);
+  await t.say("command: rm -rf /srv");
+  // Anything that draws the card again, here the same request once more.
+  await t.say("command: rm -rf /srv");
+  for (let second = 0; second < 3; second++) await settled(t);
+  expect(t.approvals.armed.current).toBe("");
+});
+
+it("forgets its open menu when the request ends elsewhere", async () => {
+  const t = await asked({ columns: 110, rows: 24 }, "path: a.ts");
+  await more(t);
+  await t.push({ type: "approval.resolved", approvalId: "approval-1", approved: false });
+  expect(t.view.frame()).not.toContain("Permission needed");
+  expect(t.approvals.menuOpen.current).toBe(false);
+});
+
+const done = () => ({ ok: true }) as const;
+
+it("neither reads nor times a request under a menu of the sheet its card floats over", async () => {
+  const t = await asked({ columns: 110, rows: 30 }, "path: a.ts", GUARD);
+  modelsFeature({
+    source: seededSource(),
+    bindRole: done,
+    saveRecent: () => undefined,
+    savePresets: done,
+    setTier: done,
+    setModelTier: done,
+    setContextWindow: done,
+    setSources: done,
+    dismissCatalogHint: done,
+    setEffortDefault: done,
+  }).install({
+    slots: t.slots,
+    client: t.client,
+    app: t.store,
+    config: t.configStore,
+    actions: t.actions,
+  });
+  void t.actions.run("model.pick");
+  for (let second = 0; second < 5; second++) await settled(t);
+  expect(t.approvals.armed.current).not.toBe("");
+  await t.view.user.press(t.view.getByRole("button", { name: "Reasoning effort" }));
+  await settled(t);
+  expect(t.approvals.armed.current).toBe("");
+  await t.say("path: b.ts");
+  for (let second = 0; second < 5; second++) await settled(t);
+  expect(t.read()).toBe(false);
+  expect(t.approvals.armed.current).toBe("");
+  await t.view.user.keyboard("{Enter}");
+  await settled(t);
+  expect(t.view.frame()).toContain("path: b.ts");
+  expect(t.read()).toBe(true);
   expect(t.approvals.armed.current).toBe("");
 });

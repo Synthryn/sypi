@@ -22,16 +22,25 @@ export function useVeil(over = true): void {
   }, [over]);
 }
 
-/** {@link useVeil} for what is drawn only while it is open: put it inside. */
+/** How many menus and the like are open that lie over an open sheet too. */
+const menus = createStore(0);
+
+/** {@link useVeil} for a menu or box that opens over everything: put it inside, where it is drawn only while open. */
 export function Veil(): null {
   useVeil();
+  useEffect(() => {
+    menus.set((count) => count + 1);
+    return () => menus.set((count) => count - 1);
+  }, []);
   return null;
 }
 
-/** Whether a sheet or a veil lies over the page. */
-export function useOverPage(): boolean {
+/** Whether a sheet or a veil lies over the page; for a card `floating` above the sheets, whether a menu does. */
+export function useOverPage(floating: boolean): boolean {
   const sheet = useStore(modalsOpen, (count) => count > 0);
-  return useStore(veils, (count) => count > 0) || sheet;
+  const veil = useStore(veils, (count) => count > 0);
+  const menu = useStore(menus, (count) => count > 0);
+  return floating ? menu : sheet || veil;
 }
 
 let escaping = false;

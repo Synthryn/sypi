@@ -75,7 +75,7 @@ export function ApprovalDock({
   const wholeId = useStore(approvals.whole, (value) => value);
   const settings = config.approvals;
   const overSheet = useOverSheet(current?.id, approvals.arrival);
-  const overPage = useOverPage();
+  const overPage = useOverPage(floating);
   const palette = useStore(paletteOpen, (open) => open);
   const mode = useUiMode();
   const minimal = mode === "minimal";
@@ -83,9 +83,9 @@ export function ApprovalDock({
   const reviewing = plan !== undefined && current !== undefined && wholeId !== current.id;
   const { review } = approvals;
   const request = current === undefined ? undefined : requestKey(current);
-  // The palette and the card's own menu may answer a request that was read before they opened.
-  const own = palette || approvals.menuOpen.current;
-  const over = overPage && !floating && !(own && approvals.read.current === request);
+  // The palette and the card's own menu may answer a request that could be allowed when they opened.
+  const answers = (palette || approvals.menuOpen.current) && approvals.armed.current === request;
+  const over = overPage && !(answers && approvals.read.current === request);
   const reading = useReadToEnd(approvals.scrollBox, floating, over);
   // Only the copy on screen drives the shared review: the other one is mounted but draws nothing.
   const visible = floating === overSheet;
