@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactElement } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import { FieldFrame } from "../../ui/text-box.tsx";
 import type { ShownHunk } from "../../../../../packages/runtime/src/service/approval-hunks.ts";
@@ -11,7 +11,7 @@ import { showForApproval } from "../../../../../packages/runtime/src/redaction/h
 import { Button } from "../../ui/button.tsx";
 import { DockActions } from "../../ui/dock-card.tsx";
 import { Chip, ROW_SURFACE } from "../../ui/surfaces.tsx";
-import { escapeTaken, modalsOpen } from "../../ui/modals-open.ts";
+import { escapeTaken, modalsOpen, sheetRefocus } from "../../ui/modals-open.ts";
 import { cardFocus } from "./above-sheets.tsx";
 import type { Approvals } from "./model.ts";
 import { fill } from "../../text/template.ts";
@@ -211,6 +211,14 @@ export function ReviewKeys({
         void actions.run("composer.focus");
     };
   }, [actions]);
+  // Left above a sheet, the review gives the keys back to what had them there. In the same commit as
+  // its key field goes: SyTUI would else focus the sheet's first control, its close button.
+  useLayoutEffect(
+    () => () => {
+      if (cardFocus.current) sheetRefocus.current?.();
+    },
+    [],
+  );
   // A click on a change or a button moves the focus away; every change of the review takes it back.
   // In an open sheet the keys are the sheet's until the person is on the card (a click, or Tab).
   useEffect(() => {
