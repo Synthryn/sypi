@@ -156,21 +156,35 @@ describe("sypi --screen-reader", () => {
             : sse({ content: "All done." }, "stop"),
         ),
     });
-    const { out } = await talk(runtime, ["please write it", "2", "2", "2", "2", "2", "3", "/quit"]);
-    const [first = "", second = "", third = ""] = out.split("Type a number, then Enter:");
+    const { out } = await talk(runtime, [
+      "please write it",
+      "3",
+      "2",
+      "3",
+      "3",
+      "3",
+      "3",
+      "2",
+      "/quit",
+    ]);
+    // The 2 after the second part names nothing yet: that part is asked about again.
+    const [first = "", second = "", again = "", third = ""] = out.split(
+      "Type a number, then Enter:",
+    );
+    expect(again).toContain("Changed lines 21 to 40 of 45:");
     expect(first).toContain("adds 45 lines and removes 0 lines.\nChanged lines 1 to 20 of 45:");
-    expect(first).toContain("row 20\n1. Deny\n2. Hear more of the change\n");
+    expect(first).toContain("row 20\n1. Deny\n3. Hear more of the change\n");
     expect(first).not.toContain("row 21");
-    expect(`${first}${second}`).not.toContain("Allow once");
+    expect(`${first}${second}${again}`).not.toContain("Allow once");
     expect(second).toContain("Changed lines 21 to 40 of 45:\nAdded, line 21: row 21");
     expect(third).toContain(
-      "Added, line 45: row 45\nApproval needed for create.\n1. Deny\n2. Hear the change again\n3. Allow once",
+      "Added, line 45: row 45\nApproval needed for create.\n1. Deny\n2. Allow once\n3. Hear the change again",
     );
     expect(third).not.toContain("Hear more");
     expect(existsSync(join(runtime.workspace, "long.txt"))).toBe(true);
   });
 
-  it.each([[["1"]], [["2", "1"]], [["2", "2", "1"]]])(
+  it.each([[["1"]], [["3", "1"]], [["3", "3", "1"]]])(
     "denies a long change with 1 after any part (%j)",
     async (answers) => {
       let asked = 0;

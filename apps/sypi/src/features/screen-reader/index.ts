@@ -93,10 +93,12 @@ export function typedInput(
 async function choose(
   ask: Ask,
   question: string,
-  choices: readonly string[],
+  choices: readonly (string | undefined)[],
   many = false,
 ): Promise<readonly number[] | undefined> {
-  const list = choices.map((choice, index) => `${index + 1}. ${choice}`).join("\n");
+  const list = choices
+    .flatMap((choice, index) => (choice === undefined ? [] : [`${index + 1}. ${choice}`]))
+    .join("\n");
   const how = many
     ? "Type the numbers, separated by commas, then Enter:"
     : "Type a number, then Enter:";
@@ -104,10 +106,7 @@ async function choose(
     const typed = await ask(`${question}\n${list}\n${how}`);
     if (typed === undefined) return undefined;
     const picked = typed.split(",").map((part) => Number(part.trim()) - 1);
-    if (
-      (many || picked.length === 1) &&
-      picked.every((index) => Number.isInteger(index) && index >= 0 && index < choices.length)
-    )
+    if ((many || picked.length === 1) && picked.every((index) => choices[index] !== undefined))
       return picked;
   }
 }
@@ -232,18 +231,16 @@ export async function runScreenReader(
             let question = pages.length === 0 ? needed : `${needed}\n${pages[0]}`;
             let picked: readonly number[] | undefined;
             for (;;) {
-              // Allowing is offered only once the last of the change was said, on a number no earlier
-              // part used; Deny keeps its number.
+              // Each number keeps its meaning. Allowing is offered only once the last of the change
+              // was said; until then its number does nothing.
               const more = page + 1 < pages.length;
               picked = await choose(ask, question, [
                 "Deny",
-                ...(more
-                  ? ["Hear more of the change"]
-                  : page > 0
-                    ? ["Hear the change again", "Allow once"]
-                    : ["Allow once"]),
+                more ? undefined : "Allow once",
+                ...(more ? ["Hear more of the change"] : []),
+                ...(!more && page > 0 ? ["Hear the change again"] : []),
               ]);
-              if (pages.length < 2 || picked?.[0] !== 1) break;
+              if (picked?.[0] !== 2) break;
               page = more ? page + 1 : 0;
               question = `${pages[page]}\nApproval needed for ${tool}.`;
             }
@@ -253,7 +250,7 @@ export async function runScreenReader(
               await leave();
               continue;
             }
-            allowed = picked[0] === (pages.length < 2 ? 1 : 2);
+            allowed = picked[0] === 1;
           }
           const answered = await control.approve(approvalId, allowed ? "once" : "deny");
           if (!answered.ok) say(`The answer was not taken: ${answered.reason}`);
