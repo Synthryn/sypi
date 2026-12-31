@@ -5,7 +5,7 @@ import { sendPolicy } from "./policy.ts";
  * What a window on someone else's runtime (`--connect`) tells it: only what holds for its own
  * sessions, that they are private and which helper models were approved in them. The rest of the
  * policy (offline, redaction, limits, retries, the settings the agent reads) rules the whole
- * runtime, so it stays its owner's. Silent while there is nothing to tell.
+ * runtime, and model roles go into its profiles, so those stay its owner's. Silent while there is nothing to tell.
  */
 export function guestPolicy(request: Parameters<typeof sendPolicy>[0]) {
   let told = false;

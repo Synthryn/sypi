@@ -380,8 +380,8 @@ export async function connectRuntime(
         ),
       setPolicy: (policy) => {
         secrets.configure({ patterns: policy.redaction.patterns });
-        const whole = roles.split(policy); // the roles go to this window's own draft of the profile
-        return guest === undefined ? sendPolicy(request, whole) : tellOwn(policy);
+        // A guest's roles stay out of the profile too: whatever it saved there would save them with it.
+        return guest === undefined ? sendPolicy(request, roles.split(policy)) : tellOwn(policy);
       },
       readback: () => exclusive(async () => apply(...(await read()))),
       get sessionId() {

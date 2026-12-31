@@ -158,7 +158,7 @@ export async function connectRuntimeFor(
   if (args.connectOnly) {
     // The protocol carries no host name, so the folder is what says where this session runs.
     notice(
-      `Connected to the runtime at ${stateDirectory}. SyPi never stops or replaces it: /restart starts only this window again, and quitting stops at most the work you started here. Its settings apply to your work too, not yours, such as offline mode and masking.`,
+      `Connected to the runtime at ${stateDirectory}. SyPi never stops or replaces it: /restart starts only this window again, and quitting stops at most the work you started here. Its settings apply to your work too, not yours, such as offline mode, masking and model roles.`,
     );
     return session; // its startup notices are for its own windows, which each show them once
   }
