@@ -62,6 +62,29 @@ function workOf(ctx: RuntimeContext, clientId: string) {
   };
 }
 
+/** What a window is asked about before it quits. */
+export function workState(ctx: RuntimeContext, clientId: string) {
+  const { queued, running, agents } = workOf(ctx, clientId);
+  const waiting = running.some(({ receipt }) => {
+    const turn = ctx.activeTurns.get(receipt.scope.submissionId);
+    return turn !== undefined && ctx.pendingApprovalIds(turn).length > 0;
+  });
+  return {
+    /** Messages waiting to be answered, or being answered. */
+    turns: queued.length + running.length > 0,
+    /** Agents and commands that go on without a turn, and the person's own `!` command. */
+    background:
+      agents.length > 0 ||
+      ctx.runTools.jobs.runsFor(clientId) ||
+      ctx.userShellRun?.clientId === clientId,
+    approvalWaitMinutes: waiting ? approvalWaitMinutes(ctx) : null,
+  };
+}
+
+/** Minutes a run waiting on an approval outlives its client (0: for ever). */
+export const approvalWaitMinutes = (ctx: RuntimeContext): number =>
+  Math.ceil(ctx.approvalWindowMs / 60_000);
+
 /**
  * Stops what `clientId` has going and nothing else. False when one of its turns is just starting or
  * ending, so that there is nothing to stop yet; the rest is stopped all the same.
@@ -88,6 +111,7 @@ export async function stopWorkOf(ctx: RuntimeContext, clientId: string): Promise
     for (const { parent } of agents) ctx.childWork.stop(parent.execution.runId);
     return turns.length === running.length;
   });
+  if (ctx.userShellRun?.clientId === clientId) ctx.userShellRun.controller.abort();
   await ctx.runTools.jobs.stopFor(clientId);
   return stopped;
 }

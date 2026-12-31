@@ -568,7 +568,14 @@ export interface RuntimeContext {
   pluginIdleStopMinutes: number;
 
   // user-shell.ts
-  userShellRun: { readonly id: string; readonly controller: AbortController } | undefined;
+  userShellRun:
+    | {
+        readonly id: string;
+        readonly controller: AbortController;
+        /** The client of the window it was typed in. */
+        readonly clientId: string | undefined;
+      }
+    | undefined;
   startUserShell: (
     connectionId: string,
     command: string,

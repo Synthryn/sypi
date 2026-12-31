@@ -349,7 +349,6 @@ export async function connectRuntime(
       ...leavingRuntime({
         connection,
         request,
-        clientId,
         guest,
         async release() {
           stopListening();

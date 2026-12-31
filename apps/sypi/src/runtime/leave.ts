@@ -2,12 +2,12 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createExitPeer, type ExitPeer } from "../../../../packages/client/src/exit-peer.ts";
 import type { PrivateLocalConnection } from "../../../../packages/client/src/local-connection.ts";
-import { privateRuntimeQueue } from "../../../../packages/client/src/remote-profile-peer/queue-wire.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import {
   readPrivateJson,
   writePrivateJsonAtomic,
 } from "../../../../packages/runtime/src/storage/private-files.ts";
+import { record } from "./connect-shared.ts";
 import { failure, methodMissing, type ControlResult } from "./control.ts";
 import { peerQuit, type QuitChoice, type QuitSource } from "./quit.ts";
 
@@ -39,28 +39,50 @@ export function homeQuitChoice(home: string): QuitChoiceStore {
   };
 }
 
-/** What tells this window's own work from everyone else's. */
-interface WindowWork {
-  readonly request: (method: string, params: ControlObject) => Promise<unknown>;
-  readonly clientId: string;
+type Request = (method: string, params: ControlObject) => Promise<unknown>;
+
+/** What this window has going there: what it sent, and what that started. */
+interface Work {
+  readonly turns: boolean;
+  /** Commands and agents that go on without a turn. */
+  readonly background: boolean;
+  readonly approvalWaitMinutes: number | null;
 }
 
-type Row = ReturnType<typeof privateRuntimeQueue>["rows"][number];
+function parseWork(value: unknown): Work {
+  const work = record(value);
+  const minutes = work?.["approvalWaitMinutes"];
+  if (
+    typeof work?.["turns"] !== "boolean" ||
+    typeof work["background"] !== "boolean" ||
+    (minutes !== null && typeof minutes !== "number")
+  )
+    throw new Error("the runtime did not say what this window has running");
+  return { turns: work["turns"], background: work["background"], approvalWaitMinutes: minutes };
+}
 
 /**
  * Quitting a window on someone else's runtime: it asks about and stops only the work this window
  * sent or caused, never a run of someone else's that it shows, and it remembers the choice on this side.
  */
-function guestQuit(deps: WindowWork, exit: ExitPeer, choice: QuitChoiceStore): QuitSource {
-  // What its agents and commands started by themselves is its own too.
-  const mine = (row: Row): boolean => (row.startedFor ?? row.scope.clientId) === deps.clientId;
-  const live = async (): Promise<readonly Row[]> =>
-    privateRuntimeQueue(await deps.request("client.queue.snapshot", {})).rows.filter(
-      (row) => row.state === "queued" || row.state === "running",
-    );
+function guestQuit(
+  request: Request,
+  exit: ExitPeer,
+  choice: QuitChoiceStore,
+): QuitSource & { readonly work: () => Promise<Work> } {
+  const work = async (): Promise<Work> => {
+    try {
+      return parseWork(await request("client.window.work", {}));
+    } catch (error) {
+      if (!methodMissing(error)) throw error;
+      // An older runtime cannot tell whose work it is, so any of it is asked about.
+      const { active, approvalWaitMinutes } = await exit.state();
+      return { turns: active, background: false, approvalWaitMinutes };
+    }
+  };
   const stopOwn = async (): Promise<void> => {
     try {
-      await deps.request("client.window.stop", {});
+      await request("client.window.stop", {});
     } catch (error) {
       if (!methodMissing(error)) throw error;
       throw new Error(
@@ -70,13 +92,10 @@ function guestQuit(deps: WindowWork, exit: ExitPeer, choice: QuitChoiceStore): Q
     }
   };
   return {
+    work,
     async state() {
-      const active = (await live()).some(mine);
-      return {
-        active,
-        choice: choice.read(),
-        approvalWaitMinutes: active ? (await exit.state()).approvalWaitMinutes : null,
-      };
+      const { turns, background, approvalWaitMinutes } = await work();
+      return { active: turns || background, choice: choice.read(), approvalWaitMinutes };
     },
     remember: async (next) => choice.write(next),
     quit: (behavior) => (behavior === "stop" ? stopOwn() : exit.quit("continue")),
@@ -87,20 +106,21 @@ function guestQuit(deps: WindowWork, exit: ExitPeer, choice: QuitChoiceStore): Q
  * How a window leaves its runtime: quitting, moving to another folder and closing. A `guest` never
  * asks the runtime to go, since it is someone else's.
  */
-export function leavingRuntime(
-  deps: WindowWork & {
-    readonly connection: PrivateLocalConnection;
-    readonly guest: QuitChoiceStore | undefined;
-    /** Stops everything that listens on the connection. */
-    readonly release: () => Promise<void>;
-  },
-) {
+export function leavingRuntime(deps: {
+  readonly connection: PrivateLocalConnection;
+  readonly request: Request;
+  readonly guest: QuitChoiceStore | undefined;
+  /** Stops everything that listens on the connection. */
+  readonly release: () => Promise<void>;
+}) {
   const { connection, guest, release } = deps;
   const peer = createExitPeer(connection);
-  const exit = guest === undefined ? peerQuit(peer) : guestQuit(deps, peer, guest);
+  const theirs = guest === undefined ? undefined : guestQuit(deps.request, peer, guest);
+  const exit: QuitSource = theirs ?? peerQuit(peer);
   const busy = async (): Promise<string | undefined> => {
-    if (guest !== undefined)
-      return (await exit.state()).active ? "a run is active or queued" : undefined;
+    // What goes on in the background is still this window's after a change of folder there.
+    if (theirs !== undefined)
+      return (await theirs.work()).turns ? "a run is active or queued" : undefined;
     const retired = await peer.retire();
     return retired.status === "busy" ? retired.reason : undefined;
   };

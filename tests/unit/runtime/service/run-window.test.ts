@@ -40,28 +40,50 @@ async function sharing(f: Fixture) {
   return { owner, joined };
 }
 
-const startedFor = async (window: Window) =>
-  ((await window.rpc("client.queue.snapshot"))["rows"] as ControlObject[]).flatMap((row) =>
-    row["startedFor"] === undefined ? [] : [row["startedFor"]],
-  );
+/** What a window would be asked about before it quits. */
+const work = async (window: Window) => {
+  const { turns, background } = await window.rpc("client.window.work");
+  return { turns, background };
+};
+const NOTHING = { turns: false, background: false };
 
-it("names the window whose background command started a turn by ending", async () => {
-  await withFolders(async ({ folders, window, commandAsked }) => {
-    const a = await window("window-a", folders.a);
-    const turn = a.run("later:done");
-    await a.rpc("client.command.approval.decide", {
-      target: targetOf(await commandAsked()),
-      decision: "allow-once",
-    });
-    await expect(turn).resolves.toBe("completed");
-    expect(await startedFor(a)).toEqual([]);
-    writeFileSync(join(folders.a, "done.go"), "");
-    await eventually(async () => expect(await startedFor(a)).toEqual(["window-a"]));
+it("counts a command left running, and the turn its end starts, as the work of its window", async () => {
+  await withFolders(async (f) => {
+    const { owner, joined } = await sharing(f);
+    await leaveRunning(f, joined, "done");
+    expect(await work(joined)).toEqual({ turns: false, background: true });
+    expect(await work(owner)).toEqual(NOTHING);
+    const answer = gate<void>();
+    f.model.until = answer.promise;
+    writeFileSync(join(f.folders.a, "done.go"), "");
+    await eventually(async () =>
+      expect(await work(joined)).toEqual({ turns: true, background: false }),
+    );
+    expect(await work(owner)).toEqual(NOTHING);
+    answer.resolve();
+    await eventually(async () => expect(await work(joined)).toEqual(NOTHING));
   });
 });
 
-it("names the window whose agent woke another window's session with a message", async () => {
-  await withFolders(async ({ folders, window }) => {
+it("counts and stops a person's own ! command as the work of the window it was typed in", async () => {
+  await withFolders(async (f) => {
+    const { owner, joined } = await sharing(f);
+    const typed = joined.rpc("client.session.shell", {
+      command: "until [ -e never.go ]; do sleep 0.05; done",
+      addToContext: false,
+    });
+    await eventually(async () => expect((await work(joined)).background).toBe(true));
+    expect(await work(owner)).toEqual(NOTHING);
+    await owner.rpc("client.window.stop");
+    expect((await work(joined)).background).toBe(true);
+    await joined.rpc("client.window.stop");
+    await typed;
+    await eventually(async () => expect(await work(joined)).toEqual(NOTHING));
+  });
+});
+
+it("counts a turn that an agent's message started in another window's session as its own window's", async () => {
+  await withFolders(async ({ folders, window, keep }) => {
     const a = await window("window-a", folders.a);
     const b = await window("window-b", folders.b);
     const profileId = (a.opened["profile"] as ControlObject)["id"];
@@ -72,9 +94,12 @@ it("names the window whose agent woke another window's session with a message", 
       addresses: { modelWrites: true },
     });
     // The new session and the changed policy both move the window's selection on.
-    Object.assign(a.opened, await a.rpc("client.runtime.open"));
+    await refresh(a);
+    // The turn it starts asks to read a file, and waits there.
+    keep.hold = true;
     await a.run("send:" + ((created["session"] as ControlObject)["id"] as string));
-    await eventually(async () => expect(await startedFor(b)).toEqual(["window-a"]));
+    await eventually(async () => expect((await work(a)).turns).toBe(true));
+    expect(await work(b)).toEqual(NOTHING);
   });
 });
 

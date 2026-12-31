@@ -208,6 +208,7 @@ const USER_ONLY = new Set([
   "client.child.entries",
   "client.runtime.policy.set",
   "client.window.policy.set",
+  "client.window.work",
   "client.window.stop",
   "client.session.shell",
   "client.session.shell.stop",

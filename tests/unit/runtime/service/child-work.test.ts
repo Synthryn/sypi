@@ -64,6 +64,10 @@ function reply(block: ControlObject) {
     { headers: { "content-type": "text/event-stream" } },
   );
 }
+/** Whether a request is of a turn that started by itself to read an agent's result. */
+const readsAgent = (request: ControlObject) =>
+  JSON.stringify(request["messages"]).includes("started in the background has finished");
+
 async function fixture(
   mode:
     | "parallel"
@@ -187,6 +191,8 @@ async function fixture(
   let childRequests = 0;
   let aborted = 0;
   const requests: ControlObject[] = [];
+  /** While set, a turn that reads an agent's result gets no answer until it settles. */
+  const reading: { until?: Promise<void> } = {};
   const approvals: PluginApproval[] = [];
   const errors: unknown[] = [];
   const provider = {
@@ -200,6 +206,7 @@ async function fixture(
       if (typeof init?.body !== "string") throw new Error("missing provider request");
       const body = JSON.parse(init.body) as ControlObject;
       requests.push(body);
+      if (readsAgent(body)) await reading.until;
       const tools = body["tools"] as ControlObject[];
       const tool = tools.find((entry) => JSON.stringify(entry).includes("schema-sentinel"));
       const asked = JSON.stringify((withoutRequestContext(body["messages"]) as unknown[]).at(-1));
@@ -375,6 +382,7 @@ async function fixture(
     release,
     childrenStarted,
     requests,
+    reading,
     approvals,
     errors,
     get maximum() {
@@ -798,6 +806,9 @@ it.each(["stopped", "finished"] as const)(
       return realJoin.apply(this, args);
     });
     const f = await fixture("background");
+    const answer = gate<void>();
+    f.reading.until = answer.promise;
+    const woken = () => f.requests.filter(readsAgent);
     try {
       const { terminal } = await f.submit();
       await joined.promise;
@@ -808,21 +819,20 @@ it.each(["stopped", "finished"] as const)(
         await f.rpc("client.session.stop", exact);
       } else f.release.resolve();
       expect((await terminal).params).toMatchObject({ status: "completed" });
+      // The turn it starts is the work of the window whose turn started the agent.
+      await eventually(async () => {
+        expect(woken().length > 0).toBe(end === "finished");
+        expect(await f.rpc("client.window.work")).toMatchObject({ turns: end === "finished" });
+      });
+      answer.resolve();
       expect(f.aborted).toBe(end === "stopped" ? 1 : 0);
       // A turn started by itself is admitted before this one, so it has asked the model by its end.
       const next = await f.submit("Hello again");
       await next.terminal;
-      const woken = f.requests.filter((request) =>
-        JSON.stringify(request["messages"]).includes("started in the background has finished"),
-      );
-      expect(woken.length > 0).toBe(end === "finished");
-      // It is the work of the window whose turn started the agent.
-      const rows = (await f.rpc("client.queue.snapshot"))["rows"] as ControlObject[];
-      expect(rows.flatMap((row) => row["startedFor"] ?? [])).toEqual(
-        end === "finished" ? [(rows[0]?.["scope"] as ControlObject | undefined)?.["clientId"]] : [],
-      );
+      expect(woken().length > 0).toBe(end === "finished");
       expect(f.errors).toEqual([]);
     } finally {
+      answer.resolve();
       joinSpy.mockRestore();
       await f.close();
     }
@@ -874,9 +884,14 @@ it("ends the agents of the window that stops its work, and leaves another window
       payload: { text: "Hello" },
     });
     expect(sent).toMatchObject({ result: { status: "admitted" } });
+    expect(await joined.call("client.window.work")).toMatchObject({
+      result: { turns: true, background: false },
+    });
     expect(await joined.call("client.window.stop")).toMatchObject({
       result: { status: "stopped" },
     });
+    expect(await joined.call("client.window.work")).toMatchObject({ result: { turns: false } });
+    expect(await f.rpc("client.window.work")).toMatchObject({ turns: false, background: true });
     const { rows, children } = await f.rpc("client.queue.snapshot");
     expect((rows as ControlObject[]).map((row) => row["state"])).toEqual(["completed", "removed"]);
     expect(children).toMatchObject([{ lifecycle: "running" }]);

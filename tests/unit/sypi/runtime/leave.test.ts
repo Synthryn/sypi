@@ -6,66 +6,39 @@ import {
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { leavingRuntime } from "../../../../apps/sypi/src/runtime/leave.ts";
 
-/** How a guest quits a runtime, an `older` one perhaps, whose queue holds one running row, `row`. */
-async function quitting(row: { clientId: string; startedFor?: string }, older = false) {
-  const { clientId, startedFor } = row;
-  const identity = { runtimeId: "r", historyId: "h", sessionId: "s" };
-  let stops = 0;
-  const { exit } = leavingRuntime({
+/** A guest of a runtime where someone's run is active; without `work` it is too old to say whose. */
+function leaving(work?: { turns: boolean; background: boolean }) {
+  return leavingRuntime({
     connection: {
       sendFrame: async (frame: Uint8Array) => {
         const { id } = parseRpcEnvelope(frame) as { id: string };
         return encodeRpcResponse(id, {
-          result: { active: true, choice: null, approvalWaitMinutes: null },
+          result: { active: true, choice: null, approvalWaitMinutes: 5 },
         });
       },
       close: async () => undefined,
     } as unknown as PrivateLocalConnection,
-    request: async (method) => {
-      if (method === "client.window.stop") {
-        if (older) throw Object.assign(new Error("method not found"), { code: -32601 });
-        stops += 1;
-        return { status: "stopped" };
-      }
-      return {
-        epoch: "e",
-        cursor: "1",
-        providerCapacity: 1,
-        mode: "fifo",
-        controller: null,
-        pausedSessions: [],
-        approvals: [],
-        waitingApprovals: [],
-        rows: [
-          {
-            scope: { identity, clientId, submissionId: "woken" },
-            admissionSequence: "1",
-            state: "running",
-            version: "v",
-            profileId: "p",
-            text: "news",
-            ...(startedFor === undefined ? {} : { startedFor }),
-          },
-        ],
-      };
+    request: async () => {
+      if (work === undefined) throw new Error("method not found");
+      return { ...work, approvalWaitMinutes: null };
     },
-    clientId: "me",
     guest: { read: () => null, write: () => undefined },
     release: async () => undefined,
   });
-  const { active } = await exit.state();
-  await exit.quit("stop");
-  return { active, stops };
 }
 
 it.each([
-  { row: { clientId: "private-user", startedFor: "me" }, mine: true },
-  { row: { clientId: "private-user", startedFor: "owner" }, mine: false },
-  { row: { clientId: "private-user" }, mine: false },
-])("counts a turn no person sent as the work of the window that caused it: $row", async (c) => {
-  expect(await quitting(c.row)).toEqual({ active: c.mine, stops: 1 });
+  { work: { turns: false, background: false }, asks: false, moves: true },
+  { work: { turns: true, background: false }, asks: true, moves: false },
+  { work: { turns: false, background: true }, asks: true, moves: true },
+])("asks before quitting, and moves to another folder, by its own work: $work", async (c) => {
+  const window = leaving(c.work);
+  expect(await window.exit.state()).toMatchObject({ active: c.asks, approvalWaitMinutes: null });
+  expect(await window.detach()).toMatchObject({ ok: c.moves });
 });
 
-it("says so when an older runtime cannot stop this window's work alone", async () => {
-  await expect(quitting({ clientId: "me" }, true)).rejects.toThrow("from an older SyPi");
+it("asks about any work in an older runtime, and says it cannot stop this window's alone", async () => {
+  const { exit } = leaving();
+  expect(await exit.state()).toMatchObject({ active: true, approvalWaitMinutes: 5 });
+  await expect(exit.quit("stop")).rejects.toThrow("from an older SyPi");
 });

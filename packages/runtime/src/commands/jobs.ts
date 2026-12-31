@@ -340,6 +340,11 @@ export class JobManager {
     );
   }
 
+  /** Whether a job of `clientId`'s work runs, in any session. */
+  runsFor(clientId: string): boolean {
+    return this.#running().some((job) => job.clientId === clientId);
+  }
+
   /** Stops every running job of `clientId`'s work, in any session, those that outlive their run too. */
   async stopFor(clientId: string): Promise<void> {
     await this.#stop(this.#running().filter((job) => job.clientId === clientId));

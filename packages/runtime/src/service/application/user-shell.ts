@@ -70,7 +70,7 @@ export function installUserShell(ctx: RuntimeContext): void {
     const id = randomUUID();
     const controller = new AbortController();
     const signal = controller.signal;
-    ctx.userShellRun = { id, controller };
+    ctx.userShellRun = { id, controller, clientId: ctx.clientInstances.get(connectionId) };
     let runId: string | undefined;
     try {
       const identity = {
