@@ -1,6 +1,7 @@
 import { openLaunchSession } from "./features/session-commands/launch.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
-import { showRuntime } from "./runtime/open.ts";
+import { showRuntime, stateDirectoryFor } from "./runtime/open.ts";
+import { keepUnsent, restoreUnsent } from "./runtime/unsent.ts";
 import { carryToReplacement } from "./runtime/named-session.ts";
 import type { PendingSession } from "./runtime/pending.ts";
 import type { AppStore } from "./state/app-state.ts";
@@ -19,7 +20,14 @@ export async function followAttach(
   },
 ): Promise<void> {
   let real: RuntimeSession;
-  carryToReplacement(deps.launch.client, deps.launch.carry);
+  const { client, carry, args, where, config } = deps.launch;
+  carryToReplacement(client, carry);
+  keepUnsent(client, {
+    home: where.home,
+    state: stateDirectoryFor(args),
+    workspace: () => deps.session.status.workspace,
+    private: () => config.get().privacy.private,
+  });
   try {
     real = await pending;
     await deps.arrived;
@@ -27,7 +35,12 @@ export async function followAttach(
     deps.failed(error);
     return;
   }
-  await showRuntime(deps.launch.client, deps.session, deps.store, real);
+  await showRuntime(client, deps.session, deps.store, real);
   await deps.early?.settled(); // a prompt sent before the attach clears its own draft first
-  await openLaunchSession({ real, ...deps.launch }).catch(deps.failed);
+  try {
+    await openLaunchSession({ real, ...deps.launch });
+    await restoreUnsent(client, real.control.library?.recorded);
+  } catch (error) {
+    deps.failed(error);
+  }
 }

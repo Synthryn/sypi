@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { selectDraft } from "../../state/selectors.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { liveSessionId } from "../../runtime/pending.ts";
+import type { Unanswered } from "../../runtime/unsent.ts";
 
 /** The session the composer acts on now: a render that outlived a session switch belongs to the one shown. */
 export const shownSession = (client: ClientStore, sessionId: string): string =>
@@ -24,12 +25,15 @@ export function useSubmit(deps: {
   readonly setDraft: (value: string, target?: string) => void;
   /** Sends `taken`, or the composer's text when nothing was taken. True: refused, give it back. */
   readonly submitNow: (taken: string | undefined) => Promise<boolean>;
+  /** Keeps a message that waits its turn. */
+  readonly holdWaiting: (draft: string) => Unanswered | undefined;
 }): () => Promise<void> {
   const { client, sessionId, cursor } = deps;
   interface Entry {
     /** The text Enter took from the composer; undefined while the composer still holds it. */
     readonly taken: string | undefined;
     readonly from: string;
+    readonly held?: Unanswered | undefined;
   }
   const flight = useRef<{ text: string; readonly waiting: Entry[] } | undefined>(undefined);
   return async () => {
@@ -46,7 +50,8 @@ export function useSubmit(deps: {
       const draft = draftNow();
       // A draft still holding the in-flight text is the same Enter again; an empty one has nothing.
       const { text, waiting } = flight.current;
-      if (draft !== "" && (text === "" || !draft.startsWith(text))) waiting.push(enter());
+      if (draft !== "" && (text === "" || !draft.startsWith(text)))
+        waiting.push({ ...enter(), held: deps.holdWaiting(draft) });
       return;
     }
     let entry: Entry | undefined = enter();
@@ -56,6 +61,7 @@ export function useSubmit(deps: {
     const unwatch = client.subscribe(() => shown.add(shownSession(client, sessionId)));
     try {
       while (entry !== undefined) {
+        entry.held?.done(); // it is kept again as the one being sent
         const refused = await deps.submitNow(entry.taken);
         const to = shownSession(client, sessionId);
         let moved = "";
@@ -73,7 +79,10 @@ export function useSubmit(deps: {
           const home = liveSessionId(client, entry.from);
           const back = [
             entry.taken,
-            ...current.waiting.splice(0).map((waited) => waited.taken),
+            ...current.waiting.splice(0).map((waited) => {
+              waited.held?.back();
+              return waited.taken;
+            }),
             selectDraft(client.get(), home),
           ]
             .filter(Boolean)

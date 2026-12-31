@@ -16,7 +16,7 @@ import { MESSAGE_EDIT_CANCEL } from "../prompt-history/ids.ts";
 import { diffEdit, matchesChord, cutWord, memoryOf, type ComposerMemory } from "./model.ts";
 import { ARGUMENT_KINDS } from "./arguments.ts";
 import { findTrigger, shellCommand, type ShellLine } from "./providers.ts";
-import { submitDraft } from "./submit-draft.ts";
+import { holdWaiting, submitDraft } from "./submit-draft.ts";
 import { useDoubleEscape } from "./use-double-escape.ts";
 import { composerKey, vimLetter, type ComposerKeyEvent } from "./preset-keys.ts";
 import { vimStep, type VimRegister } from "./vim-edit.ts";
@@ -169,6 +169,7 @@ export function Composer(props: ComposerProps): ReactElement {
     cursor,
     setDraft,
     submitNow,
+    holdWaiting: (waiting) => holdWaiting(waiting, { client, remembered, app }),
   });
 
   const pasteMenu = usePasteMenu({

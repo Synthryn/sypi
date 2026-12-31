@@ -14,6 +14,10 @@ The composer is the message box above the status line. It grows with its text (`
 
 Each session keeps its own draft, and a long paste never sends itself.
 
+A message that was on its way when SyPi ended is put back in the message box at the next start in
+the same folder, unless it reached its session. SyPi does not send it by itself, and pictures have to
+be attached again. A private session keeps no copy, so there such a message is lost.
+
 With `composer.bareExit` on (the default), a session's very first message `exit`, `quit` or `q`
 quits SyPi like `/quit` instead of going to the model. Anything longer, or any message after the
 first, is sent as usual.

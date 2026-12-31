@@ -193,7 +193,9 @@ Redaction makes a masked copy for people to read. These hold the text as it was,
   may be the only copy; deleting a session names the ones that still hold its text.
 
 `home-activity.json` keeps the start of a conversation's first message as its title; private
-sessions are left out. Only your user can open the state folder. A backup of it holds the same text.
+sessions are left out. `unsent/` beside it holds a message from the moment you send it until the runtime
+has it, and one that could not be sent until it leaves the message box; a private run writes none.
+Only your user can open the state folder. A backup of it holds the same text.
 
 ## Approvals
 
