@@ -11,11 +11,16 @@ export interface Mined {
   source: string;
 }
 
+/** A fact as the list says it. */
+const words = ({ id, text }: Mined): string => `[${id}] ${text}`;
+
 /**
  * The review list: facts the package mined by itself wait here until the user accepts them with
  * `/memory-accept`, or turns them down with `/memory-reject`. Nothing waiting is recalled.
  */
 export class Review {
+  /** The facts each session was last shown, by id and words: only these can be accepted there. */
+  private readonly shown = new Map<string, ReadonlySet<string>>();
   constructor(private readonly port: Port) {}
 
   async add(occurrenceId: string, fact: Mined): Promise<void> {
@@ -30,17 +35,22 @@ export class Review {
       occurrenceId,
       scope,
       "Mined memories to review",
+      // One text for all of them: a panel's list holds 32 lines at most, this one's heading included.
       items.length
         ? [
             `${items.length} found automatically, not saved yet. Accept with /memory-accept <id|all>, or turn down with /memory-reject <id|all>.`,
-            ...items.map(({ id, text }) => `[${id}] ${text}`),
+            items.map(words).join("\n"),
           ]
         : ["Nothing is waiting for review."],
     );
+    this.shown.set(scope.sessionId, new Set(items.map(words)));
     return { result: JSON.stringify({ kind: "reviewing", waiting: items.map(({ id }) => id) }) };
   }
 
-  /** Saves the named fact (or every waiting one for `all`) as memories and removes it from the list. */
+  /**
+   * Saves the named fact (or every waiting one for `all`) as memories and removes it from the list.
+   * One this session was not shown as it is now saves nothing: the list is shown instead.
+   */
   async accept(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -49,6 +59,13 @@ export class Review {
   ): Promise<Output> {
     const picked = await this.pick(occurrenceId, target);
     if ("result" in picked) return picked;
+    const shown = this.shown.get(scope.sessionId);
+    if (!picked.chosen.every((fact) => shown?.has(words(fact)))) {
+      await this.list(occurrenceId, scope);
+      return refused(
+        `Nothing saved: read what waits in the panel, then run /memory-accept ${target} again`,
+      );
+    }
     const accepted: string[] = [];
     for (const fact of picked.chosen) {
       const written = await this.port.write(occurrenceId, scope, fact, fits);

@@ -147,6 +147,7 @@ export function createEnvFileGate(
       (card) => ask(card, signal),
     );
     if (answer === "cancelled") withdrawn = true;
+    if (answer === "refused") return REFUSALS.no;
     if (answer === "cancelled" || answer.outcome !== "answered") return REFUSALS.unanswered;
     const choice = CHOICES.find((label) => label === answer.selected[0]);
     if (choice === "Yes") return undefined;

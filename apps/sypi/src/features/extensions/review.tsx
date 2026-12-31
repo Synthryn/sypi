@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import { useRenderContext } from "@synthryn/sytui";
 import { ReadingSheet } from "../reading-sheet.tsx";
 import { Badge, Button, Chip, Notice } from "../../ui/index.ts";
@@ -338,6 +339,9 @@ export function ReviewSheet({
       }
     >
       <GrantText gate={gate} className={gap}>
+        <span className={`break-words ${theme.typography.strong} text-ink`}>
+          {showForApproval(details.name)}
+        </span>
         <Row wrap>
           <Chip
             tone="accent"
@@ -350,6 +354,9 @@ export function ReviewSheet({
                   })
             }
           />
+          <span className="min-w-0 max-w-full text-subtle break-words">
+            {showForApproval(details.id)}
+          </span>
           <span className="text-subtle">{labels.reviewTitle}</span>
         </Row>
         <ReviewBody review={review} replaced={replaced} />

@@ -54,6 +54,15 @@ it("takes one press where all of it fits", async () => {
   expect(await memory.list()).toMatchObject({ items: [...SAVED, { id: "summary-tea" }] });
 });
 
+it("writes out characters that would not show, and keeps the lines", async () => {
+  const text = "Likes\u200B tea\u{E0041}\nand cake";
+  const memory = inMemoryMemory(SAVED, { id: "summary-tea", text, sources: ["m\u200B1"] });
+  const t = await mount(memory, 100, 30);
+  const frame = t.view.frame();
+  expect(frame).toMatch(/Likes⟨U\+200B⟩ tea⟨U\+E0041⟩ *\S? *\n[^\n]*and cake/u);
+  expect(frame).toContain("m⟨U+200B⟩1");
+});
+
 it("saves nothing when another summary took its place, and shows that one unread", async () => {
   const other = words(240);
   const shown = { id: "summary-tea", text: "Likes tea", sources: ["m1"] };

@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { useStore } from "../../state/store.ts";
 import { ConfirmDialog } from "../confirm-dialog.tsx";
@@ -37,19 +38,20 @@ export function createConsent(): Consent {
 export function ConsentSheet({ consent }: { readonly consent: Consent }): ReactElement | null {
   const asked = useStore(consent.pending, (p) => p);
   if (asked === undefined) return null;
+  const name = showForApproval(asked.name);
   return (
     <ConfirmDialog
-      title={`Run the commands in the project prompt "${asked.name}"?`}
+      title={`Run the commands in the project prompt "${name}"?`}
       message={
         <>
-          <span>The project's prompt runs these in the workspace before it is filled in:</span>
+          <span className="break-words">{`The project's prompt "${name}" runs these in the workspace before it is filled in:`}</span>
           {asked.commands.map((command, at) => (
-            <span key={at}>{`  $ ${command}`}</span>
+            <span key={at} className="break-words">{`  $ ${showForApproval(command)}`}</span>
           ))}
         </>
       }
       confirm="Run"
-      grants={JSON.stringify(asked.commands)}
+      grants={JSON.stringify([asked.name, asked.commands])}
       width={72}
       testId="prompt-consent"
       onConfirm={() => asked.answer(true)}

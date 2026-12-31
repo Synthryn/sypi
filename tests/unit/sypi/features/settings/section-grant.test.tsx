@@ -1,8 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Bundle } from "../../../../../packages/runtime/src/plugins/bundle-dirs.ts";
+import {
+  scanBundles,
+  type Bundle,
+} from "../../../../../packages/runtime/src/plugins/bundle-dirs.ts";
 import type { BundleHost } from "../../../../../packages/runtime/src/plugins/bundle-host.ts";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { Settings } from "../../../../../apps/sypi/src/config/settings.ts";
@@ -202,4 +205,55 @@ it("names what a bundle adds, quotes arguments and masks only what looks secret"
   ])
     expect(frame).toContain(text);
   expect(frame).not.toContain("hunter2");
+});
+
+it.each([
+  ["DB_PASS", "hunter2hunter2"],
+  ["PGPASS", "hunter2"],
+  ["SMTP_PWD", "hunter2"],
+  ["PASSPHRASE", "hunter2 and more"],
+  ["PRIVATE_KEY", "hunter2"],
+  ["ENCRYPTION_KEY", "hunter2"],
+  ["AWS_ACCESS_KEY_ID", "hunter2"],
+  ["LICENSE_KEY", "hunter2"],
+  // Known by its form alone.
+  ["BILLING", `sk_live_hunter2${"a1".repeat(10)}`],
+])("masks what a bundle sets as %s", async (name, value) => {
+  const env = { MODE: "fast", [name]: value };
+  const server = { name: "docs", kind: "stdio", command: "/opt/docs", argv: [], env } as const;
+  const m = await mount(bundle({ mcpServers: [server] }), [100, 30]);
+  await review(m);
+  expect(m.frame()).toContain("Sets MODE for docs: fast");
+  expect(m.frame()).toContain(`Sets ${name} for docs: [redacted](${value.length}-chars)`);
+  expect(m.frame()).not.toContain("hunter2");
+});
+
+it.each(SMALL)(
+  "shows all of a bundle's version before it is enabled, at %i x %i",
+  async (...size) => {
+    const version = all.slice(0, 60);
+    const m = await mount(bundle({ version: version.join(" ") }), size);
+    await review(m);
+    await tabTo(m, ENABLE);
+    expect(await unseenWhenGranted(m, version, () => m.enable.mock.calls.length > 0)).toEqual([]);
+  },
+);
+
+it("names the headers a bundle's remote server is reached without", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "sypi-section-"));
+  roots.push(folder);
+  mkdirSync(join(folder, ".claude-plugin"));
+  writeFileSync(join(folder, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "kit" }));
+  const docs = {
+    url: "https://docs.test/mcp",
+    headers: { Authorization: "Bearer x", "X-Org": "o" },
+  };
+  writeFileSync(join(folder, ".mcp.json"), JSON.stringify({ mcpServers: { docs } }));
+  const [read] = scanBundles([folder]).bundles;
+  if (read === undefined) throw new Error("the bundle was not read");
+  const m = await mount(read, [100, 30]);
+  await review(m);
+  expect(m.frame()).toContain("https://docs.test/mcp");
+  expect(m.frame()).toContain('without its headers: "Authorization",');
+  expect(m.frame()).toContain('"X-Org"');
 });

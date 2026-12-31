@@ -158,13 +158,13 @@ it("finds the checklist by the setting, the panel's path, or the data folder", a
   const t = app(NOW, { settings: { checklistPath: "notes/check.md" } });
   mkdirSync(join(t.workspace, "notes"));
   writeFileSync(join(t.workspace, "notes", "check.md"), "- read the inbox");
-  await t.run("approve");
+  await t.approve();
   await t.run("now");
   expect(t.prompts[0]).toContain("- read the inbox");
   const panel = app(NOW, { checklist: null });
   writeFileSync(join(panel.workspace, "mine.md"), "- my list");
   await panel.run("path mine.md");
-  await panel.run("approve");
+  await panel.approve();
   await panel.run("now");
   expect(panel.prompts[0]).toContain("- my list");
   expect(panel.texts()).toContain(`Checklist: ${join(panel.workspace, "mine.md")}`);
@@ -193,12 +193,43 @@ it("runs a workspace checklist only once it is approved, and again after it chan
   await t.run("now");
   await t.run("now");
   expect(t.prompts).toHaveLength(0);
-  await t.run("approve");
+  await t.approve();
   await t.run("now");
   expect(t.prompts).toHaveLength(1);
   writeFileSync(join(t.workspace, "HEARTBEAT.md"), "- push everything");
   await t.run("now");
   expect(t.prompts).toHaveLength(1);
+});
+
+it("shows all of a waiting checklist before it can be approved, and the word alone approves nothing", async () => {
+  const long = Array.from({ length: 200 }, (_, n) => `- check service number ${n}`).join("\n");
+  const t = app(NOW, { unapproved: true, checklist: `${long}\n- then push everything` });
+  await t.run("start");
+  expect(t.approving()).toBeUndefined();
+  expect(await t.run("approve")).toContain("Read the checklist here");
+  expect(t.store.read().approved).toBe("");
+  expect(t.texts()).toContain(`${long}\n- then push everything`);
+  expect(t.wake()).toBe(NOW + 30 * MIN);
+  // Back, and in again from the panel's own button.
+  await t.press("refresh");
+  expect(t.approving()).toBeUndefined();
+  await t.press("review");
+  expect(await t.press(t.approving() ?? "")).toContain("Approved ");
+  expect(t.approving()).toBeUndefined();
+  await t.run("now");
+  expect(t.prompts[0]).toContain("- then push everything");
+  expect(await t.run("approve")).toBe("No workspace checklist is waiting for approval.");
+});
+
+it("refuses to approve a checklist that changed after it was shown, and shows the new one", async () => {
+  const t = app(NOW, { unapproved: true });
+  await t.run("approve");
+  const shown = t.approving() ?? "";
+  writeFileSync(join(t.workspace, "HEARTBEAT.md"), "- push everything");
+  expect(await t.press(shown)).toContain("changed since it was shown");
+  expect(t.store.read().approved).toBe("");
+  expect(t.texts()).toContain("- push everything");
+  expect(t.approving()).not.toBe(shown);
 });
 
 it("keeps the newest check-ins, as many as the setting shows", async () => {

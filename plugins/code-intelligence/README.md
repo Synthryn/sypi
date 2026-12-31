@@ -318,7 +318,7 @@ Presets (`id`: program and arguments; python has three, and the first installed 
 Consent: `serverPresets` (blank by default) lists the presets you approve; a listed one starts without
 asking. For any other known preset whose program is installed, the first use asks (a dialog showing the
 exact command line) and the server starts only if you agree; the answer is remembered until the package
-restarts. `serverPrompt` (on by default) turns that offer off: with it off only listed presets and your
+restarts. A command line too long for that dialog is refused, not cut. `serverPrompt` (on by default) turns that offer off: with it off only listed presets and your
 `servers` file can start a server. Checks that run by themselves (the after-edit notes, `/diagnostics`)
 never ask: they use a server only if it is listed or you already agreed in this session, and skip the file
 otherwise. Declining refuses the request and starts nothing. Presets add convenience only: the cards still

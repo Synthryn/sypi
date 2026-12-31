@@ -72,8 +72,9 @@ SyPi connects **out** to Slack (Socket Mode): no public address, no listening po
 4. To approve from Slack, also list your id under **members who may answer approvals**.
 
 A message becomes a turn of the open session (the profile this package runs in), marked `[via Slack from U…]`, under the
-profile's usual tool and approval rules. When that turn waits for an approval of a file change or a command, Slack shows it with
-**Approve** and **Deny** buttons. A button works once, for 5 minutes, only for a listed approver in that conversation; it
+profile's usual tool and approval rules. When that turn waits for an approval of a file change or a command, Slack shows the
+changed lines or the command with **Approve** and **Deny** buttons. One that is too long, or that holds a masked secret, is
+answered in SyPi only. A button works once, for 5 minutes, only for a listed approver in that conversation; it
 answers _allow once_ or _deny_ (never a saved grant). Each remote answer is listed in the Jobs tray. See
 [Channels](../../docs/plugin-reference.md#channels-inbound-messages-and-remote-approvals) for the full rules and threat model.
 

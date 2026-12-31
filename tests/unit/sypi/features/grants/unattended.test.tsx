@@ -167,4 +167,15 @@ describe("what a scheduled run may do alone", () => {
     const t = await mount(source, 100, 60, "registry.example/acme/runner");
     expect(t.view.frame()).toContain("registry.example/acme/runner");
   });
+
+  it("writes out characters that would not show", async () => {
+    const source = inMemoryGrants({
+      profile: "main",
+      grants: [command("g1", { executable: "/usr/bin/git\u200B", mode: "exact", argv: ["push"] })],
+    });
+    await source.setUnattended("main", { mode: "pre-approved", grantIds: [] });
+    const t = await mount(source, 100, 60, "registry.example/ac\u200Bme/runner");
+    expect(t.view.frame()).toContain("/usr/bin/git⟨U+200B⟩");
+    expect(t.view.frame()).toContain("registry.example/ac⟨U+200B⟩me/runner");
+  });
 });

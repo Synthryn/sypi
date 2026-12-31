@@ -250,6 +250,11 @@ function readMcp(root: string, value: unknown, notes: string[]): BundleMcpServer
         continue;
       }
       found.push({ name, kind: "remote", url: entry["url"] });
+      const headers = isRecord(entry["headers"]) ? Object.keys(entry["headers"]) : [];
+      if (headers.length > 0)
+        notes.push(
+          `MCP server "${name}" is reached without its headers: ${headers.map((header) => JSON.stringify(header)).join(", ")}`,
+        );
     } else if (typeof entry["command"] === "string" && entry["command"] !== "") {
       const argv = entry["args"];
       const env = entry["env"];
@@ -321,7 +326,7 @@ function readBundle(
   const notes: string[] = [];
   const text = (key: string): string => {
     const value = manifest[key];
-    return typeof value === "string" ? value.slice(0, 512) : "";
+    return typeof value === "string" ? value : "";
   };
 
   // The whole folder is hashed (hook and server scripts included): a changed file is a new thing to

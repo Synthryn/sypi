@@ -17,9 +17,9 @@ const MAX_TEXT = 3000;
 export const THREAD = /^[0-9]{1,10}\.[0-9]{1,6}$/u;
 const FENCE = "```";
 
-/** A code block as Slack draws it; a fence inside the code is broken with a zero-width space so it cannot end the block. */
-const fenced = (code: string): string =>
-  `${FENCE}\n${code.replaceAll(FENCE, "``\u200b`").replace(/\n+$/u, "")}\n${FENCE}`;
+/** A code block as Slack draws it; every fence inside the code is broken with a zero-width space so it cannot end the block. */
+export const fenced = (code: string): string =>
+  `${FENCE}\n${code.replaceAll(/``(?=`)/gu, "``\u200b").replace(/\n+$/u, "")}\n${FENCE}`;
 
 export async function describePost(args: Args, api: Slack, config: Configuration): Promise<Staged> {
   const body = str(args, "text") ?? "";

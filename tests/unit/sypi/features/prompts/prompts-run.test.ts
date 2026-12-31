@@ -1,8 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createEffortOnce } from "../../../../../apps/sypi/src/features/effort/once.ts";
+import {
+  ConsentSheet,
+  createConsent,
+} from "../../../../../apps/sypi/src/features/prompts/consent.tsx";
 import { createPromptsFeature } from "../../../../../apps/sypi/src/features/prompts/index.tsx";
 import { parseTemplate } from "../../../../../apps/sypi/src/features/prompts/templates.ts";
 import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
@@ -10,6 +15,7 @@ import type { ModelEntry, ModelsSource } from "../../../../../apps/sypi/src/runt
 import type { ClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 import { mountFeature } from "../testing.tsx";
+import { mountKit } from "../../ui/testing.tsx";
 import { eventually } from "../../../../helpers/eventually.ts";
 
 const entry = (key: string, efforts: string[]): ModelEntry => ({
@@ -200,4 +206,22 @@ describe("prompt commands", () => {
     await m.actions.run("prompts.use.cost", "x");
     expect(m.draft()).toBe("ran:price x");
   });
+});
+
+it("writes out hidden characters in what a project prompt asks to run", async () => {
+  const consent = createConsent();
+  const answer = consent.ask("bui\u202Eld", ["make\u200B all"]);
+  const t = await mountKit(
+    createElement(ConsentSheet, { consent }),
+    {},
+    { columns: 100, rows: 30 },
+  );
+  try {
+    expect(t.view.frame()).toContain("$ make\u27E8U+200B\u27E9 all");
+    expect(t.view.frame()).toContain('prompt "bui\u27E8U+202E\u27E9ld" runs');
+    await t.view.user.press(t.view.getByRole("button", { name: "Cancel" }));
+    expect(await answer).toBe(false);
+  } finally {
+    await t.view.unmount();
+  }
 });

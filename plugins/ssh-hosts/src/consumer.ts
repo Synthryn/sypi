@@ -20,8 +20,16 @@ import {
 } from "@synthryn/sypi/sdk/addresses";
 import { IDLE, root } from "./declarations.ts";
 import { allHosts, isApproved, parseAdded, sandboxNote, type Host } from "./hosts.ts";
-import { interactionsOf, panelChildren } from "./panel.ts";
-import { SpawnFailure, resolveHost, runProgram, runSsh, script, type RunResult } from "./ssh.ts";
+import { approvalChildren, interactionsOf, panelChildren, type Node } from "./panel.ts";
+import {
+  SpawnFailure,
+  resolveHost,
+  runProgram,
+  runSsh,
+  script,
+  type ResolvedHost,
+  type RunResult,
+} from "./ssh.ts";
 import { Refusal, hostName, plan, refused, resultOf } from "./tools.ts";
 import { transfer, transferResult, type Direction } from "./transfer.ts";
 import { realpathSync, renameSync, rmSync, statSync } from "node:fs";
@@ -55,6 +63,8 @@ interface Context {
   viewRevision: string;
   notice: string;
   filter: string;
+  /** The host the panel asks approval for, as it is shown there, instead of the list. */
+  asking?: ResolvedHost | undefined;
 }
 
 export class SshConsumer {
@@ -157,16 +167,19 @@ export class SshConsumer {
   }
 
   private async publish(occurrenceId: string, scope: PluginHostScope, context: Context) {
-    const { state } = await this.load(occurrenceId);
-    const children = panelChildren(
-      await this.resolveAll(allHosts(state, this.home), state.settings),
-      state,
-      context.notice,
-      this.clock(),
-      context.filter,
-      this.offeredAgent !== "",
-      this.home !== "",
-    );
+    let children: Node[];
+    if (context.asking === undefined) {
+      const { state } = await this.load(occurrenceId);
+      children = panelChildren(
+        await this.resolveAll(allHosts(state, this.home), state.settings),
+        state,
+        context.notice,
+        this.clock(),
+        context.filter,
+        this.offeredAgent !== "",
+        this.home !== "",
+      );
+    } else children = approvalChildren(context.asking, context.notice);
     const delivery: ContributionDelivery = {
       kind: "panel",
       view: {
@@ -626,6 +639,7 @@ export class SshConsumer {
     const context = this.context(scope);
     context.filter = typeof argument === "string" ? argument.trim() : "";
     context.notice = "";
+    context.asking = undefined;
     this.opened.set(scope.sessionId, context.filter);
     await this.publish(occurrenceId, scope, context);
     return { status: "shown" };
@@ -665,8 +679,9 @@ export class SshConsumer {
     if (params.scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const context = this.context(params.scope);
     const { value, nodeId, occurrenceId } = params;
-    const [verb, ...rest] = nodeId.split(":");
-    const alias = rest.join(":");
+    // An alias holds no colon.
+    const [verb, alias, digest] = nodeId.split(":");
+    context.asking = undefined;
     try {
       const { state } = await this.load(occurrenceId);
       const hosts = allHosts(state, this.home);
@@ -685,14 +700,22 @@ export class SshConsumer {
           : "ssh no longer uses your SSH agent.";
       } else if (value.kind === "press" && host && verb === "check")
         context.notice = await this.check(occurrenceId, host, state);
-      else if (value.kind === "press" && host && verb === "approve") {
+      else if (value.kind === "press" && nodeId === "back") context.notice = "";
+      else if (value.kind === "press" && host && (verb === "review" || verb === "approve")) {
         const at = this.clock();
-        const { approval } = await resolveHost(host, this.withAgent(state.settings), this.home);
-        if (approval === undefined) throw new Error("ssh cannot resolve this host");
-        await this.update(occurrenceId, (next) => {
-          next.approved[host.alias] = { at, target: approval };
-        });
-        context.notice = `${host.alias} approved. SyPi may now run commands on it.`;
+        const now = await resolveHost(host, this.withAgent(state.settings), this.home);
+        if (verb === "review" || digest !== now.approval) {
+          context.asking = now;
+          context.notice =
+            verb === "review"
+              ? `Read where ssh goes for ${host.alias}, then press Approve ${host.alias}.`
+              : `Not approved: what ssh would use for ${host.alias} changed since it was shown. Read it again.`;
+        } else {
+          await this.update(occurrenceId, (next) => {
+            next.approved[host.alias] = { at, target: digest };
+          });
+          context.notice = `${host.alias} approved. SyPi may now run commands on it.`;
+        }
       } else if (value.kind === "press" && host && verb === "revoke") {
         await this.update(occurrenceId, (next) => {
           next.approved = omit(next.approved, host.alias);

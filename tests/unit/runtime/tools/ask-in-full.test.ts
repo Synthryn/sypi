@@ -68,12 +68,12 @@ it.each([
 });
 
 it.each([
-  ["refused", "Keep"],
-  ["dismissed", null],
-])("ends at once when an early card is %s", async (_, label) => {
+  ["refused", "Keep", "refused"],
+  ["dismissed", null, expect.objectContaining({ outcome: "skipped" })],
+])("ends at once when an early card is %s", async (_, label, ends) => {
   const { result, cards } = await asked(confirm(names.join("\n")), () => label);
   expect(cards).toHaveLength(1);
-  expect(result).toMatchObject({ confirmed: false });
+  expect(result).toEqual(ends);
 });
 
 it("never cuts through a character of two units", async () => {

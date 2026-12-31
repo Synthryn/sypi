@@ -24,12 +24,14 @@ every other option in your config apply. An added host with the same alias as a 
 
 ## Approval
 
-A host is unusable until you approve it in `/ssh` (the model cannot approve). Approval is remembered
-per host per profile and is bound to what `ssh -G` resolves for it (host name, user, port, ProxyJump,
-ProxyCommand), so `Match` blocks and included files count: if any of these changes, the host needs
-approval again. The panel shows the proxy. The first tool call on an unapproved host fails with
-instructions and puts "<host> wants to run: ..." in the panel. Revoke any time; removing an added host
-forgets its approval.
+A host is unusable until you approve it in `/ssh` (the model cannot approve). **Approve** in the list opens
+all that `ssh -G` resolves for the host: host name, user, port, ProxyJump, ProxyCommand, the other programs ssh
+would run or load on this computer (`Match exec`, KnownHostsCommand, ...), and the same for each jump host.
+**Approve** below that text allows exactly what it says, once you have read to its end. The approval is
+remembered per host per profile; `Match` blocks and included files count, so if anything in that text changes,
+even between reading and pressing, the host needs approval again. The first tool call on an unapproved host
+fails with instructions and puts "<host> wants to run: ..." in the panel. Revoke any time; removing an added
+host forgets its approval.
 
 ## Tools
 

@@ -1,13 +1,12 @@
 const CONTEXT = 3;
-/** Past this many lines on either side the diff would cost more than it tells; show a notice instead. */
+/** Past this many lines on either side the diff would cost more than it tells: there is none. */
 const MAX_LINES = 2000;
 
 /** A unified-style diff (`+`, `-`, space) of two texts by longest common subsequence, with hunks of 3 lines of context. */
-export function diffLines(before: string, after: string): string {
+export function diffLines(before: string, after: string): string | undefined {
   const a = before.split("\n");
   const b = after.split("\n");
-  if (a.length > MAX_LINES || b.length > MAX_LINES)
-    return `@@ file too large to diff: ${a.length} lines became ${b.length} @@`;
+  if (a.length > MAX_LINES || b.length > MAX_LINES) return undefined;
   const width = b.length + 1;
   const table = new Uint32Array((a.length + 1) * width);
   for (let i = a.length - 1; i >= 0; i--)

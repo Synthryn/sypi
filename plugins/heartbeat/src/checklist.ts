@@ -5,6 +5,13 @@ import { isAbsolute, join } from "node:path";
 
 const CHECKLIST_CHARS = 8000;
 
+/** A workspace file the person has not approved, with all of the text a check-in would use. */
+export interface Pending {
+  readonly path: string;
+  readonly hash: string;
+  readonly text: string;
+}
+
 export interface Checklist {
   /** The file that was read; empty when none was found. */
   readonly path: string;
@@ -13,7 +20,7 @@ export interface Checklist {
   /** One line for the panel. */
   readonly line: string;
   /** A workspace file that is new or changed since the person approved one: not used until approved. */
-  readonly pending?: { readonly path: string; readonly hash: string; readonly text: string };
+  readonly pending?: Pending;
 }
 
 /** The places a setting names: `~/` is the home folder, a relative path is tried in the workspace and then the data folder. */
@@ -35,7 +42,7 @@ export function loadChecklist(
   const asked = () =>
     pending === undefined
       ? ""
-      : ` ${pending.path} is new or changed and is not used until you approve it (/heartbeat approve).`;
+      : ` ${pending.path} is new or changed and is not used until you read and approve it (/heartbeat approve).`;
   for (const path of places) {
     try {
       if (!statSync(path).isFile()) continue;

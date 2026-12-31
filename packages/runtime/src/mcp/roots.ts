@@ -48,9 +48,11 @@ export function rootsFeature(
       },
       signal,
     );
-    if (answer === "cancelled" || answer.outcome !== "answered") return false;
-    consent.set(answer.confirmed === true);
-    return answer.confirmed === true;
+    if (answer === "cancelled") return false;
+    if (answer !== "refused" && answer.outcome !== "answered") return false;
+    const allowed = answer !== "refused" && answer.confirmed === true;
+    consent.set(allowed);
+    return allowed;
   };
   return {
     capability: { roots: { listChanged: true } },

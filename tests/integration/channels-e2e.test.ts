@@ -26,6 +26,13 @@ const inbound = (sender: string, text: string) => ({
   conversation: "D1",
   text,
 });
+const write = (path: string, content: string) =>
+  modelReply({
+    type: "tool_use",
+    id: path,
+    name: "write",
+    input: { path, mode: "create", expectedRevision: "target-absent", content },
+  });
 
 it("a listed sender's message runs a turn in the routed profile and the reply comes back redacted", async () => {
   const j = await channelJourney({
@@ -123,6 +130,49 @@ it("a command approval is answered once from the channel by an approver; a non-a
     });
     expect(readFileSync(executions, "utf8")).toBe("once\n");
     expect(j.calls()).toBe(2);
+  } finally {
+    await j.close();
+  }
+});
+
+it("a file approval is offered with its whole change, and only on the screen when it is too long for that", async () => {
+  const j = await channelJourney({
+    files: true,
+    respond: (call) =>
+      call === 1
+        ? write("long.md", "a line of the long file\n".repeat(100))
+        : call === 2
+          ? write("notes.md", "first\nsec\u200Bond\n")
+          : modelReply({ type: "text", text: "Wrote it." }),
+  });
+  try {
+    await j.server.next((frame) => frame["kind"] === "hello");
+    j.server.push(inbound("U1", "write the files"));
+    const long = await eventually(async () => {
+      const { pendingApproval } = await j.peer.openWorkspace();
+      if (!pendingApproval) throw new Error("no approval waits");
+      return pendingApproval;
+    });
+    expect(long.path).toBe("long.md");
+    await j.peer.decideApproval(long, "deny");
+    // The first offer of the run is the second file: the long one was never offered.
+    const offer = await j.server.next((frame) => frame["kind"] === "offer");
+    expect(offer["summary"]).toBe(
+      "create notes.md\n@@ -1,0 +1,2 @@\n+first\n+sec\u27E8U+200B\u27E9ond",
+    );
+    j.server.push({
+      kind: "answer",
+      sender: "U1",
+      conversation: "D1",
+      approvalId: offer["approvalId"],
+      nonce: offer["nonce"],
+      decision: "approve",
+    });
+    await j.server.next((frame) => said(frame) && frame["text"] === "Wrote it.");
+    expect(readFileSync(join(j.workspaceDirectory, "notes.md"), "utf8")).toBe(
+      "first\nsec\u200Bond\n",
+    );
+    expect(existsSync(join(j.workspaceDirectory, "long.md"))).toBe(false);
   } finally {
     await j.close();
   }

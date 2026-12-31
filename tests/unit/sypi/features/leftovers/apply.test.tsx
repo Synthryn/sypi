@@ -65,6 +65,12 @@ it("is applied by one press where all of it fits, but not by one meant for what 
   expect(t.calls).toEqual(["apply b2"]);
 });
 
+it("writes out characters of a file's name that would not show", async () => {
+  const t = await mount([{ ...SHORT, files: ["notes\u200B.md"] }], 100, 30);
+  await pause();
+  expect(t.view.frame()).toContain("notes⟨U+200B⟩.md");
+});
+
 it("is discarded unread", async () => {
   const t = await mount([SHORT], 100, 30);
   await t.view.user.press(t.view.getByRole("button", { name: /^Discard$/u }));

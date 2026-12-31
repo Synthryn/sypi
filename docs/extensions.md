@@ -148,7 +148,9 @@ it disappears on its own when the asker stops waiting. The card's wording and co
 - **Forms** (`mcp.elicitation`, on by default; `mcp.elicitationSeconds` per question). A server
   using a current-protocol connection may ask you a form. You first see the server's name and
   words and choose Answer or Decline; then each field is one question (text, number, yes/no or a
-  pick) titled with the server's name. Dismissing or timing out cancels the form. Only form
+  pick) titled with the server's name. Nothing of the server's text is cut: a long question goes on over
+  several cards, and a form of more than 16384 characters, or with an option longer than 1024, is refused
+  before you see it. Dismissing or timing out cancels the form. Only form
   requests are asked, never address (`url`) requests, and your answers go only to that server and
   are never logged. These questions use the same dialog cards as plugins' `dialog.ask`.
 - Connecting is explicit, and each server's tools are listed (`mcp.maxTools` at a time) and admitted

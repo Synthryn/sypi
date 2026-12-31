@@ -1,5 +1,7 @@
 import type { PluginHostDialogAsk } from "../../../../protocol/src/plugin-host-contract.ts";
 import { DirenvEnvironment, direnvSecrets, type AgentDirenv } from "../../commands/command-env.ts";
+import { showForApproval } from "../../redaction/hidden-text.ts";
+import { askInFull } from "../../tools/ask-in-full.ts";
 import { askDialog } from "../../tools/dialog.ts";
 
 type Dialog = Omit<Parameters<typeof askDialog>[0], "spec" | "signal" | "origin">;
@@ -32,25 +34,28 @@ export function direnvPorts(dialog: Dialog): AgentDirenv {
     environment = new DirenvEnvironment(undefined, direnvSecrets);
     sessions.set(dialog.identity, environment);
   }
-  const ask = (spec: PluginHostDialogAsk, signal?: AbortSignal) =>
-    askDialog({
-      ...dialog,
-      origin: { id: "command-environment", origin: "runtime" },
-      spec,
-      ...(signal ? { signal } : {}),
-    });
+  const ask = (question: PluginHostDialogAsk, signal?: AbortSignal) =>
+    askInFull(question, (spec) =>
+      askDialog({
+        ...dialog,
+        origin: { id: "command-environment", origin: "runtime" },
+        spec,
+        ...(signal ? { signal } : {}),
+      }),
+    );
   return {
     environment,
     consent: async (envrc, signal) => {
       const answer = await ask(
         confirm(
           "Load .envrc?",
-          `direnv will load ${envrc} into the agent's commands. The values it sets are masked in output.`,
+          `direnv will load ${showForApproval(envrc)} into the agent's commands. The values it sets are masked in output.`,
           "Load it",
           "Don't load",
         ),
         signal,
       );
+      if (answer === "refused") return false;
       if (answer === "cancelled" || answer.outcome === "unavailable") return undefined;
       return answer.confirmed === true;
     },

@@ -1143,6 +1143,8 @@ it("workspace.write refuses a malformed digest and an empty oldText", () => {
     },
     { kind: "dialog.ask", dialog: "confirm", title: "Sure?", timeoutSeconds: 601 },
     { kind: "dialog.ask", dialog: "confirm", title: "" },
+    // One character more than a question card holds, with the line break between the two.
+    { kind: "dialog.ask", dialog: "input", title: "t".repeat(256), message: "m".repeat(768) },
     { kind: "url.open", url: "" },
     { kind: "url.open", url: "https://example.com/", extra: true },
     { kind: "url.open" },

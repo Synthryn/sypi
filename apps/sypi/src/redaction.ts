@@ -17,6 +17,11 @@ export function maskForApproval(text: string, config: SypiConfig): string {
   return redactorFor(config).approval(text);
 }
 
+/** Whether `text` holds what the built-in or the user's own patterns take for a secret, also where display masking is off. */
+export function holdsSecret(text: string, config: SypiConfig): boolean {
+  return redactorFor(config).forExport(text) !== text;
+}
+
 /** A file's text for display: in a secret-file glob every value is masked, whatever it looks like. */
 export function maskFileForDisplay(text: string, path: string, config: SypiConfig): string {
   return redactorFor(config).file("display", path, text);

@@ -1,11 +1,10 @@
-import { diffLines } from "./diff.ts";
 import type { PackageFile, SkillPackage } from "./skill.ts";
 import type { Entry } from "./store.ts";
 import { clipLine } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
-  | { kind: "button"; nodeId: string; label: string }
+  | { kind: "button"; nodeId: string; label: string; approves?: true }
   | { kind: "input"; nodeId: string; label: string; value: string; maxBytes: number; live?: true }
   | {
       kind: "choice";
@@ -60,122 +59,9 @@ export const text = (nodeId: string, value: string): Node => ({
   nodeId,
   text: value,
 });
-const kib = (bytes: number) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
-const short = (digest: string) => digest.slice(0, 19);
-const FILE_LINES = 20;
-export const PREVIEW_LINES = 14;
-const DIFF_CHARS = 6000;
-
-const REVIEW_VERB = {
-  install: "installing",
-  update: "updating",
-  remove: "removing",
-  create: "saving",
-} as const;
-
-const ACTION_LABEL: Record<Review["kind"], string> = {
-  install: "Install",
-  update: "Update",
-  remove: "Remove",
-  create: "Save skill",
-};
-
-function fileList(files: readonly PackageFile[]): string {
-  const rows = files.slice(0, FILE_LINES).map((file) => `${file.path}  ${kib(file.bytes.length)}`);
-  const more = files.length - rows.length;
-  return [...rows, ...(more > 0 ? [`… and ${more} more`] : [])].join("\n");
-}
-
-function preview(file: PackageFile | undefined): string {
-  if (!file) return "(no SKILL.md)";
-  const lines = file.bytes.toString("utf8").split("\n");
-  const shown = lines
-    .slice(0, PREVIEW_LINES)
-    .map((line) => (line.length > 160 ? `${line.slice(0, 159)}…` : line));
-  return [
-    ...shown,
-    ...(lines.length > shown.length ? [`… ${lines.length - shown.length} more lines`] : []),
-  ].join("\n");
-}
-
-/** A readable diff of two versions of a package: changed, added and removed files. */
-function changes(before: readonly PackageFile[], after: readonly PackageFile[]): string {
-  const old = new Map(before.map((file) => [file.path, file.bytes.toString("utf8")]));
-  const next = new Map(after.map((file) => [file.path, file.bytes.toString("utf8")]));
-  const paths = [...new Set([...old.keys(), ...next.keys()])].toSorted();
-  const out: string[] = [];
-  for (const path of paths) {
-    const a = old.get(path);
-    const b = next.get(path);
-    if (a === b) continue;
-    if (a === undefined) out.push(`added ${path}`);
-    else if (b === undefined) out.push(`removed ${path}`);
-    else out.push(`changed ${path}`, diffLines(a, b));
-  }
-  const joined = out.join("\n");
-  return joined === ""
-    ? "No file changed."
-    : joined.length > DIFF_CHARS
-      ? `${joined.slice(0, DIFF_CHARS)}\n… more changes not shown`
-      : joined;
-}
-
-/** The sheet the user reads before anything is written or deleted. */
-export function reviewCard(id: string, review: Review, acts: Map<string, Act>): Node {
-  const pkg = review.pkg;
-  const meta = [
-    review.kind === "remove"
-      ? "⚠ Deletes this skill folder and its files"
-      : `● Review before ${REVIEW_VERB[review.kind]}`,
-    `From ${review.source}${review.commit ? `  commit ${review.commit.slice(0, 10)}` : ""}`,
-    ...(pkg ? [`${pkg.files.length} files, ${kib(pkg.bytes)}  ${short(pkg.digest)}`] : []),
-    ...(review.beforeDigest ? [`Replaces ${short(review.beforeDigest)}`] : []),
-    ...(pkg ? [clipLine(pkg.description, 300)] : []),
-  ].join("\n");
-  const files = review.kind === "remove" ? (review.before ?? []) : (pkg?.files ?? []);
-  acts.set(`${id}-accept`, { kind: "accept", review: id });
-  acts.set(`${id}-cancel`, { kind: "cancel", review: id });
-  const buttons: Node[] = [
-    {
-      kind: "button",
-      nodeId: `${id}-accept`,
-      label: `${ACTION_LABEL[review.kind]} ${review.name}`,
-    },
-    { kind: "button", nodeId: `${id}-cancel`, label: "Cancel" },
-  ];
-  const children: Node[] = [
-    text(`${id}-meta`, meta),
-    ...buttons,
-    {
-      kind: "group",
-      nodeId: `${id}-files`,
-      label: review.kind === "remove" ? "Files removed" : "Files",
-      children: [text(`${id}-files-list`, fileList(files))],
-    },
-  ];
-  if (review.kind !== "remove")
-    children.push({
-      kind: "group",
-      nodeId: `${id}-skill`,
-      label: "SKILL.md",
-      children: [
-        text(`${id}-skill-text`, preview(pkg?.files.find((file) => file.path === "SKILL.md"))),
-      ],
-    });
-  if (review.before && review.pkg && review.kind === "update")
-    children.push({
-      kind: "group",
-      nodeId: `${id}-diff`,
-      label: "Changes",
-      children: [text(`${id}-diff-text`, changes(review.before, review.pkg.files))],
-    });
-  return {
-    kind: "group",
-    nodeId: id,
-    label: `${ACTION_LABEL[review.kind]} ${review.name}`,
-    children,
-  };
-}
+export const kib = (bytes: number) =>
+  bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
+export const short = (digest: string) => digest.slice(0, 19);
 
 const STATE_LINE = {
   new: "Not installed",

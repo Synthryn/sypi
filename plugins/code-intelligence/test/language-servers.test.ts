@@ -16,6 +16,7 @@ import type { PluginHostInstance } from "@synthryn/sypi/sdk/host";
 import { Backend, locate, type LaunchConsent } from "../src/backend.ts";
 import { EditedFiles, isGlob, matchingFiles } from "../src/check.ts";
 import { readProjectServers } from "../src/project-servers.ts";
+import { launchConsent } from "../src/host-effect.ts";
 import { DEFAULT_LIMITS, type Limits } from "../src/limits.ts";
 import { APPLY_ACTION, Applier, RENAME_APPLY, RENAME_FILE } from "../src/lsp-apply.ts";
 import type { Request } from "../src/panel.ts";
@@ -170,6 +171,35 @@ describe("starting a server needs consent", () => {
   it("never launches an unlisted server without an answer to ask", async () => {
     const who = bare();
     await expect(hover(who, DEFAULT_LIMITS)).rejects.toThrow("Consent required");
+    expect(launches()).toBe(0);
+    await who.dispose();
+  });
+  it("asks nothing and launches nothing when the command line is too long to be shown whole", async () => {
+    mkdirSync(join(root, ".sypi"));
+    const who = bare();
+    put(
+      ".sypi/lsp.json",
+      JSON.stringify({
+        servers: {
+          lua: {
+            command: "lua-language-server",
+            args: ["--note", "x".repeat(800), "--then-something-else"],
+          },
+        },
+      }),
+    );
+    const asked: string[] = [];
+    const request = (async (method: string) => {
+      asked.push(method);
+      return {
+        status: "completed",
+        value: { outcome: "answered", selected: [], text: null, confirmed: true },
+      };
+    }) as unknown as Request;
+    await expect(
+      hover(who, DEFAULT_LIMITS, launchConsent(request, "instance", "occurrence", 1000)),
+    ).rejects.toThrow("too long to be shown whole");
+    expect(asked).toEqual([]);
     expect(launches()).toBe(0);
     await who.dispose();
   });

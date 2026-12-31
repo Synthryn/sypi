@@ -1,9 +1,7 @@
 import { encodeRpcResponse, type RpcId } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
-import type {
-  PluginHostDialogAsk,
-  PluginHostDialogValue,
-} from "../../../protocol/src/plugin-host-contract.ts";
+import type { PluginHostDialogAsk } from "../../../protocol/src/plugin-host-contract.ts";
+import type { AskedInFull } from "../tools/ask-in-full.ts";
 import type { McpClientPolicy } from "./client-policy.ts";
 import type { CurrentMcpTransport } from "./current-lifecycle.ts";
 
@@ -39,11 +37,8 @@ export interface McpClientFeature {
 export interface McpClientContext {
   readonly server: { readonly id: string; readonly name: string };
   readonly policy: () => McpClientPolicy;
-  /** Puts a question to the person; `unavailable` when nobody is attached. */
-  readonly dialog: (
-    spec: PluginHostDialogAsk,
-    signal: AbortSignal,
-  ) => Promise<PluginHostDialogValue | "cancelled">;
+  /** Puts a question to the person with all of its text; `unavailable` when nobody is attached. */
+  readonly dialog: (spec: PluginHostDialogAsk, signal: AbortSignal) => Promise<AskedInFull>;
 }
 
 /**

@@ -54,8 +54,9 @@ export function folderPermissionPrompt(ctx: RuntimeContext): AskFolderPermission
           spec,
         }),
     );
-    if (value === "cancelled" || value.outcome !== "answered") return undefined;
-    const choice = value.confirmed === true ? "allow" : "deny";
+    if (value === "cancelled") return undefined;
+    if (value !== "refused" && value.outcome !== "answered") return undefined;
+    const choice = value !== "refused" && value.confirmed === true ? "allow" : "deny";
     notify(ctx.fanout, "runtime.plugin.permission.answered", {
       sessionId: target.identity.sessionId,
       name: request.name,

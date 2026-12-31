@@ -209,12 +209,12 @@ export class DirenvEnvironment {
         ...(ports.signal === undefined ? {} : { signal: ports.signal }),
       }));
     } catch (error) {
-      const text = failureText(error);
+      const text = failureText(error).trim();
       await this.#tell(
         `failed:${envrc}:${fingerprint}`,
         ports,
         ".envrc not loaded",
-        `direnv failed for ${envrc}: ${text.trim().slice(0, 300)}`,
+        `direnv failed for ${envrc}: ${text.length > 300 ? `${text.slice(0, 300)}…` : text}`,
       );
       return {};
     }

@@ -190,6 +190,10 @@ function jumpArgs(jump: string): string[] {
   ];
 }
 
+type Setting = readonly [name: string, value: string];
+/** `ssh -v -G` lists every option and every config line it reads. */
+const RESOLVE_BYTES = 262_144;
+
 /**
  * The settings of one destination as `ssh -G` reads them, with the `Match exec` commands it ran on the
  * way (only `-v` shows them).
@@ -199,7 +203,7 @@ async function effective(target: string[], settings: Settings, home: string) {
     settings.sshPath,
     [...configArgs(settings, home), "-v", "-G", ...target],
     settings,
-    { timeoutMs: 10_000, outputBytes: 65_536, home },
+    { timeoutMs: 10_000, outputBytes: RESOLVE_BYTES, stderrBytes: RESOLVE_BYTES, home },
   );
   const values = new Map(
     result.stdout.split("\n").map((line) => {
@@ -211,10 +215,22 @@ async function effective(target: string[], settings: Settings, home: string) {
     const said = result.stderr.replaceAll(/^(?:debug\d|OpenSSH_).*\n?/gmu, "").trim();
     throw new Error(`ssh cannot resolve ${target.at(-1)}: ${said.slice(0, 200)}${sandboxNote()}`);
   }
-  const executed = [...result.stderr.matchAll(/^debug\d: Executing command: (.*?)\r?$/gmu)].map(
-    (match) => match[1],
-  );
-  return { values, approved: [...APPROVED.map((key) => values.get(key) ?? ""), ...executed] };
+  // What was cut off could name a program nobody was shown.
+  if (result.truncated || result.stderrTruncated)
+    throw new Error(`ssh says too much about ${target.at(-1)} to check it all`);
+  const approved: Setting[] = [
+    ...APPROVED.map((key): Setting => [key, values.get(key) ?? ""]),
+    ...[...result.stderr.matchAll(/^debug\d: Executing command: (.*?)\r?$/gmu)].map(
+      (match): Setting => ["runs here to choose settings", match[1] ?? ""],
+    ),
+  ];
+  return { values, approved };
+}
+
+/** A host with all an approval of it covers: `approval` is the digest of what `resolves` lists. */
+export interface ResolvedHost extends Host {
+  readonly approval: string;
+  readonly resolves: readonly string[];
 }
 
 /**
@@ -222,7 +238,11 @@ async function effective(target: string[], settings: Settings, home: string) {
  * approval is bound to. No connection is made. Jump hosts count too: ssh starts them with the same
  * config but without our `-o` options.
  */
-export async function resolveHost(host: Host, settings: Settings, home = ""): Promise<Host> {
+export async function resolveHost(
+  host: Host,
+  settings: Settings,
+  home = "",
+): Promise<ResolvedHost> {
   const { values, approved } = await effective(
     [...(host.port === null ? [] : ["-p", String(host.port)]), "--", host.destination],
     settings,
@@ -236,11 +256,11 @@ export async function resolveHost(host: Host, settings: Settings, home = ""): Pr
     if (jump === "none" || jump === "" || seen.has(jump)) continue;
     seen.add(jump);
     const next = await effective(jumpArgs(jump), settings, home);
-    approved.push(jump, ...next.approved);
+    approved.push(["jump host", jump], ...next.approved);
     jumps.push(...(next.values.get("proxyjump")?.split(",") ?? []));
   }
   const approval = createHash("sha256")
-    .update(JSON.stringify([host.source, ...approved]))
+    .update(JSON.stringify([host.source, ...approved.map(([, value]) => value)]))
     .digest("hex");
   const jump = values.get("proxyjump");
   const command = values.get("proxycommand");
@@ -250,7 +270,8 @@ export async function resolveHost(host: Host, settings: Settings, home = ""): Pr
       : command && command !== "none"
         ? `proxy command: ${command}`
         : undefined;
-  return { ...host, approval, ...(proxy === undefined ? {} : { proxy }) };
+  const resolves = approved.flatMap(([name, value]) => (value === "" ? [] : [`${name}: ${value}`]));
+  return { ...host, approval, resolves, ...(proxy === undefined ? {} : { proxy }) };
 }
 
 /** scp between a local file and `remote` on the host; non-interactive like every ssh call here. */
@@ -312,6 +333,7 @@ export function runSsh(
 export interface RunOptions {
   timeoutMs: number;
   outputBytes: number;
+  stderrBytes?: number;
   signal?: AbortSignal;
   input?: string;
   /** The runtime's home (SYPI_PLUGIN_HOME); "" when the host gave none. */
@@ -326,6 +348,7 @@ export function runProgram(
   options: RunOptions,
 ): Promise<RunResult> {
   const started = Date.now();
+  const { stderrBytes = STDERR_BYTES } = options;
   return new Promise((resolve, reject) => {
     const env: Record<string, string> = { PATH: SYSTEM_PATH };
     if (options.home) env["HOME"] = options.home;
@@ -347,7 +370,7 @@ export function runProgram(
       outBytes += chunk.length;
     });
     child.stderr.on("data", (chunk: Buffer) => {
-      if (errBytes <= STDERR_BYTES) err.push(chunk);
+      if (errBytes <= stderrBytes) err.push(chunk);
       errBytes += chunk.length;
     });
     let timedOut = false;
@@ -368,7 +391,7 @@ export function runProgram(
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", kill);
       const stdout = limited(out, options.outputBytes);
-      const stderr = limited(err, STDERR_BYTES);
+      const stderr = limited(err, stderrBytes);
       resolve({
         exitCode: code,
         signal,

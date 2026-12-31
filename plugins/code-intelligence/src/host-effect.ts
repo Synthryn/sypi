@@ -53,6 +53,10 @@ export function hostWriter(
   };
 }
 
+/** The longest message the host takes for one question, in bytes. */
+const MESSAGE_BYTES = 768;
+
+/** Asks before a server starts, showing its whole command line; one too long to be shown is not asked about. */
 export function launchConsent(
   request: Request,
   instanceId: string,
@@ -60,16 +64,17 @@ export function launchConsent(
   remainingMs: number,
 ): LaunchConsent {
   return async ({ language, command, args }) => {
+    const message = `Runs this program with your user's access for this session:\n${[command, ...args].join(" ")}`;
+    if (Buffer.byteLength(message) > MESSAGE_BYTES)
+      throw new Error(
+        `The ${language} language server was not started: its command line is too long to be shown whole when asking you`,
+      );
     const result = await hostEffect(
       request,
       instanceId,
       occurrenceId,
       confirmDialog(`Start the ${language} language server?`, {
-        message:
-          `Runs this program with your user's access for this session:\n${[command, ...args].join(" ")}`.slice(
-            0,
-            700,
-          ),
+        message,
         confirmLabel: "Start",
         declineLabel: "Don't start",
       }),

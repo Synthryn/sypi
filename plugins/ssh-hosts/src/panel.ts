@@ -1,10 +1,11 @@
 import { isApproved, sandboxNote, type Host } from "./hosts.ts";
+import type { ResolvedHost } from "./ssh.ts";
 import { SETTING_NAMES, type Settings, type State } from "./state.ts";
 import { clip } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
-  | { kind: "button"; nodeId: string; label: string }
+  | { kind: "button"; nodeId: string; label: string; approves?: true }
   | { kind: "input"; nodeId: string; label: string; value: string; maxBytes: number }
   | { kind: "group"; nodeId: string; label: string; children: Node[] };
 
@@ -38,7 +39,7 @@ function hostGroup(host: Host, state: State, now: number): Node {
   const reach = state.reach[host.alias];
   const facts = [
     host.target,
-    ...(host.proxy === undefined ? [] : [host.proxy.slice(0, 120)]),
+    ...(host.proxy === undefined ? [] : [host.proxy]),
     host.source === "config" ? "ssh config" : "added here",
     approved ? "Approved" : "Not approved",
     used ? `used ${ago(now, used.at)}` : "never used",
@@ -55,7 +56,7 @@ function hostGroup(host: Host, state: State, now: number): Node {
       { kind: "button", nodeId: `check:${host.alias}`, label: `Check ${host.alias}` },
       approved
         ? { kind: "button", nodeId: `revoke:${host.alias}`, label: `Revoke ${host.alias}` }
-        : { kind: "button", nodeId: `approve:${host.alias}`, label: `Approve ${host.alias}` },
+        : { kind: "button", nodeId: `review:${host.alias}`, label: `Approve ${host.alias}` },
       ...(host.source === "added"
         ? [
             {
@@ -68,6 +69,26 @@ function hostGroup(host: Host, state: State, now: number): Node {
     ],
   };
 }
+
+/** A view of its own for one approval: all it covers, then the button that allows exactly that. */
+export const approvalChildren = (host: ResolvedHost, notice: string): Node[] => [
+  { kind: "text", nodeId: "notice", text: notice },
+  {
+    kind: "text",
+    nodeId: "resolves",
+    text: [
+      `Once approved, SyPi may run commands on ${host.alias} (${host.source === "config" ? "ssh config" : "added here"}) and read and write its files. What ssh would use:`,
+      ...host.resolves,
+    ].join("\n"),
+  },
+  {
+    kind: "button",
+    nodeId: `approve:${host.alias}:${host.approval}`,
+    label: `Approve ${host.alias}`,
+    approves: true,
+  },
+  { kind: "button", nodeId: "back", label: "Back" },
+];
 
 const agentStatus = (value: string): Node => ({
   kind: "text",

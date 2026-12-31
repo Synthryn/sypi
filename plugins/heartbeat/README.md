@@ -23,7 +23,7 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 | `/heartbeat pause`                | Stops the schedule; nothing is due until you resume                                        |
 | `/heartbeat now`                  | Runs one check-in now, started or not; the next one is one interval after it               |
 | `/heartbeat path notes/checks.md` | Uses that file instead of the setting; `/heartbeat path` alone goes back to the setting    |
-| `/heartbeat approve`              | Allows the workspace checklist as it is now                                                |
+| `/heartbeat approve`              | Shows the whole workspace checklist, with the button that allows exactly that text         |
 | `/heartbeat keep`                 | Stops the schedule expiring                                                                |
 | `/heartbeat beat`                 | What the wake runs: a check-in when one is due, otherwise nothing                          |
 
@@ -38,7 +38,9 @@ history. A schedule started before this version has to be started again.
 The text of one file is the prompt: a markdown list of what to look at (`- are there failing checks on my open
 PRs?`, `- is the staging site up?`). A relative path is looked for in the workspace, then in the package's data folder;
 an absolute path or `~/…` is used as it is. A workspace file can arrive with a cloned repository, so it is used only
-after you approve it (`/heartbeat approve`, or the panel button), and again after every change. At most 8000 characters are read. With no file, or an empty one, a
+after you approve it, and again after every change: `/heartbeat approve` (or **Read and approve** in the panel) shows
+all of its text, and **Approve checklist** below it allows exactly that text once you have read to its end. The command
+alone allows nothing. At most 8000 characters are read. With no file, or an empty one, a
 check-in is recorded as skipped and the model is not asked. The model is asked, read-only (it can read but not edit,
 write or run commands), to reply with exactly the quiet word when nothing needs attention, and otherwise with a short
 note.

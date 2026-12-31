@@ -7,6 +7,8 @@ import { Redactor } from "../../../../packages/runtime/src/redaction/redactor.ts
 import {
   approvalPreview,
   changePreview,
+  channelSummary,
+  fileSummary,
   PREVIEW_MAX_LINES,
   type ApprovalPreview,
 } from "../../../../packages/runtime/src/service/approval-preview.ts";
@@ -134,5 +136,38 @@ describe("the preview an approval carries", () => {
     expect(approvalPreview(key, "edit", { ...target, replacement: "b\n" }, new Redactor())).toBe(
       first,
     );
+  });
+});
+
+const change = (replacement: string) => changePreview("a.ts", "one\n", replacement);
+
+describe("the words a channel offers an approval with", () => {
+  it("hold the whole change, hidden characters written out", () => {
+    expect(fileSummary("edit", "a.ts", change("two\u200B\n"), new Redactor())).toEqual({
+      summary: "edit a.ts\n@@ -1,1 +1,1 @@\n-one\n+two\u27E8U+200B\u27E9",
+      partial: false,
+    });
+  });
+
+  it("are the path alone for a read, which changes nothing", () => {
+    expect(fileSummary("read", "a.ts", undefined, new Redactor())).toEqual({
+      summary: "read a.ts",
+      partial: false,
+    });
+  });
+
+  it.each([
+    ["cut", { ...change("two\n"), truncated: true } as ApprovalPreview],
+    ["masked", { ...change("two\n"), masked: [0] } as ApprovalPreview],
+    ["unknown", undefined],
+  ])("are partial when the change is %s", (_, shown) => {
+    expect(fileSummary("edit", "a.ts", shown, new Redactor()).partial).toBe(true);
+  });
+
+  it("are partial when a secret in them is hidden", () => {
+    const token = `ghp_${"a1b2c3d4e5".repeat(4)}`;
+    const { summary, partial } = channelSummary(`Run curl ${token} in .`, new Redactor());
+    expect(partial).toBe(true);
+    expect(summary).not.toContain(token);
   });
 });
