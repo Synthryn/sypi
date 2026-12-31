@@ -43,9 +43,6 @@ afterEach(async () => {
  * `tools` fixture's scripted turn to its end.
  */
 async function mountCounted(turn: boolean) {
-  // The newline hint follows the terminal.
-  vi.stubEnv("TERM_PROGRAM", "ghostty");
-  vi.stubEnv("TMUX", "");
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"],
     // The status line repaints on each new minute: start on one, so none falls in the window.
@@ -129,7 +126,7 @@ async function drawsNothing(t: Awaited<ReturnType<typeof mountCounted>>): Promis
 describe("an idle screen draws nothing", () => {
   it("on Home", async () => {
     const t = await mountCounted(false);
-    expect(t.view.frame()).toContain("Shift+Enter newline");
+    expect(t.view.frame()).toContain("Send");
     await drawsNothing(t);
   });
 

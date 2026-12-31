@@ -95,8 +95,8 @@ its own meaning for the key.
 
 ### Notes on the keys
 
-- New line: besides Shift+Enter, `composer.newlineKey` (Alt+Enter) and Ctrl+J insert one. The hint
-  under the composer names the one that arrives in your terminal. Ctrl+J also works over SSH and on
+- New line: besides Shift+Enter, `composer.newlineKey` (Alt+Enter) and Ctrl+J insert one. The
+  shortcuts help (`/keys`) lists them. Ctrl+J also works over SSH and on
   phones; VS Code keeps it, so use Shift+Enter or Alt+Enter there.
 - Alt+B and Alt+F move the caret a word back and forward in the message.
 - Ctrl+Z suspends to the shell and `fg` resumes; in the composer only when it is empty (with a draft

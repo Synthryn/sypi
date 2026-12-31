@@ -7,6 +7,7 @@ import type { SegmentRender } from "../statusline/segments.ts";
 import { createSessionCommands, SESSION_ACTIONS, type SessionActionId } from "./model.ts";
 import { SessionDock } from "./view.tsx";
 import { fill } from "../../text/template.ts";
+import { contextGaugeTone } from "../../ui/chat.tsx";
 
 /** Context usage worded by how sure it is; an empty label hides that case. */
 const usage: SegmentRender = ({ app: appState, config: settings }) => {
@@ -19,7 +20,12 @@ const usage: SegmentRender = ({ app: appState, config: settings }) => {
       : context.certainty === "known"
         ? contextLabel
         : contextEstimatedLabel;
-  return label === "" ? null : fill(label, { percent: context.percent ?? "" });
+  if (label === "") return null;
+  const tone = context.percent === null ? "muted" : contextGaugeTone(context.percent);
+  return {
+    text: fill(label, { percent: context.percent ?? "" }),
+    tone: tone === "muted" ? "neutral" : tone,
+  };
 };
 
 /** Actions that are buttons of the dock, not things to search the palette for. */

@@ -13,7 +13,7 @@ const span = (item: Placed, pressPad: number): number =>
   (item.cells ?? width(item.text)) +
   (item.action === undefined ? 0 : pressPad) +
   (item.dot === undefined ? 0 : DOT_PAD) +
-  (item.meter === undefined ? 0 : METER_CELLS + 1) +
+  (item.meter === undefined ? 0 : (item.meterCells ?? METER_CELLS) + 1) +
   (item.pill === true ? PILL_PAD : 0);
 
 /** How a package marks a segment; `neutral` leaves the bar's own colour. */
@@ -40,6 +40,8 @@ export interface Placed {
   readonly dot?: PlacedDot;
   /** A context meter at this percentage, drawn before the text (the minimal bar). */
   readonly meter?: number;
+  /** Cells of that meter, when not {@link METER_CELLS}; it then stands after the text. */
+  readonly meterCells?: number;
   /** The text on a filled pill (the minimal bar's model). */
   readonly pill?: boolean;
 }
@@ -136,12 +138,12 @@ export function clip(text: string, max: number, ellipsis: string): string {
 }
 
 /** What a long machine name may not push off the bar. */
-const OVER_HOST = ["workspace", "git", "model"];
+const OVER_HOST = ["workspace", "git", "context", "model"];
 /** Cells a machine name is cut to before the host segment goes. */
 const SHORT_HOST = 8;
 
 /**
- * `fit` over the groups; where that drops the folder, branch or model, the machine name is cut
+ * `fit` over the groups; where that drops the folder, branch, context use or model, the machine name is cut
  * short, and where that is not enough the host segment goes, before any of them does.
  */
 export function keepingOverHost<T extends Placed>(

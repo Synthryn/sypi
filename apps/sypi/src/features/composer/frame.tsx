@@ -8,7 +8,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useProportionalText } from "../../shell/pixel-text.ts";
 import { Badge } from "../../ui/badge.tsx";
 import { Button, ICON_INSET, IconButton } from "../../ui/button.tsx";
-import { ContextGauge } from "../../ui/chat.tsx";
 import { Column } from "../../ui/column.tsx";
 import { ControlHeight } from "../../ui/control-size.ts";
 import { Kbd } from "../../ui/kbd.tsx";
@@ -64,8 +63,14 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   const { ui, composer, responsive } = config;
   const ascii = config.appearance.ascii;
   const narrow = columns < responsive.narrowColumns;
-  const hint = useHintText();
   const effectiveWidth = Math.min(columns, boxWidth > 0 ? boxWidth : columns);
+  const keys = useHintText();
+  const hint =
+    props.pastes.length === 0
+      ? keys
+      : props.pastes.some((paste) => paste.cut)
+        ? "a cut paste is not sent in full"
+        : "chips are sent in full";
   const showInlineHint =
     !narrow && effectiveWidth >= responsive.composerHintColumns && ui.hints && hint !== "";
   const showKeyCap = !narrow && effectiveWidth >= responsive.composerKeyColumns;
@@ -73,14 +78,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   const completion = note === undefined ? props.completion : undefined;
   const attach = props.onAttach;
   const planMode = useStore(props.app, (s) => s.planMode);
-  const context = useStore(props.app, (s) => s.context);
-  // The meter belongs to the conversation: the landing composer has no context to measure yet.
-  const landing = useStore(props.app, (s) => s.stage !== undefined);
-  // The status line's context segment already says it; the meter stands in when that is not drawn.
   const proportional = useProportionalText();
-  const inStatus = useStore(props.app, (s) => s.statusDrawn?.split(",").includes("context"));
-  const meter =
-    !landing && !narrow && !inStatus && config.session.contextShow ? context?.percent : undefined;
   const focused = useStore(props.app, (s) => s.focus === true);
   const vimNormal = useStore(props.app, (s) => s.vimNormal);
   const vimActive = vimNormal !== undefined || config.keyPresets.preset === "vim";
@@ -185,18 +183,8 @@ export function ComposerFrame(props: FrameProps): ReactElement {
                   onPress={() => void actions.run("focus.toggle")}
                 />
               )}
-              {meter === undefined || meter === null ? null : (
-                <ContextGauge
-                  pct={meter}
-                  width={5}
-                  className="shrink-0"
-                  onPress={() => void actions.run("context.open")}
-                />
-              )}
               {showInlineHint && (
-                <span className="min-w-0 truncate text-subtle text-sm">
-                  {props.pastes.length === 0 ? hint : "chips are sent in full"}
-                </span>
+                <span className="min-w-0 truncate text-subtle text-sm">{hint}</span>
               )}
               {props.running ? (
                 <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
@@ -221,7 +209,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
                   />
                 </div>
               ) : (
-                // Send is the one thing on the row that never gives way: the hint and the meter shrink first.
+                // Send is the one thing on the row that never gives way: the hint shrinks first.
                 <div className="flex flex-row items-center shrink-0">
                   <Button
                     icon="send"

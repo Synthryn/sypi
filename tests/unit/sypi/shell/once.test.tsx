@@ -11,10 +11,10 @@ afterEach(async () => {
   mounted = undefined;
 });
 
-async function mount(right: string, columns: number) {
+async function mount(right: string | undefined, columns: number, model = "claude-4") {
   const t = await mountShell(
     [createStatusline(), composerFeature, sidebarsFeature],
-    { statusline: { left: "", center: "", right } },
+    right === undefined ? {} : { statusline: { left: "", center: "", right } },
     { columns, rows: 36 },
   );
   mounted = t;
@@ -22,7 +22,7 @@ async function mount(right: string, columns: number) {
   t.slots.declare("statusline.segment.context", () => "ctx 18%");
   t.app.set((state) => ({
     ...state,
-    runtime: { profile: "Default", workspace: "/work", model: "claude-4" },
+    runtime: { profile: "Default", workspace: "/work", model },
     context: { percent: 18, certainty: "known" },
   }));
   t.client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "Refactor shell" });
@@ -44,16 +44,46 @@ describe("the frame says each fact once", () => {
     });
   });
 
-  it("brings them back where the status line and sidebar do not draw them", async () => {
+  it("brings model and title back where the status line and sidebar do not draw them", async () => {
     const t = await mount("", 90);
     await t.settle();
     await eventually(async () => {
       await t.settle();
       const frame = t.view.frame();
       expect(frame).toContain("claude-4");
-      expect(frame).toContain("ctx 18%");
       expect(frame).toContain("Refactor s");
     });
+  });
+
+  it("keeps the context use beside the model in the default bar, with its meter where there is room", async () => {
+    const usual = await mount(undefined, 80);
+    await eventually(async () => {
+      await usual.settle();
+      expect(usual.view.frame()).toMatch(/ctx 18%\s+\u00b7\s+claude-4/u);
+    });
+    expect(count(usual.view.frame(), "18%")).toBe(1);
+    await usual.stop();
+    const wide = await mount(undefined, 160);
+    await eventually(async () => {
+      await wide.settle();
+      expect(wide.view.frame()).toMatch(/ctx 18% [^\s\u00b7]+\s+\u00b7\s+claude-4/u);
+    });
+  });
+
+  it("drops the meter, then the context use, before the model", async () => {
+    const long = "a-model-name-of-28-characters";
+    const beside = await mount("context,model", 52, long);
+    await eventually(async () => {
+      await beside.settle();
+      expect(beside.view.frame()).toMatch(/ctx 18%\s+\u00b7\s+a-model-name-of-28-characters/u);
+    });
+    await beside.stop();
+    const alone = await mount("context,model", 40, long);
+    await eventually(async () => {
+      await alone.settle();
+      expect(alone.view.frame()).toContain(long);
+    });
+    expect(alone.view.frame()).not.toContain("18%");
   });
 
   it("starts the docked sidebar's rows at its captions' left edge", async () => {

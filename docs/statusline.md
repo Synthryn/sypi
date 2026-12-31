@@ -80,8 +80,9 @@ right groups. The `omp` preset reproduces Oh My Pi's bar (profile, model, folder
 and cost joined by thin chevrons, with the rule across the gap).
 
 When the terminal is too narrow, the segment last in `statusline.priority` is dropped first
-(default order, most to least important: `runtime, mode, plan, subscription, run, host, agents, jobs,
-notifications, git, context, model, clock, cost, profile, workspace, theme, versions, load, battery`), always keeping at least one. A segment missing from the list
+(default order, most to least important: `runtime, privacy, mode, context, plan, subscription, run, host,
+agents, jobs, notifications, model, clock, profile, workspace, git, diff, cost, theme, versions, load,
+battery`), always keeping at least one, and the model to the end. The bar beside the context use goes before any segment does. A segment missing from the list
 goes before any listed one.
 
 The **status line editor** (Alt+S, `editors.keyStatusline`; also on the settings page) lists every
