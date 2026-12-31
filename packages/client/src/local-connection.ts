@@ -35,6 +35,8 @@ function disconnected(reason?: string): Error {
 }
 
 export interface PrivateLocalConnection {
+  /** What the runtime said it does beyond the protocol; an older one says nothing. */
+  readonly features?: readonly string[];
   sendFrame(frame: Uint8Array): Promise<Uint8Array>;
   onFrame(listener: (frame: Uint8Array) => void): () => void;
   onDisconnect?(this: void, listener: () => void): () => void;
@@ -139,6 +141,13 @@ function provesCredential(frame: Uint8Array, expected: string): boolean {
 
 const shown = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
 
+function featuresOf(frame: Uint8Array): readonly string[] {
+  const response = parseRpcEnvelope(frame);
+  const result = "result" in response && isRecord(response.result) ? response.result : {};
+  const { features } = result;
+  return Array.isArray(features) ? features.filter((item) => typeof item === "string") : [];
+}
+
 /** A runtime from before versions were sent speaks the first one. */
 function versionMismatch(frame: Uint8Array): Error | undefined {
   const response = parseRpcEnvelope(frame);
@@ -219,6 +228,7 @@ export async function connectPrivateLocalService(input: {
   let closed = false;
   let disconnectError: Error | undefined;
   let mismatch: Error | undefined;
+  let features: readonly string[] = [];
   /** Why the runtime said it was closing this connection. */
   let closingReason: string | undefined;
   let authResolve!: () => void;
@@ -260,6 +270,7 @@ export async function connectPrivateLocalService(input: {
       if (!exactAuthResponse(frame)) throw new Error("private runtime authentication failed");
       mismatch = versionMismatch(frame);
       if (mismatch) throw mismatch;
+      features = featuresOf(frame);
       authenticated = true;
       authResolve();
       return;
@@ -329,6 +340,7 @@ export async function connectPrivateLocalService(input: {
 
   let closePromise: Promise<void> | undefined;
   return {
+    features,
     sendFrame(frame: Uint8Array): Promise<Uint8Array> {
       if (closed) return Promise.reject(disconnected());
       let id: RpcId;

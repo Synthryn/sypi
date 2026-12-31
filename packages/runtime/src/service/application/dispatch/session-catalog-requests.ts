@@ -46,7 +46,7 @@ export async function handleSessionCatalogRequest(
     const cwd = await folderElsewhere(ctx, windowFolder(), sessionId);
     return cwd === undefined ? undefined : rpcError(call, -32004, chatElsewhere(cwd));
   };
-  // A session is marked when its first message is sent; a copy or an import already holds messages.
+  // `session.create` marks the sessions it starts; a copy or an import comes about without it.
   const keepPrivate = async (sessionId: string) => {
     if (!ctx.runTools.addresses.privateConnections.has(connectionId)) return;
     const state: SessionState = { version: 1, private: true };
@@ -82,6 +82,7 @@ export async function handleSessionCatalogRequest(
         return rpcError(call, -32004, "the fork's profile is unavailable");
       const sessionId = randomUUID();
       try {
+        await keepPrivate(sessionId); // first, so the copy is never listed without the mark
         const fork = await forkSession(
           { journal: ctx.journal, views },
           { identity: own().identity, profileId: own().profile.id },
@@ -92,7 +93,6 @@ export async function handleSessionCatalogRequest(
             ...(typeof title === "string" ? { title } : {}),
           },
         );
-        await keepPrivate(sessionId);
         return response(call, {
           sessionId,
           messageId: fork.messageId,
@@ -233,6 +233,7 @@ export async function handleSessionCatalogRequest(
         return rpcError(call, -32004, "the handoff's profile is unavailable");
       const sessionId = randomUUID();
       try {
+        await keepPrivate(sessionId);
         await linkHandoff(
           { journal: ctx.journal },
           { identity: own().identity, profileId: own().profile.id },

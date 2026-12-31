@@ -110,3 +110,34 @@ it("the catalogue marks the chats a private run started, and only those", async 
     ]);
   });
 });
+
+it("a private or an archived chat is never the one a folder resumes", async () => {
+  await withJournal(async (journal) => {
+    const idOf = (sessionId: string) => ({
+      runtimeId: collection.runtimeId,
+      historyId: collection.historyId,
+      sessionId,
+    });
+    const mark = (sessionId: string, state: object) =>
+      journal.writeSessionState(
+        idOf(sessionId),
+        "p",
+        JSON.stringify({ version: 1, cwd: A.directory, ...state }),
+      );
+    await chat(journal, "ordinary", A.directory);
+    await chat(journal, "archived", A.directory);
+    await chat(journal, "private", A.directory);
+    await mark("private", { private: true });
+    // One that was only given a model counts as the last one touched.
+    const model = { credentialReference: "c", modelReference: "m" };
+    await mark("empty-private", { private: true, model });
+    expect(await journal.latestSessionOf(collection, "p", A)).toBe("archived");
+    await journal.updateSessionMetadata({ ...collection, clientId: null }, idOf("archived"), "0", {
+      title: null,
+      pinned: false,
+      archived: true,
+    });
+    expect(await journal.latestSessionOf(collection, "p", A)).toBe("ordinary");
+    expect(await journal.latestSessionOf(collection, "p")).toBe("ordinary");
+  });
+});

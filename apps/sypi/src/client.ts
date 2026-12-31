@@ -355,7 +355,6 @@ async function main(): Promise<void> {
           config: configStore,
           client,
           actions,
-          diagnostics,
           startProblems,
         },
       });

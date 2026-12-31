@@ -7,7 +7,8 @@ import {
   recapText,
 } from "../../../../../apps/sypi/src/features/session-commands/recap.ts";
 import {
-  lastSessionIn,
+  lastToContinue,
+  ranIn,
   resumeLastSession,
 } from "../../../../../apps/sypi/src/features/session-commands/resume-last.ts";
 import type { LibrarySession } from "../../../../../apps/sypi/src/runtime/control.ts";
@@ -129,8 +130,8 @@ describe("resume last session", () => {
       entry("d", "30", true),
       entry("e", "40"),
     ];
-    expect(lastSessionIn(listed, book, "/w")?.id).toBe("b");
-    expect(lastSessionIn(listed, book, "/nowhere")).toBeUndefined();
+    expect(lastToContinue(listed, ranIn(book, "/w")).found?.id).toBe("b");
+    expect(lastToContinue(listed, ranIn(book, "/nowhere")).found).toBeUndefined();
   });
 
   it("takes every session with a recorded folder, as the runtime lists only this folder's, but no private one", () => {
@@ -139,11 +140,11 @@ describe("resume last session", () => {
       { ...entry("b", "60"), workspace: "/w", private: true as const },
       entry("unrecorded", "80"),
     ];
-    expect(lastSessionIn(listed, book, "/w")?.id).toBe("printed");
-    expect(lastSessionIn([...listed, entry("a", "55")], book, "/w")?.id).toBe("a");
+    expect(lastToContinue(listed, ranIn(book, "/w")).found?.id).toBe("printed");
+    expect(lastToContinue([...listed, entry("a", "55")], ranIn(book, "/w")).found?.id).toBe("a");
   });
 
-  it("opens it only when the setting is on, and starts a new session when the switch fails", async () => {
+  it("opens it only when the setting is on, and reports a switch that fails", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sypi-resume-"));
     try {
       writeFileSync(join(dir, "home-activity.json"), JSON.stringify(book));
@@ -152,7 +153,6 @@ describe("resume last session", () => {
       const opened = {
         sessionId: "fresh",
         control: {
-          newSession: () => Promise.resolve({ ok: true as const, sessionId: "new" }),
           library: {
             list: () => Promise.resolve([entry("a", "5"), entry("b", "9")]),
             resume: (target: { id: string }) => {
@@ -167,15 +167,15 @@ describe("resume last session", () => {
         },
       } as unknown as Parameters<typeof resumeLastSession>[0];
       const problems: string[] = [];
-      const diagnostics = { report: (problem: string) => void problems.push(problem) };
+      const report = (problem: string) => void problems.push(problem);
       const where = { home: dir, workspace: "/w" };
       const off = createStore(testConfig({}));
       const on = createStore(testConfig({ launch: { resumeLast: true } }));
-      expect(await resumeLastSession(opened, where, off, diagnostics)).toBe("fresh");
+      expect(await resumeLastSession(opened, where, off, report)).toBeUndefined();
       expect(resumed).toEqual([]);
-      expect(await resumeLastSession(opened, where, on, diagnostics)).toBe("b");
+      expect(await resumeLastSession(opened, where, on, report)).toBe("b");
       refuse = true;
-      expect(await resumeLastSession(opened, where, on, diagnostics)).toBe("new");
+      expect(await resumeLastSession(opened, where, on, report)).toBeUndefined();
       expect(problems).toEqual(["could not resume the last session: Error: busy"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -5,7 +5,7 @@ import { carryToReplacement } from "./runtime/named-session.ts";
 import type { PendingSession } from "./runtime/pending.ts";
 import type { AppStore } from "./state/app-state.ts";
 
-/** The stand-in session is replaced once the runtime attached; a failed attach ends the run. */
+/** The stand-in session is replaced once the runtime attached; a failed attach or launch ends the run. */
 export async function followAttach(
   pending: Promise<RuntimeSession>,
   deps: {
@@ -29,5 +29,5 @@ export async function followAttach(
   }
   await showRuntime(deps.launch.client, deps.session, deps.store, real);
   await deps.early?.settled(); // a prompt sent before the attach clears its own draft first
-  await openLaunchSession({ real, ...deps.launch });
+  await openLaunchSession({ real, ...deps.launch }).catch(deps.failed);
 }

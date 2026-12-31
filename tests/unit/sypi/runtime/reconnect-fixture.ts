@@ -25,25 +25,27 @@ export async function relay(path: string, target: string) {
   const pairs = new Set<readonly [Socket, Socket]>();
   let swallow: "requests" | "replies" | undefined;
   let admitted: Promise<void> | undefined;
-  let missing: string | undefined;
+  let missing: readonly string[] = [];
+  // Same length, so the frames stay whole.
+  const without = (data: Buffer | string): Buffer | string =>
+    missing.length === 0
+      ? data
+      : Buffer.from(
+          missing.reduce(
+            (text, name) => text.replaceAll(`"${name}"`, `"${"x".repeat(name.length)}"`),
+            data.toString("latin1"),
+          ),
+          "latin1",
+        );
   const server = createServer((near) => {
     const far = connect(target);
     const pair = [near, far] as const;
     pairs.add(pair);
     near.on("data", (data) => {
       if (swallow === undefined || swallow === "replies")
-        void Promise.resolve(admitted).then(() =>
-          far.write(
-            missing === undefined
-              ? data
-              : data
-                  .toString("latin1")
-                  .replaceAll(`"${missing}"`, `"${"x".repeat(missing.length)}"`),
-            "latin1",
-          ),
-        );
+        void Promise.resolve(admitted).then(() => far.write(without(data)));
     });
-    far.on("data", (data) => void (swallow === undefined && near.write(data)));
+    far.on("data", (data) => void (swallow === undefined && near.write(without(data))));
     for (const socket of pair) {
       socket.on("error", () => undefined);
       socket.on("close", () => {
@@ -65,8 +67,8 @@ export async function relay(path: string, target: string) {
     path,
     /** Loses what is sent in one direction from now on, until the cut. */
     lose: (what: "requests" | "replies") => void (swallow = what),
-    /** Makes the runtime one that does not know `method`. */
-    lacks: (method: string) => void (missing = method),
+    /** Makes the runtime one that does not know these requests or features. */
+    lacks: (...names: string[]) => void (missing = names),
     /** Destroys the connection; the next one works again, once `until` settles when given. */
     cut(until?: Promise<void>) {
       swallow = undefined;

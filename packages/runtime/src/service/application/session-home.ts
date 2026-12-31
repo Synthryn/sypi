@@ -56,23 +56,64 @@ export function latestSessionIn(
   });
 }
 
+const savedMetadata = (ctx: RuntimeContext, identity: EventHistoryIdentity) => {
+  const { runtimeId, historyId } = identity;
+  return ctx.journal.getSessionMetadata({ runtimeId, historyId, clientId: null }, identity);
+};
+
+/** Whether no message was ever sent in the session, by any runtime. */
+export const neverUsed = async (
+  ctx: RuntimeContext,
+  identity: EventHistoryIdentity,
+): Promise<boolean> => (await savedMetadata(ctx, identity)) === null;
+
 /**
- * The session a window in `workspace` returns to in `profileId`: the one last open in it there
- * while this runtime runs, else the one it worked in there last, else a new one.
+ * Whether a window may be put in `session` unasked: not in a private, an archived or a helper agent's.
+ * A helper's session holds messages but records no home.
+ */
+async function offered(ctx: RuntimeContext, session: SessionContext): Promise<boolean> {
+  if (session.state.private === true) return false;
+  const { identity } = session;
+  const saved = await savedMetadata(ctx, identity);
+  if (saved === null) return true;
+  if (saved.archived) return false;
+  return (
+    identity.sessionId === session.profile.id ||
+    (await ctx.journal.readSessionHome(identity)) !== undefined
+  );
+}
+
+/**
+ * The session a window in `workspace` returns to in `profileId`: its own, else the one last open in it
+ * there while this runtime runs, else the one it worked in there last, else a new one.
  */
 export async function sessionToResume(
   ctx: RuntimeContext,
   workspace: WorkspaceContext,
   profileId: string,
+  own?: SessionContext,
 ): Promise<string> {
   const here = (session: SessionContext) =>
     session.profile.id === profileId && worksIn(ctx, session, workspace);
-  for (const shown of ctx.shownSessions()) if (here(shown)) return shown.identity.sessionId;
-  return (
-    [...ctx.sessions.values()].findLast(here)?.identity.sessionId ??
-    (await latestSessionIn(ctx, workspace, profileId)) ??
-    randomUUID()
-  );
+  if (own !== undefined && here(own)) return own.identity.sessionId;
+  for (const open of [...ctx.shownSessions(), ...[...ctx.sessions.values()].toReversed()])
+    if (here(open) && (await offered(ctx, open))) return open.identity.sessionId;
+  return (await latestSessionIn(ctx, workspace, profileId)) ?? randomUUID();
+}
+
+/** Moves `ctx.seed`, which a new window of the launch folder is given, off a session no window may be put in. */
+export async function renewSeed(ctx: RuntimeContext): Promise<void> {
+  const { seed } = ctx;
+  if (await offered(ctx, seed)) return;
+  const sessionId = await sessionToResume(ctx, ctx.launchWorkspace, seed.profile.id);
+  const identity = sessionIdentity(ctx.stateDirectory, sessionId);
+  await ctx.loadSessionRecovery(identity);
+  const next = ctx.sessions.get(sessionId) ?? (await restoredSession(ctx, seed.profile, identity));
+  await recordSessionCwd(ctx, next, false, ctx.launchWorkspace.directory);
+  ctx.rememberSession(next);
+  await ctx.refreshAssistantWindow(next);
+  // Another window may have moved it meanwhile.
+  if (ctx.seed === seed) ctx.seed = next;
 }
 
 /**
@@ -107,8 +148,8 @@ export async function restoredSession(
 }
 
 /**
- * Records where the session works, once; its model and home are untouched. `priv`, set on the
- * first submit, is the submitting connection's own `session.private` policy.
+ * Records where the session works, once; its model and home are untouched. `priv` marks one that a
+ * connection with `session.private` on started or sent the first message in.
  */
 export async function recordSessionCwd(
   ctx: RuntimeContext,

@@ -2,8 +2,10 @@ import type {
   RemoteProfilePeer,
   RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
+import type { PrivateLocalConnection } from "../../../../packages/client/src/local-connection.ts";
 import { StaleProfileReply } from "../../../../packages/client/src/remote-profile-peer/peer-state.ts";
 import { PrivateRuntimeRpcError } from "../../../../packages/client/src/remote-profile-peer/wire.ts";
+import { PICKS_ORDINARY } from "../../../../packages/protocol/src/private-stream.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { postNotice } from "../state/notice.ts";
@@ -20,16 +22,67 @@ export interface NamedSession {
 /** The runtime's code for a session it does not have, or whose folder or profile it cannot open. */
 const UNAVAILABLE = -32004;
 
+interface Runtime<Read> {
+  readonly peer: Pick<
+    RemoteProfilePeer,
+    "openWorkspace" | "openSession" | "createSession" | "getSessionMetadata"
+  >;
+  readonly request: (method: string, params: ControlObject) => Promise<unknown>;
+  readonly read: (workspace?: string) => Promise<Read>;
+}
+type Reading = readonly [RemoteWorkspaceSnapshot, ...unknown[]];
+
+/** Whether the runtime may put a window in a private session by itself, without saying so. */
+export const olderRuntime = (connection: Pick<PrivateLocalConnection, "features">): boolean =>
+  connection.features?.includes(PICKS_ORDINARY) !== true;
+
+/**
+ * Opens `workspace` in the `named` session, else in the one the runtime picks. An older runtime's pick
+ * is not read: a new session takes its place, and without one the window does not open.
+ */
+export async function openIn<Read extends Reading>(
+  runtime: Runtime<Read> & { readonly connection: Pick<PrivateLocalConnection, "features"> },
+  workspace: string,
+  named: NamedSession | undefined,
+): Promise<Read> {
+  const { peer, read } = runtime;
+  if (named !== undefined) return openNamed(runtime, workspace, named);
+  if (!olderRuntime(runtime.connection)) return read(workspace);
+  const { profile, projection } = (await peer.openWorkspace(workspace)).runtime;
+  try {
+    await peer.createSession(profile.id);
+  } catch (cause) {
+    throw new Error(
+      `the SyPi runtime running here is an older version. It opened session ${projection.identity.sessionId}, which may be private, and could not start a new one, so nothing was sent; close every SyPi window and start it again`,
+      { cause },
+    );
+  }
+  return read();
+}
+
+/**
+ * Why the session `id` was not opened, or undefined when the refusal means that it no longer exists.
+ * The runtime refuses one it still has saved in the same way.
+ */
+async function whyNotOpened(
+  peer: Pick<RemoteProfilePeer, "getSessionMetadata">,
+  id: string,
+  refusal: unknown,
+): Promise<string | undefined> {
+  if (!(refusal instanceof PrivateRuntimeRpcError && refusal.code === UNAVAILABLE))
+    return refusal instanceof Error ? refusal.message : String(refusal);
+  const saved = await peer.getSessionMetadata?.(id).catch(() => undefined);
+  return saved === null
+    ? undefined
+    : "it is still saved, but it works in another folder or its profile was deleted";
+}
+
 /**
  * Opens `workspace` in the named session, or in a new one when that is gone. Throws unless the
  * runtime then says it serves this very session: the window must not go on in another one.
  */
-export async function openNamed<Read extends readonly [RemoteWorkspaceSnapshot, ...unknown[]]>(
-  runtime: {
-    readonly peer: Pick<RemoteProfilePeer, "openWorkspace" | "openSession" | "createSession">;
-    readonly request: (method: string, params: ControlObject) => Promise<unknown>;
-    readonly read: () => Promise<Read>;
-  },
+export async function openNamed<Read extends Reading>(
+  runtime: Runtime<Read>,
   workspace: string,
   named: NamedSession,
 ): Promise<Read> {
@@ -47,13 +100,14 @@ export async function openNamed<Read extends readonly [RemoteWorkspaceSnapshot, 
     // Not only while the runtime is idle: other windows may be at work, and this one's run too.
     await peer.openSession(named.id);
   } catch (error) {
-    if (error instanceof PrivateRuntimeRpcError && error.code === UNAVAILABLE) {
+    if (!(error instanceof StaleProfileReply)) {
+      const why = await whyNotOpened(peer, named.id, error);
+      if (why !== undefined)
+        throw new Error(`session ${named.id} was not opened: ${why}`, { cause: error });
       if (!marks) throw new Error("this runtime cannot start a private session", { cause: error });
       const fresh = await peer.createSession(picked.runtime.profile.id);
       expected = fresh.runtime.projection.identity.sessionId;
       named.started(expected);
-    } else if (!(error instanceof StaleProfileReply)) {
-      throw new Error("the runtime did not open this window's session", { cause: error });
     }
   }
   const opened = await read();

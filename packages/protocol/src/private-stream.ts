@@ -2,6 +2,11 @@ import { MAX_CONTROL_FRAME_BYTES } from "./session-contract.ts";
 
 /** Sent in the authentication reply; raise it when an older client cannot use a newer runtime. */
 export const PRIVATE_PROTOCOL_VERSION = 1;
+/**
+ * In the reply's `features`: a window that names no session is never put in a private or an archived
+ * one. A client without it cannot tell which session it was given.
+ */
+export const PICKS_ORDINARY = "picks-ordinary-sessions";
 
 /** The runtime will not work in the folder a window named; the error's message is for the person. */
 export const FOLDER_REFUSED = -32013;

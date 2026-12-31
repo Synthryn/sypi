@@ -27,6 +27,7 @@ import {
 } from "../../../protocol/src/private-endpoint.ts";
 import {
   createPrivateStreamReader,
+  PICKS_ORDINARY,
   PRIVATE_PROTOCOL_VERSION,
 } from "../../../protocol/src/private-stream.ts";
 import {
@@ -592,7 +593,7 @@ export async function startPrivateLocalService(input: {
             authenticated: true,
             protocol: PRIVATE_PROTOCOL_VERSION,
             build: buildStamp(process.argv[1] ?? ""),
-            features: [],
+            features: [PICKS_ORDINARY],
           };
           if (!writeBounded(socket, encodeRpcResponse(call.id, { result: hello })))
             throw new Error("private runtime authentication response could not be sent");

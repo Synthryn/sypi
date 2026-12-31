@@ -5,11 +5,7 @@ import type { ModelControls } from "../../../../packages/protocol/src/model-cont
 import { forkConfig } from "../config/domains/fork.ts";
 import { applyLaunchModel, withheld } from "../features/models/resolve.ts";
 import { addLaunchDirectories } from "../features/session-commands/launch-extras.ts";
-import {
-  FOLDERLESS_LEFT_OUT,
-  leftOut,
-  newestToContinue,
-} from "../features/session-commands/resume-last.ts";
+import { lastToContinue, OLDER_RUNTIME } from "../features/session-commands/resume-last.ts";
 import { fill } from "../text/template.ts";
 import type { HeadlessOptions } from "./args.ts";
 
@@ -37,6 +33,7 @@ export async function prepareSession(
 ): Promise<Prepared> {
   const { control } = session;
   const { fork } = options;
+  const warnings: string[] = [];
   if (fork !== undefined) {
     const found = ((await control.library?.list()) ?? []).find((entry) => entry.id === fork);
     if (found === undefined) throw new Error(`no session "${fork}" to fork`);
@@ -50,25 +47,23 @@ export async function prepareSession(
     if (forked === undefined) throw new Error("this runtime cannot fork");
     if (!forked.ok) throw new Error(`--fork: ${forked.reason}`);
   } else if (options.continue !== undefined) {
+    if (options.continue === "last" && session.olderRuntime === true)
+      throw new Error(OLDER_RUNTIME);
     const sessions = (await control.library?.list()) ?? [];
-    // Helper agents' sessions are listed too, without a folder, and cannot be opened.
-    const recorded = sessions.filter((entry) => entry.workspace !== undefined);
-    const candidates = recorded.length > 0 ? recorded : sessions;
+    // The runtime lists only the sessions recorded in this folder and those recorded in none.
+    const last = lastToContinue(sessions, (entry) => entry.workspace !== undefined || undefined);
     const found =
       options.continue === "last"
-        ? newestToContinue(candidates)
+        ? last.found
         : sessions.find((entry) => entry.id === options.continue);
     if (found === undefined) {
       throw new Error(
         options.continue === "last"
-          ? [
-              "no earlier session to continue",
-              ...leftOut(candidates),
-              ...(candidates.length < sessions.length ? [FOLDERLESS_LEFT_OUT] : []),
-            ].join("; ")
+          ? ["no earlier session to continue", ...last.leftOut].join("; ")
           : `no session "${options.continue}" to continue`,
       );
     }
+    if (options.continue === "last") warnings.push(...last.leftOut);
     const resumed = await control.library?.resume?.(found);
     if (resumed === undefined) throw new Error("this runtime cannot switch sessions");
     if (!resumed.ok) throw new Error(resumed.reason);
@@ -91,7 +86,6 @@ export async function prepareSession(
   const sessionId = session.sessionId;
   if (sessionId === undefined) throw new Error("the runtime opened no session");
   client.switchSession(sessionId);
-  const warnings: string[] = [];
   if (options.addDirs !== undefined && options.addDirs.length > 0) {
     await addLaunchDirectories(
       control,

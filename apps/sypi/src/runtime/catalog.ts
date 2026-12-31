@@ -64,6 +64,10 @@ const sessionOf = (
   recovery: row.recovery,
   messages: row.messages,
   ...(row.workspace === null ? {} : { workspace: row.workspace }),
+  // It records no home; a session from before those were recorded carries its profile's id.
+  ...(row.startedAt === null && row.profileId !== null && row.profileId !== row.identity.sessionId
+    ? { helper: true as const }
+    : {}),
   ...(row.private === undefined ? {} : { private: row.private }),
   ...(row.startedAt === null ? {} : { updatedAt: row.startedAt }),
 });

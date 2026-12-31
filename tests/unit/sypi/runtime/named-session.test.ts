@@ -45,7 +45,14 @@ const unknown = refused(-32601);
 
 describe("a window that names its session", () => {
   it.each([
-    { runtime: "does not know the request", open: unknown, starts: 0, says: "did not open" },
+    { runtime: "does not know the request", open: unknown, starts: 0, says: "was not opened" },
+    {
+      runtime: "still has it saved",
+      open: gone,
+      saved: true,
+      starts: 0,
+      says: "it is still saved",
+    },
     {
       runtime: "serves another session",
       open: () => Promise.resolve(served("other")),
@@ -77,6 +84,7 @@ describe("a window that names its session", () => {
         peer: {
           openWorkspace: () => Promise.resolve(served("other")),
           openSession: row.open,
+          getSessionMetadata: () => Promise.resolve(row.saved === true ? ({} as never) : null),
           createSession,
         },
         request: row.mark ?? (() => Promise.resolve({})),
@@ -184,6 +192,17 @@ describe("a window that names its session", () => {
     release();
   });
 
+  it("is not replaced by a new one while it is saved in another folder", async () => {
+    await theirRuntime();
+    const a = await working(newClient(), "first of A");
+    const other = join(root, "other");
+    mkdirSync(other);
+    const named = privateSessions(() => false).named(a.id);
+    await expect(guest(newClient(), other, [], named)).rejects.toThrow(
+      `session ${a.id} was not opened: it is still saved`,
+    );
+  });
+
   it("gets a new one and is told so when the command line names one that is gone", async () => {
     await theirRuntime();
     const b = await working(newClient(), "first of B");
@@ -213,4 +232,34 @@ it("/restart does not name a private session, which is erased on the way out", a
   const request: { argv?: readonly string[] } = {};
   restartAction(args, workspace, client, request, () => undefined, privates).run();
   expect(request.argv?.some((word) => word.startsWith("--continue"))).toBe(false);
+});
+
+describe("a runtime from before it kept windows out of private sessions", () => {
+  const older = async (...lacks: string[]) => {
+    const runtime = await theirRuntime();
+    const last = await working(newClient(), "maybe a secret");
+    const near = join(root, "near");
+    mkdirSync(near, { mode: 0o700 });
+    copyFileSync(join(state, "runtime-user.token"), join(near, "runtime-user.token"));
+    const line = await relay(join(near, "runtime.sock"), join(state, "runtime.sock"));
+    line.lacks("picks-ordinary-sessions", ...lacks);
+    return { runtime, last, near };
+  };
+
+  it("has its pick replaced by a new session, unseen", async () => {
+    const { last, near } = await older();
+    const client = newClient();
+    const window = await guest(client, workspace, [], undefined, near);
+    expect(window.olderRuntime).toBe(true);
+    expect(window.sessionId).not.toBe(last.id);
+    expect(JSON.stringify(client.get().entities)).not.toContain("a secret");
+  });
+
+  it("opens no window when it cannot start a session, and the reason names the one it picked", async () => {
+    const { runtime, last, near } = await older("client.session.create");
+    await expect(guest(newClient(), workspace, [], undefined, near)).rejects.toThrow(
+      `It opened session ${last.id}, which may be private`,
+    );
+    expect(runtime.requests).toHaveLength(1);
+  });
 });

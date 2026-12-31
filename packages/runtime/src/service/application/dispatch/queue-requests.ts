@@ -16,7 +16,6 @@ import {
   sessionIdentity,
   pauseKey,
   sameHistoryIdentity,
-  initialSession,
   appendEvent,
   executionOf,
 } from "../session-state.ts";
@@ -27,6 +26,7 @@ import { providerBindingIdentity, providerBindingFor } from "../provider-binding
 import type { RuntimeContext } from "../context.ts";
 import { admittedFolder, ownersToResume } from "../folder-owners.ts";
 import { sessionFolder } from "../queue-folders.ts";
+import { restoredSession } from "../session-home.ts";
 import { MAX_MESSAGE_BYTES, sessionMailbox } from "../../../addresses/kinds-session.ts";
 import { personPoster } from "../../../sessions/child-steer.ts";
 import { windowChild } from "../child-scope.ts";
@@ -322,12 +322,7 @@ export async function handleQueueRequest(
         const admitted = await (await owners).files.rehydrate(scope);
         if (admitted.status !== "admitted")
           return rpcError(call, -32004, "frozen selection could not be revalidated");
-        current ??= initialSession(
-          stateDirectory,
-          available.definition,
-          providers.length > 0,
-          scope.identity,
-        );
+        current ??= await restoredSession(ctx, available.definition, scope.identity);
         rememberSession(current);
         if (
           !current.projection.submissions.some(

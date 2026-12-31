@@ -231,3 +231,26 @@ it("a selection taken in one folder is stale in another", async () => {
     expect(stale["status"]).not.toBe("admitted");
   });
 });
+
+it("a private session stays one when its queued run is resumed after a restart", async () => {
+  await withFolders(async (f) => {
+    const hidden = await f.window("hidden", f.folders.a);
+    await hidden.rpc("client.window.policy.set", { privateSessions: true });
+    const profileId = (hidden.opened["profile"] as ControlObject)["id"] as string;
+    const created = await hidden.rpc("client.session.create", { profileId });
+    Object.assign(hidden.opened, await hidden.rpc("client.runtime.open"));
+    const id = (created["session"] as ControlObject)["id"];
+    await holdWith(f, hidden, "attach: a secret");
+    await f.restart(f.folders.a);
+    const other = await f.window("other", f.folders.a);
+    const queued = (await rows(other)).get("attach: a secret");
+    await other.rpc("client.queue.resume", {
+      scope: queued?.["scope"] ?? null,
+      expectedVersion: queued?.["version"] ?? null,
+    });
+    await eventually(() => expect(f.results.join("")).toContain("a secret"));
+    // Opened by name in one window, it is still not where the next one starts.
+    await eventually(() => other.rpc("client.session.open", { sessionId: id ?? null }));
+    expect(sessionOf(await f.window("third", f.folders.a))).not.toBe(id);
+  });
+});
