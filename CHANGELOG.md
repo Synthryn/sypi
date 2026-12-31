@@ -62,6 +62,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- On a small window a question, a permission and a settings change keep every answer inside their card,
+  show the time left whole, and no longer keep a processor core busy while they wait.
 - Deleting a session also deletes its checkpoints when it was opened under another profile, and after
   `/undo` the agent is still told that its files were put back when the plugin has restarted.
 - An edit in the replace format that would lose a malformed block is refused instead of reported as
