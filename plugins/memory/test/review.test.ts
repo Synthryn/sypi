@@ -45,7 +45,8 @@ it("accept saves only what the person was shown, and lists the rest first", asyn
   };
   wait(waiting.slice(0, 31));
   expect(await accept("all")).toMatchObject({ kind: "refused" });
-  for (const { text } of waiting.slice(0, 31)) expect(panel()).toContain(text);
+  const listed = waiting.map(({ text }) => text).filter((text) => panel().includes(text));
+  expect(listed).toEqual(waiting.slice(0, 31).map(({ text }) => text));
   // One more was found after the list was shown.
   wait(waiting);
   expect(await accept("all")).toMatchObject({ kind: "refused" });

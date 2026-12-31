@@ -145,9 +145,11 @@ describe("hidden characters in a server's question", () => {
     const many = `x${HIDDEN}`.repeat(120);
     const { cards } = await ask({ type: "string", title: many, default: many }, many);
     expect(cards.length).toBeGreaterThan(3);
-    for (const card of cards)
-      for (const line of `${card.title}\n${card.message ?? ""}`.split("\n"))
-        expect(line.replace(/\u27E8U\+(?:200B|E0041)\u27E9/gu, "")).not.toMatch(/[\u27E8\u27E9]/u);
+    const lines = cards.flatMap((card) => `${card.title}\n${card.message ?? ""}`.split("\n"));
+    const torn = lines.filter((line) =>
+      /[\u27E8\u27E9]/u.test(line.replace(/\u27E8U\+(?:200B|E0041)\u27E9/gu, "")),
+    );
+    expect(torn).toEqual([]);
   });
 });
 

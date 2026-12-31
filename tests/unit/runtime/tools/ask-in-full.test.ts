@@ -64,7 +64,8 @@ it.each([
   // Only the last card can say yes.
   const offers = cards.map((card) => card.options.map((option) => option.label));
   expect(offers.pop()).toEqual(["Share", "Keep"]);
-  for (const labels of offers) expect(labels).toEqual(["Show the rest", "Keep"]);
+  expect(offers.length).toBeGreaterThan(0);
+  expect([...new Set(offers.map((labels) => labels.join("|")))]).toEqual(["Show the rest|Keep"]);
 });
 
 it.each([
