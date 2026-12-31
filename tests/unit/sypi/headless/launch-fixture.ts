@@ -1,11 +1,11 @@
 import { join } from "node:path";
 import { expect } from "vitest";
-import { resolveOverrides } from "../../../../apps/sypi/src/cli/overrides.ts";
-import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
 import { openLaunchSession } from "../../../../apps/sypi/src/features/session-commands/launch.ts";
-import { parseHeadless } from "../../../../apps/sypi/src/headless/args.ts";
-import { openRuntime, runHeadless } from "../../../../apps/sypi/src/headless/index.ts";
+import { runHeadless } from "../../../../apps/sypi/src/headless/index.ts";
 import { parseArguments } from "../../../../apps/sypi/src/runtime/launch-args.ts";
+import { connectRuntimeFor } from "../../../../apps/sypi/src/runtime/open.ts";
+import { runtimePolicy } from "../../../../apps/sypi/src/runtime/policy.ts";
+import { privateSessions } from "../../../../apps/sypi/src/features/private/session.ts";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
@@ -37,10 +37,23 @@ export async function print(runtime: Runtime, ...flags: string[]) {
 /** A window on the runtime, not launched yet; `--private` makes it a private one. */
 export async function open(runtime: Runtime, ...flags: string[]) {
   const client = createClientStore();
-  const options = parseHeadless(argvOf(runtime, flags));
-  const settings = resolveOverrides(SETTINGS, options.overrides);
-  const session = await openRuntime({ ...options, settings }, envOf(runtime), client);
-  const { control } = session;
+  const isPrivate = flags.includes("--private");
+  const config = (launch: { resumeLast: boolean }) =>
+    testConfig({ launch, session: { private: isPrivate } });
+  const privates = privateSessions(() => isPrivate);
+  const session = await connectRuntimeFor(
+    { ...parseArguments([], {}), stateDirectory: runtime.stateDirectory, connectOnly: true },
+    runtime.workspace,
+    client,
+    250,
+    { files: "", fileWrites: "", commands: [], commandApproval: "ask" },
+    { policy: () => ({ enableScope: "profile", settleMode: "drain", purgeOnRemove: false }) },
+    () => "",
+    privates.named(undefined),
+    () => undefined,
+  );
+  await session.setPolicy(runtimePolicy(config({ resumeLast: false })));
+  const control = privates.track(session.control, session);
   let ended = 0;
   const texts = () => textsOf(client, client.get().activeSessionId ?? "").join("\n");
   return {
@@ -52,7 +65,6 @@ export async function open(runtime: Runtime, ...flags: string[]) {
     texts,
     /** Opens the session the command line and `launch.resumeLast` ask for; resolves to what was said. */
     async launch(line: readonly string[] = [], resumeLast = false): Promise<string> {
-      const isPrivate = flags.includes("--private");
       const before = texts();
       await openLaunchSession({
         real: session,
@@ -60,9 +72,7 @@ export async function open(runtime: Runtime, ...flags: string[]) {
         carry: [],
         args: parseArguments(line, {}),
         where: { home: envOf(runtime).SYPI_HOME, workspace: runtime.workspace },
-        config: createStore(
-          testConfig({ launch: { resumeLast }, session: { private: isPrivate } }),
-        ),
+        config: createStore(config({ resumeLast })),
         client,
         actions: { run: () => undefined } as never,
       });
@@ -83,7 +93,7 @@ export async function open(runtime: Runtime, ...flags: string[]) {
     },
     listed: async () => (await control.library?.list()) ?? [],
     /** What `/quit` does in a private run. */
-    erase: () => session.erasePrivate?.(),
+    erase: () => privates.erase(control),
     async close() {
       client.dispose();
       await session.close();
@@ -91,7 +101,7 @@ export async function open(runtime: Runtime, ...flags: string[]) {
   };
 }
 
-/** A private window in the new session its launch started, which has been sent `text` if given. */
+/** A private window in the new session it opened with, which has been sent `text` if given. */
 export async function privateWindow(runtime: Runtime, text?: string) {
   const window = await open(runtime, "--private");
   await window.launch();

@@ -141,3 +141,17 @@ it("a private or an archived chat is never the one a folder resumes", async () =
     expect(await journal.latestSessionOf(collection, "p")).toBe("ordinary");
   });
 });
+
+it("deleting a chat that was opened and never used drops its folder and model too", async () => {
+  await withJournal(async (journal) => {
+    const identity = {
+      runtimeId: collection.runtimeId,
+      historyId: collection.historyId,
+      sessionId: "unused",
+    };
+    const state = JSON.stringify({ version: 1, cwd: A.directory, private: true });
+    await journal.writeSessionState(identity, "p", state);
+    expect(await journal.deleteSession(identity)).toEqual({ status: "not-found" });
+    expect(await journal.readSessionState(identity)).toBeUndefined();
+  });
+});

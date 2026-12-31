@@ -221,6 +221,8 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   ): Promise<SessionMetadataResult>;
   /** Erase one stored session; refused for the session being served. */
   deleteSession?(sessionId: string): Promise<SessionDeleteResult>;
+  /** How many private sessions are left in this folder that no open window uses. */
+  countLeftPrivateSessions?(): Promise<number>;
   /** The blocks of the served session's conversation with sizes; see `ContextBlock`. */
   getContextBlocks?(): Promise<readonly ContextBlock[]>;
   /** Leave the completed turn `turnId`, or with no id every completed turn, out of future requests. */

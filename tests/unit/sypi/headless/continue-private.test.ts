@@ -5,6 +5,7 @@ import {
   sessionIdentity,
 } from "../../../../packages/runtime/src/service/application/session-state.ts";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import { pendingSession } from "../../../../apps/sypi/src/runtime/pending.ts";
 import { eventually } from "../../../helpers/eventually.ts";
 import { start } from "./harness.ts";
 import { open, print, privateWindow, type Runtime } from "./launch-fixture.ts";
@@ -115,10 +116,20 @@ describe("a private run", () => {
     const window = await open(runtime, "--private");
     await window.launch(["--continue"]);
     expect(window.id()).toBe(ordinary.sessionId);
-    expect(await window.erase()).toBeUndefined();
+    await window.ask("go on");
+    expect(await window.erase()).toEqual({
+      kept: true,
+      message: `what you sent in session ${ordinary.sessionId} is kept: this private run did not start it`,
+    });
     await window.close();
 
     const empty = await start();
+    const unused = await privateWindow(empty);
+    expect(await unused.erase()).toEqual({
+      kept: false,
+      message: "private session erased: nothing from it was recorded",
+    });
+    await unused.close();
     const alone = await open(empty, "--private");
     expect(await alone.launch(["--continue"])).toContain(NONE);
     await alone.ask("a secret");
@@ -150,13 +161,21 @@ describe("a private run", () => {
     await hidden.close();
   });
 
-  it("ends the launch, sending nothing, when it can start no session of its own", async () => {
+  it("sends what is typed before the runtime attached in its own session", async () => {
     const runtime = await start();
-    await print(runtime);
-    const window = await open(runtime, "--private");
-    window.control.newSession = () => Promise.resolve({ ok: false, reason: "the disk is full" });
-    await expect(window.launch(["a secret"])).rejects.toThrow("the disk is full");
-    expect(runtime.bodies).toHaveLength(1);
+    const ordinary = await print(runtime);
+    const opening = open(runtime, "--private");
+    const early = pendingSession(
+      runtime.workspace,
+      opening.then((window) => window.session),
+    );
+    expect(await early.session.control.send("a secret")).toMatchObject({ ok: true });
+    const window = await opening;
+    await window.launch();
+    expect(await window.listed()).toMatchObject([
+      { id: window.id(), private: true },
+      { id: ordinary.sessionId, messages: 2 },
+    ]);
     await window.close();
   });
 });

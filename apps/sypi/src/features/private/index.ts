@@ -1,9 +1,23 @@
+import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import type { Feature } from "../feature.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 
-const render: SegmentRender = ({ config }) => {
-  const { private: isPrivate, offline, privateLabel, offlineLabel, localLabel } = config.privacy;
-  const text = [isPrivate ? privateLabel : "", offline ? offlineLabel : ""]
+const render: SegmentRender = ({ config, app, sessionId }) => {
+  const {
+    private: isPrivate,
+    offline,
+    privateLabel,
+    keptLabel,
+    offlineLabel,
+    localLabel,
+  } = config.privacy;
+  // A private run may show a session it did not start, whose messages stay.
+  const kept =
+    app.erasedAtEnd !== undefined &&
+    sessionId !== undefined &&
+    sessionId !== CONNECTING_SESSION &&
+    !app.erasedAtEnd.includes(sessionId);
+  const text = [isPrivate ? (kept ? keptLabel : privateLabel) : "", offline ? offlineLabel : ""]
     .filter((label) => label !== "")
     .join(" · ");
   if (text !== "") return { text, tone: "warning" };

@@ -211,3 +211,22 @@ export function writeSessionState(
       stamped,
     );
 }
+
+/** The private sessions in the folder that hold messages. */
+export function privateSessionsIn(
+  database: DatabaseSync,
+  scope: { readonly runtimeId: string; readonly historyId: string },
+  folder: SessionFolder,
+): string[] {
+  const { directory, unrecorded } = folder;
+  return database
+    .prepare(
+      `SELECT h.session_id AS id FROM session_home_v2 h
+       WHERE h.runtime_id = ? AND h.history_id = ? AND json_extract(h.state_json, '$.private') = 1
+         AND ${IN_FOLDER}
+         AND EXISTS (SELECT 1 FROM journal_submissions s WHERE s.runtime_id = h.runtime_id
+           AND s.history_id = h.history_id AND s.session_id = h.session_id)`,
+    )
+    .all(scope.runtimeId, scope.historyId, directory, directory, unrecorded ? 1 : 0)
+    .map((row) => String(row["id"]));
+}

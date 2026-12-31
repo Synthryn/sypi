@@ -103,6 +103,14 @@ describe("switching sessions", () => {
     expect(m.view.frame()).toContain("a run is active; stop it first");
   });
 
+  it("a private session is listed with a mark", async () => {
+    const [first, second] = fixture(2) as [LibrarySession, LibrarySession];
+    const m = await mount(new FakeServing(), {}, [first, { ...second, private: true }]);
+    await m.actions.run(LIBRARY_OPEN);
+    await m.settle();
+    expect(m.view.frame().match(/private/gu)).toHaveLength(1);
+  });
+
   it("a session whose profile was deleted is listed with a mark and is not opened", async () => {
     const serving = new FakeServing();
     const [first, second, third] = fixture(3) as [LibrarySession, LibrarySession, LibrarySession];

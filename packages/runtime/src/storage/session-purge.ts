@@ -105,7 +105,11 @@ export function purgeSession(
   const exists = database
     .prepare(`SELECT 1 FROM journal_submissions WHERE ${SCOPED} LIMIT 1`)
     .get(...key);
-  if (!exists && shells.length === 0) return { status: "not-found" };
+  if (!exists && shells.length === 0) {
+    // One that was opened and never used recorded its folder and model.
+    run(database, `DELETE FROM session_home_v2 WHERE ${SCOPED}`, ...key);
+    return { status: "not-found" };
+  }
   const busy = unfinishedWork(database, key);
   if (busy !== undefined) return { status: "refused", reason: busy };
   const others = [...ownedSessions(database, key).slice(1), ...shells];

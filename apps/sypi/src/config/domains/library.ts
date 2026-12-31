@@ -60,6 +60,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
     "Profile switch question",
     "Shown when a session of another profile is opened; {title} is its name.",
   ],
+  privateMark: ["private", "Private mark", "Mark beside a private session; empty shows none."],
   profileDeletedMark: [
     "profile deleted",
     "Deleted-profile mark",

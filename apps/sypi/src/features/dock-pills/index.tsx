@@ -31,9 +31,11 @@ function Pills({ app, client }: { readonly app: AppStore; readonly client: Clien
   );
   const appState = useStore(app, (state) => state);
   const run = useStore(client, latestRun);
+  const sessionId = useStore(client, (state) => state.activeSessionId);
   const readings = useStore(probes.readings, (all) => all);
   const data: SegmentData = {
     app: appState,
+    sessionId,
     run,
     host: [],
     theme,

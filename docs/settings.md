@@ -3351,6 +3351,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `library.scopeProfile` (default `"this profile"`): Profile scope name
 - `library.scopeAll` (default `"all profiles"`): All profiles scope name
 - `library.switchConfirm` (default `"{title} belongs to another profile; opening it switches to that profile. Press Enter to open it, Esc to stay."`): Profile switch question
+- `library.privateMark` (default `"private"`): Private mark
 - `library.profileDeletedMark` (default `"profile deleted"`): Deleted-profile mark
 - `library.profileGone` (default `"{title} ran under a profile that was deleted. It stays listed to read, but cannot be opened."`): Deleted-profile refusal
 - `library.renaming` (default `"Rename"`): Rename prompt
@@ -4833,6 +4834,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Panel and dialog text: Privacy
 
 - `privacy.privateLabel` (default `"private"`): Private label
+- `privacy.keptLabel` (default `"not private"`): Not-private label
+- `privacy.leftOver` (default `"Private sessions left over in this folder: {count}. They stay until you delete them in /sessions, where they are marked; those of other profiles show with {scope}."`): Left-over notice
 - `privacy.localLabel` (default `"local only"`): Local label
 - `privacy.offlineLabel` (default `"offline"`): Offline label
 

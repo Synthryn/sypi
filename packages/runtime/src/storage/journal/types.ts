@@ -249,6 +249,11 @@ export type JournalCommand =
       readonly folder: SessionFolder | null;
     }
   | {
+      readonly type: "session-home-private";
+      readonly scope: { readonly runtimeId: string; readonly historyId: string };
+      readonly folder: SessionFolder;
+    }
+  | {
       readonly type: "session-search-sessions";
       readonly scope: { readonly runtimeId: string; readonly historyId: string };
       readonly profileId: string;

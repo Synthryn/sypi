@@ -29,6 +29,8 @@ import {
 /** What a segment may show. Plain data: segments are pure functions of it. */
 export interface SegmentData {
   readonly app: AppState;
+  /** The session the screen shows. */
+  readonly sessionId: string | undefined;
   /** Status of the active session's latest run; `undefined` with none. */
   readonly run: "running" | "approval" | "done" | "failed" | "cancelled" | undefined;
   /** Host facts worth showing, e.g. `["ssh", "tmux"]`; empty on a plain local terminal. */

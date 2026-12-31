@@ -45,6 +45,8 @@ export interface Stage {
 export interface AppState {
   readonly themeId: string;
   readonly runtime: RuntimeStatus | undefined;
+  /** The sessions a private run erases when it ends; read by the status line. Absent outside the client. */
+  readonly erasedAtEnd?: readonly string[];
   /** Accounts the runtime holds back while a provider usage window is used up; kept by the subscription feature. */
   readonly subscription?: readonly SubscriptionPauseView[];
   /** Absent until the runtime has measured a request. */

@@ -114,6 +114,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   show the private session of the first. When a private run cannot start a session of its own it ends
   instead of going on in a saved one, and beside a running SyPi of an older version, which may still
   pick a private session, a window starts a new one.
+- What you type while a private run is still connecting goes to its private session. It went to the last
+  saved session of the folder, which was not erased. A private run that moves to another folder has a
+  private session there too, and erases both when it closes.
+- Private sessions that a crash left behind are marked in the session library, and the next start says how
+  many there are. The status line says "not private" in a session that the private run will not erase, and
+  SyPi says "nothing from it was recorded" only of a private session that was never used.
 - `--continue` names a newer session it left out because no folder is recorded for it, such as an
   imported one.
 - `sypi --print --continue` continues the last session after a helper agent ran, instead of ending with
