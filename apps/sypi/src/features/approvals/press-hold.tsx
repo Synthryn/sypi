@@ -82,7 +82,8 @@ export function useReadToEnd(
         const before = was?.subject === subject ? was : undefined;
         const extent = whole ? height : (before?.extent ?? 0);
         const seen = whole && end ? height : (before?.seen ?? -1);
-        const crowded = before?.crowded === true || (room > 0 && height > room);
+        // A drawn body can be left no row at all; one that is not drawn has no width either.
+        const crowded = before?.crowded === true || (event.contentRect.width > 0 && height > room);
         return before?.extent === extent &&
           before.seen === seen &&
           before.shown === shown &&

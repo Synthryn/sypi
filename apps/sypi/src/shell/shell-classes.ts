@@ -50,10 +50,10 @@ export const cardClass = (min: number, max: number, rows: number): string =>
 /**
  * A panel that keeps `min` rows and grows to `max` rows before it scrolls. A panel that scrolls
  * its own body (so its buttons stay in reach) passes `scroll` false and is only bounded here. One
- * that `keep`s its height never gives rows back: the others around it yield instead.
+ * that `keep`s its height gives rows back only when the others around it have none left to give.
  */
 export const cappedClass = (min: number, max: number, scroll = true, keep = false): string =>
-  `flex flex-col ${keep ? "shrink-0" : "shrink"} min-h-[${min}rem] empty:min-h-0 ${scroll ? "overflow-y-auto" : ""} max-h-[${max}rem]`;
+  `flex flex-col ${keep ? "shrink" : "shrink-[100]"} min-h-[${min}rem] empty:min-h-0 ${scroll ? "overflow-y-auto" : ""} max-h-[${max}rem]`;
 
 export const sidebarClass = (width: number, side?: "left" | "right"): string => {
   const edge =

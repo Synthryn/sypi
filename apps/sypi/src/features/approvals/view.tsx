@@ -132,7 +132,6 @@ export function ApprovalDock({
   const diffClipped = diffCut && !revealed;
   const diffShown = diffClipped ? patch.lines.slice(0, 3 + settings.diffLines) : patch.lines;
   const failure = ui.failure?.approvalId === current.id ? ui.failure.reason : undefined;
-  const sending = ui.sending === current.id;
   const choices = offeredChoices(detail);
 
   const patterns = reviewing
@@ -148,6 +147,8 @@ export function ApprovalDock({
   const subject = `${request} ${maxRows}`;
   const read = reading(bodied ? subject : undefined, whole);
   const bodyKey = `${subject} ${whole}`;
+  // What stands around the request scrolls with it where its lines wrap to too many rows.
+  const tucked = short || (narrow && read.crowded);
   // Masked, left out or cut: "Show all" comes before any Allow, by key as by click.
   const unseen =
     !revealed &&
@@ -216,7 +217,7 @@ export function ApprovalDock({
       {change !== undefined && !reviewing && diffCut && (
         <DetailToggle testId="approval-diff-toggle" open={!diffClipped} onPress={turn} />
       )}
-      <ApprovalStatus hidden={hidden} sending={sending} failure={failure} />
+      <ApprovalStatus hidden={hidden} sending={ui.sending === current.id} failure={failure} />
       {noting !== undefined && (
         <DenyNote settings={settings} text={noting.text} approvals={approvals} />
       )}
@@ -228,7 +229,6 @@ export function ApprovalDock({
   const title = asCommand
     ? settings.commandTitle
     : (detail?.tool ?? (unnamed ? settings.title : current.prompt));
-  const headFile = change === undefined || named || narrow ? "" : file;
   const fullName = cutName(
     room,
     title,
@@ -239,7 +239,7 @@ export function ApprovalDock({
     <span className={`shrink-0 break-words text-ink ${theme.typography.mono}`}>{fullName}</span>
   );
   const runsTool = detail?.runsTool === true && (
-    <RunsToolNote air={!short && !read.crowded && (touch || roomy)} />
+    <RunsToolNote air={!tucked && !read.crowded && (touch || roomy)} />
   );
   const scope = detail !== undefined && !asCommand && !minimal && change === undefined && (
     <span className={`shrink-0 text-subtle ${theme.typography.callout}`}>
@@ -288,7 +288,7 @@ export function ApprovalDock({
         middle={
           change !== undefined && !narrow ? (
             <span className={`flex-1 min-w-0 truncate text-subtle ${theme.typography.mono}`}>
-              {headFile}
+              {named ? "" : file}
             </span>
           ) : asCommand || unnamed ? undefined : (
             <span className={`flex-1 min-w-0 truncate ${theme.typography.footnote}`}>
@@ -310,8 +310,8 @@ export function ApprovalDock({
           !named && (
             <span className={`truncate shrink-0 text-subtle ${theme.typography.mono}`}>{file}</span>
           )
-        : !short && scope}
-      {!short && <ApprovalNotes detail={detail} />}
+        : !tucked && scope}
+      {!tucked && <ApprovalNotes detail={detail} />}
       <div
         key={bodyKey}
         ref={approvals.scrollBox}
@@ -319,8 +319,8 @@ export function ApprovalDock({
         {...read.track}
       >
         {nameLine}
-        {short && scope}
-        {short && <ApprovalNotes detail={detail} />}
+        {tucked && scope}
+        {tucked && <ApprovalNotes detail={detail} />}
         <RequestNotes detail={detail} always={!reviewing && scope === false} />
         {argLines}
         {reviewing && plan !== undefined ? (
@@ -335,11 +335,11 @@ export function ApprovalDock({
             </div>
           )
         )}
-        {short && runsTool}
+        {tucked && runsTool}
       </div>
       {read.moreBelow}
       {status}
-      {!short && runsTool}
+      {!tucked && runsTool}
       {reviewing && plan !== undefined ? (
         <>
           <ReviewKeys

@@ -24,7 +24,7 @@ import { useShellClient } from "./shell-client.ts";
 import { Drawer, useDockMark, useDrawn, useWindowWidth } from "./sidebars.tsx";
 import { placement } from "../features/statusline/placement.ts";
 import { MoreBelow, useMoreBelow } from "../ui/more-below.tsx";
-import { useMetrics } from "../ui/metrics.ts";
+import { TOUCH_EXTRA_ROWS, useMetrics } from "../ui/metrics.ts";
 import { py } from "../ui/space.ts";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
 import { conversationOpacity, stageLayout, useStaged } from "./stage.ts";
@@ -109,7 +109,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   useFocusAfterResize(config.composer.autoFocus, columns, rows, actions);
   const waiting = useStore(waitingCardRows, (taken) => taken > 0);
   const free = useStore(freeRows, (row) => Math.min(rows, row ?? rows));
-  const keptRows = conversationRows(free, layout.minTranscriptRows, waiting);
+  const { page, touch } = useMetrics();
+  const spare = free - (touch ? TOUCH_EXTRA_ROWS : 0);
+  const keptRows = conversationRows(spare, layout.minTranscriptRows, waiting);
   const focus = useStore(app, (state) => state.focus === true);
   const prefs = useStore(app, (state) => state.sidebars);
   const hasClient = useShellClient(app) !== undefined;
@@ -147,7 +149,6 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const panelFocused = useStore(app, (state) => state.panelFocused === true);
   const panelHome = useStore(app, (state) => state.panelHome === true);
   // The composer's width is its card's; the page padding either side of the card comes on top.
-  const { page } = useMetrics();
   const staged =
     stage === undefined
       ? undefined
@@ -259,19 +260,19 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
               )}
             </div>
             {todos && (
-              <Column className="min-h-0">
+              <Column className="min-h-0 shrink-[100]">
                 <Capped min={1} max={layout.todoMaxRows}>
                   <Slot id="todos" />
                 </Capped>
               </Column>
             )}
             <Slot id="stop" />
-            <Column className="min-h-0">
+            <Column className="min-h-0 shrink-[100]">
               <Slot id="session.pills" />
               <Slot id="session.dock" />
             </Column>
             <div
-              className={`flex flex-col shrink min-h-0 w-full ${staged === undefined ? "" : "self-center"}`}
+              className={`flex flex-col shrink-[100] min-h-0 w-full ${staged === undefined ? "" : "self-center"}`}
               {...(staged === undefined
                 ? {}
                 : { style: { maxWidth: `${staged.composerWidth + 2 * page}ch` } })}

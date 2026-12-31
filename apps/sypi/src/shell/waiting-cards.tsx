@@ -6,7 +6,7 @@ import { createStore } from "../state/create-store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { useStore } from "../state/store.ts";
 import { CardRows } from "../ui/card-rows.ts";
-import { sharedRows } from "../ui/metrics.ts";
+import { sharedRows, TOUCH_EXTRA_ROWS, useMetrics } from "../ui/metrics.ts";
 import { freeRows } from "./main-area.ts";
 import { cardClass, openedCardRows } from "./shell-classes.ts";
 
@@ -20,12 +20,14 @@ export function WaitingCards(): ReactElement {
   const bottom = useStore(freeRows, (row) => row ?? window);
   const [asking, setAsking] = useState(false);
   const [approving, setApproving] = useState(false);
-  const free = Math.min(window, bottom);
+  const { touch } = useMetrics();
+  // Tall controls beside a card leave it less than the window's height says.
+  const free = Math.min(window, bottom) - (touch ? TOUCH_EXTRA_ROWS : 0);
   const rows = asking && approving ? sharedRows(free) : free;
   return (
     <CardRows.Provider value={rows}>
       <div
-        className="flex flex-col shrink-0"
+        className="flex flex-col min-h-0 shrink"
         onLayoutChange={(event) => waitingCardRows.set(event.contentRect.height)}
       >
         <div

@@ -171,7 +171,7 @@ export function Button(props: ButtonProps): ReactElement {
   const asked = props.size ?? height;
   const size =
     asked === undefined ? metrics.button : asked === "regular" ? REGULAR_CONTROL : SMALL_CONTROL;
-  const drawn = metrics.touch || large ? REGULAR_CONTROL : size;
+  const drawn = asked !== "row" && (metrics.touch || large) ? REGULAR_CONTROL : size;
   // `ui.iconSize`: compact squeezes an icon-only button to its glyph, regular keeps the button's padding, large adds height and width.
   const side = iconOnly
     ? iconPadding[config.ui.iconSize]

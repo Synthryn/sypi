@@ -38,7 +38,7 @@ export function DockCard({
   readonly flush?: boolean;
   /** Every button is one row tall whatever the window; otherwise only below `ask.compactBelowRows`. */
   readonly oneRow?: boolean;
-  /** The content does not fit: where the window bounds the card, the row under it goes to the content. */
+  /** The content does not fit: its buttons are one row on every window and, where the window bounds the card, the row under it goes to the content. */
   readonly crowded?: boolean;
 }): ReactElement {
   const { theme, config } = useEnvironment();
@@ -46,10 +46,11 @@ export function DockCard({
   const mode = useUiMode();
   const rows = useCardRows();
   const short = oneRow || rows < config.ask.compactBelowRows;
-  const content = <ControlHeight value={short ? "compact" : undefined}>{children}</ControlHeight>;
+  const height = crowded ? "row" : short ? "compact" : undefined;
+  const content = <ControlHeight value={height}>{children}</ControlHeight>;
   const { tight } = useMetrics();
-  const height = dockRows(maxRows, rows);
-  const close = tight || (crowded && height < maxRows + dockAir(rows));
+  const most = dockRows(maxRows, rows);
+  const close = tight || (crowded && most < maxRows + dockAir(rows));
   if (mode === "minimal") {
     // Minimal's card is a plain raised band at the left edge, like its transcript cards.
     return (
@@ -66,7 +67,7 @@ export function DockCard({
     <Column
       // A row between the card and what it is docked over, where the window has one.
       className={`min-h-0 shrink ${close ? "" : "pb-row-1"}`}
-      style={{ maxHeight: `${height}rem` }}
+      style={{ maxHeight: `${most}rem` }}
     >
       {/* No entrance motion: a button that moves a row after it appears is missed by a press. */}
       <OnCardProvider value>

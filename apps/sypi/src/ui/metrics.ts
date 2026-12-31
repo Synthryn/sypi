@@ -28,8 +28,10 @@ interface Metrics {
 /** Rows of an icon or text control that is as small as a control may be anywhere. */
 const FLOOR_ROWS = 1;
 const FLOOR_COLUMNS = 3;
-/** Below this height a narrow window keeps one-row controls: tall ones would push the message box out. */
-const TOUCH_MIN_ROWS = 18;
+/** Below this height a narrow window keeps one-row controls: tall ones would push the message box or a waiting card's answers out. */
+const TOUCH_MIN_ROWS = 27;
+/** Rows more than usual that the header and the message box take where their controls are tall. */
+export const TOUCH_EXTRA_ROWS = 5;
 /** Below this height the message box and the docked cards drop the rows that are only air. */
 export const AIRY_MIN_ROWS = 16;
 
