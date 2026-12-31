@@ -26,6 +26,7 @@ import {
   objectParams,
 } from "../rpc-frames.ts";
 import { sessionIdentity } from "../session-state.ts";
+import type { SessionState } from "../../../sessions/session-state.ts";
 import { releaseDirenv } from "../command-environment-prompts.ts";
 import { CLIENT_ID, HISTORY_ID } from "../runtime-state.ts";
 import type { RuntimeContext } from "../context.ts";
@@ -81,6 +82,15 @@ export async function handleSessionCatalogRequest(
             ...(typeof title === "string" ? { title } : {}),
           },
         );
+        // A session is marked when its first message is sent, and a copy already holds messages.
+        if (ctx.runTools.addresses.privateConnections.has(connectionId)) {
+          const state: SessionState = { version: 1, private: true };
+          await ctx.journal.writeSessionState(
+            { ...own().identity, sessionId },
+            own().profile.id,
+            JSON.stringify(state),
+          );
+        }
         return response(call, {
           sessionId,
           messageId: fork.messageId,

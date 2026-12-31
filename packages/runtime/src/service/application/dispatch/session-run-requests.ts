@@ -264,7 +264,9 @@ export async function handleSessionRunRequest(
             await recordSessionCwd(
               ctx,
               current,
-              ctx.runTools.addresses.privateConnections.has(connectionId),
+              // One that already holds messages was started by someone else, or before.
+              ctx.runTools.addresses.privateConnections.has(connectionId) &&
+                ctx.views.loadSessionView(current.identity).length === 0,
               folder.workspace.directory,
             );
           }

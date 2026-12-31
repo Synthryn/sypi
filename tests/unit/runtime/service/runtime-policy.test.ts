@@ -1034,3 +1034,19 @@ it("keeps the catalog a policy sent without holding the frame it came in", async
   ).toContain("ui.density = roomy");
   expect(used() - before).toBeLessThan(400_000);
 });
+
+it("keeps out of searches what a private connection starts, a copy too, and not a session it joined", async () => {
+  const run = await start();
+  await run.call("client.runtime.policy.set", policy(addressPolicy(false)));
+  await run.say();
+  await run.call("client.runtime.policy.set", policy(addressPolicy(true)));
+  await run.say();
+  const found = async () =>
+    JSON.stringify(await run.call("client.address.read", { address: "@session?query=plan" }));
+  expect(await found()).toContain(run.sessionId);
+
+  const fork = await run.call("client.session.fork", { excerptChars: 12 });
+  const { sessionId } = (fork as { result: { sessionId: string } }).result;
+  expect(await found()).not.toContain(sessionId);
+  expect(await found()).toContain(run.sessionId);
+});
