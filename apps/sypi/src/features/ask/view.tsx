@@ -125,7 +125,7 @@ function AskCard({
   const short = cardIsShort(screenRows);
   const list = useRef<DirectHandle>(null);
   const narrow = useNarrow();
-  const more = useMoreBelow();
+  const more = useMoreBelow(true);
   const options = useRef<(DirectHandle | null)[]>([]);
   // The option under the cursor stays on screen while the list scrolls.
   const reveal = (): void => {

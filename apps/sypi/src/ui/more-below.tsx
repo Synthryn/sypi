@@ -16,8 +16,10 @@ import { Icon } from "./icon.tsx";
  * `MoreBelow` holds its row blank. A panel that overflows then keeps every row where it was and
  * the words fill the reserved row; one that fits gives the row back. Starting without the row would
  * let the cue land on the panel's last row a frame later, under the pointer.
+ *
+ * With `yields` the panel grows into the cue's row, so a cue for one last row makes way for that row.
  */
-export function useMoreBelow(): {
+export function useMoreBelow(yields = false): {
   readonly below: boolean | undefined;
   readonly scroller: RefObject<DirectHandle | null>;
   readonly track: {
@@ -29,7 +31,10 @@ export function useMoreBelow(): {
   const [below, setBelow] = useState<boolean | undefined>(undefined);
   const scroller = useRef<DirectHandle>(null);
   const read = (event: DirectLayoutEvent | DirectScrollEvent): void =>
-    setBelow(event.scrollOffset.row + event.contentRect.height < event.scrollExtent.height);
+    setBelow((was) => {
+      const seen = event.scrollOffset.row + event.contentRect.height;
+      return seen + (yields && was !== false ? 1 : 0) < event.scrollExtent.height;
+    });
   return { below, scroller, track: { ref: scroller, onLayoutChange: read, onScroll: read } };
 }
 

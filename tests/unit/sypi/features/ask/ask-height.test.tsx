@@ -19,7 +19,7 @@ const OPTIONS = Array.from({ length: 14 }, (_, at) => ({
   description: null,
 }));
 
-async function mount(settings: Record<string, Record<string, unknown>> = {}) {
+async function mount(settings: Record<string, Record<string, unknown>> = {}, options = OPTIONS) {
   const m = await mountFeature(askFeature({ control }), ["ask", "composer"], {
     // No press guard: these are about the card once it may be answered.
     settings: { ...settings, ask: { permissionGuardMillis: 0, ...settings["ask"] } },
@@ -38,7 +38,7 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
     deadline: null,
     mode: "single",
     question: "Which of these should I use?",
-    options: OPTIONS,
+    options,
     recommended: [],
   });
   await m.settle();
@@ -105,6 +105,18 @@ describe("question card height", () => {
     } finally {
       await m.view.unmount();
     }
+  });
+
+  it("shows the last option rather than a line saying that it waits below", async () => {
+    const hidden: number[] = [];
+    for (let count = 3; count <= OPTIONS.length; count++) {
+      const m = await mount({}, OPTIONS.slice(0, count));
+      hidden.push(count - shown(m.view.frame()));
+      await m.view.unmount();
+    }
+    expect(hidden[0]).toBe(0);
+    expect(hidden.at(-1)).toBeGreaterThan(1);
+    expect(hidden).not.toContain(1);
   });
 
   it("follows the cursor: the last option is on screen after moving down to it", async () => {
