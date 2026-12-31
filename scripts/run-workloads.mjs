@@ -113,6 +113,7 @@ try {
     ["tests/consumer/client-signals.native-test.mjs", {}],
     ["tests/consumer/path-paste.native-test.mjs", {}],
     ["tests/consumer/client-terminal.native-test.mjs", {}],
+    ["tests/consumer/long-copy.native-test.mjs", {}],
     ["tests/consumer/client-import.bootstrap-test.mjs", {}],
     ["tests/consumer/stopped-context.native-test.mjs", {}],
     ["tests/consumer/rust-peer.test.mjs", {}],
