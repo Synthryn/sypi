@@ -56,6 +56,7 @@ export async function handleProfileLifecycleRequest(
     savedSubscribers,
     options,
     trackSessionAttachment,
+    pendingMcpApprovals,
     pendingPluginApprovals,
     selectionToken,
     persistedProfileChanged,
@@ -103,6 +104,7 @@ export async function handleProfileLifecycleRequest(
         ),
       );
       const encoded = parseRpcEnvelope(outgoing);
+      const attaching = !savedSubscribers.has(connectionId);
       if (
         call.method === "client.runtime.open" &&
         encoded.kind === "response" &&
@@ -113,9 +115,15 @@ export async function handleProfileLifecycleRequest(
       if (options.pluginRoute && call.method === "client.runtime.open")
         trackSessionAttachment(connectionId, current.identity.sessionId, encoded);
       // A request is pushed once, to whoever was connected: a client attaching later asks again.
-      if (call.method === "client.runtime.open")
+      if (call.method === "client.runtime.open") {
         for (const pending of pendingPluginApprovals.values())
           notify(sendFrame, "runtime.plugin.approval.pending", pending.target.target);
+        // Only at the first open: a program that reads these as events would act on one twice.
+        if (attaching)
+          for (const { target } of pendingMcpApprovals.values())
+            if (target.target.selector.family === "mcp")
+              notify(sendFrame, "runtime.mcp.approval.pending", target.target);
+      }
       return outgoing;
     }
     case "client.profile.discard": {

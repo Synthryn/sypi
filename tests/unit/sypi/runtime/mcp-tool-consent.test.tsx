@@ -34,6 +34,25 @@ const called = () =>
   server.messages.filter((message) => (message as { method?: string }).method === "tools/call")
     .length;
 
+/** The described request that waits in `client`. */
+const asked = (client: ReturnType<typeof createClientStore>) =>
+  eventually(() => {
+    client.flush();
+    const found = Object.values(client.get().entities.approvals).find(
+      (approval) => approval.status === "pending" && approval.detail !== undefined,
+    );
+    expect(found).toBeDefined();
+    if (found === undefined) throw new Error("no approval is waiting");
+    return found;
+  });
+
+const NEW_SESSION = {
+  continue: undefined,
+  profile: undefined,
+  model: undefined,
+  effort: undefined,
+};
+
 describe("an MCP server's tool in the app", () => {
   it.each([
     ["once", 1],
@@ -46,12 +65,7 @@ describe("an MCP server's tool in the app", () => {
       const session = await runtime.open({} as never, {}, client);
       try {
         // A session this connection opened itself can be handed servers.
-        const { sessionId: id } = await prepareSession(session, client, {
-          continue: undefined,
-          profile: undefined,
-          model: undefined,
-          effort: undefined,
-        });
+        const { sessionId: id } = await prepareSession(session, client, NEW_SESSION);
         await session.mcp.attachAcpServers?.(
           id,
           [{ type: "http", name: "docs", url: server.endpoint, headers: [] }],
@@ -59,15 +73,7 @@ describe("an MCP server's tool in the app", () => {
         );
         const before = called();
         expect((await session.control.send("go")).ok).toBe(true);
-        const waiting = await eventually(() => {
-          client.flush();
-          const found = Object.values(client.get().entities.approvals).find(
-            (approval) => approval.status === "pending" && approval.detail !== undefined,
-          );
-          expect(found).toBeDefined();
-          if (found === undefined) throw new Error("no approval is waiting");
-          return found;
-        });
+        const waiting = await asked(client);
         expect(waiting.detail).toMatchObject({
           tool: "docs.echo",
           arguments: `text: API_KEY=${KEY} \u27E8U+202E\u27E9hi`,
@@ -97,4 +103,33 @@ describe("an MCP server's tool in the app", () => {
       }
     },
   );
+
+  it("is asked again of a client that attaches while it waits, which can answer it", async () => {
+    const runtime = await start({ fetcher: model });
+    const client = createClientStore();
+    const later = createClientStore();
+    const session = await runtime.open({} as never, {}, client);
+    let second: typeof session | undefined;
+    try {
+      const { sessionId: id } = await prepareSession(session, client, NEW_SESSION);
+      await session.mcp.attachAcpServers?.(
+        id,
+        [{ type: "http", name: "docs", url: server.endpoint, headers: [] }],
+        [],
+      );
+      const before = called();
+      expect((await session.control.send("go")).ok).toBe(true);
+      const { id: approvalId } = await asked(client);
+      second = await runtime.open({} as never, {}, later);
+      const again = await asked(later);
+      expect(again).toMatchObject({ id: approvalId, detail: { tool: "docs.echo" } });
+      expect(await second.control.approve(approvalId, "once")).toEqual({ ok: true });
+      await eventually(() => expect(called() - before).toBe(1));
+    } finally {
+      client.dispose();
+      later.dispose();
+      await second?.close();
+      await session.close();
+    }
+  });
 });
