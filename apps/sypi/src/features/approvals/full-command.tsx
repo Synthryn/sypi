@@ -19,7 +19,7 @@ import { gap, HALF_PAD_Y, px, py } from "../../ui/space.ts";
 import { Chip } from "../../ui/surfaces.tsx";
 import { APPROVAL_ACTIONS, withCount, type Approvals } from "./model.ts";
 import { MoreMenu, type MoreItem } from "./more-menu.tsx";
-import type { ScrollTrack } from "./press-hold.tsx";
+import type { ScrollTrack } from "../../ui/read-to-end.tsx";
 
 /**
  * The Full interface's command approval, as the transcript's card: a title row with a status pill,
@@ -177,10 +177,13 @@ export function RunsToolNote({ air }: { readonly air: boolean }): ReactElement {
 /** What follows the arguments: lines left out, an answer in flight, a failed answer. */
 export function ApprovalStatus({
   hidden,
+  off,
   sending,
   failure,
 }: {
   readonly hidden: number;
+  /** The settings leave the arguments or the change off the card. */
+  readonly off: boolean;
   readonly sending: boolean;
   readonly failure: string | undefined;
 }): ReactElement {
@@ -188,6 +191,7 @@ export function ApprovalStatus({
   const settings = config.approvals;
   return (
     <>
+      {off && <span className="shrink-0 text-warning">{settings.detailsOff}</span>}
       {hidden > 0 && <span className="text-subtle">{withCount(settings.overflow, hidden)}</span>}
       {sending && <span className="text-subtle">{settings.sending}</span>}
       {failure !== undefined && (
@@ -386,8 +390,9 @@ function maskedPatch(
 export function useMasked(
   detail: ApprovalDetail | undefined,
   config: SypiConfig,
+  showDiff: boolean,
 ): { readonly args: string; readonly patch: ReturnType<typeof maskedPatch> } {
-  const change = config.approvals.showDiff ? detail?.diff?.patch : undefined;
+  const change = showDiff ? detail?.diff?.patch : undefined;
   const words = detail?.arguments ?? "";
   const args = useMemo(() => maskForApproval(words, config), [words, config]);
   const patch = useMemo(() => maskedPatch(change, config), [change, config]);

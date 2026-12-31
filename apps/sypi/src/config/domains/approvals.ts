@@ -39,7 +39,8 @@ const approvalsShowArguments = sensitive(
   boolSetting({
     id: "approvals.showArguments",
     default: true,
-    description: "Show the exact arguments of the request; off shows only the tool and its scope.",
+    description:
+      'Show the exact arguments of the request; off shows only the tool and its scope, and "Show all" has to be opened before anything is allowed.',
     ui: { tab: "Appearance", group: "Approvals", label: "Show arguments" },
   }),
 );
@@ -69,7 +70,8 @@ const approvalsShowDiff = sensitive(
   boolSetting({
     id: "approvals.showDiff",
     default: true,
-    description: "Show the change a file edit would make as a diff before it is allowed.",
+    description:
+      'Show the change a file edit would make as a diff; off, "Show all" has to be opened before it is allowed.',
     ui: { tab: "Appearance", group: "Approvals", label: "Show edit diff" },
   }),
 );

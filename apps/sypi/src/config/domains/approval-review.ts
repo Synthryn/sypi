@@ -3,6 +3,19 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Change-by-change approval" } as const;
 
+/** Said on any request's card, not on a review alone. */
+const DETAILS_TEXT = textTable(
+  "approvals",
+  { group: "Approvals" },
+  {
+    detailsOff: [
+      "Your settings hide what is asked for. Show all shows it.",
+      "Details off note",
+      "Shown when `approvals.showArguments` or `approvals.showDiff` leaves the request's details off the card.",
+    ],
+  },
+);
+
 const REVIEW_TEXT = textTable("approvals", UI, {
   reviewHunk: [
     "Change {n} of {total} \u00b7 line {line}",
@@ -89,6 +102,7 @@ const reviewEdit = boolSetting({
 });
 
 export const APPROVAL_REVIEW_SETTINGS = [
+  ...Object.values(DETAILS_TEXT),
   ...Object.values(REVIEW_TEXT),
   reviewEnabled,
   reviewDefault,
@@ -96,15 +110,17 @@ export const APPROVAL_REVIEW_SETTINGS = [
   reviewEdit,
 ] as const;
 
-export type ApprovalReviewConfig = TextValues<typeof REVIEW_TEXT> & {
-  readonly reviewEnabled: boolean;
-  readonly reviewDefault: "all" | "none";
-  readonly reviewMinHunks: number;
-  readonly reviewEdit: boolean;
-};
+export type ApprovalReviewConfig = TextValues<typeof DETAILS_TEXT> &
+  TextValues<typeof REVIEW_TEXT> & {
+    readonly reviewEnabled: boolean;
+    readonly reviewDefault: "all" | "none";
+    readonly reviewMinHunks: number;
+    readonly reviewEdit: boolean;
+  };
 
 export function approvalReviewConfig(get: ReadSetting): ApprovalReviewConfig {
   return {
+    ...textValues(DETAILS_TEXT, get),
     ...textValues(REVIEW_TEXT, get),
     reviewEnabled: get(reviewEnabled),
     reviewDefault: get(reviewDefault),

@@ -200,7 +200,8 @@ sessions are left out. Only your user can open the state folder. A backup of it 
 When the agent asks to read or write a file, run a command or use a tool that needs consent, an
 approval appears above the composer (slot `approval`). It shows what is asked, with the exact
 arguments (`approvals.showArguments`, at most `approvals.maxArgumentLines` lines) and the scope a
-lasting answer would cover. If several wait, the panel says how many more are queued.
+lasting answer would cover. With `approvals.showArguments` or `approvals.showDiff` off the card says so,
+and "Show all" has to be opened before the request can be allowed. If several wait, the panel says how many more are queued.
 
 | Answer            | Key    | Effect                                                           |
 | ----------------- | ------ | ---------------------------------------------------------------- |

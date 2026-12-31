@@ -282,7 +282,7 @@ describe("question card settings", () => {
       });
       const frame = t.view.frame();
       expect(frame).toContain("Permission");
-      expect(frame).toContain("Allow");
+      expect(frame).toContain("Show rest");
       expect(frame).not.toContain("detail-line-79");
       expect(frame).toContain("More below");
       expect(frame.split("\n").filter((row) => row.trim() !== "").length).toBeLessThan(30);

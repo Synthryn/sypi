@@ -3,18 +3,20 @@ import { SETTING_CHANGE_CHOICES } from "../../../../../packages/protocol/src/eve
 import type { AskEntity } from "../../state/entities.ts";
 import { useStore } from "../../state/store.ts";
 import { Button } from "../../ui/button.tsx";
+import { GrantButton } from "../../ui/grant-button.tsx";
 import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
+import { useGuard } from "../../ui/press-guard.ts";
+import { useAllowGate } from "../../ui/read-to-end.tsx";
 import { cardLimit, isBare, type Asks } from "./model.ts";
-import { useGuard } from "./permission.tsx";
 import { useCardRows } from "../../ui/card-rows.ts";
 import { useMetrics } from "../../ui/metrics.ts";
 
 /**
  * The approval card for a settings change the agent proposed: the setting, its value today and
  * where that comes from, and the exact value proposed. Nothing is applied until a choice here:
- * decline, until SyPi restarts, or save. The primary action is the one that keeps the change.
+ * decline, or, once the whole change was shown, until SyPi restarts or save. The primary action is
+ * the one that keeps the change.
  */
 export function SettingChangeCard({
   ask,
@@ -28,8 +30,6 @@ export function SettingChangeCard({
   const ui = useStore(asks.ui, (state) => state);
   const rows = useCardRows();
   const limit = cardLimit(config.ask, rows);
-  const more = useMoreBelow();
-  const ready = useGuard(config.ask.settingGuardMillis);
   const roomy = useRoomy();
   const { tight, fingers } = useMetrics();
   const bare = isBare(limit, fingers);
@@ -62,12 +62,16 @@ export function SettingChangeCard({
         !seen.ok ||
         (label === SETTING_CHANGE_CHOICES.session ? seen.session : seen.save)),
   );
+  const ready = useGuard(text.settingGuardMillis);
+  const gate = useAllowGate(JSON.stringify([ask.id, rowsOf, choices]), text.settingGuardMillis);
   return (
     <DockCard maxRows={limit} crowded={tight}>
       {!bare && <DockHeader icon="warning" tone="warning" title={text.settingTitle} />}
       <div
+        key={gate.bodyKey}
+        ref={gate.scroller}
         className={`flex flex-col ${bare ? "min-h-[2rem]" : "min-h-[3rem]"} shrink overflow-y-auto ${roomy ? "mt-row-1" : ""}`}
-        {...more.track}
+        {...gate.track}
       >
         {rowsOf.map(([label, value]) => (
           <div key={label} className={`flex flex-row shrink-0 ${gap}`}>
@@ -78,25 +82,34 @@ export function SettingChangeCard({
           </div>
         ))}
       </div>
-      <MoreBelow below={more.below} scroller={more.scroller} />
+      {gate.moreBelow}
       {ui.failure !== undefined && (
         <span className="text-danger shrink-0">{`${text.failed}: ${ui.failure}`}</span>
       )}
       <DockActions>
-        {choices.map((label, index) => (
-          <Button
-            key={label}
-            label={label}
-            variant={
-              index === choices.length - 1 ? "primary" : index === 0 ? "cancel" : "secondary"
-            }
-            iconOnly={false}
-            className="max-w-full"
-            onPress={() => {
-              if (ready) void asks.choose(label);
-            }}
-          />
-        ))}
+        {choices.map((label, index) => {
+          const answer = (): void => void asks.choose(label);
+          return label === SETTING_CHANGE_CHOICES.decline ? (
+            <Button
+              key={label}
+              label={label}
+              variant="cancel"
+              iconOnly={false}
+              className="max-w-full"
+              onPress={() => {
+                if (ready) answer();
+              }}
+            />
+          ) : (
+            <GrantButton
+              key={label}
+              rest={gate.rest}
+              label={label}
+              primary={index === choices.length - 1}
+              onPress={() => gate.allow(answer)}
+            />
+          );
+        })}
       </DockActions>
     </DockCard>
   );

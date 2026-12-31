@@ -85,7 +85,9 @@ describe.each(SIZES)("a card at $columns x $rows", ({ columns, rows }) => {
 
   it("holds a plugin's question with who asks", async () => {
     const frame = await screen(columns, rows, DIALOG);
-    const words = ["sypi-goal", "Which package manager", "Skip", "Submit"];
+    const { showRest } = configWith({}).pluginViews;
+    const answer = frame.includes(showRest) ? showRest : "Submit";
+    const words = ["sypi-goal", "Which package manager", "Skip", answer];
     expect(outside(frame, words), frame).toEqual([]);
   });
 
@@ -94,8 +96,12 @@ describe.each(SIZES)("a card at $columns x $rows", ({ columns, rows }) => {
     ["settings change", SETTING],
   ])("holds every answer of a %s", async (_, asked) => {
     const frame = await screen(columns, rows, asked);
+    const rest = configWith({}).pluginViews.showRest;
+    // Until all of it was read, the last button shows the rest instead.
+    const answers = asked.options.map(({ label }) => label);
+    if (frame.includes(rest)) answers.splice(-1, 1, rest);
     // The narrowest card cuts the longest label.
-    const labels = asked.options.map(({ label }) => label.slice(0, 14));
+    const labels = answers.map((label) => label.slice(0, 14));
     expect(outside(frame, labels), frame).toEqual([]);
   });
 });

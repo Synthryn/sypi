@@ -137,6 +137,11 @@ const labels = labelSettings("pluginViews", "Plugin surfaces", {
     "More below",
     "The line under a panel that is taller than its frame, while more of it waits below; it goes when you reach the end.",
   ],
+  showRest: [
+    "Show rest button",
+    "Show rest",
+    "Stands in for the button that grants something while part of what it grants is still below; it shows the next part.",
+  ],
   historyShow: [
     "Earlier panel line",
     "{package}: panel from an earlier session (show)",
