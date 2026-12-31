@@ -71,12 +71,12 @@ mentions the bot arrives with its text, so the privileged Message Content intent
    (a mention is answered as a reply to it; long answers go in up to four messages), with `allowed_mentions` empty so
    nothing the agent writes pings anyone.
 
-**Approvals.** List **Discord users who may answer approvals** (a subset of the senders). When a file or command approval
-of a run you started from Discord is waiting, the bot posts the changed lines or the command with **Approve** and **Deny** buttons and the
+**Approvals.** List **Discord users who may answer approvals** (a subset of the senders). When an approval of a file read or a command
+of a run you started from Discord is waiting, the bot posts the path or the command with **Approve** and **Deny** buttons and the
 words `approve <code>` / `deny <code>` to reply with. Only the offer's own conversation, an approver, and the
 single-use code count; it is allow-once or deny, never a saved grant. Use direct messages: in a channel everyone can read the
-summary. An approval too long to review in full, or that holds a masked secret, is answered in SyPi only; one with a button id
-over Discord's 100 characters is offered by reply words only. The button press is acknowledged to Discord with the latest effect occurrence the
+summary. A file change, or a command that is too long or holds a masked secret, is answered in SyPi only: the bot says that it
+waits there and never posts the file's content. An approval with a button id over Discord's 100 characters is offered by reply words only. The button press is acknowledged to Discord with the latest effect occurrence the
 host issued, and only for a listed approver's press (anyone else's press is left alone); if that has lapsed the decision
 still counts but Discord shows the button as failed (reply words avoid it). A reply word in a server is accepted from the
 channel or thread the offer was posted in (it answers the offer's own conversation, even when sent as a reply to the card).

@@ -17,7 +17,7 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 ## Commands
 
 `/skills` opens the **Skills** panel: a search box and one card per installed skill, or the open review
-sheets, one at a time. The box accepts search words or a git URL / folder to install from.
+sheets, one at a time, the newest first. The box accepts search words or a git URL / folder to install from.
 
 | Command                           | What it does                                                          |
 | --------------------------------- | --------------------------------------------------------------------- |
@@ -56,9 +56,10 @@ hold one skill at its root or many in sub-folders (up to three levels down).
 Nothing changes on disk until you press the confirm button of a review sheet. The sheet shows the
 source and commit, every file with its size, the package **digest** (SHA-256 over all paths and
 contents) and all of the text that would be written: `SKILL.md` first, then the other files, or for an
-update a line diff of every changed file. The confirm button works once you have read to the end. Files that
-are not text, or that do not fit (a sheet holds about 40 KB), are named with a warning as not shown; if
-`SKILL.md` itself does not fit, there is no confirm button. An
+update a line diff of every changed file. The confirm button works once you have read to the end. A sheet
+holds about 40 KB: other files that do not fit, or are not text, are named with a warning so you can open
+them in the source. A `SKILL.md` over about 40 KB cannot be reviewed here, so its sheet has no confirm
+button. A skill the model wrote has no source to open, so its sheet has none either when any file is not shown. An
 update is refused if the installed copy was edited after the review, and a folder that was not
 installed by this plugin is never replaced or removed. Packages with symbolic links, more than 64
 files, files over 256 KiB, more than 1 MiB in total, unsafe paths, or a header the runtime would

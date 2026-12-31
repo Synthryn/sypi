@@ -33,7 +33,7 @@ interface Field {
 
 /** Text from a server, shown to a person: hidden characters written out. */
 const shown = (value: unknown): string =>
-  typeof value === "string" ? showHidden(value.replaceAll("\r\n", "\n"), "\n") : "";
+  typeof value === "string" ? showHidden(value, "\n") : "";
 
 const bound = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;

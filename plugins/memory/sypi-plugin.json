@@ -79,7 +79,7 @@
     {
       "id": "memory-accept",
       "name": "memory-accept",
-      "description": "Save a mined memory /memory-review listed, by id, or all of them ({ text: id|all })",
+      "description": "Save one mined memory /memory-review listed, by id; all brings up the list to save them there ({ text: id|all })",
       "icon": "success"
     },
     {
@@ -611,7 +611,7 @@
       "id": "reviewMined",
       "kind": "boolean",
       "label": "Review mined lessons before saving",
-      "help": "Lessons found by Save lessons when a run ends wait on /memory-review until you accept them with /memory-accept (or turn them down with /memory-reject). Off saves them straight away.",
+      "help": "Lessons found by Save lessons when a run ends wait on /memory-review until you save them there (or turn them down with /memory-reject). Off saves them straight away.",
       "default": true
     },
     {

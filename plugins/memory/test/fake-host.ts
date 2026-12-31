@@ -14,6 +14,8 @@ export interface FakeHost {
   readonly consumer: MemoryConsumer;
   /** Invokes a tool or command handler; resolves its parsed `result`. */
   call(handler: string, input: unknown, at?: PluginHostScope): Promise<Parsed>;
+  /** Presses a button of the panel; resolves its parsed `result`. */
+  press(nodeId: string, at?: PluginHostScope): Promise<Parsed>;
   hook(input: Record<string, unknown>): Promise<Outcome>;
   observe(
     phase: string,
@@ -245,6 +247,18 @@ export function fakeHost(options: Options = {}): FakeHost {
   return {
     consumer,
     call,
+    press: async (nodeId, at = scope()) => {
+      const out = await consumer.action(
+        {
+          occurrenceId: `occurrence-${++serial}`,
+          scope: at,
+          nodeId,
+          value: { kind: "press" },
+        } as never,
+        () => true,
+      );
+      return JSON.parse(out.result) as Parsed;
+    },
     hook,
     observe,
     save,

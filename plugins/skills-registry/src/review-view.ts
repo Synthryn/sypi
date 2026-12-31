@@ -33,7 +33,11 @@ function bodyOf(old: Buffer | undefined, now: Buffer): string | undefined {
   return diff === undefined || costOf(diff) > SHOWN_BYTES ? whole : diff;
 }
 
-/** Every file that is written or goes, whole, SKILL.md first; what does not fit in one view is named in `left`. */
+/**
+ * Every file that is written or goes, whole, SKILL.md first; what does not fit in one view is named in
+ * `left`. `readable` is whether the user can still read all of it before confirming: what is left out has
+ * to be open to them in the source, which a skill the model wrote does not have.
+ */
 function contents(review: Review): { shown: string[]; left: string[]; readable: boolean } {
   const before = new Map((review.before ?? []).map(({ path, bytes }) => [path, bytes]));
   const files = review.pkg?.files ?? [];
@@ -52,8 +56,10 @@ function contents(review: Review): { shown: string[]; left: string[]; readable: 
     const body = bodyOf(old, bytes);
     const cost = body === undefined ? 0 : costOf(body);
     if (body === undefined || cost > room) {
-      left.push(`${head}  ${kib(bytes.length)}, ${body === undefined ? "not text" : "too long"}`);
-      if (path === MANIFEST) readable = false;
+      left.push(
+        `${head}  ${kib(bytes.length)}, ${body === undefined ? "not text" : "does not fit"}`,
+      );
+      if (path === MANIFEST || review.origin === undefined) readable = false;
     } else {
       room -= cost;
       shown.push(`${head}\n${body}`);
@@ -67,7 +73,6 @@ function contents(review: Review): { shown: string[]; left: string[]; readable: 
 export function reviewNodes(id: string, review: Review, acts: Map<string, Act>): Node[] {
   const { pkg, kind } = review;
   const label = `${LABEL[kind]} ${review.name}`;
-  acts.set(`${id}-accept`, { kind: "accept", review: id });
   acts.set(`${id}-cancel`, { kind: "cancel", review: id });
   const cancel: Node = { kind: "button", nodeId: `${id}-cancel`, label: "Cancel" };
   const meta = [
@@ -79,14 +84,17 @@ export function reviewNodes(id: string, review: Review, acts: Map<string, Act>):
     ...(pkg ? [`${pkg.files.length} files, ${kib(pkg.bytes)}  ${short(pkg.digest)}`] : []),
     ...(review.beforeDigest ? [`Replaces ${short(review.beforeDigest)}`] : []),
   ].join("\n");
-  if (kind === "remove")
+  if (kind === "remove") {
+    acts.set(`${id}-accept`, { kind: "accept", review: id });
     return [
       text(`${id}-meta`, meta),
       text(`${id}-files`, fileList("Files removed", review.before ?? [])),
       { kind: "button", nodeId: `${id}-accept`, label },
       cancel,
     ];
+  }
   const { shown, left, readable } = contents(review);
+  if (readable) acts.set(`${id}-accept`, { kind: "accept", review: id });
   return [
     text(`${id}-meta`, meta),
     text(`${id}-files`, fileList("Files", pkg?.files ?? [])),
@@ -99,7 +107,9 @@ export function reviewNodes(id: string, review: Review, acts: Map<string, Act>):
             [
               readable
                 ? `⚠ Not shown here; open them in the source before ${VERB[kind]}:`
-                : `⚠ ${MANIFEST} cannot be shown here, so nothing can be written from here:`,
+                : review.origin === undefined
+                  ? "⚠ Not shown here, and the model wrote it, so there is no source to read it in. Nothing can be written from here:"
+                  : `⚠ ${MANIFEST} cannot be shown here, so nothing can be written from here:`,
               ...left,
             ].join("\n"),
           ),

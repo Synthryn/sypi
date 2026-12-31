@@ -153,33 +153,11 @@ function compute(target: PreviewTarget, redactor: Redactor): ApprovalPreview | u
   };
 }
 
-/** What a messaging channel offers an approval with; only words that are not `partial` may be answered there. */
-interface ChannelSummary {
-  readonly summary: string;
-  readonly partial: boolean;
-}
-
-/** `words` for a channel, hidden characters written out; `partial` too when masking a secret hid some of them. */
-export function channelSummary(words: string, redactor: Redactor, partial = false): ChannelSummary {
-  const masked = redactor.text("transcript", words);
-  return { summary: showForApproval(masked, "\t\n"), partial: partial || masked !== words };
-}
-
-/** A file approval for a channel: the path and, unless it only reads, the change its card shows. */
-export function fileSummary(
-  operation: string,
-  path: string,
-  preview: ApprovalPreview | undefined,
+/** `words` for a messaging channel, hidden characters written out; `partial` when masking a secret hid some of them. */
+export function channelSummary(
+  words: string,
   redactor: Redactor,
-): ChannelSummary {
-  const words = `${operation} ${path}`;
-  if (operation === "read") return channelSummary(words, redactor);
-  if (preview === undefined) return channelSummary(words, redactor, true);
-  // The patch's first two lines name the file again.
-  const change = preview.patch.split("\n").slice(2).join("\n");
-  return channelSummary(
-    `${words}\n${change}`,
-    redactor,
-    preview.truncated || preview.masked !== undefined,
-  );
+): { readonly summary: string; readonly partial: boolean } {
+  const masked = redactor.text("transcript", words);
+  return { summary: showForApproval(masked, "\t\n"), partial: masked !== words };
 }

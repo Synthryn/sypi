@@ -135,44 +135,28 @@ it("a command approval is answered once from the channel by an approver; a non-a
   }
 });
 
-it("a file approval is offered with its whole change, and only on the screen when it is too long for that", async () => {
+it("a file change is only named in the channel, which sends the person to SyPi to answer it", async () => {
+  const content = "PLAIN_VALUE=of-the-file\n";
   const j = await channelJourney({
     files: true,
     respond: (call) =>
-      call === 1
-        ? write("long.md", "a line of the long file\n".repeat(100))
-        : call === 2
-          ? write("notes.md", "first\nsec\u200Bond\n")
-          : modelReply({ type: "text", text: "Wrote it." }),
+      call === 1 ? write("notes.md", content) : modelReply({ type: "text", text: "Wrote it." }),
   });
   try {
     await j.server.next((frame) => frame["kind"] === "hello");
-    j.server.push(inbound("U1", "write the files"));
-    const long = await eventually(async () => {
-      const { pendingApproval } = await j.peer.openWorkspace();
-      if (!pendingApproval) throw new Error("no approval waits");
-      return pendingApproval;
-    });
-    expect(long.path).toBe("long.md");
-    await j.peer.decideApproval(long, "deny");
-    // The first offer of the run is the second file: the long one was never offered.
-    const offer = await j.server.next((frame) => frame["kind"] === "offer");
-    expect(offer["summary"]).toBe(
-      "create notes.md\n@@ -1,0 +1,2 @@\n+first\n+sec\u27E8U+200B\u27E9ond",
-    );
-    j.server.push({
-      kind: "answer",
-      sender: "U1",
+    j.server.push(inbound("U1", "write the file"));
+    const told = await j.server.next(said);
+    expect(told).toMatchObject({
       conversation: "D1",
-      approvalId: offer["approvalId"],
-      nonce: offer["nonce"],
-      decision: "approve",
+      text: "Approval needed: create notes.md\nAnswer it in SyPi.",
     });
+    const { pendingApproval } = await j.peer.openWorkspace();
+    if (!pendingApproval) throw new Error("no approval waits in SyPi");
+    await j.peer.decideApproval(pendingApproval, "allow-once");
     await j.server.next((frame) => said(frame) && frame["text"] === "Wrote it.");
-    expect(readFileSync(join(j.workspaceDirectory, "notes.md"), "utf8")).toBe(
-      "first\nsec\u200Bond\n",
-    );
-    expect(existsSync(join(j.workspaceDirectory, "long.md"))).toBe(false);
+    expect(readFileSync(join(j.workspaceDirectory, "notes.md"), "utf8")).toBe(content);
+    expect(j.server.received.some((frame) => frame["kind"] === "offer")).toBe(false);
+    expect(JSON.stringify(j.server.received)).not.toContain("PLAIN_VALUE");
   } finally {
     await j.close();
   }
