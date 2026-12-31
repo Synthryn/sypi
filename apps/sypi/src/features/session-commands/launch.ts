@@ -36,6 +36,7 @@ export async function openLaunchSession(deps: {
   const { real, args, where, config, client, control, carry } = deps;
   const problems: string[] = [];
   const report = (problem: string): void => void problems.push(problem);
+  const first = real.sessionId;
   const opened =
     args.profile !== undefined
       ? await startUnderProfile(
@@ -49,8 +50,9 @@ export async function openLaunchSession(deps: {
           ? await resumeRequested(real, where, args.resume, report, control)
           : config.get().privacy.private || args.prompt !== undefined
             ? await startNew(control, real.sessionId, report)
-            : await resumeLastSession(real, where, config, deps.diagnostics, control);
+            : await resumeLastSession(real, where, config, deps.diagnostics);
   adoptSession(client, opened, carry);
+  if (first !== undefined && first !== opened) dropEmpty(client, first);
   if (args.maxCost !== undefined)
     watchMaxCost(args.maxCost, client, real.control, real.subagents.agents);
   for (const problem of deps.startProblems ?? []) postNotice(client, problem);
@@ -84,4 +86,14 @@ async function startNew(
     `could not start a new session: ${fresh === undefined ? "this runtime cannot start sessions" : fresh.reason}`,
   );
   return opened;
+}
+
+/** Takes a session the launch left without a message off the screen, so the session list keeps no row for it. */
+function dropEmpty(client: ClientStore, sessionId: string): void {
+  client.flush();
+  client.set((state) => {
+    const { [sessionId]: left, ...sessions } = state.entities.sessions;
+    if (left === undefined || left.messageIds.length > 0) return state;
+    return { ...state, entities: { ...state.entities, sessions } };
+  });
 }

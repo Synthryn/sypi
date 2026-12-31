@@ -22,6 +22,8 @@ export function leftOut(listed: readonly LibrarySession[]): string[] {
   ];
 }
 
+export const FOLDERLESS_LEFT_OUT = "sessions with no recorded folder are left out";
+
 /**
  * The sessions of `listed` that ran in `workspace`. The runtime lists a window the sessions recorded
  * in its folder, however the path to it is spelled, and those from before it recorded folders; of
@@ -57,7 +59,7 @@ function noneToContinue(
   return [
     "no earlier session in this workspace to continue",
     ...leftOut(ranIn(listed, book, workspace)),
-    ...(unknown ? ["sessions with no recorded folder are left out"] : []),
+    ...(unknown ? [FOLDERLESS_LEFT_OUT] : []),
   ].join("; ");
 }
 
@@ -65,58 +67,58 @@ type Opened = Pick<RuntimeSession, "control" | "sessionId">;
 type Starter = Pick<RuntimeControl, "newSession">;
 
 /**
- * The session to stay in when none is continued: the one the runtime opened, or a new one when that
- * is a private session, which another window may still be in or a crash left behind.
+ * The session to stay in when none is continued: the one the runtime opened, or a new one unless
+ * that is a saved session known not to be private. One without a message is in no list yet, and a
+ * private window may be in it.
  */
 async function outOfPrivate(
   opened: Opened,
   listed: readonly LibrarySession[],
   starter: Starter,
+  report: (problem: string) => void,
 ): Promise<string | undefined> {
-  if (!listed.some((session) => session.id === opened.sessionId && session.private === true))
+  if (listed.some((session) => session.id === opened.sessionId && session.private !== true))
     return opened.sessionId;
   const fresh = await starter.newSession?.({ leaveRunning: true });
   if (fresh?.ok === true) return fresh.sessionId;
-  throw new Error(
-    `could not leave a private session: ${fresh?.reason ?? "this runtime cannot start sessions"}`,
-  );
+  report(`could not start a new session: ${fresh?.reason ?? "this runtime cannot start sessions"}`);
+  return opened.sessionId;
 }
 
 /**
  * The session to open at launch: with `launch.resumeLast` on, the workspace's latest session is made
- * the one the runtime serves; otherwise (or when there is none, or the switch fails and is reported)
- * the session the runtime opened, or a new one from `starter` when that one is private.
+ * the one the runtime serves; when there is none, or the switch fails and is reported, the window
+ * stays out of a private one. With the setting off it is the session the runtime opened.
  */
 export async function resumeLastSession(
   opened: Opened,
   where: { readonly home: string; readonly workspace: string },
   config: Store<SypiConfig>,
   diagnostics: { report(problem: string): void },
-  starter: Starter = opened.control,
 ): Promise<string | undefined> {
   const library = opened.control.library;
   if (!config.get().launch.resumeLast || library?.resume === undefined) return opened.sessionId;
-  let stay = opened.sessionId;
+  let listed: readonly LibrarySession[] = [];
   try {
     const book = parseActivity(fileStorage(join(where.home, "home-activity.json")).read());
-    const listed = await library.list();
-    stay = await outOfPrivate(opened, listed, starter);
+    listed = await library.list();
     const target = lastSessionIn(listed, book, where.workspace);
-    if (target === undefined) return stay;
-    const resumed = await library.resume(target);
-    if (!resumed.ok) throw new Error(resumed.reason);
-    return resumed.sessionId;
+    if (target !== undefined) {
+      const resumed = await library.resume(target);
+      if (!resumed.ok) throw new Error(resumed.reason);
+      return resumed.sessionId;
+    }
   } catch (error) {
     diagnostics.report(`could not resume the last session: ${String(error)}`);
-    return stay;
   }
+  return outOfPrivate(opened, listed, opened.control, (problem) => diagnostics.report(problem));
 }
 
 /**
  * The session `--continue` or `--resume` names, made the one the runtime serves: the workspace's
  * latest for a bare `--continue`, the session with that id otherwise. A refusal is reported and
- * leaves the session the runtime opened, or for a bare `--continue` a new one from `starter` when
- * that one is private. The bare `--resume` picker is the client's to open.
+ * leaves the session the runtime opened, or for a bare `--continue` one that is not private, which
+ * `starter` starts if need be. The bare `--resume` picker is the client's to open.
  */
 export async function resumeRequested(
   opened: Opened,
@@ -127,16 +129,15 @@ export async function resumeRequested(
 ): Promise<string | undefined> {
   const library = opened.control.library;
   if (request.kind === "pick") return opened.sessionId;
-  let stay = opened.sessionId;
+  let listed: readonly LibrarySession[] = [];
   try {
     if (library?.resume === undefined) throw new Error("this runtime cannot switch sessions");
-    const listed = await library.list();
+    listed = await library.list();
     let target: LibrarySession | undefined;
     if (request.kind === "id") {
       target = listed.find((session) => session.id === request.id);
       if (target === undefined) throw new Error(`no session "${request.id}" to continue`);
     } else {
-      stay = await outOfPrivate(opened, listed, starter);
       const book = parseActivity(fileStorage(join(where.home, "home-activity.json")).read());
       target = lastSessionIn(listed, book, where.workspace);
       if (target === undefined) throw new Error(noneToContinue(listed, book, where.workspace));
@@ -146,8 +147,8 @@ export async function resumeRequested(
     return resumed.sessionId;
   } catch (error) {
     report(error instanceof Error ? error.message : String(error));
-    return stay;
   }
+  return request.kind === "id" ? opened.sessionId : outOfPrivate(opened, listed, starter, report);
 }
 
 /** A new session under the runtime profile `profile`, by name or id, as a headless run starts one. */
