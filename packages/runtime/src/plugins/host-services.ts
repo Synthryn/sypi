@@ -36,6 +36,8 @@ interface PluginJobHandle {
 
 type PluginJobStarter = (input: {
   readonly identity: PluginSessionIdentity;
+  /** The run whose call registered it; null outside a run. */
+  readonly runId: string | null;
   readonly packageId: string;
   readonly title: string;
   readonly stop: (() => void) | undefined;
@@ -104,6 +106,7 @@ export class PluginJobRegistry {
   register(
     instance: PluginHostInstance,
     identity: PluginSessionIdentity,
+    runId: string | null,
     effect: PluginHostJobRegister,
   ): void {
     const key = this.#key(instance.instanceId, effect.jobId);
@@ -112,6 +115,7 @@ export class PluginJobRegistry {
     if (live.length >= MAX_LIVE_JOBS) throw new EffectRefusal("limit-exceeded");
     const handle = this.#start({
       identity,
+      runId,
       packageId: instance.package.id,
       title: effect.title,
       stop: effect.stoppable ? () => this.#sendStop(instance.instanceId, effect.jobId) : undefined,
@@ -187,7 +191,12 @@ export function createJobBackend(registry: PluginJobRegistry): EffectBackend {
       if (!identity) throw new EffectRefusal("not-authorized");
       return {
         dispatch: () => {
-          registry.register(context.occurrence.instance, identity, effect);
+          registry.register(
+            context.occurrence.instance,
+            identity,
+            context.occurrence.runId,
+            effect,
+          );
           return Promise.resolve({ status: "registered" });
         },
         release() {},

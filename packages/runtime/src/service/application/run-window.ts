@@ -47,6 +47,17 @@ export function clientOfJob(
   return clientOfRun(ctx, job.scope, agent?.child.execution.runId);
 }
 
+/** The client whose turn or agent `runId` is; undefined for a plugin that acts outside a run. */
+export function clientOfPluginJob(ctx: RuntimeContext, runId: string | null): string | undefined {
+  if (runId === null) return undefined;
+  const turn = [...ctx.activeTurns.values()].find((active) => active.execution.runId === runId);
+  const scope =
+    turn &&
+    [...ctx.queue.values()].find(({ receipt }) => receipt.scope.submissionId === turn.submissionId)
+      ?.receipt.scope;
+  return scope ? clientOfRun(ctx, scope, runId) : clientOfAgents(ctx, runId);
+}
+
 /** What `clientId` has going, in any session: its messages, its turn and the agents of its turns. */
 function workOf(ctx: RuntimeContext, clientId: string) {
   const rows = [...ctx.queue.values()].filter(

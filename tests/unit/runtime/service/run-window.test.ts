@@ -21,6 +21,8 @@ async function leaveRunning(f: Fixture, window: Window, name: string) {
     decision: "allow-once",
   });
   await expect(turn).resolves.toBe("completed");
+  // The turn's end is announced just before its message leaves the queue.
+  await eventually(async () => expect((await work(window)).turns).toBe(false));
 }
 
 /** The status of the background command `name`. */

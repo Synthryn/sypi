@@ -44,6 +44,7 @@ import { hostedIn, hostFolders } from "./folder-hosts.ts";
 import { folderPermissionPrompt } from "./folder-permission-prompt.ts";
 import { backgroundModelPorts } from "./background-model.ts";
 import { sessionReadPorts } from "./plugin-session-reads.ts";
+import { clientOfPluginJob } from "./run-window.ts";
 
 function unavailableInstallImpact(
   reason: string,
@@ -267,11 +268,11 @@ export function installPluginHosting(ctx: RuntimeContext): void {
           return done.status === "updated" || done.status === "unchanged";
         },
       },
-      jobs: ({ identity, packageId, title, stop, input }) => {
+      jobs: ({ identity, runId, packageId, title, stop, input }) => {
         const submissionId = randomUUID();
         const snapshot = ctx.runTools.jobs.startExternal({
           sessionKey: todoSessionKey(identity),
-          scope: { clientId: `plugin:${packageId}`, submissionId },
+          scope: { clientId: clientOfPluginJob(ctx, runId) ?? `plugin:${packageId}`, submissionId },
           callId: `plugin-${submissionId}`,
           label: ctx.redactor.text("transcript", title),
           // Looked up at each event: the session's context is replaced when it is reopened.
