@@ -143,10 +143,14 @@ export function MarkedText({
       rows.push(
         plainCode ? (
           <div key={rows.length} className="flex flex-row">
-            <span className={theme.typography.mono}>{piece}</span>
+            <span selectable className={theme.typography.mono}>
+              {piece}
+            </span>
           </div>
         ) : (
-          <span key={rows.length}>{piece}</span>
+          <span selectable key={rows.length}>
+            {piece}
+          </span>
         ),
       );
     plain = [];
@@ -160,11 +164,15 @@ export function MarkedText({
     if (code || parts.length === 0) {
       return (
         <div key={row} className="flex flex-row flex-wrap">
-          {parts.length === 0 && <span className={face}> </span>}
+          {parts.length === 0 && (
+            <span selectable className={face}>
+              {" "}
+            </span>
+          )}
           {codeItems(parts).map((item, index) => (
             <div key={index} className="flex flex-row shrink-0">
               {item.map((part, at) => (
-                <span key={at} className={`whitespace-pre ${face} ${look(part.mark)}`}>
+                <span selectable key={at} className={`whitespace-pre ${face} ${look(part.mark)}`}>
                   {part.text}
                 </span>
               ))}
@@ -184,11 +192,15 @@ export function MarkedText({
           return (
             <div key={index} className="flex flex-row shrink-0">
               {word.map((part, at) => (
-                <span key={at} className={`whitespace-pre ${look(part.mark)}`}>
+                <span selectable key={at} className={`whitespace-pre ${look(part.mark)}`}>
                   {joined && part === last ? `${part.text} ` : part.text}
                 </span>
               ))}
-              {space && !joined && <span className="whitespace-pre"> </span>}
+              {space && !joined && (
+                <span selectable className="whitespace-pre">
+                  {" "}
+                </span>
+              )}
             </div>
           );
         })}

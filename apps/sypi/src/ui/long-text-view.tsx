@@ -15,7 +15,7 @@ export const isVeryLong = (text: string): boolean => {
   return true;
 };
 
-/** Plain text of any length, in spans: a font face set on a paragraph does not reach its text. */
+/** Plain text of any length that the mouse can select, in spans: a font face set on a paragraph does not reach its text. */
 export function LongText({
   text,
   className = "break-words",
@@ -24,13 +24,18 @@ export function LongText({
   readonly className?: string;
 }): ReactElement {
   const pieces = textPieces(text);
-  if (pieces.length === 1) return <span className={className}>{text}</span>;
+  if (pieces.length === 1)
+    return (
+      <span selectable className={className}>
+        {text}
+      </span>
+    );
   return (
     <div className="flex flex-col">
       {pieces.map((piece, at) => (
         // Pieces have no identity but their position. In a fold that is opening they must keep their
         // height: squeezed, too many of them would be on screen at once.
-        <span key={at} className={`shrink-0 ${className}`}>
+        <span key={at} selectable className={`shrink-0 ${className}`}>
           {piece}
         </span>
       ))}
