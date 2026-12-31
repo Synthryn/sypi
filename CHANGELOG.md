@@ -70,6 +70,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A paste longer than the message box holds is sent whole; its end was lost.
 - Ctrl and Alt shortcuts work while the keyboard types Cyrillic, Greek or another script, in terminals
   that report the key as well as the letter (the Kitty keyboard protocol).
+- On a small window a question, a permission and a settings change keep every answer inside their card,
+  show the time left whole, and no longer keep a processor core busy while they wait.
 - Deleting a session also deletes its checkpoints when it was opened under another profile, and after
   `/undo` the agent is still told that its files were put back when the plugin has restarted.
 - An edit in the replace format that would lose a malformed block is refused instead of reported as
