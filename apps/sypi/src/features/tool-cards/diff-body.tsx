@@ -106,7 +106,7 @@ export const DiffBody = memo(function DiffBody({
         {...(whole ? { maxRows: Number.MAX_SAFE_INTEGER } : {})}
         classes={classes}
         // The newer SyTUI clips a code line unless asked to wrap; the published one has no such prop.
-        {...(wrap ? ({ wrap } as object) : {})}
+        {...(wrap ? { wrap } : {})}
         language={PLAIN}
         lineNumbers={!flat}
         fileHeaders={!flat}
