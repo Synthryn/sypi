@@ -68,6 +68,18 @@ describe("theme studio file field", () => {
   });
 });
 
+describe("theme studio in a short window", () => {
+  it("stays where it was scrolled when a colour is picked", async () => {
+    const m = await mount({}, 22, 60);
+    await m.open();
+    expect(m.view.frame()).toContain("Every text pair reaches AA");
+    // The colour field, which takes the keys back, is below the sheet's edge.
+    await m.view.user.press(m.view.getByText(/^surface$/u));
+    await m.settle();
+    expect(m.view.frame()).toContain("Every text pair reaches AA");
+  });
+});
+
 describe("theme studio on a phone", () => {
   it("wraps its controls inside the window instead of cutting them at the edge", async () => {
     const m = await mount({}, 70, 40);

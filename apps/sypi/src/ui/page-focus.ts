@@ -4,6 +4,15 @@ import type { DirectHandle } from "@synthryn/sytui";
 /** Gives a page's key field the focus back, so keys keep working after a click on a button. */
 export const Refocus = createContext<() => void>(() => undefined);
 
+/**
+ * Focuses a page's key field without scrolling to it: a click further down must not move the page.
+ * A SyTUI without the option ignores it.
+ */
+export function focusInPlace(target: DirectHandle | null): void {
+  const field: { focus(options?: { readonly preventScroll?: boolean }): void } | null = target;
+  field?.focus({ preventScroll: true });
+}
+
 /** Scrolls a scrolling page so a button that just took the focus (Tab) is on screen. */
 export const Reveal = createContext<(target: DirectHandle) => void>(() => undefined);
 

@@ -11,15 +11,8 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { SearchField } from "../../ui/list.tsx";
 import { formatCount } from "../ledger/format.ts";
-import {
-  Divider,
-  EmptyState,
-  Refocus,
-  gapY,
-  px,
-  useMetrics,
-  useTextPress,
-} from "../../ui/index.ts";
+import { Divider, EmptyState, gapY, px, useMetrics } from "../../ui/index.ts";
+import { focusInPlace, Refocus, useTextPress } from "../../ui/page-focus.ts";
 import { useCellCorners } from "../../ui/rounded.tsx";
 import { createSettingsKeyHandlers, type SettingsKeyEvent } from "./keys.ts";
 import { hitCounts, slug, tabDescription } from "./model.ts";
@@ -75,7 +68,10 @@ export function SettingsView({
   const sink = useRef<DirectHandle>(null);
   const [searchHere, setSearchHere] = useState(true);
   // Stable: the rows read it from context and must not redraw on every keystroke.
-  const refocus = useCallback(() => (field.current ?? search.current ?? sink.current)?.focus(), []);
+  const refocus = useCallback(
+    () => focusInPlace(field.current ?? search.current ?? sink.current),
+    [],
+  );
   const searchMounted = useCallback(
     (mounted: boolean) => {
       setSearchHere(mounted);

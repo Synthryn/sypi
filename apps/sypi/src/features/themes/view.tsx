@@ -9,7 +9,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { MINIMUM_TEXT_CONTRAST } from "../../theme/derive.ts";
 import { matchesChord } from "../composer/model.ts";
 import { HintLine } from "../hint-line.tsx";
-import { Refocus } from "../../ui/page-focus.ts";
+import { focusInPlace, Refocus } from "../../ui/page-focus.ts";
 import { Button } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
@@ -70,7 +70,7 @@ function Editor({
     } else if (event.key === "Escape") studio.close();
   };
   return (
-    <Refocus.Provider value={() => hexField.current?.focus()}>
+    <Refocus.Provider value={() => focusInPlace(hexField.current)}>
       <div className={`flex flex-col ${gapY(1)} pt-row-1 min-w-0 flex-1`}>
         <GroupTabs studio={studio} current={group?.id ?? ""} split={split} width={column} />
         <div className="flex flex-col">
@@ -91,7 +91,7 @@ function Editor({
                 tabStop={false}
                 onPress={() => {
                   studio.select(index);
-                  hexField.current?.focus();
+                  focusInPlace(hexField.current);
                 }}
               >
                 <span className="text-ink" style={{ width: "11ch" }}>
