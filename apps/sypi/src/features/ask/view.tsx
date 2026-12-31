@@ -286,7 +286,7 @@ function AskCard({
     />
   ));
   return (
-    <DockCard maxRows={limit}>
+    <DockCard maxRows={limit} crowded={short}>
       {/* A phone's header holds the time left whole; the question under it says what the card is. */}
       <DockHeader
         icon="info"
