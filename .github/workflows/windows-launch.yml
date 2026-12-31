@@ -91,10 +91,12 @@ jobs:
       - name: install as a user would, with SyTUI from source
         run: |
           mkdir consumer && cd consumer
-          sypi=$(echo ../packed/sypi/*.tgz)
-          sytui=$(echo ../packed/sytui/synthryn-sytui-[0-9]*.tgz)
-          printf '{"private":true,"type":"module","dependencies":{"@synthryn/sypi":"file:%s","@synthryn/sytui":"file:%s","node-pty":"1.1.0","@xterm/headless":"6.0.0"},"overrides":{"@synthryn/sytui":"$@synthryn/sytui"}}' "$sypi" "$sytui" > package.json
+          printf '{"private":true,"type":"module","dependencies":{"@synthryn/sypi":"file:%s","node-pty":"1.1.0","@xterm/headless":"6.0.0"}}' ../packed/sypi/*.tgz > package.json
           npm install --engine-strict --no-audit --no-fund
+          # The package carries its own SyTUI; the one built here takes its place.
+          inner=node_modules/@synthryn/sypi/node_modules/@synthryn/sytui
+          rm -r "$inner" && mkdir "$inner"
+          tar -xzf ../packed/sytui/synthryn-sytui-[0-9]*.tgz -C "$inner" --strip-components=1
       - name: drive the app
         working-directory: consumer
         run: node ../tests/windows/launch/drive.mjs

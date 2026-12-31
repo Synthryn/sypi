@@ -222,13 +222,14 @@ await part("reopen", async () => {
   await sleep(4000);
 });
 await part("quit", async () => {
+  const open = app.exit() === undefined && app.fullScreen();
   app.key("\u0003");
   await sleep(800);
   app.key("\u0003");
   await sleep(1500);
   app.key("\u0004");
-  check("ends by its keys", await until(() => app.exit() !== undefined, 10_000));
-  check("leaves the full screen", !app.fullScreen());
+  check("ends by its keys", open && (await until(() => app.exit() !== undefined, 10_000)));
+  check("leaves the full screen", open && !app.fullScreen());
 });
 await app.close();
 process.exit(failed === 0 ? 0 : 1);
