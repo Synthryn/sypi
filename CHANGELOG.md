@@ -56,6 +56,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A long session answers faster: the runtime no longer reads every earlier reply again, several
   times, on each turn.
 
+### Fixed
+
+- Deleting a session also deletes its checkpoints when it was opened under another profile, and after
+  `/undo` the agent is still told that its files were put back when the plugin has restarted.
+- An edit in the replace format that would lose a malformed block is refused instead of reported as
+  done.
+- A custom endpoint that sends empty fields in its stream no longer fails the whole reply.
+- A window that connects to a running SyPi is asked about an MCP tool that was already waiting.
+- A plugin built with the SDK's manifest generator installs when it has an observer or a notification.
+- Nothing in the conversation moves when a code block closes or the message buttons load, and the
+  button that jumps to the live reply no longer covers its last words.
+
 ### Removed
 
 - The settings `palette.chordFirst`, `grants.toolOffLine`, `grants.toolOffer`, `grants.toolOnLine`
