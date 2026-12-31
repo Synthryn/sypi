@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GraphicsProvider, useGraphics } from "../../../../apps/sypi/src/shell/graphics.tsx";
 import { useBarRule } from "../../../../apps/sypi/src/ui/bar-rule.tsx";
+import { newerSyTUI } from "../../../../apps/sypi/src/ui/control-size.ts";
 import { mountShell } from "./testing.tsx";
 
 // What the library reports about the terminal, set by each test and changed as a probe would.
@@ -82,13 +83,16 @@ it("lays out for pixels over SSH, where the proof is never recorded", async () =
   expectWholeHeader(t.view.frame());
 });
 
-it("lays out for cells until a local probe answers, then switches once", async () => {
+// The newer SyTUI draws what it names from the first frame; the published one starts on cells.
+const first = newerSyTUI ? "PIXELS overlay" : "CELLS border";
+
+it("lays out for what is drawn before a local probe answers, and changes at most once", async () => {
   const t = await mount();
-  expect(t.view.frame()).toContain("CELLS border");
+  expect(t.view.frame()).toContain(first);
   expectWholeHeader(t.view.frame());
   terminal.set({ renderer: "observed", route: "direct" });
   await t.settle();
   expect(t.view.frame()).toContain("PIXELS overlay");
   expectWholeHeader(t.view.frame());
-  expect(layouts).toEqual([false, true]);
+  expect(layouts).toEqual(newerSyTUI ? [true] : [false, true]);
 });

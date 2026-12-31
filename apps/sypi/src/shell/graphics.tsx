@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, type ReactElement, type ReactNode } from "react";
 import { useEnvironment, useRenderContext } from "@synthryn/sytui";
 import { EnvironmentProvider, useEnvironment as useView } from "../theme/context.tsx";
+import { newerSyTUI } from "../ui/control-size.ts";
 
 const GraphicsContext = createContext(false);
 const ProvenContext = createContext(false);
@@ -62,15 +63,16 @@ export function PrintedRows({ children }: { readonly children: ReactNode }): Rea
 
 /**
  * Follows what the engine draws; `useEnvironment` re-renders when probe evidence changes it.
- * A route named "kitty" only from the terminal's name ("inferred") is drawn on cells until the probe
- * answers, so it lays out for cells, and a terminal that never answers stays there. Over SSH SyTUI
+ * SyTUI's newer build names in `renderer.value` what it draws from the first frame on. The published
+ * one draws a route it knows only from the terminal's name ("inferred") on cells until the probe
+ * answers, so there it lays out for cells, and a terminal that never answers stays there. Over SSH it
  * draws pixels but never records the proof, so there "inferred" says nothing and pixels are assumed.
  * Mounted by the entry point, absent in tests with no terminal.
  */
 export function GraphicsProvider({ children }: { children: ReactNode }): ReactElement {
   const { renderer, route } = useEnvironment().graphics;
   const proven = renderer.confidence !== "inferred";
-  const graphics = renderer.value === "kitty" && (proven || route.value === "ssh");
+  const graphics = renderer.value === "kitty" && (newerSyTUI || proven || route.value === "ssh");
   return (
     <GraphicsContext.Provider value={graphics}>
       <ProvenContext.Provider value={graphics && proven}>{children}</ProvenContext.Provider>
