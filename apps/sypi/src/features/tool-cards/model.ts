@@ -1,6 +1,7 @@
 import type { ToolKind } from "../../config/domains/tools.ts";
 import { parseMetaAddress } from "../../../../../packages/protocol/src/meta-address.ts";
 import { isRecord } from "../../../../../packages/protocol/src/value-guards.ts";
+import { splitHunks } from "../../../../../packages/runtime/src/service/approval-hunks.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { summarizeJson } from "../../text/summary.ts";
 import { currentAddressKinds } from "../addresses/kinds.ts";
@@ -287,6 +288,38 @@ export function writtenDiff(call: Call): string {
     .join("\n");
 }
 
+/** Edits kept worked out: a card draws again and again, and a rewritten file takes tens of ms. */
+const REPLACED_KEPT = 64;
+const replacedKept = new Map<string, readonly string[]>();
+
+/**
+ * One text replaced by another as diff lines. What both hold stays unmarked, so the counts are those
+ * of the approval that was asked for it.
+ */
+function replaced(before: string, after: string): readonly string[] {
+  const key = `${before}\0${after}`;
+  const known = replacedKept.get(key);
+  if (known !== undefined) return known;
+  const old = linesOf(before);
+  const hunks = splitHunks(old.join("\n"), linesOf(after).join("\n"))?.hunks ?? [];
+  const lines: string[] = [];
+  let at = 0;
+  const keep = (end: number): void => {
+    for (; at < end; at++) lines.push(` ${old[at] ?? ""}`);
+  };
+  for (const hunk of hunks) {
+    keep(hunk.oldStart);
+    for (const line of hunk.lines.slice(hunk.leading, hunk.lines.length - hunk.trailing))
+      lines.push(`${line.kind}${line.text}`);
+    at = hunk.oldEnd;
+  }
+  keep(old.length);
+  if (replacedKept.size >= REPLACED_KEPT)
+    replacedKept.delete(replacedKept.keys().next().value as string);
+  replacedKept.set(key, lines);
+  return lines;
+}
+
 /**
  * The change an edit call states in one of the runtime's edit formats, as diff lines: a unified diff
  * as it is, search/replace blocks as removed and added text, line-anchored edits as the lines they
@@ -297,11 +330,8 @@ export function formatDiff(payload: string): string | undefined {
   const blocks = [
     ...payload.matchAll(/<{7} SEARCH\n([\s\S]*?)\n={7}\n([\s\S]*?)\n?>{7} REPLACE/gu),
   ];
-  if (blocks.length > 0) {
-    const mark = (prefix: string, body = "") =>
-      body === "" ? [] : linesOf(body).map((l) => `${prefix}${l}`);
-    return blocks.flatMap((b) => [...mark("-", b[1]), ...mark("+", b[2])]).join("\n");
-  }
+  if (blocks.length > 0)
+    return blocks.flatMap(([, before = "", after = ""]) => replaced(before, after)).join("\n");
   const lines = payload.split("\n");
   if (!lines.some((line) => /^(replace|delete) \d+#[0-9a-f]+/u.test(line))) return undefined;
   return lines
@@ -317,11 +347,7 @@ export function diffOf(call: Call, output: string): string {
   if (diff !== "") return diff;
   const before = str(args, "oldText", "old_string", "oldString", "old");
   const after = str(args, "newText", "new_string", "newString", "new");
-  if (before !== "" || after !== "") {
-    const mark = (prefix: string, text: string) =>
-      text === "" ? [] : linesOf(text).map((line) => `${prefix}${line}`);
-    return [...mark("-", before), ...mark("+", after)].join("\n");
-  }
+  if (before !== "" || after !== "") return replaced(before, after).join("\n");
   if (linesOf(output).some((line) => /^[+-]/u.test(line))) return output;
   const replacement = str(args, "replacement");
   const stated = replacement === "" ? undefined : formatDiff(replacement);

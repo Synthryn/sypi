@@ -51,6 +51,23 @@ describe("files changed", () => {
     expect(m.view.frame()).toContain("out.txt +2 -0");
   });
 
+  it.each([
+    ["old and new text", (oldText: string, newText: string) => ({ oldText, newText })],
+    [
+      "a search/replace block",
+      (before: string, after: string) => ({
+        replacement: `<<<<<<< SEARCH\n${before}\n=======\n${after}\n>>>>>>> REPLACE`,
+      }),
+    ],
+  ])("counts only the lines that differ in an edit given as %s", async (_form, input) => {
+    const m = await mount();
+    const lines = Array.from({ length: 33 }, (_, i) => `line ${i}`);
+    const after = lines.map((line, i) => (i === 4 || i === 20 ? `${line} changed` : line));
+    m.emit(...edit("c1", { path: "notes.txt", ...input(lines.join("\n"), after.join("\n")) }));
+    await m.settle();
+    expect(m.view.frame()).toContain("notes.txt +2 -2");
+  });
+
   it("is absent until an edit finishes, then lists each file and sums per file in first-seen order", async () => {
     const m = await mount();
     expect(m.view.frame()).not.toContain("Changes");
