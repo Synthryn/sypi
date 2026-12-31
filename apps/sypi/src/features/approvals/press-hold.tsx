@@ -1,5 +1,7 @@
-import { useEffect, useState, type ReactElement } from "react";
-import type { DirectLayoutEvent, DirectScrollEvent } from "@synthryn/sytui";
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useRenderContext, type DirectLayoutEvent, type DirectScrollEvent } from "@synthryn/sytui";
+import { inSight, mainBottom } from "../../shell/main-area.ts";
+import { useStore } from "../../state/store.ts";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { useGuard } from "../ask/permission.tsx";
 import type { Approvals } from "./model.ts";
@@ -48,8 +50,14 @@ interface Reading {
  */
 export function useReadToEnd(
   scrollBox: Approvals["scrollBox"],
+  floating: boolean,
 ): (subject: string | undefined, whole: boolean) => Reading {
   const { below, track: more } = useMoreBelow();
+  const { rows: windowRows } = useRenderContext().viewport;
+  const bottom = useStore(mainBottom, (row) => row);
+  // The last measure of the body drawn now: what covers it can go without the body moving.
+  const again = useRef<() => void>(undefined);
+  useEffect(() => again.current?.(), [bottom, windowRows]);
   const [reach, setReach] = useState<{
     readonly subject: string;
     readonly extent: number;
@@ -63,7 +71,9 @@ export function useReadToEnd(
       const height = event.scrollExtent.height;
       const rows = event.contentRect.height;
       // A card that is not drawn (a pane covers it) has no rows, and nothing of it is in sight.
-      const end = rows > 0 && event.scrollOffset.row + rows >= height;
+      // Nor what lies under a pane or past the window's edge.
+      const end =
+        event.scrollOffset.row + rows >= height && inSight(event.contentRect, windowRows, floating);
       setReach((was) => {
         const before = was?.subject === subject ? was : undefined;
         const extent = whole ? height : (before?.extent ?? 0);
@@ -81,10 +91,12 @@ export function useReadToEnd(
       track: {
         onLayoutChange: (event) => {
           more.onLayoutChange(event);
+          again.current = () => measure(event);
           measure(event);
         },
         onScroll: (event) => {
           more.onScroll(event);
+          again.current = () => measure(event);
           measure(event);
         },
       },

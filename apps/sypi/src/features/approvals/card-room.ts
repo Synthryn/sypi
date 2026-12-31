@@ -1,3 +1,4 @@
+import { useRenderContext } from "@synthryn/sytui";
 import type { ApprovalChoice } from "../../runtime/control.ts";
 import { BRACKET_CELLS, useNoColor } from "../../ui/no-color.ts";
 import { regionsFor } from "../../shell/regions.ts";
@@ -18,12 +19,9 @@ type Fit = (
  * NO_COLOR; the card keeps 7 of border, padding and page margin. Only a full command's card is
  * measured in colour: under NO_COLOR a row that no longer fits would wrap "Allow once" apart.
  */
-export function useCardRoom(
-  app: AppStore,
-  columns: number,
-  rows: number,
-): { room: number; fit: Fit } {
+export function useCardRoom(app: AppStore): { room: number; fit: Fit } {
   const { config } = useEnvironment();
+  const { columns, rows } = useRenderContext().viewport;
   const focusMode = useStore(app, (state) => state.focus === true);
   const prefs = useStore(app, (state) => state.sidebars);
   const docked = regionsFor(

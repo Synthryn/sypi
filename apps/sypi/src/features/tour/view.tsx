@@ -9,6 +9,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { HintLine } from "../hint-line.tsx";
 import { Button } from "../../ui/button.tsx";
+import { useVeil } from "../../ui/modals-open.ts";
 import { Refocus } from "../../ui/page-focus.ts";
 import { KeyCatcher } from "../key-catcher.tsx";
 import { useActionLabel } from "./label.ts";
@@ -71,6 +72,7 @@ export function TourView({
   const label = useActionLabel(actions);
   const { columns, rows } = useRenderContext().viewport;
   const { open, step, steps } = useStore(tour.state, (s) => s);
+  useVeil(open);
   const focus = useStore(app, (s) => s.focus === true);
   const registry = useSlots();
   const field = useRef<DirectHandle>(null);

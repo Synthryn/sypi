@@ -1,0 +1,160 @@
+import { expect, it, vi } from "vitest";
+import {
+  requestKey,
+  selectApprovalQueue,
+} from "../../../../apps/sypi/src/features/approvals/model.ts";
+import { useVeil } from "../../../../apps/sypi/src/ui/modals-open.ts";
+import { installLiveClock, type mountLive, waiting } from "./live-client.tsx";
+
+installLiveClock();
+
+type Live = Awaited<ReturnType<typeof mountLive>>;
+const QUICK = { approvals: { smoothScroll: false }, panes: { placement: "bottom" } };
+const ARGUMENTS = [
+  ...Array.from({ length: 30 }, (_, at) => `arg${at}: ${at}`),
+  "end: THE-END",
+].join("\n");
+
+const settled = async (t: Live): Promise<void> => {
+  await t.settle();
+  await vi.advanceTimersByTimeAsync(1000);
+  await t.settle();
+};
+
+/** A client with a request of a plugin's tool waiting; `pane` puts one of so many rows under the conversation. */
+async function asked(size: { columns: number; rows: number }, args = ARGUMENTS) {
+  const t = await waiting(size, QUICK);
+  let seq = 1_000_000;
+  const push = async (event: object): Promise<void> => {
+    t.client.push({ sessionId: "fixture-session", seq: ++seq, ...event } as never);
+    t.client.flush();
+    await settled(t);
+  };
+  const say = (words: string) =>
+    push({
+      type: "approval.requested",
+      approvalId: "approval-1",
+      prompt: "",
+      detail: {
+        tool: "files.write",
+        session: true,
+        scope: "tool.invoke for files",
+        arguments: words,
+      },
+    });
+  await say(args);
+  const pane = (rows: number) => {
+    const held = t.slots.register({
+      slot: "panes",
+      owner: "test",
+      op: { kind: "add" },
+      render: () => (
+        <div className="flex flex-col shrink-0 w-full bg-surface" style={{ height: `${rows}rem` }}>
+          <span>PANE</span>
+        </div>
+      ),
+    });
+    return () => void (held.ok && held.registration.dispose());
+  };
+  /** Whether the request that waits now counts as read. */
+  const read = (): boolean => {
+    const { current } = selectApprovalQueue(t.client.get());
+    if (current === undefined) throw new Error("nothing waits");
+    return t.approvals.read.current === requestKey(current);
+  };
+  return { ...t, push, say, pane, read };
+}
+
+/** Opens the request and scrolls it to its end; whether it counted as read before its end was seen, and at all. */
+async function readThrough(t: Awaited<ReturnType<typeof asked>>) {
+  let seen = false;
+  const look = (): void => {
+    seen ||= t.view.frame().includes("THE-END");
+    expect(t.read() && !seen, t.view.frame()).toBe(false);
+  };
+  t.approvals.reveal(requestKey(selectApprovalQueue(t.client.get()).current as never));
+  await settled(t);
+  look();
+  for (let step = 0; step < 40 && !t.read(); step++) {
+    await t.actions.run("approval.scrollDown");
+    await settled(t);
+    look();
+  }
+  return t.read();
+}
+
+it.each([
+  [110, 40, 24],
+  [60, 40, 24],
+  [110, 30, 12],
+])(
+  "reads a request to its end above a pane that lies under the conversation (%dx%d, pane %d)",
+  async (columns, rows, height) => {
+    const t = await asked({ columns, rows });
+    t.pane(height);
+    await settled(t);
+    expect(await readThrough(t)).toBe(true);
+    expect(t.view.frame()).toContain("PANE");
+  },
+);
+
+it("does not count what a pane covers as read, until the pane is gone", async () => {
+  const t = await asked({ columns: 110, rows: 40 }, "path: a.ts\nend: THE-END");
+  const close = t.pane(39);
+  await t.say("path: b.ts\nend: THE-END");
+  expect(t.view.frame()).not.toContain("THE-END");
+  expect(t.read()).toBe(false);
+  close();
+  await settled(t);
+  expect(t.view.frame()).toContain("THE-END");
+  expect(t.read()).toBe(true);
+});
+
+it.each([
+  [110, 40],
+  [110, 24],
+])(
+  "shares the rows between a question and a request that wait together (%dx%d)",
+  async (columns, rows) => {
+    const t = await asked({ columns, rows });
+    await t.push({
+      type: "ask.requested",
+      askId: "q1",
+      callId: "call-q1",
+      deadline: null,
+      mode: "single",
+      question: "Which one?",
+      options: Array.from({ length: 12 }, (_, at) => ({
+        label: `Choice ${at}`,
+        description: null,
+      })),
+      recommended: [],
+    });
+    expect(t.view.frame()).toContain("Which one?");
+    expect(await readThrough(t)).toBe(true);
+    expect(t.view.frame()).toContain("Which one?");
+  },
+);
+
+const Veil = () => {
+  useVeil();
+  return <span>VEIL</span>;
+};
+
+it("does not count what a veil over the page hides as read", async () => {
+  const t = await asked({ columns: 110, rows: 40 }, "path: a.ts");
+  expect(t.read()).toBe(true);
+  const held = t.slots.register({
+    slot: "launch",
+    owner: "test",
+    op: { kind: "add" },
+    render: () => <Veil />,
+  });
+  await settled(t);
+  await t.say("path: b.ts");
+  expect(t.read()).toBe(false);
+  expect(t.approvals.armed.current).toBe("");
+  if (held.ok) held.registration.dispose();
+  await settled(t);
+  expect(t.read()).toBe(true);
+});

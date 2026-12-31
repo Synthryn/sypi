@@ -39,6 +39,10 @@ export const dockAir = (rows: number): number => (rows < AIRY_MIN_ROWS ? 0 : 2);
 /** Rows the header, the message box with its buttons and the status bar keep beside a docked card. */
 const BESIDE_DOCK_ROWS = 7;
 
+/** The rows of the window as each of two waiting cards sees them: they share what the rest leaves. */
+export const sharedRows = (rows: number): number =>
+  BESIDE_DOCK_ROWS + Math.floor((rows - BESIDE_DOCK_ROWS) / 2);
+
 /** The most rows a docked card of `max` content rows takes with its air. */
 export const dockRows = (max: number, rows: number): number =>
   Math.min(max + dockAir(rows), Math.max(4, rows - BESIDE_DOCK_ROWS, Math.ceil(rows / 2)));

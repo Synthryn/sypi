@@ -4,6 +4,7 @@ import { GemMark } from "../../shell/gem-mark.tsx";
 import { mix } from "../../theme/color.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { scaledMs, useTransition } from "../../ui/motion.ts";
+import { useVeil } from "../../ui/modals-open.ts";
 import { look } from "./timeline.ts";
 
 const markRowsFor = (rows: number): number => Math.min(8, Math.max(3, Math.floor(rows / 4)));
@@ -16,6 +17,7 @@ const markRowsFor = (rows: number): number => Math.min(8, Math.max(3, Math.floor
 export function Launch({ done }: { readonly done: () => void }): ReactElement | null {
   const { config, theme } = useEnvironment();
   const { rows } = useRenderContext().viewport;
+  useVeil();
   const p = useTransition(1, scaledMs(config, config.launch.durationMs), "in-out", 0);
   useEffect(() => {
     if (p >= 1) done();

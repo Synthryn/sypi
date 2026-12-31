@@ -11,6 +11,7 @@ import { cappedClass, panelRows } from "./shell-classes.ts";
 import { regionProps, useRegionFocus } from "./region-focus.ts";
 import { useDrawn } from "./sidebars.tsx";
 import { shellKeys } from "./shell-keys.ts";
+import { useMainArea } from "./main-area.ts";
 import { WaitingCards } from "./waiting-cards.tsx";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 
@@ -28,6 +29,7 @@ export function CliShell({ app }: { readonly app: AppStore }): ReactElement {
     void actions.run("composer.focus");
     return true;
   });
+  const main = useMainArea();
   const client = useShellClient(app);
   const empty =
     useClientSlice(
@@ -74,7 +76,7 @@ export function CliShell({ app }: { readonly app: AppStore }): ReactElement {
       className={`relative flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}
       style={{ glyphProfile: config.appearance.ascii ? "ascii" : "unicode" }}
     >
-      <div className={`flex flex-col flex-1 min-h-0 ${covered ? "hidden" : ""}`}>
+      <div {...main} className={`flex flex-col flex-1 min-h-0 ${covered ? "hidden" : ""}`}>
         <div className={sheet ? "hidden" : "flex flex-col min-h-0"}>
           <Slot id="toasts" />
         </div>

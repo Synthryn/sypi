@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import { TextArea, useRenderContext, type DirectHandle } from "@synthryn/sytui";
+import { TextArea, type DirectHandle } from "@synthryn/sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AskEntity } from "../../state/entities.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -36,6 +36,7 @@ import { useUiMode } from "../../slots/slot.tsx";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 import { KeyCatcher } from "../key-catcher.tsx";
 import { announce } from "../linear/announce.ts";
+import { useCardRows } from "../../ui/card-rows.ts";
 
 /**
  * The question card above the composer: the oldest question the model asked and is waiting on,
@@ -119,7 +120,7 @@ function AskCard({
   useTicker(counting, 1000);
   const now = Date.now();
   // The card never takes more than its share of the screen: the options scroll inside it.
-  const { rows: screenRows } = useRenderContext().viewport;
+  const screenRows = useCardRows();
   const limit = cardLimit(settings, screenRows);
   const short = cardIsShort(screenRows);
   const list = useRef<DirectHandle>(null);

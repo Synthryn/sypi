@@ -2,12 +2,12 @@ import { useEffect, useState, type ReactElement } from "react";
 import { hearKeys } from "../../actions/chord-hint.tsx";
 import type { AskEntity } from "../../state/entities.ts";
 import { useStore } from "../../state/store.ts";
-import { useRenderContext } from "@synthryn/sytui";
 import { Button } from "../../ui/button.tsx";
 import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { cardLimit, type Asks } from "./model.ts";
+import { useCardRows } from "../../ui/card-rows.ts";
 
 /**
  * Calls `done` once `millis` have passed without such a key; each one meanwhile starts the wait
@@ -60,7 +60,7 @@ export function PermissionCard({
   const { theme, config } = useEnvironment();
   const ui = useStore(asks.ui, (state) => state);
   // Like a question card, it never takes more than its share of the screen: the words scroll inside it.
-  const { rows } = useRenderContext().viewport;
+  const rows = useCardRows();
   const limit = cardLimit(config.ask, rows);
   const more = useMoreBelow();
   const ready = useGuard(config.ask.permissionGuardMillis);

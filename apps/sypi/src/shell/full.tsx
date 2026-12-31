@@ -29,6 +29,7 @@ import { py } from "../ui/space.ts";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
 import { conversationOpacity, stageLayout, useStaged } from "./stage.ts";
 import { shellKeys } from "./shell-keys.ts";
+import { mainBottom, useMainArea } from "./main-area.ts";
 import { waitingCardRows, WaitingCards } from "./waiting-cards.tsx";
 import { useArrival } from "./arrival.ts";
 
@@ -107,7 +108,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   });
   useFocusAfterResize(config.composer.autoFocus, columns, rows, actions);
   const waiting = useStore(waitingCardRows, (taken) => taken > 0);
-  const keptRows = conversationRows(rows, layout.minTranscriptRows, waiting);
+  const main = useMainArea();
+  const free = useStore(mainBottom, (row) => Math.min(rows, row ?? rows));
+  const keptRows = conversationRows(free, layout.minTranscriptRows, waiting);
   const focus = useStore(app, (state) => state.focus === true);
   const prefs = useStore(app, (state) => state.sidebars);
   const hasClient = useShellClient(app) !== undefined;
@@ -190,7 +193,10 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
         </HeaderRegion>
       )}
       {place === "top" && covered && bar}
-      <div className={`flex flex-row flex-1 min-h-0 ${covered && !beside ? "hidden" : ""}`}>
+      <div
+        {...main}
+        className={`flex flex-row flex-1 min-h-0 ${covered && !beside ? "hidden" : ""}`}
+      >
         {leftVisible &&
           (hasClient ? (
             <div

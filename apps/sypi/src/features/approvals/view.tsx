@@ -36,7 +36,8 @@ import {
 import { DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { modalsOpen, useRaised } from "../../ui/modals-open.ts";
+import { useCardRows } from "../../ui/card-rows.ts";
+import { useOverPage, useRaised } from "../../ui/modals-open.ts";
 import { useOverSheet, AboveSheets, answerChord } from "./above-sheets.tsx";
 import { planReview } from "./review.ts";
 import type { MoreItem } from "./more-menu.tsx";
@@ -61,11 +62,12 @@ export function ApprovalDock({
   const { theme, config, actions } = useEnvironment();
   const { current, queued } = useStore(client, selectApprovalQueue, sameQueue);
   const ui = useStore(approvals.ui, (state) => state);
-  const { columns, rows } = useRenderContext().viewport;
+  const { columns } = useRenderContext().viewport;
+  const rows = useCardRows();
   const { touch } = useMetrics();
   const roomy = useRoomy();
   // The card sits beside any docked sidebar, so the answers fit the width left to it, not the window's.
-  const { room, fit } = useCardRoom(app, columns, rows);
+  const { room, fit } = useCardRoom(app);
   const narrow = columns < config.responsive.narrowColumns;
   const short = floating ? isShortCard(sheetCardRows(rows)) : cardIsShort(rows);
   const wide = !narrow && room >= config.approvals.inlineColumns;
@@ -73,14 +75,14 @@ export function ApprovalDock({
   const wholeId = useStore(approvals.whole, (value) => value);
   const settings = config.approvals;
   const overSheet = useOverSheet(current?.id, approvals.arrival);
-  const covered = useStore(modalsOpen, (count) => count > 0) && !floating;
+  const covered = useOverPage() && !floating;
   const mode = useUiMode();
   const minimal = mode === "minimal";
   const plan = useMemo(() => planReview(current?.detail, config), [current?.detail, config]);
   const reviewing = plan !== undefined && current !== undefined && wholeId !== current.id;
   const { review } = approvals;
   const request = current === undefined ? undefined : requestKey(current);
-  const reading = useReadToEnd(approvals.scrollBox);
+  const reading = useReadToEnd(approvals.scrollBox, floating);
   // Only the copy on screen drives the shared review: the other one is mounted but draws nothing.
   const visible = floating === overSheet;
   const { args, patch } = useMasked(visible ? current?.detail : undefined, config);

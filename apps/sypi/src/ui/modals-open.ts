@@ -10,6 +10,24 @@ export const modalsOpen = createStore(0);
 /** True while a quiet search sheet (the command palette) is open: a card that was already waiting stays under it. */
 export const paletteOpen = createStore(false);
 
+/** How many things that are no sheet lie over the page: the intro, the tour. */
+const veils = createStore(0);
+
+/** Counts the calling component as lying over the page while `over`. */
+export function useVeil(over = true): void {
+  useEffect(() => {
+    if (!over) return;
+    veils.set((count) => count + 1);
+    return () => veils.set((count) => count - 1);
+  }, [over]);
+}
+
+/** Whether a sheet or a veil lies over the page. */
+export function useOverPage(): boolean {
+  const sheet = useStore(modalsOpen, (count) => count > 0);
+  return useStore(veils, (count) => count > 0) || sheet;
+}
+
 let escaping = false;
 
 /** How long after an Escape the first repeat of the held key can come, and each later one after that. */

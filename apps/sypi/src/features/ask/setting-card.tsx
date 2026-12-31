@@ -1,5 +1,4 @@
 import type { ReactElement } from "react";
-import { useRenderContext } from "@synthryn/sytui";
 import { SETTING_CHANGE_CHOICES } from "../../../../../packages/protocol/src/event-contract.ts";
 import type { AskEntity } from "../../state/entities.ts";
 import { useStore } from "../../state/store.ts";
@@ -9,6 +8,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { cardLimit, type Asks } from "./model.ts";
 import { useGuard } from "./permission.tsx";
+import { useCardRows } from "../../ui/card-rows.ts";
 
 /**
  * The approval card for a settings change the agent proposed: the setting, its value today and
@@ -25,7 +25,7 @@ export function SettingChangeCard({
   const { theme, config } = useEnvironment();
   const { gap } = theme.spacing[config.density];
   const ui = useStore(asks.ui, (state) => state);
-  const { rows } = useRenderContext().viewport;
+  const rows = useCardRows();
   const limit = cardLimit(config.ask, rows);
   const more = useMoreBelow();
   const ready = useGuard(config.ask.settingGuardMillis);

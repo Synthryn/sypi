@@ -1,8 +1,8 @@
 import type { ReactElement, ReactNode } from "react";
-import { useRenderContext } from "@synthryn/sytui";
 import { useUiMode } from "../slots/slot.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
+import { useCardRows } from "./card-rows.ts";
 import { ControlHeight } from "./control-size.ts";
 import { Column } from "./column.tsx";
 import { OnCardProvider } from "./ground.ts";
@@ -17,7 +17,7 @@ const ROOMY_EXTRA_ROWS = 8;
 /** Whether the window has rows to spare: a docked card then gets air above and below its content. */
 export function useRoomy(): boolean {
   const { config } = useEnvironment();
-  return useRenderContext().viewport.rows >= config.responsive.compactBelowRows + ROOMY_EXTRA_ROWS;
+  return useCardRows() >= config.responsive.compactBelowRows + ROOMY_EXTRA_ROWS;
 }
 
 /**
@@ -44,7 +44,7 @@ export function DockCard({
   const { theme, config } = useEnvironment();
   const roomy = useRoomy();
   const mode = useUiMode();
-  const { rows } = useRenderContext().viewport;
+  const rows = useCardRows();
   const short = oneRow || rows < config.ask.compactBelowRows;
   const content = <ControlHeight value={short ? "compact" : undefined}>{children}</ControlHeight>;
   const { tight } = useMetrics();

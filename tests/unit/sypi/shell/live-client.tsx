@@ -5,6 +5,7 @@ import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry
 import { App } from "../../../../apps/sypi/src/app.tsx";
 import { FEATURES } from "../../../../apps/sypi/src/features/all.ts";
 import { installFeatures } from "../../../../apps/sypi/src/features/index.ts";
+import { askFeature } from "../../../../apps/sypi/src/features/ask/index.tsx";
 import { approvalsFeature } from "../../../../apps/sypi/src/features/approvals/index.ts";
 import { runControlFeature } from "../../../../apps/sypi/src/features/run-control/index.ts";
 import { fixtureSession } from "../../../../apps/sypi/src/runtime/fixture.ts";
@@ -65,6 +66,7 @@ export async function mountLive(
   const undo = installFeatures({ slots, client, app: store, config: configStore, actions }, [
     ...FEATURES,
     runControl.feature,
+    askFeature({ control }),
     approvals.feature,
   ]);
   const theme = catalog.get(config.theme.id);
