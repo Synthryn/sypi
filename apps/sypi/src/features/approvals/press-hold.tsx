@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { useRenderContext, type DirectLayoutEvent, type DirectScrollEvent } from "@synthryn/sytui";
-import { inSight, mainBottom } from "../../shell/main-area.ts";
+import { inSight, mainArea } from "../../shell/main-area.ts";
 import { useStore } from "../../state/store.ts";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { useGuard } from "../ask/permission.tsx";
@@ -33,6 +33,8 @@ export interface ScrollTrack {
 
 interface Reading {
   readonly unread: boolean;
+  /** All of the scrolling part can be seen now: the guard's time runs only then. */
+  readonly shown: boolean;
   /** The request has not fitted: the card's buttons give it their spare rows, and keep doing so. */
   readonly crowded: boolean;
   /** Spread onto the scrolling element. */
@@ -41,63 +43,89 @@ interface Reading {
   readonly moreBelow: ReactElement | false;
 }
 
+interface Measure {
+  readonly subject: string;
+  readonly whole: boolean;
+  readonly event: DirectLayoutEvent | DirectScrollEvent;
+}
+
 /**
  * Whether the scrolling part of a request has had its end in sight, measured from the rows the card
  * really has. The returned function takes the `subject` that names what is in it (undefined:
  * nothing); a new one starts unread. While the card is not `whole` (lines left out or cut), what is
  * in sight says nothing about the end: the caller keys the scrolling element by the subject and
- * `whole`, so that another subject and an opened card are always measured afresh.
+ * `whole`, so that another subject and an opened card are always measured afresh. Nothing is in
+ * sight while something lies `over` the page.
  */
 export function useReadToEnd(
   scrollBox: Approvals["scrollBox"],
   floating: boolean,
+  over: boolean,
 ): (subject: string | undefined, whole: boolean) => Reading {
   const { below, track: more } = useMoreBelow();
-  const { rows: windowRows } = useRenderContext().viewport;
-  const bottom = useStore(mainBottom, (row) => row);
-  // The last measure of the body drawn now: what covers it can go without the body moving.
-  const again = useRef<() => void>(undefined);
-  useEffect(() => again.current?.(), [bottom, windowRows]);
+  const { columns, rows } = useRenderContext().viewport;
+  const area = useStore(mainArea, (rect) => rect);
   const [reach, setReach] = useState<{
     readonly subject: string;
     readonly extent: number;
     readonly seen: number;
+    readonly shown: boolean;
     readonly crowded: boolean;
   }>();
-  return (subject, whole) => {
-    if (subject === undefined)
-      return { unread: false, crowded: false, track: {}, moreBelow: false };
-    const measure = (event: DirectLayoutEvent | DirectScrollEvent): void => {
+  const measure = useCallback(
+    ({ subject, whole, event }: Measure): void => {
       const height = event.scrollExtent.height;
-      const rows = event.contentRect.height;
-      // A card that is not drawn (a pane covers it) has no rows, and nothing of it is in sight.
-      // Nor what lies under a pane or past the window's edge.
-      const end =
-        event.scrollOffset.row + rows >= height && inSight(event.contentRect, windowRows, floating);
+      const room = event.contentRect.height;
+      const shown = !over && inSight(event.contentRect, { columns, rows }, floating);
+      const end = shown && event.scrollOffset.row + room >= height;
       setReach((was) => {
         const before = was?.subject === subject ? was : undefined;
         const extent = whole ? height : (before?.extent ?? 0);
         const seen = whole && end ? height : (before?.seen ?? -1);
-        const crowded = before?.crowded === true || (rows > 0 && height > rows);
-        return before?.extent === extent && before.seen === seen && before.crowded === crowded
+        const crowded = before?.crowded === true || (room > 0 && height > room);
+        return before?.extent === extent &&
+          before.seen === seen &&
+          before.shown === shown &&
+          before.crowded === crowded
           ? was
-          : { subject, extent, seen, crowded };
+          : { subject, extent, seen, shown, crowded };
       });
+    },
+    [columns, rows, floating, over],
+  );
+  // What covers or cuts the body can come and go without the body moving.
+  const last = useRef<Measure>(undefined);
+  useEffect(() => {
+    if (last.current !== undefined) measure(last.current);
+  }, [measure, area]);
+  return (subject, whole) => {
+    if (subject === undefined)
+      return {
+        unread: false,
+        shown:
+          !over &&
+          (floating || area === undefined || (area !== null && area.width > 0 && area.height > 0)),
+        crowded: false,
+        track: {},
+        moreBelow: false,
+      };
+    const take = (event: DirectLayoutEvent | DirectScrollEvent): void => {
+      last.current = { subject, whole, event };
+      measure(last.current);
     };
     const measured = reach?.subject === subject;
     return {
       unread: !measured || reach.extent > reach.seen,
+      shown: measured && reach.shown,
       crowded: measured && reach.crowded,
       track: {
         onLayoutChange: (event) => {
           more.onLayoutChange(event);
-          again.current = () => measure(event);
-          measure(event);
+          take(event);
         },
         onScroll: (event) => {
           more.onScroll(event);
-          again.current = () => measure(event);
-          measure(event);
+          take(event);
         },
       },
       // No row is held for the cue before the body is measured: on a card this short the held row

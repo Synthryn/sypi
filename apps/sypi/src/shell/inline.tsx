@@ -1,4 +1,11 @@
-import { useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactElement,
+} from "react";
 import { Scrollback, useRenderContext } from "@synthryn/sytui";
 import { MessageItem } from "../features/transcript/message.tsx";
 import { regionRef } from "../features/tour/regions.ts";
@@ -24,6 +31,7 @@ import { regionProps, useRegionFocus } from "./region-focus.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 import { cappedClass } from "./shell-classes.ts";
 import { shellKeys } from "./shell-keys.ts";
+import { freeRows, useMainArea } from "./main-area.ts";
 import { WaitingCards } from "./waiting-cards.tsx";
 import { useDrawn } from "./sidebars.tsx";
 
@@ -185,6 +193,9 @@ export function InlineShell({ app }: { readonly app: AppStore }): ReactElement {
   const client = useShellClient(app);
   const sessionId = useClientSlice(client, (s) => s.activeSessionId, undefined);
   const covered = useStore(app, (state) => state.paneFullscreen === true);
+  const main = useMainArea(covered, true);
+  const [paneRows, setPaneRows] = useState(0);
+  useEffect(() => freeRows.set(rows - paneRows), [rows, paneRows]);
   const panelOpen = useStore(app, (state) => state.panelOpen === true);
   const sheet = useStore(app, (state) => state.panelOpen === true && state.panelFocused === true);
   const modal = useStore(modalsOpen, (count) => count > 0);
@@ -225,7 +236,7 @@ export function InlineShell({ app }: { readonly app: AppStore }): ReactElement {
               <Slot id="transcript" />
             </div>
           )}
-          <div className={covered ? "hidden" : "flex flex-col min-h-0"}>
+          <div {...main} className={covered ? "hidden" : "flex flex-col min-h-0"}>
             <div className={sheet ? "hidden" : "flex flex-col min-h-0"}>
               <Column className="min-h-0">
                 <div className={cappedClass(1, config.layout.todoMaxRows)}>
@@ -257,7 +268,12 @@ export function InlineShell({ app }: { readonly app: AppStore }): ReactElement {
               <Slot id="composer" />
             </div>
           </div>
-          <Slot id="panes" props={{ reservedColumns: 0 }} />
+          <div
+            className={`flex flex-col ${covered ? "flex-1 min-h-0" : "shrink-0"}`}
+            onLayoutChange={(event) => setPaneRows(event.rect.height)}
+          >
+            <Slot id="panes" props={{ reservedColumns: 0 }} />
+          </div>
           <Slot id="launch" />
         </>
       )}

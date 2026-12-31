@@ -29,7 +29,6 @@ export function CliShell({ app }: { readonly app: AppStore }): ReactElement {
     void actions.run("composer.focus");
     return true;
   });
-  const main = useMainArea();
   const client = useShellClient(app);
   const empty =
     useClientSlice(
@@ -44,6 +43,7 @@ export function CliShell({ app }: { readonly app: AppStore }): ReactElement {
     false,
   );
   const covered = useStore(app, (state) => state.paneFullscreen === true);
+  const main = useMainArea(covered);
   const panelOpen = useStore(app, (state) => state.panelOpen === true);
   const panelFocused = useStore(app, (state) => state.panelFocused === true);
   const panelHome = useStore(app, (state) => state.panelHome === true);

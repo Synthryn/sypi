@@ -7,7 +7,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import { useStore } from "../state/store.ts";
 import { CardRows } from "../ui/card-rows.ts";
 import { sharedRows } from "../ui/metrics.ts";
-import { mainBottom } from "./main-area.ts";
+import { freeRows } from "./main-area.ts";
 import { cardClass, openedCardRows } from "./shell-classes.ts";
 
 /** Rows the waiting cards take now; a draft typed under them gets what is left. */
@@ -17,7 +17,7 @@ export const waitingCardRows = createStore(0);
 export function WaitingCards(): ReactElement {
   const { ask, layout } = useEnvironment().config;
   const window = useRenderContext().viewport.rows;
-  const bottom = useStore(mainBottom, (row) => row ?? window);
+  const bottom = useStore(freeRows, (row) => row ?? window);
   const [asking, setAsking] = useState(false);
   const [approving, setApproving] = useState(false);
   const free = Math.min(window, bottom);

@@ -23,8 +23,12 @@ const settled = async (t: Live): Promise<void> => {
 };
 
 /** A client with a request of a plugin's tool waiting; `pane` puts one of so many rows under the conversation. */
-async function asked(size: { columns: number; rows: number }, args = ARGUMENTS) {
-  const t = await waiting(size, QUICK);
+async function asked(
+  size: { columns: number; rows: number },
+  args = ARGUMENTS,
+  settings: Record<string, Record<string, unknown>> = {},
+) {
+  const t = await waiting(size, { ...QUICK, ...settings });
   let seq = 1_000_000;
   const push = async (event: object): Promise<void> => {
     t.client.push({ sessionId: "fixture-session", seq: ++seq, ...event } as never);
@@ -160,6 +164,23 @@ it("does not count what a veil over the page hides as read", async () => {
   expect(t.read()).toBe(true);
 });
 
+it("reads a request to its end above a pane left docked in inline mode", async () => {
+  const t = await asked({ columns: 100, rows: 40 }, ARGUMENTS, { ui: { mode: "inline" } });
+  t.pane(24);
+  await settled(t);
+  expect(await readThrough(t)).toBe(true);
+  expect(t.view.frame()).toContain("PANE");
+});
+
+const GUARD = { ask: { permissionGuardMillis: 3000 } };
+const full = (t: Live) => {
+  t.store.set((state) => ({ ...state, paneFullscreen: true }));
+  return () => t.store.set((state) => ({ ...state, paneFullscreen: false }));
+};
+const drawer = (t: Live) => {
+  void t.actions.run("sidebar.left.toggle");
+  return () => void t.actions.run("sidebar.left.toggle");
+};
 /** Opens a second conversation, which takes the full width of a window this narrow. */
 const beside = (t: Live) => {
   splitFeature({ control: t.control }).install({
@@ -190,4 +211,33 @@ it("keeps drawing when a second conversation takes the full width, and after it"
   uncover();
   await settled(t);
   expect(t.view.frame()).toContain("Permission needed");
+});
+
+it.each([
+  ["a pane over the whole page", full],
+  ["the drawer of the sessions", drawer],
+  ["a second conversation over the full width", beside],
+])("neither reads nor times a request under %s", async (_name, cover) => {
+  const t = await asked({ columns: 80, rows: 40 }, "path: a.ts", GUARD);
+  const uncover = cover(t);
+  await settled(t);
+  await t.say("path: b.ts");
+  for (let second = 0; second < 5; second++) await settled(t);
+  expect(t.read()).toBe(false);
+  expect(t.approvals.armed.current).toBe("");
+  uncover();
+  await settled(t);
+  // In sight for a second now, of the three it takes.
+  expect(t.view.frame()).toContain("path: b.ts");
+  expect(t.read()).toBe(true);
+  expect(t.approvals.armed.current).toBe("");
+  for (let second = 0; second < 4; second++) await settled(t);
+  expect(t.approvals.armed.current).not.toBe("");
+  // Covered again, the time starts again.
+  const again = cover(t);
+  await settled(t);
+  expect(t.approvals.armed.current).toBe("");
+  again();
+  await settled(t);
+  expect(t.approvals.armed.current).toBe("");
 });

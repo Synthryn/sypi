@@ -29,7 +29,7 @@ import { py } from "../ui/space.ts";
 import { regionRef, type TourRegion } from "../features/tour/regions.ts";
 import { conversationOpacity, stageLayout, useStaged } from "./stage.ts";
 import { shellKeys } from "./shell-keys.ts";
-import { mainBottom, useMainArea } from "./main-area.ts";
+import { freeRows, useMainArea } from "./main-area.ts";
 import { waitingCardRows, WaitingCards } from "./waiting-cards.tsx";
 import { useArrival } from "./arrival.ts";
 
@@ -108,8 +108,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   });
   useFocusAfterResize(config.composer.autoFocus, columns, rows, actions);
   const waiting = useStore(waitingCardRows, (taken) => taken > 0);
-  const main = useMainArea();
-  const free = useStore(mainBottom, (row) => Math.min(rows, row ?? rows));
+  const free = useStore(freeRows, (row) => Math.min(rows, row ?? rows));
   const keptRows = conversationRows(free, layout.minTranscriptRows, waiting);
   const focus = useStore(app, (state) => state.focus === true);
   const prefs = useStore(app, (state) => state.sidebars);
@@ -125,6 +124,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
     (!focus || config.focus.todos);
   // A full screen pane covers the conversation, which stays mounted (hidden) so its state survives.
   const covered = useStore(app, (state) => state.paneFullscreen === true);
+  const main = useMainArea(covered);
   const beside = panesBeside(config, columns);
   const leftDrawn = useDrawn("sidebar.left");
   const rightDrawn = useDrawn("sidebar.right");
@@ -194,10 +194,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
         </HeaderRegion>
       )}
       {place === "top" && covered && bar}
-      <div
-        {...main}
-        className={`flex flex-row flex-1 min-h-0 ${covered && !beside ? "hidden" : ""}`}
-      >
+      <div className={`flex flex-row flex-1 min-h-0 ${covered && !beside ? "hidden" : ""}`}>
         {leftVisible &&
           (hasClient ? (
             <div
@@ -215,6 +212,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
             />
           ))}
         <div
+          {...main}
           className={`flex flex-col flex-1 min-w-0 overflow-hidden items-center ${covered ? "hidden" : ""}`}
         >
           <div

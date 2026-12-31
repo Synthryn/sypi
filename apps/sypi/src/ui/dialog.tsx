@@ -3,6 +3,7 @@ import { Sheet as SytuiSheet, useRenderContext, type SheetSide } from "@synthryn
 import { useEnvironment } from "../theme/context.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { px, py } from "./space.ts";
+import { useVeil } from "./modals-open.ts";
 import { Contained } from "./contained.tsx";
 
 interface SheetProps {
@@ -41,6 +42,7 @@ export function Sheet({
 }: SheetProps): ReactElement | null {
   const { columns } = useRenderContext().viewport;
   const { theme } = useEnvironment();
+  useVeil(isOpen);
   if (!isOpen) return null;
 
   const horizontal = side === "left" || side === "right";

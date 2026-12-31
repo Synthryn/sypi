@@ -17,9 +17,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
   and again from the start when they change; screen-reader mode offers Allow after the last part. This
   does not cover what you hide with `approvals.enabled`, `approvals.showDiff` or
   `approvals.showArguments`, and linear mode only advises to hear the rest first.
-  Known gap: the end can still count as seen while something covers the card: a pane left docked when
-  you switch to inline mode, the left sidebar opened as a drawer, or a split view over the full width.
-  A request that arrives under a full screen pane can be allowed as soon as the pane closes.
 - Plugins other than the official ones run in an operating-system sandbox on macOS and Linux
   (`plugins.sandbox`, now on). One that does not declare network, files or programs gets none, and
   such a plugin does not start where the sandbox cannot.

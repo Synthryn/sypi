@@ -37,7 +37,7 @@ import { DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { useCardRows } from "../../ui/card-rows.ts";
-import { useOverPage, useRaised } from "../../ui/modals-open.ts";
+import { paletteOpen, useOverPage, useRaised } from "../../ui/modals-open.ts";
 import { useOverSheet, AboveSheets, answerChord } from "./above-sheets.tsx";
 import { planReview } from "./review.ts";
 import type { MoreItem } from "./more-menu.tsx";
@@ -75,14 +75,17 @@ export function ApprovalDock({
   const wholeId = useStore(approvals.whole, (value) => value);
   const settings = config.approvals;
   const overSheet = useOverSheet(current?.id, approvals.arrival);
-  const covered = useOverPage() && !floating;
+  const overPage = useOverPage();
+  const palette = useStore(paletteOpen, (open) => open);
   const mode = useUiMode();
   const minimal = mode === "minimal";
   const plan = useMemo(() => planReview(current?.detail, config), [current?.detail, config]);
   const reviewing = plan !== undefined && current !== undefined && wholeId !== current.id;
   const { review } = approvals;
   const request = current === undefined ? undefined : requestKey(current);
-  const reading = useReadToEnd(approvals.scrollBox, floating);
+  // The palette may answer a request that was read before it opened.
+  const over = overPage && !floating && !(palette && approvals.read.current === request);
+  const reading = useReadToEnd(approvals.scrollBox, floating, over);
   // Only the copy on screen drives the shared review: the other one is mounted but draws nothing.
   const visible = floating === overSheet;
   const { args, patch } = useMasked(visible ? current?.detail : undefined, config);
@@ -154,9 +157,7 @@ export function ApprovalDock({
       patch.masked ||
       (!reviewing && change?.truncated === true));
   approvals.held.current = unseen || (!reviewing && diffClipped) ? request : undefined;
-  // Drawn behind a sheet nobody has seen it: the reading and the guard's time start when the sheet closes.
-  const behind = covered && approvals.read.current !== request;
-  approvals.read.current = behind || read.unread ? "" : request;
+  approvals.read.current = read.unread ? "" : request;
   const turn = (): void => (revealed ? approvals.fold() : approvals.reveal(request));
   const toggle = (unseen || cut) && <DetailToggle open={revealed} onPress={turn} />;
   const chordLabel = (choice: ApprovalChoice): string => {
@@ -377,9 +378,9 @@ export function ApprovalDock({
   const armed = (
     <>
       <Arm
-        key={`guard-${request}-${revealed}-${behind}`}
+        key={`guard-${request}-${revealed}-${read.shown}`}
         approvals={approvals}
-        request={behind ? "" : request}
+        request={read.shown ? request : ""}
         millis={config.ask.permissionGuardMillis}
       />
       {panel}
