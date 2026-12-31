@@ -5,6 +5,7 @@ import { Button } from "../../ui/button.tsx";
 import { GrantButton } from "../../ui/grant-button.tsx";
 import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
+import { OptionNotes } from "./words.tsx";
 import { useGuard } from "../../ui/press-guard.ts";
 import { useAllowGate } from "../../ui/read-to-end.tsx";
 import { cardLimit, isBare, type Asks } from "./model.ts";
@@ -31,14 +32,14 @@ export function PermissionCard({
   // Like a question card, it never takes more than its share of the screen: the words scroll inside it.
   const rows = useCardRows();
   const limit = cardLimit(config.ask, rows);
-  const ready = useGuard(config.ask.permissionGuardMillis);
-  const gate = useAllowGate(
-    JSON.stringify([ask.id, origin, ask.question, ask.options]),
-    config.ask.permissionGuardMillis,
-  );
   const roomy = useRoomy();
   const { tight, fingers } = useMetrics();
   const bare = isBare(limit, fingers);
+  const ready = useGuard(config.ask.permissionGuardMillis);
+  const gate = useAllowGate(
+    JSON.stringify([ask.id, origin, ask.question, ask.options, bare]),
+    config.ask.permissionGuardMillis,
+  );
   return (
     <DockCard maxRows={limit} crowded={tight}>
       {!bare && <DockHeader icon="warning" tone="warning" title={config.ask.permissionTitle} />}
@@ -54,6 +55,7 @@ export function PermissionCard({
           <span className="text-subtle break-words">{origin.origin}</span>
         </div>
         <span className="text-ink break-words shrink-0">{ask.question}</span>
+        <OptionNotes options={ask.options} />
       </div>
       {gate.moreBelow}
       {ui.failure !== undefined && (

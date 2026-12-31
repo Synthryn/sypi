@@ -31,7 +31,7 @@ describe("plugin dialog card", () => {
     }
   });
 
-  it("keeps the recommended option in view when a select is longer than the card", async () => {
+  it("starts a long select at its question and brings the option under the cursor into view", async () => {
     const t = await mount({}, { columns: 45, rows: 24 });
     try {
       const options = Array.from({ length: 12 }, (_, at) => ({
@@ -46,7 +46,11 @@ describe("plugin dialog card", () => {
         recommended: ["Folder 12"],
         origin: ORIGIN,
       });
-      expect(t.view.frame()).toContain("Folder 12");
+      // It may allow something, so it is read from its top; the recommended option is the last.
+      expect(t.view.frame()).toContain("Where?");
+      expect(t.view.frame()).toContain("Show rest");
+      await t.keys("{ArrowUp}");
+      expect(t.view.frame()).toContain("Folder 11");
     } finally {
       await t.view.unmount();
     }

@@ -6,6 +6,7 @@ import { Button } from "../../ui/button.tsx";
 import { GrantButton } from "../../ui/grant-button.tsx";
 import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
+import { OptionNotes } from "./words.tsx";
 import { useGuard } from "../../ui/press-guard.ts";
 import { useAllowGate } from "../../ui/read-to-end.tsx";
 import { cardLimit, isBare, type Asks } from "./model.ts";
@@ -63,7 +64,10 @@ export function SettingChangeCard({
         (label === SETTING_CHANGE_CHOICES.session ? seen.session : seen.save)),
   );
   const ready = useGuard(text.settingGuardMillis);
-  const gate = useAllowGate(JSON.stringify([ask.id, rowsOf, choices]), text.settingGuardMillis);
+  const gate = useAllowGate(
+    JSON.stringify([ask.id, rowsOf, choices, ask.options, bare]),
+    text.settingGuardMillis,
+  );
   return (
     <DockCard maxRows={limit} crowded={tight}>
       {!bare && <DockHeader icon="warning" tone="warning" title={text.settingTitle} />}
@@ -81,6 +85,9 @@ export function SettingChangeCard({
             </span>
           </div>
         ))}
+        <OptionNotes
+          options={ask.options.filter(({ label }) => choices.some((c) => c === label))}
+        />
       </div>
       {gate.moreBelow}
       {ui.failure !== undefined && (

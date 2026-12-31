@@ -5,7 +5,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Chip } from "../../ui/surfaces.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
-import { askOptionId, optionName } from "./model.ts";
+import { askOptionId, describes, optionName } from "./model.ts";
 
 /** One choice of the question card: a radio or checkbox card with its number. */
 export function AskOption({
@@ -33,7 +33,7 @@ export function AskOption({
   const { gap } = theme.spacing[config.density];
   const option = ask.options[index];
   if (option === undefined) return null;
-  const described = settings.showDescriptions && option.description !== null;
+  const described = describes(ask, settings) && option.description !== null;
   const recommended = ask.recommended.includes(option.label);
   const marker =
     ask.mode === "multiple"
@@ -50,7 +50,7 @@ export function AskOption({
       aria-label={optionName(
         option,
         recommended ? settings.recommended : "",
-        settings.showDescriptions,
+        describes(ask, settings),
       )}
       aria-posinset={index + 1}
       aria-setsize={ask.options.length}
@@ -68,7 +68,9 @@ export function AskOption({
       <span className={chosen ? "text-primary" : "text-subtle"}>{marker}</span>
       <div className="flex flex-col flex-1 min-w-0">
         <div className={`flex flex-row items-center ${gap}`}>
-          <span className={`${theme.typography.strong} ${chosen ? "text-primary" : "text-ink"}`}>
+          <span
+            className={`min-w-0 break-words ${theme.typography.strong} ${chosen ? "text-primary" : "text-ink"}`}
+          >
             {option.label}
           </span>
           {recommended && <Chip tone="success" text={settings.recommended} />}

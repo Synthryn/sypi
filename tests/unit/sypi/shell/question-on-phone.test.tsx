@@ -35,7 +35,7 @@ const SETTING = {
 const DIALOG = { ...QUESTION, callId: "dialog-1", origin: PLUGIN };
 
 /** The client's screen once `asked` waits alone and the message box has made way for it. */
-async function screen(columns: number, rows: number, asked: object): Promise<string> {
+async function screenOf(columns: number, rows: number, asked: object) {
   const t = await mountLive({ columns, rows });
   const first = () => selectApprovalQueue(t.client.get()).current?.id;
   await play(() => first() !== undefined);
@@ -56,8 +56,11 @@ async function screen(columns: number, rows: number, asked: object): Promise<str
     deadline: null,
     ...asked,
   });
-  return t.view.frame();
+  return t;
 }
+
+const screen = async (columns: number, rows: number, asked: object): Promise<string> =>
+  (await screenOf(columns, rows, asked)).view.frame();
 
 /** Which of `words` are on no row between the two side borders of a card. */
 const outside = (frame: string, words: readonly string[]): string[] => {
@@ -103,5 +106,22 @@ describe.each(SIZES)("a card at $columns x $rows", ({ columns, rows }) => {
     // The narrowest card cuts the longest label.
     const labels = answers.map((label) => label.slice(0, 14));
     expect(outside(frame, labels), frame).toEqual([]);
+  });
+
+  it("can be allowed once it was read, in the whole client", async () => {
+    const t = await screenOf(columns, rows, PERMISSION);
+    const { showRest } = configWith({}).pluginViews;
+    // The fixture never asked this, so it refuses the answer it got.
+    const answered = (): boolean => /Not sent|no longer/u.test(t.view.frame());
+    for (let press = 0; press < 60 && !answered(); press++) {
+      const name =
+        t.view.queryByRole("button", { name: showRest }) === null ? /^Allow for this/u : showRest;
+      await t.view.user.press(t.view.getByRole("button", { name }));
+      await t.settle();
+      if (answered()) break;
+      await vi.advanceTimersByTimeAsync(1100);
+      await t.settle();
+    }
+    expect(answered(), t.view.frame()).toBe(true);
   });
 });

@@ -35,6 +35,13 @@ export function selectAskQueue(state: ClientState): AskQueue {
 /** A plugin or MCP dialog (select, confirm, input): the runtime marks its call id, and it renders as a question with its origin named. */
 export const isDialog = (ask: AskEntity): boolean => ask.callId.startsWith("dialog-");
 
+/** Whether a question may grant something: it has an asker of its own, which is not the agent. */
+export const grants = (ask: AskEntity): boolean => ask.origin !== undefined;
+
+/** Whether the options say what they mean: always where one may grant something. */
+export const describes = (ask: AskEntity, settings: SypiConfig["ask"]): boolean =>
+  settings.showDescriptions || grants(ask);
+
 export const askOptionId = (askId: string, index: number): string => `ask-${askId}-${index}`;
 
 /** What a screen reader calls an option: its words, without the marks drawn beside them. */

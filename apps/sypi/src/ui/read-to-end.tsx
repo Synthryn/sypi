@@ -18,6 +18,8 @@ export interface ScrollTrack {
 
 interface Reading {
   readonly unread: boolean;
+  /** Rows of the scrolling part that were in sight one after the other from its top, and how many it has. */
+  readonly rows: { readonly read: number; readonly all: number };
   /** All of the scrolling part can be seen now: the guard's time runs only then. */
   readonly shown: boolean;
   /** The request has not fitted: the card's buttons give it their spare rows, and keep doing so. */
@@ -55,6 +57,8 @@ export function useReadToEnd(
     readonly subject: string;
     readonly extent: number;
     readonly seen: number;
+    readonly rows: number;
+    readonly height: number;
     readonly shown: boolean;
     readonly crowded: boolean;
   }>();
@@ -63,19 +67,25 @@ export function useReadToEnd(
       const height = event.scrollExtent.height;
       const room = event.contentRect.height;
       const shown = !over && inSight(event.contentRect, { columns, rows }, floating);
-      const end = shown && event.scrollOffset.row + room >= height;
+      const top = event.scrollOffset.row;
+      const end = shown && top + room >= height;
       setReach((was) => {
         const before = was?.subject === subject ? was : undefined;
         const extent = whole ? height : (before?.extent ?? 0);
         const seen = whole && end ? height : (before?.seen ?? -1);
+        // A jump over rows reads none of them.
+        const from = before?.rows ?? 0;
+        const read = shown && top <= from ? Math.max(from, top + room) : from;
         // A drawn body can be left no row at all; one that is not drawn has no width either.
         const crowded = before?.crowded === true || (event.contentRect.width > 0 && height > room);
         return before?.extent === extent &&
           before.seen === seen &&
+          before.rows === read &&
+          before.height === height &&
           before.shown === shown &&
           before.crowded === crowded
           ? was
-          : { subject, extent, seen, shown, crowded };
+          : { subject, extent, seen, rows: read, height, shown, crowded };
       });
     },
     [columns, rows, floating, over],
@@ -89,6 +99,7 @@ export function useReadToEnd(
     if (subject === undefined)
       return {
         unread: false,
+        rows: { read: 0, all: 0 },
         shown:
           !over &&
           (floating || area === undefined || (area !== null && area.width > 0 && area.height > 0)),
@@ -103,6 +114,7 @@ export function useReadToEnd(
     const measured = reach?.subject === subject;
     return {
       unread: !measured || reach.extent > reach.seen,
+      rows: measured ? { read: reach.rows, all: reach.height } : { read: 0, all: 0 },
       shown: measured && reach.shown,
       crowded: measured && reach.crowded,
       track: {
@@ -131,12 +143,12 @@ export interface AllowGate {
   readonly track: ScrollTrack;
   /** Goes under the scrolling part. */
   readonly moreBelow: ReactElement | false;
-  /** Words are still below, unread: the button that grants then says that it shows them. */
+  /** Words are still unread: the button that grants then says that it shows them. */
   readonly rest: boolean;
   /**
-   * Runs `grant` once the card's words have been in sight to their end and stayed there for the
-   * guard's time. While words are still below, it shows the next page of them instead, so a person
-   * with a keyboard alone can read on; the guard's time then starts again.
+   * Runs `grant` once all of the card's words have been in sight, none jumped over, and the last of
+   * them for the guard's time. While some are unread, it shows the next page of them instead, so a
+   * person with a keyboard alone can read on; the guard's time then starts again.
    */
   readonly allow: (grant: () => void) => void;
 }
@@ -154,7 +166,10 @@ export function useAllowGate(words: string, guardMillis: number): AllowGate {
   const read = reading(subject, true);
   const [page, setPage] = useState(0);
   const armed = useRef("");
-  const sight = read.shown ? `${page} ${subject}` : "";
+  const lines = read.rows;
+  const unread = lines.read < lines.all;
+  // The press that answers is another than the one that brought the last words.
+  const sight = read.shown ? `${page} ${unread} ${subject}` : "";
   useEffect(() => {
     if (sight === "") return;
     const arm = (): void => void (armed.current = sight);
@@ -166,13 +181,13 @@ export function useAllowGate(words: string, guardMillis: number): AllowGate {
   }, [sight, guardMillis]);
   const allow = (grant: () => void): void => {
     if (sight === "" || armed.current !== sight) return;
-    if (!read.unread) return grant();
-    const at = scroller.current?.getScroll()?.offset.row ?? 0;
-    const room = scroller.current?.getRect()?.height ?? 0;
-    scroller.current?.scrollTo(at + Math.max(1, room - 1), { smooth: false });
+    if (!unread) return grant();
+    // The next page repeats the last row, unless that is all the room there is.
+    const repeated = (scroller.current?.getRect()?.height ?? 0) < 2 ? 0 : 1;
+    scroller.current?.scrollTo(Math.max(0, lines.read - repeated), { smooth: false });
     setPage(page + 1);
   };
   const { track, moreBelow } = read;
-  const rest = read.unread && moreBelow !== false;
+  const rest = unread && (read.shown || moreBelow !== false);
   return { bodyKey: subject, scroller, track, moreBelow, rest, allow };
 }

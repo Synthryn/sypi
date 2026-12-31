@@ -3,7 +3,7 @@ import type { SypiConfig } from "../../config/schema.ts";
 import type { AskEntity } from "../../state/entities.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useAllowGate, type AllowGate } from "../../ui/read-to-end.tsx";
-import type { Asks } from "./model.ts";
+import { grants, type Asks } from "./model.ts";
 
 /** What a question's card asks its {@link AllowGate}. */
 export interface AskGate {
@@ -16,20 +16,23 @@ export interface AskGate {
 /**
  * A question with an asker of its own may grant something (a package's permission, a secret file, a
  * server's form), so its words are read before it is answered. The agent's own question grants
- * nothing: one press answers it.
+ * nothing: one press answers it. Another `layout` of the same words has other rows.
  */
-export function useAskGate(ask: AskEntity, asks: Asks): AskGate {
+export function useAskGate(ask: AskEntity, asks: Asks, layout: unknown): AskGate {
   const { config } = useEnvironment();
   const words = useAllowGate(
-    JSON.stringify([ask.id, ask.origin, ask.question, ask.options]),
+    JSON.stringify([ask.id, ask.origin, ask.question, ask.options, layout]),
     config.ask.permissionGuardMillis,
   );
-  const grants = ask.origin !== undefined;
   const send = (): void => void asks.submit();
-  return { words, rest: grants && words.rest, submit: grants ? () => words.allow(send) : send };
+  return {
+    words,
+    rest: grants(ask) && words.rest,
+    submit: grants(ask) ? () => words.allow(send) : send,
+  };
 }
 
-/** Who asks and the question, in a part that scrolls, so the options and answers stay on the card. */
+/** What a question says, in a part that scrolls, so its answers stay on the card. */
 export function AskWords({
   gate,
   className = "",
@@ -69,3 +72,20 @@ export function AskOrigin({ ask }: { readonly ask: AskEntity }): ReactElement | 
 /** The key hints of a card whose words are unread: Enter shows the rest of them. */
 export const restHints = (hints: string, config: SypiConfig): string =>
   hints.replace(/\bEnter \S+/u, `Enter ${config.pluginViews.showRest.toLowerCase()}`);
+
+/** What the answers mean, for a card whose buttons hold only their labels. */
+export function OptionNotes({
+  options,
+}: {
+  readonly options: AskEntity["options"];
+}): ReactElement[] {
+  return options.flatMap(({ label, description }) =>
+    description === null
+      ? []
+      : [
+          <span key={label} className="text-subtle break-words shrink-0">
+            {`${label}: ${description}`}
+          </span>,
+        ],
+  );
+}
