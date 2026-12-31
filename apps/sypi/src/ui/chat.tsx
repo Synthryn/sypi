@@ -1,81 +1,13 @@
 import { useState, type ReactElement, type ReactNode } from "react";
-import { Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { Button } from "./button.tsx";
 import { gap, px, py } from "./space.ts";
-import { ProgressBar } from "./spinner.tsx";
-import { TONE_TEXT, type Tone } from "./tone.ts";
-import { SMALL_CONTROL } from "./control-size.ts";
 
-export function contextGaugeTone(pct: number): Tone {
+/** The tone of a context use: quiet until the window is nearly full. */
+export function contextGaugeTone(pct: number): "muted" | "warning" | "danger" {
   if (pct >= 90) return "danger";
   if (pct >= 80) return "warning";
   return "muted";
-}
-
-interface ContextGaugeProps {
-  /** Context window fill percentage (`0` to `100`). */
-  readonly pct: number;
-  readonly onPress?: () => void;
-  readonly onClick?: () => void;
-  /** Accessible name (never rendered as a hover tooltip). */
-  readonly label?: string;
-  readonly width?: number;
-  readonly className?: string;
-  readonly testId?: string;
-}
-
-export function ContextGauge({
-  pct,
-  onPress,
-  onClick,
-  label = "Context window",
-  width = 10,
-  className = "",
-  testId = "context-gauge",
-}: ContextGaugeProps): ReactElement {
-  const { theme } = useEnvironment();
-  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
-  const tone = contextGaugeTone(clamped);
-  const barTone: Tone = tone === "muted" ? "accent" : tone;
-  const activate = onPress ?? onClick;
-  const caption = theme.typography.captionSize;
-
-  const content = (
-    <div className={`flex flex-row items-center ${gap(1)} ${caption} ${TONE_TEXT[tone]}`}>
-      <span className="shrink-0">{`ctx ${clamped}%`}</span>
-      <ProgressBar value={clamped} size="sm" width={width} tone={barTone} label={label} />
-    </div>
-  );
-
-  if (activate === undefined) {
-    return (
-      <div
-        aria-label={`${label} ${clamped}%`}
-        data-testid={testId}
-        data-tone={tone}
-        className={`flex flex-row items-center rounded-control ${px(1)} ${className}`}
-      >
-        {content}
-      </div>
-    );
-  }
-
-  return (
-    <Pressable
-      variant="quiet"
-      size={SMALL_CONTROL}
-      aria-label={`${label} ${clamped}%`}
-      data-testid={testId}
-      data-tone={tone}
-      onPress={activate}
-      className={({ isHovered }) =>
-        `flex flex-row items-center rounded-control ${px(1)} ${isHovered ? "bg-mist" : ""} ${className}`
-      }
-    >
-      {content}
-    </Pressable>
-  );
 }
 
 const DEFAULT_COLLAPSE_LINES = 8;

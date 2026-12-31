@@ -50,6 +50,8 @@ import {
 
 /** The ruler's key for the separator, which is no segment. */
 const SEPARATOR_ID = "__separator__";
+/** Cells of the bar beside the context use. */
+const CONTEXT_CELLS = 5;
 
 export function StatusLine({
   app,
@@ -179,23 +181,37 @@ export function StatusLine({
   const centerItems = group(center);
   const rightItems = group(sc.unlisted === "right" ? [...right, ...extra] : right);
 
-  const groups = [leftItems, centerItems, rightItems];
+  const spelled = [leftItems, centerItems, rightItems];
   // Wide bars keep the centre in the middle and the sides give way; a phone's flow side by side.
   const centre = columns >= sc.narrowBelow;
   const fitOf = (all: readonly (readonly Placed[])[], budget: number): Placed[][] =>
     fitSegments(all, sc.priority, joint, budget, centre, pressPad);
+  const keepIn = (all: readonly (readonly Placed[])[], budget: number): Placed[][] =>
+    keepingOverHost(all, (some) => fitOf(some, budget), sc.hostJoin, sc.ellipsis);
   const chipPad = chips ? 4 : 0;
   const [barPad, barPadClass] = barPadding(sc.density, config.density);
   const barRoom = area - 2 * barPad - chipPad;
   const columnRoom = Math.min(columnWidth, area) - 2 * page - chipPad;
+  // The context use has its bar wherever that costs no segment its place.
+  const percent = appState.context?.percent;
+  const metered = spelled.map((items) =>
+    items.map((item) =>
+      item.id === "context" && typeof percent === "number"
+        ? { ...item, meter: percent, meterCells: CONTEXT_CELLS }
+        : item,
+    ),
+  );
+  const meterRoom = column === true ? columnRoom : barRoom;
+  const placedIn = (all: readonly (readonly Placed[])[]): number =>
+    keepIn(all, meterRoom).flat().length;
+  const groups = placedIn(metered) < placedIn(spelled) ? spelled : metered;
   // The text column, unless the whole window holds segments the column would cut.
   const onColumn =
     column === true &&
     fitOf(groups, columnRoom).flat().length >= fitOf(groups, barRoom).flat().length;
   const [pad, padClass] = onColumn ? [page, px(page)] : [barPad, barPadClass];
   const room = onColumn ? columnRoom : barRoom;
-  const fitIn = (budget: number): Placed[][] =>
-    keepingOverHost(groups, (all) => fitOf(all, budget), sc.hostJoin, sc.ellipsis);
+  const fitIn = (budget: number): Placed[][] => keepIn(groups, budget);
 
   const extraSet = new Set(extra);
   const extraPlacedCount = [...leftItems, ...rightItems].filter((item) =>

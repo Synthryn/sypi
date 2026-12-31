@@ -64,14 +64,14 @@ const statuslineLeft = ids(
 );
 const statuslineRight = ids(
   "right",
-  "mode,plan,subscription,context,agents,jobs,notifications,run,host,privacy,git,model,clock,cost,profile",
+  "mode,plan,subscription,agents,jobs,notifications,run,host,privacy,git,context,model,clock,cost,profile",
   "Segments in the right group, in order. A segment left out of both groups is hidden.",
   "Right segments",
 );
 const statuslinePriority = ids(
   "priority",
-  "runtime,privacy,mode,plan,subscription,run,host,agents,jobs,notifications,context,model,clock,profile,workspace,git,diff,cost,theme,versions,load,battery",
-  "Segments from most to least important; on a narrow terminal the last ones drop first. The private and offline notice ranks high so it stays on a phone, and the host segment (empty on a local terminal) ranks high so a remote session keeps naming its machine, though a long machine name is cut short, or goes, before the folder, branch or model does. The branch, line counts and cost are read after the bar is drawn, so they rank under the folder and take only room left over.",
+  "runtime,privacy,mode,context,plan,subscription,run,host,agents,jobs,notifications,model,clock,profile,workspace,git,diff,cost,theme,versions,load,battery",
+  "Segments from most to least important; on a narrow terminal the last ones drop first. The private and offline notice ranks high so it stays on a phone, and the host segment (empty on a local terminal) ranks high so a remote session keeps naming its machine, though a long machine name is cut short, or goes, before the folder, branch, context use or model does. The branch, line counts and cost are read after the bar is drawn, so they rank under the folder and take only room left over.",
   "Truncation priority",
 );
 const statuslineUnlisted = choiceSetting({

@@ -1489,7 +1489,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `statusline.preset` (enum, default `"custom"`; one of `"custom"`, `"minimal"`, `"developer"`, `"full"`, `"chips"`, `"omp"`): A whole bar in one choice: minimal, developer, full, chips, omp (Oh My Pi's bar: profile, model, folder, git and context joined by thin chevrons, a line across the gap) replace the left, centre and right segments, the separator and chips with that preset's; custom uses your own settings below.
 - `statusline.pluginStatus` (boolean, default `true`): Show the status segments that installed packages publish (for example hook or job status).
 - `statusline.transparent` (boolean, default `false`): Draw the status line with no background of its own, so the page colour behind it shows through.
-- `statusline.priority` (string, default `"runtime,privacy,mode,plan,subscription,run,host,agents,jobs,notifications,context,model,clock,profile,workspace,git,diff,cost,theme,versions,load,battery"`): Segments from most to least important; on a narrow terminal the last ones drop first. The private and offline notice ranks high so it stays on a phone, and the host segment (empty on a local terminal) ranks high so a remote session keeps naming its machine, though a long machine name is cut short, or goes, before the folder, branch or model does. The branch, line counts and cost are read after the bar is drawn, so they rank under the folder and take only room left over.
+- `statusline.priority` (string, default `"runtime,privacy,mode,context,plan,subscription,run,host,agents,jobs,notifications,model,clock,profile,workspace,git,diff,cost,theme,versions,load,battery"`): Segments from most to least important; on a narrow terminal the last ones drop first. The private and offline notice ranks high so it stays on a phone, and the host segment (empty on a local terminal) ranks high so a remote session keeps naming its machine, though a long machine name is cut short, or goes, before the folder, branch, context use or model does. The branch, line counts and cost are read after the bar is drawn, so they rank under the folder and take only room left over.
 - `statusline.unlisted` (enum, default `"right"`; one of `"right"`, `"left"`, `"hidden"`): Where segments that plugins add, and that neither group lists, appear: the end of the right or left group, or nowhere.
 - `statusline.chips` (boolean, default `false`): Draw each segment as a small filled chip instead of text joined by the separator.
 - `statusline.tones` (boolean, default `true`): Colour a segment a package marked info, success, warning or danger with that theme colour.
@@ -2016,6 +2016,10 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `emptyState.suggestions` (string, default `""`): Suggestion chips on the welcome card, separated by |; choosing one fills the composer. Empty (the default) shows none.
 
+### Interface text: Hint
+
+- `ui.hintText` (string, default `""`): A quiet hint beside Send; {send} and {newline} become the keys bound to those actions, for example "{newline} newline". Empty shows none.
+
 ### Interface text: Settings page
 
 - `settingsUi.parentFiles` (string, default `"read from parent folders:"`): Introduces the config files read from folders above the workspace.
@@ -2319,7 +2323,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Status line: Status line
 
 - `statusline.left` (default `"runtime,workspace"`): Left segments
-- `statusline.right` (default `"mode,plan,subscription,context,agents,jobs,notifications,run,host,privacy,git,model,clock,cost,profile"`): Right segments
+- `statusline.right` (default `"mode,plan,subscription,agents,jobs,notifications,run,host,privacy,git,context,model,clock,cost,profile"`): Right segments
 
 ### Layout: Header
 
@@ -4907,7 +4911,6 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Interface text: Hint
 
-- `ui.hintText` (default `"{newline} newline"`): Hint text
 - `ui.cliHintText` (default `"Shift+Tab effort"`): Minimal hint text
 - `ui.cliBusyHintText` (default `"{stop} to interrupt"`): Minimal hint while running
 - `labels.composerPlaceholder` (default `"Message SyPi"`): Placeholder

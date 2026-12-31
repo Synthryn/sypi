@@ -1,7 +1,9 @@
 import type { ReactElement } from "react";
 import { Prose } from "../../text/prose.tsx";
 import { StatusDot, gap, px } from "../../ui/index.ts";
-import type { Placed, PlacedDot } from "./layout.ts";
+import { METER_CELLS, type Placed, type PlacedDot } from "./layout.ts";
+import { contextGaugeTone } from "../../ui/chat.tsx";
+import { ProgressBar } from "../../ui/spinner.tsx";
 import type { SegmentData } from "./segments.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { press } from "./press.tsx";
@@ -61,9 +63,25 @@ function segmentBody(item: Placed, className = ""): ReactElement {
         />
       )}
       <Prose text={item.text} />
+      {item.meter === undefined ? null : (
+        <div className="flex flex-row items-center shrink-0 pl-1">
+          <ProgressBar
+            value={item.meter}
+            size="sm"
+            width={item.meterCells ?? METER_CELLS}
+            tone={meterTone(item.meter)}
+            label="Context window"
+          />
+        </div>
+      )}
     </div>
   );
 }
+
+const meterTone = (percent: number): "accent" | "warning" | "danger" => {
+  const tone = contextGaugeTone(percent);
+  return tone === "muted" ? "accent" : tone;
+};
 
 /** The text colour of a segment: its own colour, its tone, or quiet/full ink by kind. */
 const tint = (item: Placed): string =>
@@ -111,7 +129,8 @@ export function Draw({
         item.action !== undefined ||
         item.color !== undefined ||
         item.fill !== undefined ||
-        item.dot !== undefined,
+        item.dot !== undefined ||
+        item.meter !== undefined,
     ) ? (
     <div className="flex flex-row items-center">
       {items.map((item, at) => (

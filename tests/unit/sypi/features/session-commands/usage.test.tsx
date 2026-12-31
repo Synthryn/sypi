@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { mount, ready } from "./harness.tsx";
-import type { SegmentData } from "../../../../../apps/sypi/src/features/statusline/segments.ts";
+import type {
+  SegmentData,
+  TonedText,
+} from "../../../../../apps/sypi/src/features/statusline/segments.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 
 const segment = (t: Awaited<ReturnType<typeof mount>>) => {
   const draw = t.slots.resolve("statusline.segment.context")[0]?.render as (
     data: Pick<SegmentData, "app" | "config">,
-  ) => string | null;
-  return draw({ app: t.app.get(), config: t.config.get() });
+  ) => TonedText | null;
+  return draw({ app: t.app.get(), config: t.config.get() })?.text ?? null;
 };
 
 describe("context usage", () => {

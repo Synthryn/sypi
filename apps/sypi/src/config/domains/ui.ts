@@ -93,10 +93,10 @@ const hints = boolSetting({
 });
 const hintText = textSetting({
   id: "ui.hintText",
-  default: "{newline} newline",
+  default: "",
   empty: true,
   description:
-    "The hint under the composer; {send} and {newline} become the keys bound to those actions. Empty shows none.",
+    'A quiet hint beside Send; {send} and {newline} become the keys bound to those actions, for example "{newline} newline". Empty shows none.',
   ui: { tab: "Composer", group: "Hint", label: "Hint text" },
 });
 const cliHintText = textSetting({

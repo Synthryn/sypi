@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  ContextGauge,
   Kbd,
   List,
   ListRow,
@@ -52,33 +51,13 @@ describe("Output", () => {
   });
 });
 
-describe("ContextGauge", () => {
+describe("contextGaugeTone", () => {
   it("maps percentage thresholds to muted, warning, and danger tones", () => {
     expect(contextGaugeTone(42)).toBe("muted");
     expect(contextGaugeTone(80)).toBe("warning");
     expect(contextGaugeTone(89)).toBe("warning");
     expect(contextGaugeTone(90)).toBe("danger");
     expect(contextGaugeTone(100)).toBe("danger");
-  });
-
-  it("renders percentage readout and invokes press callback when clicked", async () => {
-    let opened = 0;
-    const t = await mountKit(
-      <ContextGauge
-        pct={84}
-        onPress={() => {
-          opened += 1;
-        }}
-      />,
-    );
-    try {
-      const frame = t.view.frame();
-      expect(frame).toContain("ctx 84%");
-      await t.view.user.press(t.view.getByRole("button", { name: "Context window 84%" }));
-      expect(opened).toBe(1);
-    } finally {
-      await t.view.unmount();
-    }
   });
 });
 

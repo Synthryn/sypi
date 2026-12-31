@@ -35,26 +35,32 @@ describe("the composer card", () => {
     }
   });
 
-  it("keeps one quiet hint in a wide window, with the keys bound now", async () => {
+  it("draws no hint beside Send unless the setting words one, with the keys bound now", async () => {
     vi.stubEnv("TERM_PROGRAM", "ghostty");
     vi.stubEnv("TMUX", "");
-    const hinted = await mount({}, { columns: 120 });
-    const hidden = await mount({ ui: { hints: false } }, { columns: 120 });
+    const plain = await mount({}, { columns: 120 });
+    const hidden = await mount(
+      { ui: { hints: false, hintText: "{newline} newline" } },
+      { columns: 120 },
+    );
+    const named = await mount({ ui: { hintText: "{newline} newline" } }, { columns: 120 });
     const custom = await mount({ ui: { hintText: "{send} sends" } }, { columns: 120 });
-    const phone = await mount({}, { columns: 50 });
+    const phone = await mount({ ui: { hintText: "{newline} newline" } }, { columns: 50 });
     try {
-      expect(hinted.view.frame()).toContain("Shift+Enter newline");
-      expect(hidden.view.frame()).not.toContain("new line");
+      expect(plain.view.frame()).toContain("Send");
+      expect(plain.view.frame()).not.toContain("newline");
+      expect(hidden.view.frame()).not.toContain("newline");
+      expect(named.view.frame()).toContain("Shift+Enter newline");
       expect(custom.view.frame()).toContain("Enter sends");
-      expect(phone.view.frame()).not.toContain("new line");
+      expect(phone.view.frame()).not.toContain("newline");
     } finally {
-      for (const t of [hinted, hidden, custom, phone]) await t.view.unmount();
+      for (const t of [plain, hidden, named, custom, phone]) await t.view.unmount();
     }
   });
 
   it("in VS Code names a newline key that arrives there", async () => {
     vi.stubEnv("TERM_PROGRAM", "vscode");
-    const { view } = await mount({}, { columns: 120 });
+    const { view } = await mount({ ui: { hintText: "{newline} newline" } }, { columns: 120 });
     try {
       expect(view.frame()).toContain("Alt+Enter newline");
     } finally {
@@ -108,7 +114,7 @@ describe("the composer card", () => {
     }
   });
 
-  it("draws the context meter beside Send in a conversation, Send quiet with its key inside, Stop and Queue while running", async () => {
+  it("leaves the context use to the status line, Send quiet with its key inside, Stop and Queue while running", async () => {
     const { view, client, context, settle } = await mount({}, { columns: 120 });
     try {
       context.app.set((s) => ({
@@ -116,18 +122,9 @@ describe("the composer card", () => {
         context: { percent: 42, certainty: "known" },
       }));
       await settle();
-      expect(view.frame()).toContain("ctx 42%");
       const sendRow = view.frame().split("\n")[rowWith(view.frame(), "Send")] ?? "";
       expect(sendRow).toMatch(/Send\s+\u23ce/u);
-
-      context.app.set((s) => ({
-        ...s,
-        stage: { progress: 0, composerWidth: 60, belowShare: 30, below: true, artRows: 10 },
-      }));
-      await settle();
-      expect(view.frame()).not.toContain("ctx");
-      context.app.set((s) => ({ ...s, stage: undefined }));
-      await settle();
+      expect(view.frame()).not.toContain("42%");
 
       client.push(
         { type: "session.opened", sessionId: "s1", seq: 1, title: "S" },

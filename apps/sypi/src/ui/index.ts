@@ -12,7 +12,7 @@ export { SearchField } from "./fields.tsx";
 export { Segmented } from "./segmented.tsx";
 export { Disclosure, List, ListHeading } from "./nav.tsx";
 export { KeyValue, Stats } from "./key-value.tsx";
-export { ContextGauge, Output, contextGaugeTone } from "./chat.tsx";
+export { Output, contextGaugeTone } from "./chat.tsx";
 
 export { CardHeader } from "./card-header.tsx";
 export { ChromeButton } from "./chrome-button.tsx";
