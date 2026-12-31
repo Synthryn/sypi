@@ -26,7 +26,20 @@ it("a mined lesson waits for review and is not a memory until accepted", async (
   expect(await host.call("memory-review", null)).toMatchObject({ waiting: [] });
 });
 
-it("accept saves only what the person was shown, and lists the rest first", async () => {
+/** The newest panel as the host takes it, and the button that approves what it says. */
+function panel(host: FakeHost) {
+  const sent = host.effects.findLast((effect) => effect.kind === "presentation.publish");
+  const taken = captureContributionDelivery(sent?.delivery, portableContributionMode);
+  if (taken?.kind !== "panel") throw new Error("The host refuses this panel");
+  const { root } = taken.view;
+  const nodes = root.kind === "group" ? root.children : [];
+  return {
+    says: JSON.stringify(root),
+    save: nodes.find((node) => node.kind === "button" && node.approves === true)?.nodeId ?? "none",
+  };
+}
+
+it("all saves nothing however often it is typed: only the button under the whole list does", async () => {
   const host = fakeHost({ config });
   const waiting = Array.from({ length: 32 }, (_, at) => ({
     id: `learned-${at}`,
@@ -35,27 +48,36 @@ it("accept saves only what the person was shown, and lists the rest first", asyn
   }));
   const wait = (items: typeof waiting) =>
     host.state.set("review", { revision: `r${items.length}`, value: items });
-  const accept = (text: string) => host.call("memory-accept", { arguments: { text } });
-  /** What the newest panel says; one the host would refuse says nothing. */
-  const panel = () => {
-    const shown = host.effects.findLast((effect) => effect.kind === "presentation.publish");
-    return JSON.stringify(
-      captureContributionDelivery(shown?.delivery, portableContributionMode) ?? "refused",
-    );
-  };
+  const all = () => host.call("memory-accept", { arguments: { text: "all" } });
   wait(waiting.slice(0, 31));
-  expect(await accept("all")).toMatchObject({ kind: "refused" });
-  const listed = waiting.map(({ text }) => text).filter((text) => panel().includes(text));
-  expect(listed).toEqual(waiting.slice(0, 31).map(({ text }) => text));
+  await all();
+  expect(await all()).toMatchObject({ kind: "reviewing" });
+  expect(host.state.has("memories")).toBe(false);
+  const first = panel(host);
+  expect(waiting.filter(({ text }) => first.says.includes(text))).toEqual(waiting.slice(0, 31));
   // One more was found after the list was shown.
   wait(waiting);
-  expect(await accept("all")).toMatchObject({ kind: "refused" });
-  expect(panel()).toContain("Lesson 31 ");
+  expect(await host.press(first.save)).toMatchObject({ kind: "refused" });
   expect(host.state.has("memories")).toBe(false);
-  expect(await accept("all")).toMatchObject({
+  const second = panel(host);
+  expect(second.says).toContain("Lesson 31 ");
+  expect(await host.press(second.save)).toMatchObject({
     kind: "accepted",
     ids: waiting.map(({ id }) => id),
   });
+  expect(records(host)).toHaveLength(32);
+  expect(panel(host).says).toContain("Saved 32 of 32.");
+  expect(panel(host).save).toBe("none");
+});
+
+it("Not now puts the list away and keeps what waits", async () => {
+  const host = fakeHost({ config, background: "Use pnpm here." });
+  await learn(host);
+  await host.call("memory-review", null);
+  await host.press("later");
+  expect(panel(host).save).toBe("none");
+  expect(host.state.has("memories")).toBe(false);
+  expect((await host.call("memory-review", null))["waiting"]).toHaveLength(1);
 });
 
 it("accept by id saves nothing whose words changed since they were shown", async () => {

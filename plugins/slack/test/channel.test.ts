@@ -398,13 +398,13 @@ describe("approvals from Slack", () => {
     r.finish?.();
   });
 
-  it("shows a change as it is, in a block its own text cannot end", async () => {
+  it("shows a command as it is, in a block its own text cannot end", async () => {
     const r = await startRig();
     await connect(r);
     r.hold = true;
     r.server.push(dm("U1", "go"));
     await eventually(() => expect(r.delivered.length === 1).toBe(true));
-    const summary = "edit a.md\n@@ -1,1 +1,2 @@\n-*old*\n+`````\n+~new~";
+    const summary = "Run sh -c 'echo *old*\n`````\n~new~' in .";
     r.hub.offerApproval({ submissionId: "s1", approvalId: "a1", summary });
     await eventually(() => expect(posts(r).length === 1).toBe(true));
     const [block] = JSON.parse(posts(r)[0]?.params["blocks"] ?? "[]") as {

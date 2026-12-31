@@ -140,7 +140,8 @@ const commandDescriptions: Readonly<Record<string, string>> = {
   "reflect-apply": "Save the proposed memory summary with this id ({ text: id })",
   "reflect-discard": "Discard the proposed memory summary",
   review: "List memories mined automatically that wait for your review",
-  accept: "Save a mined memory /memory-review listed, by id, or all of them ({ text: id|all })",
+  accept:
+    "Save one mined memory /memory-review listed, by id; all brings up the list to save them there ({ text: id|all })",
   reject: "Turn down a waiting mined memory by id, or all of them ({ text: id|all })",
 };
 const commands = Object.entries(commandDescriptions).map(([name, description], position) => ({
@@ -167,6 +168,11 @@ const OBSERVER = {
   inputContract: "observer-v1",
   outputContract: "observed-v1",
 };
+const ACTION = {
+  id: "memory-action",
+  inputContract: "json-v1",
+  outputContract: "json-v1",
+};
 export const declarations: readonly ContributionDescriptor[] = [
   ...tools,
   ...commands,
@@ -185,7 +191,7 @@ export const declarations: readonly ContributionDescriptor[] = [
     contributionId: "memory-view",
     viewId: "memory",
     placement: { surface: "session-panel", position: 0 },
-    actionHandler: null,
+    actionHandler: ACTION,
     requiredInteractions: ["group", "text"],
     fallback: {
       kind: "text",

@@ -99,6 +99,18 @@ export class MemoryConsumer implements Port {
       throw new Error(`${effect.kind}: ${result.status} (${result.reason ?? "unknown"})`);
     return result.value;
   }
+  /** A press in the memory panel: only the review list has buttons. */
+  async action(params: PluginHostMethodMap["plugin.view.action"]["params"], fits: Fits) {
+    const { occurrenceId, scope, nodeId, value } = params;
+    if (!occurrenceId) throw new Error("Missing admitted occurrence");
+    if (
+      scope.profileId !== this.instance.profileId ||
+      scope.generation !== this.instance.generation
+    )
+      throw new Error("Foreign memory scope");
+    if (value.kind !== "press") throw new Error("Unknown memory button");
+    return this.review.press(occurrenceId, scope, nodeId, fits);
+  }
   async invoke(
     handlerId: string,
     occurrenceId: string,

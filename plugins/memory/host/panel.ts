@@ -22,6 +22,13 @@ export interface GroupNode {
   readonly label: string;
   readonly children: readonly (TextNode | GroupNode)[];
 }
+/** A button of the memory panel; one that `approves` allows everything the panel says. */
+export interface ButtonNode {
+  readonly kind: "button";
+  readonly nodeId: string;
+  readonly label: string;
+  readonly approves?: true;
+}
 export const textNode = (nodeId: string, text: string): TextNode => ({
   kind: "text",
   nodeId,
@@ -41,7 +48,7 @@ export class Publisher {
   spec(
     scope: PluginHostScope,
     label: string,
-    children: readonly (TextNode | GroupNode)[],
+    children: readonly (TextNode | GroupNode | ButtonNode)[],
     fallback: string,
   ): PluginHostEffectSpec {
     return {
@@ -71,7 +78,9 @@ export class Publisher {
             viewId: "memory",
             viewRevision: randomUUID(),
           },
-          requiredInteractions: ["group", "text"],
+          requiredInteractions: children.some(({ kind }) => kind === "button")
+            ? ["group", "text", "button"]
+            : ["group", "text"],
           fallback: { kind: "text", text: fallback },
           root: { kind: "group", nodeId: "memory", label, children },
         },

@@ -41,7 +41,7 @@ export interface ApprovalOffer {
   submissionId: string;
   approvalId: string;
   summary: string;
-  /** The action's arguments are redacted or cut, so the summary is not the whole of what would run. */
+  /** The summary only names the action: a part of it is masked, cut or kept from the channel. */
   partial?: boolean;
 }
 
@@ -79,24 +79,27 @@ export class ChannelApprovals {
 
   /**
    * A waiting approval of a run a channel message started: offered to that conversation when its
-   * sender may answer approvals, with a fresh single-use code. Nothing else is ever offered.
+   * sender may answer approvals, with a fresh single-use code. One that cannot be reviewed there in
+   * full is not offered; the conversation is told to answer it in SyPi.
    */
   offer(approval: ApprovalOffer): boolean {
     const delivery = this.deliveries.get(approval.submissionId);
     if (!delivery) return false;
     const { instance, channel, sender, conversation } = delivery;
-    // An approval answered from a channel must be reviewable there in full; otherwise only the screen may answer.
-    if (
-      approval.partial ||
-      approval.summary.length > MAX_SUMMARY ||
-      new TextEncoder().encode(approval.summary).length > CHANNEL_APPROVAL_SUMMARY_BYTES
-    )
-      return false;
     if (
       !listed(this.ports, instance, channel, "Approvers").includes(sender) ||
       !listed(this.ports, instance, channel, "Senders").includes(sender)
     ) {
       this.note(instance, channel, "approval-refused", "sender may not answer approvals", sender);
+      return false;
+    }
+    const tooLong =
+      approval.summary.length > MAX_SUMMARY ||
+      new TextEncoder().encode(approval.summary).length > CHANNEL_APPROVAL_SUMMARY_BYTES;
+    if (approval.partial || tooLong) {
+      const what = tooLong ? "it is too long to show here" : approval.summary;
+      const text = `Approval needed: ${what}\nAnswer it in SyPi.`;
+      replyTo(this.ports, instance, channel, conversation, text);
       return false;
     }
     const now = this.ports.now();

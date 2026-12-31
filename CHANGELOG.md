@@ -33,8 +33,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A long question of an MCP server is no longer cut: it comes in parts, refusing any part refuses all of
   it, and a form of more than 16,384 characters is refused. Its defaults and options write out hidden
   characters.
-- Approvals offered in a messaging channel show the whole change or command; one that is too long, cut
-  or holds a masked secret is answered in SyPi only.
+- Approvals offered in a messaging channel show the whole command; a file change, or a command that is
+  too long, cut or holds a masked secret, is answered in SyPi only, and the channel says so.
 - Plugins: a button may carry `approves: true`; it takes the press once all of its view was shown.
 - Plugins other than the official ones run in an operating-system sandbox on macOS and Linux
   (`plugins.sandbox`, now on). One that does not declare network, files or programs gets none, and

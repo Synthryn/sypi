@@ -34,9 +34,12 @@ function write(text: string, pattern: RegExp, keep: string): string {
   });
 }
 
-/** `text` with every hidden character written out, runs counted; `keep` lists characters left alone. */
+/**
+ * `text` with every hidden character written out, runs counted; `keep` lists characters left alone.
+ * Where line ends are kept, a Windows one is a line end too; a carriage return elsewhere is written out.
+ */
 export function showHidden(text: string, keep = ""): string {
-  return write(text, HIDDEN, keep);
+  return write(keep.includes("\n") ? text.replaceAll("\r\n", "\n") : text, HIDDEN, keep);
 }
 
 /** For text a person approves: hidden characters written out, and padding that pushes text out of view counted. */

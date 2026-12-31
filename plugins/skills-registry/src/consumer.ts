@@ -119,8 +119,9 @@ export class SkillsConsumer {
   private nodes(context: Context, config: Configuration): Node[] {
     const acts = new Map<string, Act>();
     const status = textNode("status", context.status || IDLE);
-    // An open review has the panel to itself: its button approves everything the panel says.
-    const [open] = context.reviews;
+    // An open review has the panel to itself: its button approves everything the panel says. The newest
+    // is shown, which is the one the status line is about.
+    const open = [...context.reviews].at(-1);
     if (open !== undefined) {
       const [id, { review }] = open;
       const more = context.reviews.size - 1;
@@ -354,8 +355,8 @@ export class SkillsConsumer {
       context.reviews.set(id, { review, decide: resolve });
     });
     context.status = {
-      create: `The model drafted ${name}. Read it and choose Save skill or Cancel.`,
-      update: `The model proposes changes to ${name}. Read them and choose Update or Cancel.`,
+      create: `The model drafted ${name}. Read it and choose below.`,
+      update: `The model proposes changes to ${name}. Read them and choose below.`,
       remove: `The model asks to delete ${name}. Choose Remove or Cancel.`,
     }[review.kind as "create" | "update" | "remove"];
     await this.publish(occurrenceId, scope, context, config);

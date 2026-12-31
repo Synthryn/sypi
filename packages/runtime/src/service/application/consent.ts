@@ -13,7 +13,7 @@ import {
 } from "../grants.ts";
 import type { CommandAction } from "../../commands/command-review.ts";
 import { commandApprovalSummary } from "../../commands/command-summary.ts";
-import { channelSummary, fileSummary } from "../approval-preview.ts";
+import { channelSummary } from "../approval-preview.ts";
 import { ApprovalReviews } from "../approval-review.ts";
 import { originalRetentionSettings } from "../../artifacts/retention.ts";
 import { randomUUID } from "node:crypto";
@@ -544,10 +544,13 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
         ctx.pluginEvent(owner, "run.blocked", "pending", approvalId);
       }
       notify(ctx.fanout, "runtime.approval.pending", projected);
+      const named = channelSummary(`${operation} ${request.target.path}`, ctx.redactor);
       ctx.managedPlugins?.channels?.offerApproval({
         submissionId: target.journalScope.submissionId,
         approvalId,
-        ...fileSummary(operation, request.target.path, projected.preview, ctx.redactor),
+        summary: named.summary,
+        // What a file holds stays on this machine, so a change can only be reviewed here.
+        partial: named.partial || operation !== "read",
       });
       ctx.publishQueue();
     });
@@ -683,14 +686,18 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
         ctx.pluginEvent(owner, "run.blocked", "pending", request.approvalId);
       }
       notify(ctx.fanout, "runtime.command.approval.pending", request);
+      const offered = channelSummary(
+        commandApprovalSummary(consentAction, ctx.workspaceDirectory),
+        ctx.redactor,
+      );
+      const partial =
+        offered.partial || Boolean(prompt.action["redacted"] || prompt.action["truncated"]);
       ctx.managedPlugins?.channels?.offerApproval({
         submissionId: channel.scope.submissionId,
         approvalId: request.approvalId,
-        ...channelSummary(
-          commandApprovalSummary(consentAction, ctx.workspaceDirectory),
-          ctx.redactor,
-          Boolean(prompt.action["redacted"] || prompt.action["truncated"]),
-        ),
+        // The action's own masking finds secrets the words alone do not show, so none of them go out.
+        summary: partial ? "run a command" : offered.summary,
+        partial,
       });
       ctx.publishQueue();
     });

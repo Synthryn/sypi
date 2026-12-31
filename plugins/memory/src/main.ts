@@ -67,6 +67,50 @@ let consumer: MemoryConsumer;
 let initialized: Promise<void>;
 let work = Promise.resolve();
 const cancelled = new Set<string>();
+type Invocation = Extract<PluginHostRequest, { method: "plugin.invoke" | "plugin.view.action" }>;
+/** Whether an output can be framed as the answer to a tool call: what is saved must be readable later. */
+const outputFits =
+  ({ id, params }: Invocation) =>
+  (candidate: { result: string }): boolean => {
+    try {
+      encodePluginHostFrame(
+        {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            instanceId: params.instanceId,
+            invocationId: params.invocationId,
+            status: "completed",
+            output: candidate,
+          },
+        },
+        {
+          direction: "plugin-to-host",
+          responseMethod: "plugin.invoke",
+          contributionMode,
+          limits: hostLimits,
+        },
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
+async function answer(frame: Invocation, occurrenceId: string) {
+  if (frame.method === "plugin.view.action")
+    return consumer.action(frame.params, outputFits(frame));
+  const p = frame.params;
+  return HOOKS.includes(p.handler.id)
+    ? consumer.hook(occurrenceId, transformInput(p.input))
+    : consumer.invoke(
+        p.handler.id,
+        occurrenceId,
+        p.scope,
+        p.input,
+        outputFits(frame),
+        p.remainingMs,
+      );
+}
 async function handle(frame: PluginHostRequest) {
   await initialized;
   if (frame.method === "plugin.observe") {
@@ -91,45 +135,12 @@ async function handle(frame: PluginHostRequest) {
         },
       });
     }
-  } else if (frame.method === "plugin.invoke") {
+  } else if (frame.method === "plugin.invoke" || frame.method === "plugin.view.action") {
     const p = frame.params;
     try {
       if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
       if (cancelled.delete(p.invocationId)) throw new Error("Cancelled");
-      const output = HOOKS.includes(p.handler.id)
-        ? await consumer.hook(p.occurrenceId, transformInput(p.input))
-        : await consumer.invoke(
-            p.handler.id,
-            p.occurrenceId,
-            p.scope,
-            p.input,
-            (candidate) => {
-              try {
-                encodePluginHostFrame(
-                  {
-                    jsonrpc: "2.0",
-                    id: frame.id,
-                    result: {
-                      instanceId: p.instanceId,
-                      invocationId: p.invocationId,
-                      status: "completed",
-                      output: candidate,
-                    },
-                  },
-                  {
-                    direction: "plugin-to-host",
-                    responseMethod: "plugin.invoke",
-                    contributionMode,
-                    limits: hostLimits,
-                  },
-                );
-                return true;
-              } catch {
-                return false;
-              }
-            },
-            p.remainingMs,
-          );
+      const output = await answer(frame, p.occurrenceId);
       send({
         jsonrpc: "2.0",
         id: frame.id,
@@ -145,13 +156,21 @@ async function handle(frame: PluginHostRequest) {
       send({
         jsonrpc: "2.0",
         id: frame.id,
-        result: {
-          instanceId: p.instanceId,
-          invocationId: p.invocationId,
-          status: "failed",
-          effects: tracker.effects(p.occurrenceId),
-          reason: String(error).slice(0, 1024),
-        },
+        result:
+          frame.method === "plugin.invoke"
+            ? {
+                instanceId: p.instanceId,
+                invocationId: p.invocationId,
+                status: "failed",
+                effects: tracker.effects(p.occurrenceId),
+                reason: String(error).slice(0, 1024),
+              }
+            : {
+                instanceId: p.instanceId,
+                invocationId: p.invocationId,
+                status: "failed",
+                output: null,
+              },
       });
     } finally {
       tracker.finish(p.occurrenceId);
@@ -254,7 +273,7 @@ initialized = (async () => {
         "contribution.hooks.v1",
       ],
       optionalFeatures: [],
-      requiredInteractions: ["text", "group"],
+      requiredInteractions: ["text", "group", "button"],
       optionalInteractions: [],
       limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
     },

@@ -218,7 +218,7 @@ export class SlackChannel {
   async approval(offer: Offer): Promise<void> {
     const { channel, thread } = split(offer.conversation);
     const value = JSON.stringify([offer.approvalId, offer.nonce]);
-    // In a code block, or Slack would read parts of a command or a change as formatting.
+    // In a code block, or Slack would read parts of a command as formatting.
     const shown = fenced(escape(offer.summary));
     const review = shown.length <= MAX_SUMMARY;
     const minutes = Math.max(1, Math.round((offer.expiresAt - Date.now()) / 60_000));

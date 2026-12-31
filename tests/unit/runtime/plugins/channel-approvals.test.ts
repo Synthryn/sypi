@@ -147,7 +147,7 @@ it("an approval settled elsewhere or a package that ended voids its code", async
   expect(h.decisions).toEqual([]);
 });
 
-it("never offers an approval whose summary is long or partial, and offers a short one whole", async () => {
+it("sends the person to SyPi for an approval whose summary is long or partial, and offers a short one whole", async () => {
   const h = harness();
   h.hub.handle(instance, inbound("U1"));
   await flush();
@@ -159,13 +159,33 @@ it("never offers an approval whose summary is long or partial, and offers a shor
     }),
   ).toBe(false);
   expect(
-    h.hub.offerApproval({ submissionId: "s1", approvalId: "a2", summary: "Run ls", partial: true }),
+    h.hub.offerApproval({
+      submissionId: "s1",
+      approvalId: "a2",
+      summary: "edit a.txt",
+      partial: true,
+    }),
   ).toBe(false);
   expect(h.notices.some((n) => n.method === "plugin.channel.approval")).toBe(false);
+  expect(
+    h.notices.flatMap((n) => (n.method === "plugin.channel.reply" ? [n.params.text] : [])),
+  ).toEqual([
+    "Approval needed: it is too long to show here\nAnswer it in SyPi.",
+    "Approval needed: edit a.txt\nAnswer it in SyPi.",
+  ]);
   expect(
     h.hub.offerApproval({ submissionId: "s1", approvalId: "a3", summary: command("ls -la") }),
   ).toBe(true);
   expect(offered(h).summary).toBe("Run ls -la");
+});
+
+it("tells a sender who may not answer approvals nothing about one", async () => {
+  const h = harness();
+  h.hub.handle(instance, inbound("U2"));
+  await flush();
+  const offer = { submissionId: "s1", approvalId: "a1", summary: "edit a.txt", partial: true };
+  expect(h.hub.offerApproval(offer)).toBe(false);
+  expect(h.notices.some((n) => n.method === "plugin.channel.reply")).toBe(false);
 });
 
 it("an approver removed from the senders cannot answer; every refusal is recorded, the tray list is capped", async () => {
