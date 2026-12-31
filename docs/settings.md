@@ -1615,7 +1615,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `ui.buttonSize` (enum, default `"regular"`; one of `"regular"`, `"compact"`): Height of buttons: regular is three rows (a row of padding above and below the label), compact one row for dense desktop use.
 - `ui.iconSize` (enum, default `"regular"`; one of `"compact"`, `"regular"`, `"large"`): Size of icon-only buttons: compact hugs the glyph, regular gives it the padding of a button, large is three rows tall and wider for easy clicking.
 - `ui.touch` (boolean, default `false`): For tapping, as on a phone or tablet: keeps every tap target large (as ui.minTarget always) and always shows the newest reply's action bar (as messageActions.latest). Off leaves both settings in charge.
-- `ui.minTarget` (enum, default `"auto"`; one of `"auto"`, `"always"`, `"never"`): Keep every tap target at least ui.minTargetRows tall and ui.minTargetColumns wide: always, never, or auto (in a narrow window, as on a phone).
+- `ui.minTarget` (enum, default `"auto"`; one of `"auto"`, `"always"`, `"never"`): Keep every tap target at least ui.minTargetRows tall and ui.minTargetColumns wide: always, never, or auto (in a narrow window, as on a phone). Buttons on and around a waiting card are one row tall where its request needs the room.
 - `ui.minTargetRows` (integer, default `3`; 1 to 5): Rows a tap target keeps while the minimum tap target applies.
 - `ui.minTargetColumns` (integer, default `6`; 3 to 20): Columns a tap target keeps while the minimum tap target applies.
 - `ui.labels` (enum, default `"primary"`; one of `"primary"`, `"all"`, `"none"`): Which buttons carry words next to their icon: only the primary action of a view, every button, or none (icons alone).

@@ -2,8 +2,8 @@ import { useRenderContext } from "@synthryn/sytui";
 import type { SypiConfig } from "../../config/schema.ts";
 import { CHROME_ROWS } from "../../shell/shell-classes.ts";
 import { freeRows } from "../../shell/main-area.ts";
-import { waitingCardRows } from "../../shell/waiting-cards.tsx";
 import { useStore } from "../../state/store.ts";
+import { waitingCardRows } from "../../ui/card-rows.ts";
 import { TOUCH_EXTRA_ROWS, useMetrics } from "../../ui/metrics.ts";
 import { visualRows } from "./model.ts";
 

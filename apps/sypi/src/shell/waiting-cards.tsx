@@ -1,17 +1,13 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import { regionRef } from "../features/tour/regions.ts";
 import { Slot } from "../slots/slot.tsx";
-import { createStore } from "../state/create-store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { useStore } from "../state/store.ts";
-import { CardRows } from "../ui/card-rows.ts";
+import { CardRows, waitingCardRows } from "../ui/card-rows.ts";
 import { sharedRows, TOUCH_EXTRA_ROWS, useMetrics } from "../ui/metrics.ts";
 import { freeRows } from "./main-area.ts";
 import { cardClass, openedCardRows } from "./shell-classes.ts";
-
-/** Rows the waiting cards take now; a draft typed under them gets what is left. */
-export const waitingCardRows = createStore(0);
 
 /** The question and the approval above the message box: they keep their height, the rest yields. */
 export function WaitingCards(): ReactElement {
@@ -20,6 +16,8 @@ export function WaitingCards(): ReactElement {
   const bottom = useStore(freeRows, (row) => row ?? window);
   const [asking, setAsking] = useState(false);
   const [approving, setApproving] = useState(false);
+  // A shell without this place has no card to give rows to.
+  useEffect(() => () => waitingCardRows.set(0), []);
   const { touch } = useMetrics();
   // Tall controls beside a card leave it less than the window's height says.
   const free = Math.min(window, bottom) - (touch ? TOUCH_EXTRA_ROWS : 0);

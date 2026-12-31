@@ -30,7 +30,8 @@ import { regionRef, type TourRegion } from "../features/tour/regions.ts";
 import { conversationOpacity, stageLayout, useStaged } from "./stage.ts";
 import { shellKeys } from "./shell-keys.ts";
 import { freeRows, useMainArea } from "./main-area.ts";
-import { waitingCardRows, WaitingCards } from "./waiting-cards.tsx";
+import { CARD_AND_TALL_ROWS, LowControls, waitingCardRows } from "../ui/card-rows.ts";
+import { WaitingCards } from "./waiting-cards.tsx";
 import { useArrival } from "./arrival.ts";
 
 /** The shell's own surface: the header. Features declare the rest. */
@@ -110,7 +111,8 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
   const waiting = useStore(waitingCardRows, (taken) => taken > 0);
   const free = useStore(freeRows, (row) => Math.min(rows, row ?? rows));
   const { page, touch } = useMetrics();
-  const spare = free - (touch ? TOUCH_EXTRA_ROWS : 0);
+  const low = waiting && rows < CARD_AND_TALL_ROWS;
+  const spare = free - (touch && !low ? TOUCH_EXTRA_ROWS : 0);
   const keptRows = conversationRows(spare, layout.minTranscriptRows, waiting);
   const focus = useStore(app, (state) => state.focus === true);
   const prefs = useStore(app, (state) => state.sidebars);
@@ -163,11 +165,13 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
       ref={regionRef("statusline")}
       className={`flex flex-col shrink-0 w-full border-hair ${place === "bottom" ? "pixel:border-t" : place === "top" ? "pixel:border-b" : ""}`}
     >
-      {place === "side" ? (
-        <Slot id="statusline" />
-      ) : (
-        <Slot id="statusline" props={{ column: !pageOpen && !covered }} />
-      )}
+      <LowControls value={low}>
+        {place === "side" ? (
+          <Slot id="statusline" />
+        ) : (
+          <Slot id="statusline" props={{ column: !pageOpen && !covered }} />
+        )}
+      </LowControls>
     </div>
   );
   // A flow that owns the whole window (first-run setup) draws alone, with only the overlays above it.
@@ -191,7 +195,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
     >
       {show.header && !paged && (
         <HeaderRegion>
-          <Slot id="header" />
+          <LowControls value={low}>
+            <Slot id="header" />
+          </LowControls>
         </HeaderRegion>
       )}
       {place === "top" && covered && bar}
@@ -292,7 +298,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
                 <Slot id="plugin.views" />
               </Capped>
             </div>
-            <WaitingCards />
+            <LowControls value={low}>
+              <WaitingCards />
+            </LowControls>
             {show.dock && (!focus || config.focus.todos) && <Slot id="intent" />}
             <div
               {...regionProps("composer")}
@@ -301,7 +309,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
                 ? {}
                 : { style: { maxWidth: `${staged.composerWidth + 2 * page}ch` } })}
             >
-              <Slot id="composer" />
+              <LowControls value={low}>
+                <Slot id="composer" />
+              </LowControls>
             </div>
             {staged !== undefined && (
               <div

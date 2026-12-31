@@ -51,7 +51,7 @@ const minTarget = choiceSetting({
   default: "auto",
   options: ["auto", "always", "never"] as const,
   description:
-    "Keep every tap target at least ui.minTargetRows tall and ui.minTargetColumns wide: always, never, or auto (in a narrow window, as on a phone).",
+    "Keep every tap target at least ui.minTargetRows tall and ui.minTargetColumns wide: always, never, or auto (in a narrow window, as on a phone). Buttons on and around a waiting card are one row tall where its request needs the room.",
   ui: ui("Minimum tap target"),
 });
 export const touch = boolSetting({

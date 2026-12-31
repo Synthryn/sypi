@@ -21,6 +21,13 @@ describe("metrics", () => {
     expect(at(120, 40, { buttonSize: "compact" }).touch).toBe(false);
   });
 
+  it("keeps tall controls down to 18 rows, except where a waiting card needs their rows", () => {
+    expect([17, 18, 26].map((rows) => at(45, rows).touch)).toEqual([false, true, true]);
+    const low = metricsFor(testConfig({}), 45, 20, true);
+    expect([low.touch, low.fingers]).toEqual([false, true]);
+    expect(metricsFor(testConfig({ ui: { minTarget: "always" } }), 45, 20, true).touch).toBe(true);
+  });
+
   it("follows ui.minTarget and its rows and columns", () => {
     expect(at(120, 40, { minTarget: "always" }).touch).toBe(true);
     expect(at(45, 60, { minTarget: "never" }).touch).toBe(false);

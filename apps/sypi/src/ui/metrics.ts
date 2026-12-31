@@ -1,7 +1,9 @@
+import { useContext } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import type { SypiConfig } from "../config/schema.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import type { Theme } from "../theme/tokens.ts";
+import { LowControls } from "./card-rows.ts";
 import type { Cols } from "./space.ts";
 import { REGULAR_CONTROL, SMALL_CONTROL, type ControlSize } from "./control-size.ts";
 
@@ -9,6 +11,8 @@ import { REGULAR_CONTROL, SMALL_CONTROL, type ControlSize } from "./control-size
 interface Metrics {
   /** The window is narrow (a phone) or the setting asks for large targets: controls are tall and wide. */
   readonly touch: boolean;
+  /** Fingers press the controls, also where the window is too short for tall ones. */
+  readonly fingers: boolean;
   /** SyTUI's button size: `md` is three rows, `sm` one. */
   readonly button: ControlSize;
   /** Rows a button occupies. */
@@ -28,8 +32,8 @@ interface Metrics {
 /** Rows of an icon or text control that is as small as a control may be anywhere. */
 const FLOOR_ROWS = 1;
 const FLOOR_COLUMNS = 3;
-/** Below this height a narrow window keeps one-row controls: tall ones would push the message box or a waiting card's answers out. */
-const TOUCH_MIN_ROWS = 27;
+/** Below this height a narrow window keeps one-row controls: tall ones would push the message box out. */
+const TOUCH_MIN_ROWS = 18;
 /** Rows more than usual that the header and the message box take where their controls are tall. */
 export const TOUCH_EXTRA_ROWS = 5;
 /** Below this height the message box and the docked cards drop the rows that are only air. */
@@ -49,17 +53,25 @@ export const sharedRows = (rows: number): number =>
 export const dockRows = (max: number, rows: number): number =>
   Math.min(max + dockAir(rows), Math.max(4, rows - BESIDE_DOCK_ROWS, Math.ceil(rows / 2)));
 
-export function metricsFor(config: SypiConfig, columns: number, rows: number): Metrics {
+export function metricsFor(
+  config: SypiConfig,
+  columns: number,
+  rows: number,
+  /** The controls give their rows to a waiting card ({@link LowControls}). */
+  low = false,
+): Metrics {
   const { ui, responsive } = config;
   const narrow = columns < responsive.narrowColumns;
-  const touch =
-    ui.minTarget === "always" || (ui.minTarget === "auto" && narrow && rows >= TOUCH_MIN_ROWS);
+  const always = ui.minTarget === "always";
+  const fingers = always || (ui.minTarget === "auto" && narrow);
+  const touch = always || (fingers && rows >= TOUCH_MIN_ROWS && !low);
   const wanted = ui.buttonSize === "regular" ? 3 : FLOOR_ROWS;
   const buttonRows = touch ? Math.max(wanted, ui.minTargetRows) : wanted;
   const compactHeader =
     ui.headerSize === "compact" || (ui.headerSize === "auto" && rows < responsive.compactBelowRows);
   return {
     touch,
+    fingers,
     button: buttonRows > FLOOR_ROWS ? REGULAR_CONTROL : SMALL_CONTROL,
     buttonRows,
     minColumns: touch ? ui.minTargetColumns : FLOOR_COLUMNS,
@@ -96,5 +108,5 @@ export function useRowHeights(): Theme["spacing"]["comfortable"] {
 export function useMetrics(): Metrics {
   const { config } = useEnvironment();
   const { columns, rows } = useRenderContext().viewport;
-  return metricsFor(config, columns, rows);
+  return metricsFor(config, columns, rows, useContext(LowControls));
 }
