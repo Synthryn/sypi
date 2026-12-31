@@ -5,7 +5,7 @@ import type { Feature } from "../feature.ts";
 import { localSources, type ComposerSources } from "../composer/sources.ts";
 import { createAsks, selectAskQueue } from "./model.ts";
 import type { SettingChanges } from "./setting-change.ts";
-import { afterQuiet } from "./permission.tsx";
+import { afterQuiet } from "../../ui/press-guard.ts";
 import { AskDock } from "./view.tsx";
 
 /**

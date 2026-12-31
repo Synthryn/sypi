@@ -7,6 +7,7 @@ import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 import { useStore } from "../../state/store.ts";
 import { askOptionId, optionName, type Asks, type KeyEvent } from "./model.ts";
 import { KeyCatcher } from "../key-catcher.tsx";
+import { AskOrigin, AskWords, type AskGate } from "./words.tsx";
 
 /** The minimal question: a plain list in the transcript's column, one answer key before each option. */
 export function CliAsk({
@@ -15,6 +16,7 @@ export function CliAsk({
   keys,
   field,
   ready,
+  gate,
   typing,
   multiple,
   onChoiceKey,
@@ -29,6 +31,8 @@ export function CliAsk({
   readonly field: RefObject<DirectHandle | null>;
   /** False while the card is too new to be answered. */
   readonly ready: boolean;
+  /** Its question has to be read before it is answered. */
+  readonly gate: AskGate;
   readonly typing: boolean;
   readonly multiple: boolean;
   readonly onChoiceKey: (event: KeyEvent) => void;
@@ -50,14 +54,17 @@ export function CliAsk({
     event.stopPropagation();
     if (!ready) return;
     onNumber(digit);
-    if (!multiple) void asks.submit();
+    if (!multiple) gate.submit();
   };
   return (
-    <div className="flex flex-col shrink-0 bg-raised">
-      <div className="flex flex-row gap-1 shrink-0">
-        <span className="text-info font-bold">?</span>
-        <span className="font-bold text-ink break-words">{ask.question}</span>
-      </div>
+    <div className="flex flex-col min-h-0 shrink bg-raised">
+      <AskWords gate={gate}>
+        <AskOrigin ask={ask} />
+        <div className="flex flex-row gap-1 shrink-0">
+          <span className="text-info font-bold">?</span>
+          <span className="font-bold text-ink break-words">{ask.question}</span>
+        </div>
+      </AskWords>
       {ask.options.map((option, index) => (
         <div
           key={option.label}
@@ -103,7 +110,10 @@ export function CliAsk({
           />
         </FieldFrame>
       )}
-      <span className="text-subtle">{settings.cliSkip}</span>
+      <span className="text-subtle">
+        {gate.rest ? `Enter ${config.pluginViews.showRest} \u00b7 ` : ""}
+        {settings.cliSkip}
+      </span>
       <div style={{ width: "1rem", height: "1rem" }}>
         <KeyCatcher
           testId="ask-keys"

@@ -1,5 +1,5 @@
 import { hintKey } from "../../actions/hint-keys.ts";
-import { useEffect, useMemo, type ReactElement } from "react";
+import { useMemo, type ReactElement } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import type { AppStore } from "../../state/app-state.ts";
 import { shellLine } from "./shell-line.ts";
@@ -40,11 +40,12 @@ import { useCardRows } from "../../ui/card-rows.ts";
 import { paletteOpen, useOverPage, useRaised } from "../../ui/modals-open.ts";
 import { useOverSheet, AboveSheets, answerChord } from "./above-sheets.tsx";
 import { planReview } from "./review.ts";
-import type { MoreItem } from "./more-menu.tsx";
-import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
+import { patternItems, type MoreItem } from "./more-menu.tsx";
+import { ReviewButtons, ReviewKeys, ReviewList, useReview } from "./review-view.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 import { cardIsShort, isShortCard, sheetCardRows, waitingRows } from "../../shell/shell-classes.ts";
-import { Arm, useReadToEnd } from "./press-hold.tsx";
+import { Arm } from "./press-hold.tsx";
+import { useReadToEnd } from "../../ui/read-to-end.tsx";
 
 /** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
 export function ApprovalDock({
@@ -89,17 +90,12 @@ export function ApprovalDock({
   const reading = useReadToEnd(approvals.scrollBox, floating, over);
   // Only the copy on screen drives the shared review: the other one is mounted but draws nothing.
   const visible = floating === overSheet;
-  const { args, patch } = useMasked(visible ? current?.detail : undefined, config);
-  useEffect(() => {
-    if (!visible) return;
-    if (reviewing && request !== undefined && plan !== undefined)
-      review.open(
-        request,
-        plan.hunks.map((hunk) => hunk.newText),
-        settings.reviewDefault === "all",
-      );
-    else review.close();
-  }, [visible, reviewing, request, plan, review, settings.reviewDefault]);
+  const revealed = request !== undefined && ui.revealed === request;
+  // "Show all" also shows what the settings leave off the card.
+  const showDiff = settings.showDiff || revealed;
+  const { args, patch } = useMasked(visible ? current?.detail : undefined, config, showDiff);
+  const all = settings.reviewDefault === "all";
+  useReview(review, visible, reviewing ? plan : undefined, request, all);
   const shownAbove = floating && overSheet && current !== undefined && settings.enabled;
   useRaised(shownAbove);
   if (!settings.enabled || current === undefined || request === undefined || !visible) return null;
@@ -107,14 +103,18 @@ export function ApprovalDock({
 
   const chords = new Map(defaultCatalog(config).actions.map((action) => [action.id, action.keys]));
   const detail = current.detail;
-  const change = settings.showDiff ? detail?.diff : undefined;
+  const change = showDiff ? detail?.diff : undefined;
+  const off =
+    !revealed &&
+    (detail?.diff === undefined ? !settings.showArguments && args.trim() !== "" : !showDiff);
   // The diff names the file and says what changes; the argument lines would only repeat it.
   const lines =
-    detail === undefined || !settings.showArguments || change !== undefined ? [] : args.split("\n");
+    detail === undefined || (!settings.showArguments && !revealed) || change !== undefined
+      ? []
+      : args.split("\n");
   // Minimal reads a command as a shell line and its folder, like its transcript does.
   const asCommand = detail?.tool === "command";
   const fullCommand = mode === "full" && asCommand;
-  const revealed = ui.revealed === request;
   const maxRows = waitingRows(rows, config.layout.dockMaxRows, revealed, floating);
   const shown = (revealed ? lines : lines.slice(0, settings.maxArgumentLines)).map(
     asCommand ? shellLine : (l) => l,
@@ -134,9 +134,6 @@ export function ApprovalDock({
   const failure = ui.failure?.approvalId === current.id ? ui.failure.reason : undefined;
   const choices = offeredChoices(detail);
 
-  const patterns = reviewing
-    ? []
-    : (detail?.patterns ?? []).filter((pattern) => pattern.mode !== "exact");
   // The box wraps long lines; its rows are estimated from the width the window gives it.
   const wrapWidth = Math.max(10, room - 8);
   const cut = wrappedRows(shown, wrapWidth) > settings.codeRows;
@@ -153,6 +150,7 @@ export function ApprovalDock({
   const unseen =
     !revealed &&
     (detail?.hidden === true ||
+      off ||
       clipped ||
       hidden > 0 ||
       (detail !== undefined && args !== detail.arguments) ||
@@ -199,13 +197,7 @@ export function ApprovalDock({
           },
         ]
       : []),
-    ...patterns.map((pattern) => ({
-      id: `pattern:${pattern.id}`,
-      testKey: `pattern-${pattern.mode}`,
-      text: pattern.mode === "positions" ? settings.alwaysPositions : settings.alwaysProgram,
-      note: `${settings.scopeLabel}: ${pattern.scope} ${pattern.risk}`,
-      run: () => void approvals.decide(current.id, "always", pattern.id),
-    })),
+    ...(reviewing ? [] : patternItems(detail, settings, approvals, current.id)),
   ];
   // Without its call the runtime has no name for the request, only its id.
   const unnamed = loading && current.prompt === current.id;
@@ -217,7 +209,12 @@ export function ApprovalDock({
       {change !== undefined && !reviewing && diffCut && (
         <DetailToggle testId="approval-diff-toggle" open={!diffClipped} onPress={turn} />
       )}
-      <ApprovalStatus hidden={hidden} sending={ui.sending === current.id} failure={failure} />
+      <ApprovalStatus
+        hidden={hidden}
+        off={off}
+        sending={ui.sending === current.id}
+        failure={failure}
+      />
       {noting !== undefined && (
         <DenyNote settings={settings} text={noting.text} approvals={approvals} />
       )}

@@ -1445,10 +1445,10 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Tool cards: Approval panel
 
 - `approvals.enabled` (boolean, default `true`; not in project files): Show the approval panel above the composer when the agent asks for permission.
-- `approvals.showArguments` (boolean, default `true`; not in project files): Show the exact arguments of the request; off shows only the tool and its scope.
+- `approvals.showArguments` (boolean, default `true`; not in project files): Show the exact arguments of the request; off shows only the tool and its scope, and "Show all" has to be opened before anything is allowed.
 - `approvals.maxArgumentLines` (integer, default `8`; 1 to 200; not in project files): Longest list of argument lines drawn; the rest is summarised by the overflow label.
 - `approvals.codeRows` (integer, default `5`; 1 to 100; not in project files): Rows the arguments box shows before a long command is cut; a button then shows all of it.
-- `approvals.showDiff` (boolean, default `true`; not in project files): Show the change a file edit would make as a diff before it is allowed.
+- `approvals.showDiff` (boolean, default `true`; not in project files): Show the change a file edit would make as a diff; off, "Show all" has to be opened before it is allowed.
 - `approvals.diffLines` (integer, default `400`; 1 to 2000; not in project files): Longest diff drawn before the rest is cut; a button then shows all of it.
 - `approvals.inlineColumns` (integer, default `80`; 20 to 400): From this width in columns every answer (once, session, always, deny) sits on the card; below it only once and deny do and the rest fold into the menu.
 - `approvals.smoothScroll` (boolean, default `true`): Glide the panel to where its scroll keys point instead of jumping there.
@@ -3026,6 +3026,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `approvals.removesMost` (default `"Removes most of the file: {from} lines become {to}."`; not in project files): Large removal warning
 - `approvals.runsTool` (default `"This lets the plugin run the tool; anything it changes still asks you separately."`): Plugin tool note
 - `approvals.moreLabel` (default `"More answers"`; not in project files): More answers label
+- `approvals.detailsOff` (default `"Your settings hide what is asked for. Show all shows it."`): Details off note
 
 ### Approval and permission text: Change-by-change approval
 
@@ -4235,6 +4236,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `pluginViews.cellPictures` (default `"{n} picture(s) below"`): Cell pictures line
 - `pluginViews.emptyResult` (default `"No details"`): Empty result text
 - `pluginViews.moreBelow` (default `"More below"`): More below cue
+- `pluginViews.showRest` (default `"Show rest"`): Show rest button
 - `pluginViews.historyShow` (default `"{package}: panel from an earlier session (show)"`): Earlier panel line
 - `pluginViews.historyHide` (default `"{package}: panel from an earlier session (hide)"`): Earlier panel hide line
 - `pluginViews.progressFill` (default `"█"`): Progress fill glyph

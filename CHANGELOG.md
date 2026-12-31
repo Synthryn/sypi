@@ -14,9 +14,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   masked or cut part must be opened with "Show all" before it can be allowed.
 - An approval's card wraps long lines, draws every row it was sent and says what of a change it
   cannot show. A request can be allowed only once its details are there and its end was on screen,
-  and again from the start when they change; screen-reader mode offers Allow after the last part. This
-  does not cover what you hide with `approvals.enabled`, `approvals.showDiff` or
-  `approvals.showArguments`, and linear mode only advises to hear the rest first.
+  and again from the start when they change; screen-reader mode offers Allow after the last part. What
+  `approvals.showDiff` or `approvals.showArguments` leaves off has to be opened first. This does not
+  cover `approvals.enabled` switched off, and linear mode only advises to hear the rest first.
+- The same holds for a package's permission, a settings change and any question of a package, an MCP
+  server or SyPi itself: while part of it is below, the button says "Show rest" and shows it.
 - Plugins other than the official ones run in an operating-system sandbox on macOS and Linux
   (`plugins.sandbox`, now on). One that does not declare network, files or programs gets none, and
   such a plugin does not start where the sandbox cannot.

@@ -5,14 +5,17 @@ import type { AskEntity } from "../../state/entities.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { Button } from "../../ui/button.tsx";
+import { GrantButton } from "../../ui/grant-button.tsx";
 import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { revealIn } from "../extensions/reveal.ts";
 import { KeyHints } from "../key-hints.tsx";
-import { PermissionCard, useGuard } from "./permission.tsx";
+import { useGuard } from "../../ui/press-guard.ts";
+import { PermissionCard } from "./permission.tsx";
 import { AskOption } from "./option.tsx";
+import { AskOrigin, AskWords, restHints, useAskGate } from "./words.tsx";
 import { SettingChangeCard } from "./setting-card.tsx";
 import { fill } from "../../text/template.ts";
 import { useNarrow } from "../../shell/responsive.ts";
@@ -141,6 +144,7 @@ function AskCard({
 
   // Until the guard passes the message box keeps the keys, and nothing here picks, sends or skips.
   const ready = useGuard(config.ask.permissionGuardMillis);
+  const gate = useAskGate(ask, asks);
   // The card then takes the keys, and hands them back to the composer when it goes.
   useEffect(() => {
     if (ready) (text ? field : keys).current?.focus();
@@ -163,7 +167,7 @@ function AskCard({
     if (event.key === "Escape") {
       handled(() => void asks.skip());
     } else if (event.key === "Enter") {
-      handled(() => void asks.submit());
+      handled(gate.submit);
     } else if (event.key === "Tab" && typing && !text) {
       handled(() => field.current?.focus());
     }
@@ -244,6 +248,7 @@ function AskCard({
         keys={keys}
         field={field}
         ready={ready}
+        gate={gate}
         typing={typing}
         multiple={multiple}
         onChoiceKey={onChoiceKey}
@@ -256,7 +261,11 @@ function AskCard({
   return (
     <DockCard maxRows={limit}>
       {/* A phone's header holds the time left whole; the question under it says what the card is. */}
-      <DockHeader icon="info" tone="info" title={narrow && counting ? "" : settings.title}>
+      <DockHeader
+        icon="info"
+        tone="info"
+        title={narrow && counting ? "" : (short && ask.origin?.id) || settings.title}
+      >
         {queued > 0 && <Chip text={fill(settings.queue, { count: queued })} />}
         {counting && ask.deadline !== null && (
           <Chip
@@ -270,31 +279,17 @@ function AskCard({
         {ui.held && <Chip text={settings.countdownStopped} />}
         {asksAgain && !narrow && <Chip text={settings.asksAgain} />}
       </DockHeader>
-      {/* A long question scrolls on a short window, so the options and answers stay on the card. */}
-      <div
-        className={`flex flex-col ${short ? "shrink min-h-[1rem] overflow-y-auto" : "shrink-0"} ${roomy ? "my-row-1" : ""}`}
-      >
+      <AskWords gate={gate} className={roomy ? "my-row-1" : ""}>
         {/* A phone has no room beside the title: the note keeps its whole sentence on lines of its own. */}
         {asksAgain && narrow && (
           <span className="text-subtle break-words shrink-0">{settings.asksAgain}</span>
         )}
-        {ask.origin !== undefined && (
-          <div
-            className={`flex shrink-0 ${short ? "flex-row gap-1" : "flex-col"}`}
-            data-testid="ask-origin"
-          >
-            <span className={`text-subtle ${short ? "shrink-0" : "break-words"}`}>
-              {ask.origin.id}
-            </span>
-            <span className={`text-subtle ${short ? "min-w-0 truncate" : "break-words"}`}>
-              {ask.origin.origin}
-            </span>
-          </div>
-        )}
+        {!short && <AskOrigin ask={ask} />}
         <span className={`${theme.typography.strong} text-ink break-words shrink-0`}>
           {ask.question}
         </span>
-      </div>
+        {short && <AskOrigin ask={ask} />}
+      </AskWords>
       {!text && (
         // The choices scroll before the question does.
         <div
@@ -351,7 +346,9 @@ function AskCard({
           />
         </FieldFrame>
       )}
-      {settings.showKeys && !short && <KeyHints hints={hints} inset={8} />}
+      {settings.showKeys && !short && (
+        <KeyHints hints={gate.rest ? restHints(hints, config) : hints} inset={8} />
+      )}
       {ui.sending && <span className="text-subtle">{settings.sending}</span>}
       {ui.failure !== undefined && (
         <span className="text-danger">{`${settings.failed}: ${ui.failure}`}</span>
@@ -376,12 +373,11 @@ function AskCard({
           iconOnly={false}
           onPress={press(() => void asks.skip())}
         />
-        <Button
+        <GrantButton
           testId="ask-submit"
+          rest={gate.rest}
           label={settings.submit}
-          variant="primary"
-          iconOnly={false}
-          onPress={press(() => void asks.submit())}
+          onPress={press(gate.submit)}
         />
       </DockActions>
     </DockCard>

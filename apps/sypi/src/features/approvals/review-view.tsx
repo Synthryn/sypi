@@ -16,9 +16,30 @@ import { Chip, ROW_SURFACE } from "../../ui/surfaces.tsx";
 import { escapeTaken, modalsOpen, sheetRefocus } from "../../ui/modals-open.ts";
 import { cardFocus } from "./above-sheets.tsx";
 import type { Approvals } from "./model.ts";
+import type { ReviewPlan } from "./review.ts";
 import { fill } from "../../text/template.ts";
-import { useGuard } from "../ask/permission.tsx";
+import { useGuard } from "../../ui/press-guard.ts";
 import { KeyCatcher } from "../key-catcher.tsx";
+
+/** Keeps the shared review on the changes of `plan`, all of them kept at first when `all`; none without a plan. */
+export function useReview(
+  review: Approvals["review"],
+  visible: boolean,
+  plan: ReviewPlan | undefined,
+  request: string | undefined,
+  all: boolean,
+): void {
+  useEffect(() => {
+    if (!visible) return;
+    if (request !== undefined && plan !== undefined)
+      review.open(
+        request,
+        plan.hunks.map((hunk) => hunk.newText),
+        all,
+      );
+    else review.close();
+  }, [visible, request, plan, review, all]);
+}
 
 interface KeyEvent {
   readonly key: string;

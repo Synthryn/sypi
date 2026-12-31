@@ -1,5 +1,7 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import { Menu, MenuItem, MenuTrigger } from "@synthryn/sytui";
+import type { SypiConfig } from "../../config/schema.ts";
+import type { ApprovalDetail } from "../../state/entities.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { IconButton } from "../../ui/button.tsx";
 import { MENU_ITEM, MenuPopover } from "../../ui/menu.tsx";
@@ -15,6 +17,23 @@ export interface MoreItem {
   readonly testKey?: string;
   readonly run: () => void;
 }
+
+/** The answers that allow more than this request: its command with other arguments, or its program. */
+export const patternItems = (
+  detail: ApprovalDetail | undefined,
+  settings: SypiConfig["approvals"],
+  approvals: Approvals,
+  approvalId: string,
+): MoreItem[] =>
+  (detail?.patterns ?? [])
+    .filter((pattern) => pattern.mode !== "exact")
+    .map((pattern) => ({
+      id: `pattern:${pattern.id}`,
+      testKey: `pattern-${pattern.mode}`,
+      text: pattern.mode === "positions" ? settings.alwaysPositions : settings.alwaysProgram,
+      note: `${settings.scopeLabel}: ${pattern.scope} ${pattern.risk}`,
+      run: () => void approvals.decide(approvalId, "always", pattern.id),
+    }));
 
 /** The card's "more" button and the menu of the answers that do not fit beside it. */
 export function MoreMenu({
