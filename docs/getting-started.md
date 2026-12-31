@@ -29,7 +29,8 @@ brew install Synthryn/tap/sypi
 ```
 
 `sypi --version` prints what you installed; `sypi --update` looks for a newer release and shows the
-upgrade command.
+upgrade command. After an upgrade, close the SyPi windows that are still open and start SyPi again: they
+go on with the old version until then.
 
 ## First run
 

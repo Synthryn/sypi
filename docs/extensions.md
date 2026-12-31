@@ -76,7 +76,8 @@ the next start shows a card to apply or discard it (see [agents and work](agent-
 **Runtime after an upgrade.** A runtime started before you rebuilt SyPi would keep serving the old
 build. When the client attaches to a runtime of another build it asks it to leave and starts one of
 the current build; the runtime refuses while a run is active or queued or another client is
-attached, and the old one stays until it is idle.
+attached, and the old one stays until it is idle. One of 0.1.0-alpha.1 cannot serve this client: while
+it is in use the start ends and asks you to close its windows first.
 
 **Dialogs.** A package with the `dialog.ask` capability, or an MCP server that asks for input
 (elicitation), can put a question to you: pick one or several options, confirm (the first option

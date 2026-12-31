@@ -268,7 +268,11 @@ export async function connectedRuntime(stateDirectory: string): Promise<RuntimeE
  * Asks an idle runtime to exit so it can be replaced or removed; otherwise the reason it refused
  * (a run is active or queued, or another client is attached).
  */
-export async function retireIdle(endpoint: RuntimeEndpoint): Promise<string | undefined> {
+export async function retireIdle(
+  endpoint: RuntimeEndpoint,
+  /** For a runtime that refused how this client signs in. */
+  plainSignIn = false,
+): Promise<string | undefined> {
   // Not static imports: only replacing or removing a runtime needs this connection.
   const [{ connectPrivateLocalService }, { createExitPeer }] = await Promise.all([
     import("../../../../packages/client/src/local-connection.ts"),
@@ -277,6 +281,7 @@ export async function retireIdle(endpoint: RuntimeEndpoint): Promise<string | un
   const connection = await connectPrivateLocalService({
     socketPath: endpoint.socketPath,
     credentialPath: endpoint.userCredentialPath,
+    plainSignIn,
   });
   try {
     const retired = await createExitPeer(connection).retire();

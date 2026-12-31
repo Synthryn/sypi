@@ -3,6 +3,9 @@ import {
   runtimeBuild,
   runtimeNetwork,
 } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
+import { resolve } from "node:path";
+import { SignInRefused } from "../../../../packages/client/src/sign-in-refused.ts";
+import { retireIdle, waitForRuntimeExit } from "./attach.ts";
 import type { ControlResult } from "./control.ts";
 
 /** Why the runtime recorded in a state directory is not the one this client would start. */
@@ -20,6 +23,51 @@ export function runtimeStaleness(
 ): Staleness | undefined {
   if (runtimeBuild(stateDirectory) !== buildStamp(entry)) return "build";
   return runtimeNetwork(stateDirectory) === network ? undefined : "network";
+}
+
+/** Whether the runtime recorded a build, and another one than the one at `entry`. */
+function ofAnotherBuild(stateDirectory: string, entry: string): boolean {
+  const theirs = runtimeBuild(stateDirectory);
+  return theirs !== undefined && theirs !== buildStamp(entry);
+}
+
+/**
+ * Opens a session, past a runtime of 0.1.0-alpha.1 that is still running: it refuses this client's
+ * sign-in as it refuses a wrong credential, by closing the connection. Only when it recorded another
+ * build it is signed in to once more, in its own way, and only to ask it to leave. While it is in use
+ * it stays and the start ends, since nothing may be done in it.
+ */
+export async function openPastOlder<S>(
+  stateDirectory: string,
+  /** The runtime this client would start. */
+  entry: () => string,
+  open: () => Promise<S>,
+): Promise<S> {
+  try {
+    return await open();
+  } catch (error) {
+    if (!(error instanceof SignInRefused) || !ofAnotherBuild(stateDirectory, entry())) throw error;
+  }
+  let busy: string | undefined;
+  try {
+    const endpoint = {
+      socketPath: resolve(stateDirectory, "runtime.sock"),
+      userCredentialPath: resolve(stateDirectory, "runtime-user.token"),
+    };
+    busy = await retireIdle(endpoint, true);
+  } catch (error) {
+    if (!(error instanceof SignInRefused)) throw error;
+    throw new Error(
+      `${error.message}. An older version of SyPi may still be running: close its windows, then start SyPi again.`,
+      { cause: error },
+    );
+  }
+  if (busy !== undefined)
+    throw new Error(
+      "An older version of SyPi is still running. Close its windows, or wait for its run to end, then start SyPi again. Nothing was sent.",
+    );
+  await waitForRuntimeExit(stateDirectory);
+  return open();
 }
 
 /** What the user is told while a runtime that could not be replaced keeps serving. */
