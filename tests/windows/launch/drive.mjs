@@ -152,7 +152,13 @@ async function part(name, work) {
 }
 
 await part("start", async () => {
-  check("draws the first screen", await app.shows(/Message SyPi/u), JSON.stringify(app.exit()));
+  const drawn = await app.shows(/Message SyPi/u);
+  check("draws the first screen", drawn, JSON.stringify(app.exit()));
+  if (!drawn) {
+    // Nothing below can pass, and each check would wait out its time.
+    print(app.screen());
+    process.exit(1);
+  }
   await sleep(3000);
 });
 await part("message", async () => {
