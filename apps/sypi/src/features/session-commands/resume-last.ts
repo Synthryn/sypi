@@ -155,9 +155,9 @@ export async function startUnderProfile(
     if (!listing.ok) throw new Error(listing.reason);
     const found = listing.profiles.find((entry) => entry.id === profile || entry.name === profile);
     if (found === undefined) throw new Error(`no profile "${profile}"`);
-    const resumed = await opened.control.library?.resume?.({ id: found.id, title: found.name });
-    if (resumed !== undefined && !resumed.ok) throw new Error(resumed.reason);
-    const fresh = await opened.control.newSession?.();
+    const chosen = await opened.admin.editor.activate(found.id);
+    if (!chosen.ok) throw new Error(chosen.reason);
+    const fresh = await opened.control.newSession?.({ leaveRunning: true });
     if (fresh === undefined) throw new Error("this runtime cannot start sessions");
     if (!fresh.ok) throw new Error(fresh.reason);
     return fresh.sessionId;

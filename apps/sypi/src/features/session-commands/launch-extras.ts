@@ -33,7 +33,7 @@ export async function forkRequested(
   report: (problem: string) => void,
 ): Promise<string | undefined> {
   const switched = await resumeRequested(opened, where, { kind: "id", id }, report);
-  if (switched !== id) return switched;
+  if (switched !== id) return undefined;
   const title = (await opened.control.library?.list())?.find((s) => s.id === id)?.title ?? "";
   const forked = await opened.control.fork?.fork({
     name: fill(fork.nameTemplate, { title }),

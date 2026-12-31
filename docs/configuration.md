@@ -319,7 +319,7 @@ and `--offline`, and shown on the status line while on (`privacy.privateLabel`,
 `privacy.offlineLabel`; an empty label hides the mark). Settings, Behaviour, Privacy.
 
 - **Private session** (`session.private`, off). The sessions this run starts (the new session it
-  opens at launch and in each folder it moves to, `/new`, forks and handoffs) are erased from the
+  opens at launch, in each folder it moves to and under each profile it switches to, `/new`, forks and handoffs) are erased from the
   saved history when SyPi closes, and no resume command is printed. A session the run only opened,
   by `--continue`, `--resume` or the library, is never erased: the status line then says
   `privacy.keptLabel`, and when SyPi closes it names the sessions that keep what you sent. Nothing

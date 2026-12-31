@@ -182,6 +182,7 @@ export async function start(
   let dead = false;
   cleanup.push(async () => {
     if (!dead) {
+      await app.stopActiveWork(); // a test that failed may have left a run
       await app.waitForActiveDispatches();
       await app.close();
     }
