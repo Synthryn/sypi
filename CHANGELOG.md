@@ -20,6 +20,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Plugins other than the official ones run in an operating-system sandbox on macOS and Linux
   (`plugins.sandbox`, now on). One that does not declare network, files or programs gets none, and
   such a plugin does not start where the sandbox cannot.
+- The cloud plugin also hides environment variables in the build specification of a CodeBuild build, in
+  the settings of EMR and Dataproc clusters and in the app settings of Azure web and function apps.
 - More files have every value masked: `redaction.secretFiles` now also covers `.netrc`, `_netrc`,
   `.npmrc`, `.pypirc`, `.docker/config.json` and `.kube/config`.
 
@@ -76,6 +78,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   button that jumps to the live reply no longer covers its last words.
 - Hints on every page, in the settings editors, beside a running turn and in the first-run tour name
   the keys that are set, in one spelling, and leave out a key that is switched off.
+- `sypi --screen-reader` writes a reply that holds a masked secret once instead of twice when it is
+  stopped or ends.
 
 ### Removed
 

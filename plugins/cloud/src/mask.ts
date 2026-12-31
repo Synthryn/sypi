@@ -13,9 +13,17 @@ const maskAddress = (address: string): string =>
 const UNREADABLE_TEMPLATE =
   "[withheld: a YAML template cannot be masked by key. Ask what it declares with aws cloudformation get-template-summary or list-stack-resources.]";
 
+const UNREADABLE_BUILDSPEC =
+  "[withheld: a YAML build specification cannot be masked by key. Read it in the project's sources.]";
+
 /** Keys, letters only and lower case, whose whole value is environment variables or a secret. */
 const HIDDEN =
-  /^(env|envvars|(runtime|build)?environmentvariables|(stage)?variables|environmentsecrets|defaultarguments|userdata|apikey|customergatewayconfiguration)$|(password|clientsecret|secretaccesskey|sessiontoken|privatekey|clientkey|presharedkey|authkey|connectionstring)$/u;
+  /^(env|envvars|(runtime|build)?environmentvariables|(stage)?variables|environmentsecrets|defaultarguments|appsettings|userdata|apikey|customergatewayconfiguration)$|(password|clientsecret|secretaccesskey|sessiontoken|privatekey|clientkey|presharedkey|authkey|connectionstring)$/u;
+
+/** One variable as a Hadoop or Spark property: `spark.executorEnv.NAME`, `spark-env:NAME`. */
+const VARIABLE_PROPERTY = /Env\.|-env:/u;
+/** The Elastic MapReduce settings groups that hold a program's environment variables. */
+const VARIABLE_GROUP = /^export$|-env$/u;
 
 type Raw = Record<string, unknown>;
 const isObject = (value: unknown): value is Raw =>
@@ -57,10 +65,13 @@ function embedded(text: string): string {
 
 function maskEntry(key: string, value: unknown): unknown {
   const name = key.toLowerCase().replaceAll(/[^a-z]/gu, "");
-  if (HIDDEN.test(name)) return hide(value);
+  if (HIDDEN.test(name) || VARIABLE_PROPERTY.test(key)) return hide(value);
   // A template as JSON is an object; as a string it is YAML, or JSON read below.
   if (name === "templatebody" && typeof value === "string" && !/^\s*\{/u.test(value))
     return UNREADABLE_TEMPLATE;
+  // On one line it is the name of a file; JSON is read below.
+  if (name === "buildspec" && typeof value === "string" && /^\s*[^\s{].*\n/u.test(value))
+    return UNREADABLE_BUILDSPEC;
   // `environment` is a list or map of variables in some services, a label or a settings object in others.
   if (
     name === "environment" &&
@@ -91,9 +102,12 @@ export function maskJson(value: unknown): unknown {
   // Elastic Beanstalk lists variables as options of this namespace.
   const namespace = value["Namespace"];
   const option = typeof namespace === "string" && namespace.endsWith(":environment");
+  const group = value["Classification"] ?? value["classification"];
+  const variables = typeof group === "string" && VARIABLE_GROUP.test(group);
   let changed = false;
   const entries = Object.entries(value).map(([key, item]) => {
-    const clean = option && key === "Value" ? hide(item) : maskEntry(key, item);
+    const listed = (option && key === "Value") || (variables && /^properties$/iu.test(key));
+    const clean = listed ? hide(item) : maskEntry(key, item);
     // `hide` builds anew even where there was nothing to hide.
     const same = clean === item || JSON.stringify(clean) === JSON.stringify(item);
     changed ||= !same;

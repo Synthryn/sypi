@@ -266,17 +266,71 @@ describe("reads whose answer is not known to hold metadata alone", () => {
       { proxy: { address: "proxy.test", password: "hunter2" } },
       "proxy.test",
     ],
+    [
+      "aws codebuild batch-get-builds --ids web",
+      "codebuild batch-get-builds",
+      {
+        builds: [
+          {
+            name: "a",
+            source: { buildspec: "version: 0.2\nenv:\n  variables:\n    K: hunter2\n" },
+          },
+          { name: "b", source: { buildspec: "ci/buildspec.yml" } },
+        ],
+      },
+      "ci/buildspec.yml",
+    ],
+    [
+      "aws emr describe-cluster --cluster-id j",
+      "emr describe-cluster",
+      {
+        Cluster: {
+          Configurations: [
+            {
+              Classification: "hadoop-env",
+              Configurations: [{ Classification: "export", Properties: { K: "hunter2" } }],
+            },
+            {
+              Classification: "spark-defaults",
+              Properties: { "spark.executorEnv.K": "hunter2", "spark.executor.memory": "4G" },
+            },
+          ],
+        },
+      },
+      "4G",
+    ],
+    [
+      "az functionapp show -n f -g g",
+      "functionapp show",
+      { siteConfig: { linuxFxVersion: "NODE|22", appSettings: [{ name: "K", value: "hunter2" }] } },
+      "NODE|22",
+    ],
   ])("masks the answer of %s", async (command, when, out, kept) => {
     const provider = command.split(" ")[0] ?? "";
     const { paths } = clients({
       [provider]: [
         { when, out },
         { when: "config list", out: {} },
+        { when: "account show", out: {} },
       ],
     });
     const card = await app(paths).call("cloud.query", { command });
     expect(card.text).not.toContain("hunter2");
     expect(card.text).toContain(kept);
+  });
+
+  it("masks the variables a cluster names as properties, in a read the settings allow", async () => {
+    const properties = { "spark-env:K": "hunter2", "core:retention": "7d" };
+    const { paths } = clients({
+      gcloud: [
+        { when: "dataproc clusters", out: [{ config: { softwareConfig: { properties } } }] },
+        { when: "config list", out: {} },
+      ],
+    });
+    const h = app(paths, { readCommands: ["gcloud dataproc clusters"] });
+    const card = await h.call("cloud.query", { command: "gcloud dataproc clusters list" });
+    expect(card.text).not.toContain("hunter2");
+    expect(card.text).toContain("7d");
   });
 
   it("never asks gcloud for the proxy password by name", () => {
