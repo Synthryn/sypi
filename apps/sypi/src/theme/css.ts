@@ -63,6 +63,8 @@ function fittedTokens({ colors }: Theme): Record<string, string> {
     "ring-foreground": textOn(ring),
     "destructive-foreground": textOn(flat("danger")),
     "sidebar-ring": ring,
+    "code-keyword": ensureContrast(flat("accent"), grounds, MINIMUM_TEXT_CONTRAST),
+    "code-number": ensureContrast(flat("warning"), grounds, MINIMUM_TEXT_CONTRAST),
   };
 }
 

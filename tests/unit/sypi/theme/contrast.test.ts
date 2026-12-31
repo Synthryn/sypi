@@ -142,6 +142,16 @@ describe("theme token derivation", () => {
         const ground = flat(fill);
         expect(contrast(flat(ink, ground), ground), `${ink} on ${fill}`).toBeGreaterThanOrEqual(AA);
       }
+      // Code is drawn on the page, on cards and in dialogs.
+      for (const ink of ["code-keyword", "code-number"]) {
+        for (const surface of ["background", "card", "popover"]) {
+          const ground = flat(surface);
+          expect(
+            contrast(flat(ink, ground), ground),
+            `${ink} on ${surface}`,
+          ).toBeGreaterThanOrEqual(AA);
+        }
+      }
       for (const [edge, surfaces] of [
         ["ring", ["background", "card", "popover"]],
         ["input", ["background", "card", "popover"]],
