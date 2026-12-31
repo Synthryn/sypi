@@ -6,9 +6,14 @@ import { INSET_RING, ROW_FOCUS } from "../../ui/surfaces.tsx";
 import type { Placed } from "./layout.ts";
 import { SMALL_CONTROL, withoutFocusColors } from "../../ui/control-size.ts";
 
-/** A desktop segment drops the kit's column of padding, so the separator alone spaces the bar.
- * Its rounded corners go too: with no padding they cut the first and last letters on pixels. */
+/** A desktop segment drops the kit's column of padding, so the separator alone spaces the bar. */
 export const bareSegment = (kit: string): string => kit.replace("px-2", "").replace("rounded", "");
+
+/**
+ * Half a column of the separator's space on each side: the round focus ring stands clear of the first
+ * and last letters, and the margin takes the room back, so nothing in the bar moves.
+ */
+const RING_ROOM = "-mx-[0.5ch] px-[0.5ch] rounded-control";
 
 /**
  * A segment that runs an action when pressed: a quiet button, so hover, focus and Tab come from
@@ -36,7 +41,7 @@ function PressSegment({
       onPress={() => void actions.run(action)}
       className={({ defaultClassName }) => {
         const kit = withoutFocusColors(defaultClassName);
-        return `${metrics.touch ? kit : bareSegment(kit)} ${className} ${graphics ? INSET_RING : ROW_FOCUS}`;
+        return `${metrics.touch ? kit : `${bareSegment(kit)} ${graphics ? RING_ROOM : ""}`} ${className} ${graphics ? INSET_RING : ROW_FOCUS}`;
       }}
     >
       {children}
