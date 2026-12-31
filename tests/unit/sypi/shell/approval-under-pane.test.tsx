@@ -4,6 +4,7 @@ import {
   selectApprovalQueue,
 } from "../../../../apps/sypi/src/features/approvals/model.ts";
 import { useVeil } from "../../../../apps/sypi/src/ui/modals-open.ts";
+import { splitFeature } from "../../../../apps/sypi/src/client-modules/split/index.tsx";
 import { installLiveClock, type mountLive, waiting } from "./live-client.tsx";
 
 installLiveClock();
@@ -157,4 +158,36 @@ it("does not count what a veil over the page hides as read", async () => {
   if (held.ok) held.registration.dispose();
   await settled(t);
   expect(t.read()).toBe(true);
+});
+
+/** Opens a second conversation, which takes the full width of a window this narrow. */
+const beside = (t: Live) => {
+  splitFeature({ control: t.control }).install({
+    slots: t.slots,
+    client: t.client,
+    app: t.store,
+    config: t.configStore,
+    actions: t.actions,
+  });
+  const other = { sessionId: "other", messageId: "other-1" };
+  t.client.push(
+    { type: "session.opened", sessionId: "other", seq: 1, title: "Other" },
+    { type: "message.started", ...other, seq: 2, role: "user" },
+    { type: "block.delta", ...other, seq: 3, blockId: "b", kind: "text", text: "OTHER CHAT" },
+  );
+  t.client.flush();
+  t.client.switchSession("fixture-session");
+  void t.actions.run("split.pick", "other");
+  return () => void t.actions.run("split.toggle");
+};
+
+it("keeps drawing when a second conversation takes the full width, and after it", async () => {
+  const t = await waiting({ columns: 80, rows: 40 }, QUICK);
+  const uncover = beside(t);
+  await settled(t);
+  expect(t.view.frame()).toContain("OTHER CHAT");
+  expect(t.view.frame()).not.toContain("Permission needed");
+  uncover();
+  await settled(t);
+  expect(t.view.frame()).toContain("Permission needed");
 });

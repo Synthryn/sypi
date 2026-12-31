@@ -1,7 +1,7 @@
 import { render } from "@synthryn/sytui/testing";
 import { afterEach, beforeEach, vi } from "vitest";
+import { shippedActionRegistry } from "../../../helpers/shipped-actions.ts";
 import { registerDefaultActions } from "../../../../apps/sypi/src/actions/defaults.ts";
-import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
 import { App } from "../../../../apps/sypi/src/app.tsx";
 import { FEATURES } from "../../../../apps/sypi/src/features/all.ts";
 import { installFeatures } from "../../../../apps/sypi/src/features/index.ts";
@@ -55,7 +55,7 @@ export async function mountLive(
   const control = session.control;
   const runControl = runControlFeature({ client, control, config: configStore });
   const approvals = approvalsFeature({ client, control, config: configStore });
-  const actions = createActionRegistry();
+  const actions = shippedActionRegistry();
   registerDefaultActions(actions, {
     store,
     catalog,
@@ -82,7 +82,17 @@ export async function mountLive(
     await view.unmount();
   });
   const settle = () => view.rerender(element);
-  return { view, client, configStore, actions, slots, settle, approvals: approvals.approvals };
+  return {
+    view,
+    client,
+    control,
+    store,
+    configStore,
+    actions,
+    slots,
+    settle,
+    approvals: approvals.approvals,
+  };
 }
 
 /** Plays the screen's own clock until it shows what is asked for. */

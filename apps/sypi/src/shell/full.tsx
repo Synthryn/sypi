@@ -214,7 +214,9 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
               region="sidebarLeft"
             />
           ))}
-        <div className={`flex flex-col flex-1 min-w-0 items-center ${covered ? "hidden" : ""}`}>
+        <div
+          className={`flex flex-col flex-1 min-w-0 overflow-hidden items-center ${covered ? "hidden" : ""}`}
+        >
           <div
             className="flex flex-col flex-1 min-h-0 w-full"
             style={focus ? { maxWidth: `${config.focus.width}ch` } : {}}
