@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import { useContext, type ReactElement, type ReactNode } from "react";
 import { useUiMode } from "../slots/slot.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
@@ -72,7 +72,7 @@ export function DockCard({
       {/* No entrance motion: a button that moves a row after it appears is missed by a press. */}
       <OnCardProvider value>
         <div
-          className={`flex flex-col min-h-0 shrink bg-canvas ${frame("border-hair", !roomy)} ${flush ? "" : `${px(1)} pixel:px-col-2 ${py(0)} ${HALF_PAD_Y}`} ${theme.typography.body}`}
+          className={`flex flex-col min-h-0 shrink bg-canvas ${frame("border-hair", !roomy)} ${flush ? "" : `${px(1)} pixel:px-col-2 ${py(0)} ${crowded && !roomy ? "" : HALF_PAD_Y}`} ${theme.typography.body}`}
         >
           {content}
         </div>
@@ -136,9 +136,11 @@ export function DockActions({
   readonly flush?: boolean;
 }): ReactElement {
   const { tight } = useMetrics();
+  // The same gap between two lines of buttons is half a row, which a full card has not got.
+  const crowded = useContext(ControlHeight) === "row";
   return (
     <div
-      className={`flex flex-row flex-wrap items-center justify-end shrink-0 gap-col-1 ${tight || flush ? "" : "pt-row-1"}`}
+      className={`flex flex-row flex-wrap items-center justify-end shrink-0 ${crowded ? "gap-x-col-1" : "gap-col-1"} ${tight || flush ? "" : "pt-row-1"}`}
     >
       {children}
     </div>

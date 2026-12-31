@@ -148,7 +148,7 @@ export function ApprovalDock({
   const read = reading(bodied ? subject : undefined, whole);
   const bodyKey = `${subject} ${whole}`;
   // What stands around the request scrolls with it where its lines wrap to too many rows.
-  const tucked = short || (narrow && read.crowded);
+  const tucked = short || (read.crowded && (narrow || !roomy));
   // Masked, left out or cut: "Show all" comes before any Allow, by key as by click.
   const unseen =
     !revealed &&

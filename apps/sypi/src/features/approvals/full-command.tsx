@@ -2,13 +2,14 @@ import { hintKey } from "../../actions/hint-keys.ts";
 import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import { maskForApproval, maskPatchForApproval } from "../../redaction.ts";
 import type { SypiConfig } from "../../config/schema.ts";
-import { useMemo, type ReactElement, type ReactNode } from "react";
+import { useContext, useMemo, type ReactElement, type ReactNode } from "react";
 import { formatChord } from "../../actions/chord-text.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { ApprovalChoice } from "../../runtime/control.ts";
 import type { ApprovalDetail } from "../../state/entities.ts";
 import { Button } from "../../ui/button.tsx";
-import { DockActions, DockCard } from "../../ui/dock-card.tsx";
+import { ControlHeight } from "../../ui/control-size.ts";
+import { DockActions, DockCard, useRoomy } from "../../ui/dock-card.tsx";
 import { cutLine } from "../../ui/long-text.ts";
 import { GOES_ON } from "../tool-cards/diff-fit.ts";
 import { Icon } from "../../ui/icon.tsx";
@@ -57,13 +58,13 @@ export function FullCommandCard({
   // A short window keeps its rows for the command: first the hairlines go, then the title row.
   const bare = maxRows < 8;
   const rule = maxRows < 10 ? "" : "border-t border-hair";
+  // On pixels half a row of air takes a whole one from the text: what does not fit needs it more.
+  const pad = useRoomy() || !crowded ? HALF_PAD_Y : "";
   return (
     // The answers are one row each, like the transcript card's, so every button of this card is.
     <DockCard maxRows={maxRows} flush oneRow crowded={crowded}>
       {!bare && (
-        <div
-          className={`flex flex-row items-center shrink-0 ${gap(1)} ${px(2)} ${py(0)} ${HALF_PAD_Y}`}
-        >
+        <div className={`flex flex-row items-center shrink-0 ${gap(1)} ${px(2)} ${py(0)} ${pad}`}>
           <Icon name="shield" className="text-subtle" />
           <span className={`min-w-0 truncate shrink ${theme.typography.strong} text-ink`}>
             {title}
@@ -83,7 +84,7 @@ export function FullCommandCard({
       {moreBelow}
       <div className={`flex flex-col shrink-0 ${px(2)}`}>{status}</div>
       <div
-        className={`flex flex-row flex-wrap items-center shrink-0 ${rule} gap-x-col-1 pl-col-2 pr-col-1 ${py(0)} ${HALF_PAD_Y}`}
+        className={`flex flex-row flex-wrap items-center shrink-0 ${rule} gap-x-col-1 pl-col-2 pr-col-1 ${py(0)} ${pad}`}
       >
         {answers}
       </div>
@@ -315,8 +316,10 @@ export function DetailToggle({
   readonly onPress: () => void;
 }): ReactElement {
   const { config } = useEnvironment();
+  const crowded = useContext(ControlHeight) === "row";
+  const flush = !useRoomy() && crowded;
   return (
-    <div className="flex flex-row shrink-0 pixel:pt-[0.5rem]">
+    <div className={`flex flex-row shrink-0 ${flush ? "" : "pixel:pt-[0.5rem]"}`}>
       <Button
         testId={testId}
         label={open ? config.approvals.collapse : config.approvals.expand}
