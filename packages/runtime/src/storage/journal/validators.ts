@@ -191,6 +191,7 @@ const JOURNAL_REQUEST_TYPES = {
   "queue-page": true,
   "session-home-latest": true,
   "session-home-private": true,
+  "session-home-client": true,
   "session-search-records": true,
   "session-search-sessions": true,
   "session-home-read": true,

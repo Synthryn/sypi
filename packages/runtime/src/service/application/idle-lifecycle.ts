@@ -160,8 +160,10 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     connectionId: string,
     principal: PrivateLocalPrincipal,
     clientInstanceId: string,
+    namesSession: boolean,
   ) => {
     attachedClients.add(connectionId);
+    if (!namesSession) ctx.olderClients.add(connectionId);
     if (!ctx.closing && principal === "user") {
       controllingUsers.add(connectionId);
       ctx.clientInstances.set(connectionId, clientInstanceId);
@@ -181,6 +183,7 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
       );
     });
     attachedClients.delete(connectionId);
+    ctx.olderClients.delete(connectionId);
     const controlled = controllingUsers.delete(connectionId);
     updateIdle();
     for (const sessionId of ctx.pluginAttachments.get(connectionId) ?? [])

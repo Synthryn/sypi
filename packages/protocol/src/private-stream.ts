@@ -7,6 +7,11 @@ export const PRIVATE_PROTOCOL_VERSION = 1;
  * one. A client without it cannot tell which session it was given.
  */
 export const PICKS_ORDINARY = "picks-ordinary-sessions";
+/**
+ * True in the authentication request of a client that opens its own session by name when it comes back
+ * and can read the private mark in a session list. A runtime that does not know it ignores it.
+ */
+export const NAMES_SESSION = "namesSession";
 
 /** The runtime will not work in the folder a window named; the error's message is for the person. */
 export const FOLDER_REFUSED = -32013;

@@ -6,7 +6,16 @@ import {
 } from "../../../profiles/import-export.ts";
 import { randomUUID } from "node:crypto";
 import { debuglog } from "node:util";
-import { bindWorkspace, selectionOf, type WorkspaceContext } from "../workspace-context.ts";
+import {
+  bindWorkspace,
+  folderIdentity,
+  selectionOf,
+  type WorkspaceContext,
+} from "../workspace-context.ts";
+import {
+  FOLDER_REFUSED,
+  INTERFACE_CLIENT_PREFIX,
+} from "../../../../../protocol/src/private-stream.ts";
 import {
   encodeRpcNotification,
   parseRpcEnvelope,
@@ -84,6 +93,12 @@ export async function handleProfileLifecycleRequest(
       if (!params) return rpcError(call, -32602, "invalid parameters");
       if ("workspace" in params) {
         const unbound = ctx.windows.get(connectionId)?.workspace === undefined;
+        if (unbound && (await returnsUnnamed(ctx, connectionId, params["workspace"])))
+          return rpcError(
+            call,
+            FOLDER_REFUSED,
+            "SyPi was updated while this window was open, and it cannot return to its session by itself. Your sessions are saved: restart SyPi",
+          );
         if (unbound && !ctx.openedSessions.has(connectionId)) {
           await inTurn(ctx, async () => {
             await renewSeed(ctx);
@@ -94,6 +109,10 @@ export async function handleProfileLifecycleRequest(
         const refused = bindWorkspace(ctx, connectionId, params["workspace"]);
         if (refused) return rpcError(call, refused.code, refused.message);
         const workspace = ctx.windowOf(connectionId).workspace;
+        if (workspace !== undefined)
+          ctx.clientFolders.add(
+            `${ctx.clientInstances.get(connectionId) ?? ""}\n${workspace.identity}`,
+          );
         // A window opening another folder starts on that folder's profile and chat, never on one
         // recorded in the launch folder.
         if (unbound && workspace !== undefined && workspace !== ctx.launchWorkspace)
@@ -562,6 +581,30 @@ async function startIn(
   const profile =
     named?.status === "available" ? named.definition : ctx.windowOf(connectionId).session.profile;
   await moveWindow(ctx, connectionId, profile, await sessionToResume(ctx, workspace, profile.id));
+}
+
+/**
+ * Whether an older client's window comes back to a folder it was in before. It names no session, so
+ * it would go on in the folder's newest one, which may be another window's.
+ */
+async function returnsUnnamed(
+  ctx: RuntimeContext,
+  connectionId: string,
+  directory: unknown,
+): Promise<boolean> {
+  const client = ctx.clientInstances.get(connectionId);
+  if (
+    !ctx.olderClients.has(connectionId) ||
+    typeof directory !== "string" ||
+    client?.startsWith(INTERFACE_CLIENT_PREFIX) !== true
+  )
+    return false;
+  const folder = folderIdentity(directory);
+  if (folder === undefined) return false;
+  return (
+    ctx.clientFolders.has(`${client}\n${folder}`) ||
+    ctx.journal.clientWorkedIn(historyScope(ctx.stateDirectory), client, directory)
+  );
 }
 
 /** Moves only this window to `sessionId`, homed on `profile`, recording the window's folder on it. */

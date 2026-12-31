@@ -101,6 +101,7 @@ export async function theirRuntime() {
   });
   return {
     requests,
+    app,
     hold() {
       let release!: () => void;
       held = new Promise<void>((resolve) => (release = resolve));

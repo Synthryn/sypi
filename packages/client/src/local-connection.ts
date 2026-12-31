@@ -21,6 +21,7 @@ import { encodeRpcRequest, parseRpcEnvelope, type RpcId } from "../../protocol/s
 import { progressDecoder } from "../../protocol/src/progress-delta.ts";
 import {
   createPrivateStreamReader,
+  NAMES_SESSION,
   PRIVATE_PROTOCOL_VERSION,
 } from "../../protocol/src/private-stream.ts";
 
@@ -223,6 +224,7 @@ export async function connectPrivateLocalService(input: {
         token: credential,
         clientInstanceId: input.clientInstanceId ?? randomUUID(),
         progressDeltas: true,
+        [NAMES_SESSION]: true,
       }),
     );
   let closed = false;

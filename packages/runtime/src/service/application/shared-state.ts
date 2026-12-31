@@ -68,6 +68,8 @@ export function installSharedState(ctx: RuntimeContext): void {
   ctx.clientActivity = new Map();
   ctx.openedSessions = new Map();
   ctx.privateWork = new Map();
+  ctx.olderClients = new Set();
+  ctx.clientFolders = new Set();
   ctx.leftPrivate = new Map();
   ctx.sessionMoves = Promise.resolve();
   /** What each child's provider calls reported; kept after it ends. */
