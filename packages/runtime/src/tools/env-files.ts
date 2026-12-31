@@ -1,4 +1,4 @@
-import { basename, join, relative } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 import type {
   PluginHostDialogAsk,
   PluginHostDialogValue,
@@ -130,7 +130,9 @@ export function createEnvFileGate(
     if (remembered === "never") return REFUSALS.never;
     if (ask === undefined || withdrawn || signal?.aborted) return REFUSALS.unanswered;
     const file =
-      workspace !== undefined && inside(workspace, path) ? relative(workspace, path) : path;
+      workspace !== undefined && inside(workspace, path)
+        ? relative(workspace, path).split(sep).join("/")
+        : path;
     const answer = await askInFull(
       {
         kind: "dialog.ask",
