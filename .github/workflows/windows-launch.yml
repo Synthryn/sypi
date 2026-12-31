@@ -1,6 +1,6 @@
 # The packed SyPi started in a real Windows console (tests/windows/launch/drive.mjs). The published
-# SyTUI has no Windows binary, so it is built from source here; once it has one, drop that job and
-# require this check.
+# SyTUI has no Windows binary and its tag does not build there, so a later commit is built here; once
+# a release has a Windows binary, drop that job and require this check.
 name: Windows launch
 
 on:
@@ -30,8 +30,6 @@ jobs:
     name: pack SyPi
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    outputs:
-      sytui: ${{ steps.sytui.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,8 +42,6 @@ jobs:
       - run: corepack enable pnpm
       - run: node scripts/setup.mjs
       - run: pnpm run build
-      - id: sytui
-        run: echo "version=$(node -p 'require("./package.json").dependencies["@synthryn/sytui"]')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sypi
@@ -55,14 +51,13 @@ jobs:
 
   sytui:
     name: build SyTUI for Windows
-    needs: pack
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Synthryn/sytui
-          ref: v${{ needs.pack.outputs.sytui }}
+          ref: e3ceb338fdba81010af49f389e9d996828e4948a
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
