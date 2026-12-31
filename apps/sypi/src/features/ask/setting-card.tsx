@@ -6,9 +6,10 @@ import { Button } from "../../ui/button.tsx";
 import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
-import { cardLimit, type Asks } from "./model.ts";
+import { cardLimit, isBare, type Asks } from "./model.ts";
 import { useGuard } from "./permission.tsx";
 import { useCardRows } from "../../ui/card-rows.ts";
+import { useMetrics } from "../../ui/metrics.ts";
 
 /**
  * The approval card for a settings change the agent proposed: the setting, its value today and
@@ -30,6 +31,8 @@ export function SettingChangeCard({
   const more = useMoreBelow();
   const ready = useGuard(config.ask.settingGuardMillis);
   const roomy = useRoomy();
+  const { tight, fingers } = useMetrics();
+  const bare = isBare(limit, fingers);
   const seen = asks.inspect(ask.change);
   const text = config.ask;
   const rowsOf: readonly (readonly [string, string])[] = [
@@ -60,10 +63,10 @@ export function SettingChangeCard({
         (label === SETTING_CHANGE_CHOICES.session ? seen.session : seen.save)),
   );
   return (
-    <DockCard maxRows={limit}>
-      <DockHeader icon="warning" tone="warning" title={text.settingTitle} />
+    <DockCard maxRows={limit} crowded={tight}>
+      {!bare && <DockHeader icon="warning" tone="warning" title={text.settingTitle} />}
       <div
-        className={`flex flex-col min-h-[3rem] shrink overflow-y-auto ${roomy ? "mt-row-1" : ""}`}
+        className={`flex flex-col ${bare ? "min-h-[2rem]" : "min-h-[3rem]"} shrink overflow-y-auto ${roomy ? "mt-row-1" : ""}`}
         {...more.track}
       >
         {rowsOf.map(([label, value]) => (
@@ -88,6 +91,7 @@ export function SettingChangeCard({
               index === choices.length - 1 ? "primary" : index === 0 ? "cancel" : "secondary"
             }
             iconOnly={false}
+            className="max-w-full"
             onPress={() => {
               if (ready) void asks.choose(label);
             }}

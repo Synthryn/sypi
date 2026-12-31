@@ -19,6 +19,16 @@ export function useSlots(): SlotRegistry {
 /** Whether slots can be drawn here: a component shown on its own has no registry. */
 export const useHasSlots = (): boolean => useContext(SlotsContext) !== null;
 
+/** Whether nothing is drawn in a slot now, as while a contributor removed it. */
+export function useSlotEmpty(id: string): boolean {
+  const registry = useSlots();
+  const mode = useUiMode();
+  return useSyncExternalStore(
+    (listener) => registry.subscribe(listener),
+    () => registry.resolve(id, mode).length === 0,
+  );
+}
+
 export interface SlotProps {
   readonly id: string;
   /** Passed to every contributor of the slot, default included. */
