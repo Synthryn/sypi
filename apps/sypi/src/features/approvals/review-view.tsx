@@ -23,7 +23,7 @@ import { KeyCatcher } from "../key-catcher.tsx";
 
 /** Keeps the shared review on the changes of `plan`, all of them kept at first when `all`; none without a plan. */
 export function useReview(
-  review: Approvals["review"],
+  { review }: Approvals,
   visible: boolean,
   plan: ReviewPlan | undefined,
   request: string | undefined,

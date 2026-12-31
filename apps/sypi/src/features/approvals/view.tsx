@@ -82,7 +82,6 @@ export function ApprovalDock({
   const minimal = mode === "minimal";
   const plan = useMemo(() => planReview(current?.detail, config), [current?.detail, config]);
   const reviewing = plan !== undefined && current !== undefined && wholeId !== current.id;
-  const { review } = approvals;
   const request = current === undefined ? undefined : requestKey(current);
   // The palette and the card's own menu may answer a request that could be allowed when they opened.
   const answers = (palette || approvals.menuOpen.current) && approvals.armed.current === request;
@@ -95,7 +94,7 @@ export function ApprovalDock({
   const showDiff = settings.showDiff || revealed;
   const { args, patch } = useMasked(visible ? current?.detail : undefined, config, showDiff);
   const all = settings.reviewDefault === "all";
-  useReview(review, visible, reviewing ? plan : undefined, request, all);
+  useReview(approvals, visible, reviewing ? plan : undefined, request, all);
   const shownAbove = floating && overSheet && current !== undefined && settings.enabled;
   useRaised(shownAbove);
   if (!settings.enabled || current === undefined || request === undefined || !visible) return null;
