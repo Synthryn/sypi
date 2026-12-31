@@ -17,7 +17,9 @@ import { useOverPage } from "./modals-open.ts";
 import { afterQuiet } from "./press-guard.ts";
 
 /** What the rule asks of a box that scrolls. */
-export type ScrollingBox = Pick<DirectHandle, "getRect" | "getScroll" | "scrollTo">;
+export interface ScrollingBox extends Pick<DirectHandle, "getRect" | "getScroll"> {
+  readonly scrollTo: (row: number, options?: { readonly smooth?: boolean }) => void;
+}
 
 /** The box that scrolls what is in it: a sheet's content box, a page's. */
 export const ScrollBox = createContext<RefObject<ScrollingBox | null> | undefined>(undefined);

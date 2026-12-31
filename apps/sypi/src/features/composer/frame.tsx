@@ -65,12 +65,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   const narrow = columns < responsive.narrowColumns;
   const effectiveWidth = Math.min(columns, boxWidth > 0 ? boxWidth : columns);
   const keys = useHintText();
-  const hint =
-    props.pastes.length === 0
-      ? keys
-      : props.pastes.some((paste) => paste.cut)
-        ? "a cut paste is not sent in full"
-        : "chips are sent in full";
+  const hint = props.pastes.length === 0 ? keys : "chips are sent in full";
   const showInlineHint =
     !narrow && effectiveWidth >= responsive.composerHintColumns && ui.hints && hint !== "";
   const showKeyCap = !narrow && effectiveWidth >= responsive.composerKeyColumns;
