@@ -308,7 +308,7 @@ export function Composer(props: ComposerProps): ReactElement {
       app={context.app}
       boxProps={boxProps}
       list={
-        <ComposerMenus input={input} pasteMenu={pasteMenu} attach={attach}>
+        <ComposerMenus input={input} pasteMenu={pasteMenu} attach={attach} floating={!cli}>
           {open ? (
             <>
               <CompletionList

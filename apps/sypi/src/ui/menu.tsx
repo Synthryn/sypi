@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { Popover, useRenderContext } from "@synthryn/sytui";
+import { Veil } from "./modals-open.ts";
 import { EDGE_PAD, px } from "./space.ts";
 import { FOCUS_INK, FramedCard } from "./surfaces.tsx";
 
@@ -47,6 +48,7 @@ export function MenuPopover({
       style={{ maxHeight: `${rows}rem`, ...style }}
       className={() => "flex flex-col rounded-card"}
     >
+      <Veil />
       <FloatingSurface className="w-full min-h-0 overflow-y-auto">{children}</FloatingSurface>
     </Popover>
   );

@@ -1,6 +1,7 @@
 import { useEffect, type ReactElement, type ReactNode, type RefObject } from "react";
 import { Popover, type DirectHandle } from "@synthryn/sytui";
 import { useContextTarget, type ContextTargetProps } from "../context-menu/target.ts";
+import { useVeil } from "../../ui/modals-open.ts";
 import { AttachMenu } from "./attach-menu.tsx";
 import type { InterruptState } from "./exit-keys.ts";
 import { PasteMenu } from "./paste-menu-view.tsx";
@@ -50,8 +51,14 @@ export function ComposerMenus({
   input,
   pasteMenu,
   attach,
+  floating,
   children,
-}: Menus & { readonly children: ReactNode }): ReactElement {
+}: Menus & {
+  /** Whether the list is drawn over what is above the message box, not between the two. */
+  readonly floating: boolean;
+  readonly children: ReactNode;
+}): ReactElement {
+  useVeil(attach.open !== undefined || (floating && (pasteMenu.open || children !== null)));
   if (pasteMenu.open)
     return (
       <PasteMenu

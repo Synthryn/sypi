@@ -83,8 +83,9 @@ export function ApprovalDock({
   const reviewing = plan !== undefined && current !== undefined && wholeId !== current.id;
   const { review } = approvals;
   const request = current === undefined ? undefined : requestKey(current);
-  // The palette may answer a request that was read before it opened.
-  const over = overPage && !floating && !(palette && approvals.read.current === request);
+  // The palette and the card's own menu may answer a request that was read before they opened.
+  const own = palette || approvals.menuOpen.current;
+  const over = overPage && !floating && !(own && approvals.read.current === request);
   const reading = useReadToEnd(approvals.scrollBox, floating, over);
   // Only the copy on screen drives the shared review: the other one is mounted but draws nothing.
   const visible = floating === overSheet;

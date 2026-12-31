@@ -10,7 +10,7 @@ export const modalsOpen = createStore(0);
 /** True while a quiet search sheet (the command palette) is open: a card that was already waiting stays under it. */
 export const paletteOpen = createStore(false);
 
-/** How many things that are no sheet lie over the page: the intro, the tour. */
+/** How many things that are no sheet lie over the page: the intro, the tour, an open menu. */
 const veils = createStore(0);
 
 /** Counts the calling component as lying over the page while `over`. */
@@ -20,6 +20,12 @@ export function useVeil(over = true): void {
     veils.set((count) => count + 1);
     return () => veils.set((count) => count - 1);
   }, [over]);
+}
+
+/** {@link useVeil} for what is drawn only while it is open: put it inside. */
+export function Veil(): null {
+  useVeil();
+  return null;
 }
 
 /** Whether a sheet or a veil lies over the page. */

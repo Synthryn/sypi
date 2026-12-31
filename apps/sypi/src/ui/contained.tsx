@@ -2,6 +2,7 @@ import { Component, useSyncExternalStore, type ReactElement, type ReactNode } fr
 import { Button, Dialog, Modal, ModalOverlay } from "@synthryn/sytui";
 import { diagnostics } from "../diagnostics.ts";
 import { attempts } from "../state/attempts.ts";
+import { Veil } from "./modals-open.ts";
 
 const reported = new Set<string>();
 
@@ -110,6 +111,7 @@ class Boundary extends Component<ContainedProps & { readonly attempt: number }, 
         className={() => "w-full h-full flex flex-col items-center justify-center"}
       >
         <Modal>
+          <Veil />
           <Dialog aria-label={`${what} failed`} className={() => "flex flex-col bg-overlay p-1"}>
             {card}
           </Dialog>

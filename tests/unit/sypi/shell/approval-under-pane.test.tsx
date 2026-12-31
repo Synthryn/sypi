@@ -202,6 +202,25 @@ const beside = (t: Live) => {
   return () => void t.actions.run("split.toggle");
 };
 
+/** Types a `/`: the list of commands floats up from the message box. */
+const commands = async (t: Live) => {
+  void t.actions.run("composer.focus");
+  await t.view.user.keyboard("/");
+  return () => t.view.user.keyboard("{Backspace}");
+};
+/** Something that floats over the page and breaks while it is drawn; a box says so in its place. */
+const broken = (t: Live) => {
+  const held = t.slots.register({
+    slot: "launch",
+    owner: "test",
+    op: { kind: "add" },
+    render: () => {
+      throw new Error("BROKEN");
+    },
+  });
+  return () => void (held.ok && held.registration.dispose());
+};
+
 it("keeps drawing when a second conversation takes the full width, and after it", async () => {
   const t = await waiting({ columns: 80, rows: 40 }, QUICK);
   const uncover = beside(t);
@@ -214,18 +233,22 @@ it("keeps drawing when a second conversation takes the full width, and after it"
 });
 
 it.each([
-  ["a pane over the whole page", full],
-  ["the drawer of the sessions", drawer],
-  ["a second conversation over the full width", beside],
-])("neither reads nor times a request under %s", async (_name, cover) => {
-  const t = await asked({ columns: 80, rows: 40 }, "path: a.ts", GUARD);
-  const uncover = cover(t);
+  ["a pane over the whole page", full, 40, false],
+  ["the drawer of the sessions", drawer, 40, false],
+  ["a second conversation over the full width", beside, 40, false],
+  ["the list of commands", commands, 24, false],
+  // The box lies in the middle of the page; on this one the request is below it.
+  ["the box of a part that broke", broken, 40, true],
+])("neither reads nor times a request under %s", async (_name, cover, rows, showing) => {
+  const t = await asked({ columns: 80, rows }, "path: a.ts", GUARD);
+  const uncover = await cover(t);
   await settled(t);
   await t.say("path: b.ts");
+  expect(t.view.frame().includes("path: b.ts")).toBe(showing);
   for (let second = 0; second < 5; second++) await settled(t);
   expect(t.read()).toBe(false);
   expect(t.approvals.armed.current).toBe("");
-  uncover();
+  await uncover();
   await settled(t);
   // In sight for a second now, of the three it takes.
   expect(t.view.frame()).toContain("path: b.ts");
@@ -234,10 +257,25 @@ it.each([
   for (let second = 0; second < 4; second++) await settled(t);
   expect(t.approvals.armed.current).not.toBe("");
   // Covered again, the time starts again.
-  const again = cover(t);
+  const again = await cover(t);
   await settled(t);
   expect(t.approvals.armed.current).toBe("");
-  again();
+  await again();
   await settled(t);
+  expect(t.approvals.armed.current).toBe("");
+});
+
+it("keeps a request that was read allowable from its own menu, and no other", async () => {
+  const t = await asked({ columns: 110, rows: 24 }, "path: a.ts");
+  const { current: armed } = t.approvals.armed;
+  expect(armed).not.toBe("");
+  await t.view.user.press(
+    t.view.getByRole("button", { name: t.configStore.get().approvals.moreLabel }),
+  );
+  await settled(t);
+  expect(t.approvals.menuOpen.current).toBe(true);
+  expect(t.approvals.armed.current).toBe(armed);
+  await t.say("path: b.ts");
+  expect(t.read()).toBe(false);
   expect(t.approvals.armed.current).toBe("");
 });
