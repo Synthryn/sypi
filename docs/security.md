@@ -153,6 +153,9 @@ made by this runtime are picked up at once; changes other processes make are pic
 restart. The values are read inside the runtime only and are never logged or sent anywhere. Turn it
 off with `redaction.storedSecrets`, which weakens masking.
 
+A reply is masked when it is saved. While it is still being written, every client on the session
+sees it as the model writes it, so a secret the model repeats can be read until the reply ends.
+
 Client panels (permission arguments and tool cards) have no access to the runtime's credential
 stores, so they mask by pattern and by the secrets already seen in the conversation only. Plugins
 that redact their own output (export, shell hooks) cannot see these stores either; they use the
