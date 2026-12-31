@@ -8,6 +8,7 @@ import {
 import { useGraphics } from "../shell/graphics.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "./button.tsx";
+import { ScrollBox } from "./grant-text.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { MoreBelow, useMoreBelow } from "./more-below.tsx";
 import { useMetrics } from "./metrics.ts";
@@ -115,7 +116,9 @@ export function SheetFrame({
           {...(minimum > 0 ? { style: { minHeight: `${minimum}rem` } } : {})}
         >
           <div className={`flex flex-col shrink-0 ${side} ${below}`}>
-            <OnCardProvider value="sheet">{children}</OnCardProvider>
+            <OnCardProvider value="sheet">
+              <ScrollBox.Provider value={scroller}>{children}</ScrollBox.Provider>
+            </OnCardProvider>
           </div>
         </div>
         {/* Content cut off by the sheet's edge or footer says so. A full-screen box keeps its height, so
