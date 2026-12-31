@@ -64,6 +64,7 @@ const sessionOf = (
   recovery: row.recovery,
   messages: row.messages,
   ...(row.workspace === null ? {} : { workspace: row.workspace }),
+  ...(row.private === undefined ? {} : { private: row.private }),
   ...(row.startedAt === null ? {} : { updatedAt: row.startedAt }),
 });
 

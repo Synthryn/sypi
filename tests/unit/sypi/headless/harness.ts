@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -86,17 +86,23 @@ export async function start(
     command?: readonly string[];
     /** The `headless.hostTools` setting; off unless given. */
     hostTools?: boolean;
+    /** The folder of an earlier runtime that has ended, to start another one on what it saved. */
+    root?: string;
+    /** Names the workspace to the runtime by a link to it. */
+    linked?: boolean;
   } = {},
 ) {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-headless-"));
+  const root = options.root ?? mkdtempSync(join(realpathSync(tmpdir()), "sypi-headless-"));
   const stateDirectory = join(root, "state");
   const workspace = join(root, "workspace");
-  mkdirSync(stateDirectory, { mode: 0o700 });
-  mkdirSync(workspace);
+  mkdirSync(stateDirectory, { mode: 0o700, recursive: true });
+  mkdirSync(workspace, { recursive: true });
+  const link = join(root, "link");
+  if (options.linked === true) symlinkSync(workspace, link, "junction");
   const bodies: string[] = [];
   const app = await startPrivateRuntimeApplication({
     stateDirectory,
-    workspaceDirectory: workspace,
+    workspaceDirectory: options.linked === true ? link : workspace,
     ...(options.files === true
       ? {
           grants: [
@@ -195,7 +201,7 @@ export async function start(
     dead = true;
     return app.close();
   };
-  return { bodies, open, workspace, stateDirectory, settled, die };
+  return { root, bodies, open, workspace, stateDirectory, settled, die };
 }
 
 export function io(stdin?: string): HeadlessIo & { out: string; err: string } {

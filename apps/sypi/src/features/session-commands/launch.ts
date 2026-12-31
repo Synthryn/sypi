@@ -46,10 +46,10 @@ export async function openLaunchSession(deps: {
       : args.fork !== undefined
         ? await forkRequested(real, where, args.fork, config.get().fork, report)
         : args.resume !== undefined
-          ? await resumeRequested(real, where, args.resume, report)
+          ? await resumeRequested(real, where, args.resume, report, control)
           : config.get().privacy.private || args.prompt !== undefined
             ? await startNew(control, real.sessionId, report)
-            : await resumeLastSession(real, where, config, deps.diagnostics);
+            : await resumeLastSession(real, where, config, deps.diagnostics, control);
   adoptSession(client, opened, carry);
   if (args.maxCost !== undefined)
     watchMaxCost(args.maxCost, client, real.control, real.subagents.agents);

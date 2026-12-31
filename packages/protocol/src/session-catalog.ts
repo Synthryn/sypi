@@ -1,4 +1,4 @@
-import { oneOf } from "./value-guards.ts";
+import { isRecord, oneOf } from "./value-guards.ts";
 import { Buffer } from "node:buffer";
 import type { EventHistoryIdentity } from "./event-contract.ts";
 
@@ -48,6 +48,8 @@ export interface SessionCatalogRow {
   readonly messages: number;
   /** The folder the session was recorded in; `null` when it recorded none. */
   readonly workspace: string | null;
+  /** Started while the person's `session.private` was on; absent on every other session. */
+  readonly private?: true;
 }
 export interface SessionCatalogPage {
   readonly schemaVersion: 1;
@@ -161,7 +163,9 @@ export function parseSessionCatalogRow(value: unknown): SessionCatalogRow {
       "startedAt",
       "messages",
       "workspace",
+      ...(isRecord(value) && Object.hasOwn(value, "private") ? ["private"] : []),
     ]) ||
+    (Object.hasOwn(value, "private") && value["private"] !== true) ||
     !catalogRecord(value["identity"], ["runtimeId", "historyId", "sessionId"]) ||
     !catalogIdentifier(value["identity"]["runtimeId"]) ||
     !catalogIdentifier(value["identity"]["historyId"]) ||
@@ -193,6 +197,7 @@ export function parseSessionCatalogRow(value: unknown): SessionCatalogRow {
     startedAt: value["startedAt"],
     messages: value["messages"],
     workspace: value["workspace"],
+    ...(value["private"] === true ? { private: true as const } : {}),
   });
 }
 function compareText(left: string, right: string): number {
