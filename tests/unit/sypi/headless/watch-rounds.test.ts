@@ -123,6 +123,35 @@ describe("watchRun over several tool rounds", () => {
   });
 });
 
+describe("watchRun when the saved text masks a secret", () => {
+  it.each([
+    ["key=abc123 is set", "key=[redacted] is set"],
+    ["abc123", "[redacted]"],
+    ["a abc123, b def456.", "a [redacted:1], b [redacted:2]."],
+    ["-----BEGIN PRIVATE KEY-----\nab cd\n-----END PRIVATE KEY----- kept", "[redacted] kept"],
+  ])("does not write %j again", (streamed, masked) => {
+    const run = setup();
+    run.draw(streamed);
+    run.end(reply("completed", masked));
+    expect(run.said()).toBe(streamed);
+  });
+
+  it("writes only the words that had not streamed", () => {
+    const run = setup();
+    run.draw("key=abc123 is");
+    run.saved(round(2, "key=[redacted] is set, and c=[redacted] too. "), tool);
+    run.draw("Next.");
+    expect(run.said()).toBe("key=abc123 is set, and c=[redacted] too. Next.");
+  });
+
+  it("writes another round whole that begins with the same words", () => {
+    const run = setup();
+    run.draw("I use the file. ");
+    run.end(round(2, "I use the file. "), reply("completed", "I use [redacted] now."));
+    expect(run.said()).toBe("I use the file. I use [redacted] now.");
+  });
+});
+
 describe("watchRun after a refused call", () => {
   it("writes the text of two refused calls and the answer, each once", () => {
     const run = setup();

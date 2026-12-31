@@ -80,8 +80,8 @@ export async function start(
     files?: boolean;
     /** The key the model account holds; the fixture model takes none by default. */
     apiKey?: string;
-    /** Answers every model request in place of the fixture model. */
-    fetcher?: (body: string) => Promise<Response>;
+    /** Answers every model request in place of the fixture model; `signal` aborts when the run stops. */
+    fetcher?: (body: string, signal?: AbortSignal | null) => Promise<Response>;
     /** The command "please run it" asks for, program first; its program is granted too. */
     command?: readonly string[];
     /** The `headless.hostTools` setting; off unless given. */
@@ -132,7 +132,7 @@ export async function start(
       fetcher: (_input, init) => {
         const body = typeof init?.body === "string" ? init.body : "";
         bodies.push(body);
-        if (options.fetcher !== undefined) return options.fetcher(body);
+        if (options.fetcher !== undefined) return options.fetcher(body, init?.signal);
         if (body.includes("hang forever") && !body.includes("after the hang")) {
           // A model that never answers; it gives up when the run is stopped.
           return new Promise((_resolve, reject) =>

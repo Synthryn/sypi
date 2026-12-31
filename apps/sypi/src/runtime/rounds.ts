@@ -1,12 +1,43 @@
 /** Notices the runtime puts ahead of a turn's text in every round; a round's saved row has none. */
 const NOTICES = /^(?:\[SyPi (?:warning|note)\] [^\n]*\n)+/u;
 
+/** What a saved row has in place of a secret; progress brings the words as the model wrote them. */
+const MASK = /\[redacted(?::\d+)?\]/gu;
+/** What a mask may stand for: one unbroken value, or a private key with its lines. */
+const SECRET = /^(?:\S+|-----BEGIN [\s\S]+)$/u;
+
+/** `grown` for a saved text with masks where `shown` still has the secrets. */
+function grownPastMasks(shown: string, saved: string): string | undefined {
+  const masks = [...saved.matchAll(MASK)];
+  const start = masks[0]?.index;
+  if (start === undefined || !shown.startsWith(saved.slice(0, start))) return undefined;
+  let read = start;
+  for (const [index, mask] of masks.entries()) {
+    const from = mask.index + mask[0].length;
+    const to = masks[index + 1]?.index;
+    const words = saved.slice(from, to);
+    const next = to === undefined ? -1 : shown.indexOf(words, read + 1);
+    if (next !== -1) {
+      if (!SECRET.test(shown.slice(read, next))) return undefined;
+      read = next + words.length;
+      continue;
+    }
+    // `shown` ends in the secret or in the words after it.
+    const rest = shown.slice(read);
+    if (rest === "") return saved.slice(mask.index);
+    let size = Math.min(words.length, rest.length - 1);
+    while (!rest.endsWith(words.slice(0, size))) size--;
+    return SECRET.test(rest.slice(0, rest.length - size)) ? saved.slice(from + size) : undefined;
+  }
+  return undefined;
+}
+
 /** What `next` adds to `shown` when it is the same text further on; `undefined` when it is another text. */
 export function grown(shown: string, next: string): string | undefined {
   if (next.startsWith(shown)) return next.slice(shown.length);
   const before = shown.replace(NOTICES, "");
   const after = next.replace(NOTICES, "");
-  return after.startsWith(before) ? after.slice(before.length) : undefined;
+  return after.startsWith(before) ? after.slice(before.length) : grownPastMasks(before, after);
 }
 
 /**

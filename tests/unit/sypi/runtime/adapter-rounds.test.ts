@@ -115,6 +115,15 @@ describe("progress that arrives after its round was saved", () => {
   });
 });
 
+describe("a round whose saved row masks a secret", () => {
+  it("takes the place of the reply that streamed it", () => {
+    const { shown, saved, live } = setup();
+    live("key=abc123 is set.");
+    saved(round(2, "key=[redacted] is set."), tool("1"));
+    expect(shown()).toEqual(["key=[redacted] is set."]);
+  });
+});
+
 describe("the closing reply", () => {
   it("stands once when it was read as a round before the turn had ended", () => {
     const { shown, saved, live } = setup();
