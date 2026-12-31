@@ -113,6 +113,19 @@ export function writeEvent(
   }
 }
 
+/**
+ * Runs reads that must agree with each other. Without it another connection can write between two of
+ * them, and a healthy store looks as if its counter and its rows had come apart.
+ */
+export function readSnapshot<T>(database: Database, read: () => T): T {
+  database.exec("BEGIN");
+  try {
+    return read();
+  } finally {
+    database.exec("COMMIT");
+  }
+}
+
 export function transaction<T>(database: Database, run: () => T): T {
   database.exec("BEGIN IMMEDIATE");
   try {

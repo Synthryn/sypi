@@ -25,7 +25,7 @@ import {
 } from "./schema.ts";
 import { NEWEST_EVENT_SQL, PURGED_EVENTS_KEY } from "./purge-markers.ts";
 import { type Database, type JournalBuild } from "./types.ts";
-import { transaction } from "./events.ts";
+import { readSnapshot, transaction } from "./events.ts";
 import { backUpBeforeRepair, expireRepairBackup } from "./repair-backup.ts";
 import { closeInterruptedTurns, hasInterruptedTurns, suspendQueuedAdmissions } from "./queue.ts";
 import { validSequenceCut } from "./validators.ts";
@@ -112,23 +112,24 @@ async function openDatabaseOnce(
     }
 
     let schemaVersion = 1;
+    const readMeta = () =>
+      database.prepare("SELECT key, value FROM journal_meta").all() as {
+        readonly key: string;
+        readonly value: string;
+      }[];
     // One read snapshot: another runtime may finish creating or upgrading the schema between the two
     // reads, and objects from before with a format from after look like a corrupt store.
-    database.exec("BEGIN");
-    let objects: { readonly name: string }[];
-    let meta: { readonly key: string; readonly value: string }[];
-    try {
-      objects = database
+    const { objects, meta } = readSnapshot(database, () => {
+      const names = database
         .prepare(
           "SELECT name FROM sqlite_schema WHERE type IN ('table', 'view', 'trigger', 'index') AND name NOT LIKE 'sqlite_%' ORDER BY name",
         )
         .all() as { readonly name: string }[];
-      meta = objects.some(({ name }) => name === "journal_meta")
-        ? (database.prepare("SELECT key, value FROM journal_meta").all() as typeof meta)
-        : [];
-    } finally {
-      database.exec("COMMIT");
-    }
+      return {
+        objects: names,
+        meta: names.some(({ name }) => name === "journal_meta") ? readMeta() : [],
+      };
+    });
     const baseSchemaObjects = [
       "journal_effects",
       "journal_events",
@@ -244,8 +245,7 @@ async function openDatabaseOnce(
       ) {
         throw new Error("unrecognized SQLite journal schema; refusing to open it");
       }
-      const values = new Map(meta.map(({ key, value }) => [key, value]));
-      schemaVersion = assertJournalSchemaVersion(values.get("format"));
+      schemaVersion = assertJournalSchemaVersion(meta.find(({ key }) => key === "format")?.value);
       if (
         (schemaVersion === 2) !== indexedSchema ||
         (schemaVersion === 3) !== queueSchema ||
@@ -259,17 +259,20 @@ async function openDatabaseOnce(
         (schemaVersion === 11) !== homeSchema
       )
         throw new Error(`invalid SQLite journal schema for version ${schemaVersion}`);
+      const { values, lastEvent } = readSnapshot(database, () => ({
+        values: new Map(readMeta().map(({ key, value }) => [key, value])),
+        lastEvent: database
+          .prepare(
+            schemaVersion >= 3
+              ? NEWEST_EVENT_SQL
+              : "SELECT sequence FROM journal_events ORDER BY length(sequence) DESC, sequence DESC LIMIT 1",
+          )
+          .get() as { readonly sequence: string } | undefined,
+      }));
       const lastSequence = values.get("last_sequence");
       if (!lastSequence || !validSequenceCut(lastSequence)) {
         throw new Error("invalid SQLite journal sequence metadata; refusing to open it");
       }
-      const lastEvent = database
-        .prepare(
-          schemaVersion >= 3
-            ? NEWEST_EVENT_SQL
-            : "SELECT sequence FROM journal_events ORDER BY length(sequence) DESC, sequence DESC LIMIT 1",
-        )
-        .get() as { readonly sequence: string } | undefined;
       // Exact match, except where a session delete recorded that it removed the newest event.
       const newest = lastEvent?.sequence ?? "0";
       if (
@@ -285,7 +288,7 @@ async function openDatabaseOnce(
       if (baseSchema) {
         transaction(database, () => createConversationSchema(database));
       } else {
-        validateConversationSchema(database);
+        readSnapshot(database, () => validateConversationSchema(database));
       }
     }
     if (schemaVersion < JOURNAL_SCHEMA_VERSION) upgradeJournalSchema(database);
