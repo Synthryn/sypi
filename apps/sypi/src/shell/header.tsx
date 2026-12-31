@@ -31,7 +31,7 @@ import { regionsFor } from "./regions.ts";
 import { barBox } from "./responsive.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 import { PanelsButton, SIDEBAR_TOGGLE, useDrawn } from "./sidebars.tsx";
-import { ControlHeight, DOUBLE_HEIGHT, hugging } from "../ui/control-size.ts";
+import { ControlHeight, DOUBLE_HEIGHT } from "../ui/control-size.ts";
 import { INSET_RING, ROW_FOCUS, kitRowFocus } from "../ui/surfaces.tsx";
 import { MENU_ITEM, MenuPopover } from "../ui/menu.tsx";
 
@@ -251,7 +251,7 @@ export function Header({
               className={({ defaultClassName, isHovered }) =>
                 cn(
                   defaultClassName,
-                  `${hugging("small")} ${graphics ? INSET_RING : kitRowFocus()} self-stretch shrink min-w-0 pl-col-1 ${tall} ${gap(1)} ${theme.typography.chrome} text-ink ${
+                  `h-auto ${graphics ? INSET_RING : kitRowFocus()} self-stretch shrink min-w-0 pl-col-1 ${tall} ${gap(1)} ${theme.typography.chrome} text-ink ${
                     isHovered ? "bg-mist" : ""
                   }`,
                 )

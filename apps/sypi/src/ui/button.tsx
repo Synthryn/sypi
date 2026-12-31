@@ -16,7 +16,7 @@ import { px } from "./space.ts";
 import { useMetrics } from "./metrics.ts";
 import { testIdKey } from "./test-id.ts";
 import { INSET_RING, ROW_FOCUS, kitRowFocus } from "./surfaces.tsx";
-import { ControlHeight, DOUBLE_HEIGHT, hugging } from "./control-size.ts";
+import { ControlHeight, DOUBLE_HEIGHT } from "./control-size.ts";
 
 /**
  * `cancel` is the soft red of a Cancel/Deny; `close` is a quiet round control that turns red on hover
@@ -170,7 +170,7 @@ export function Button(props: ButtonProps): ReactElement {
     // A secondary button on a card takes the lifted overlay fill, so it shows without turning black.
     sunk && variant === "secondary" ? "bg-overlay data-[pressed]:bg-overlay/60" : "",
     `${side} rounded-button`,
-    asked === "double" ? `${hugging(drawn)} ${DOUBLE_HEIGHT}` : "",
+    asked === "double" ? `h-auto ${DOUBLE_HEIGHT}` : "",
     focus,
     DISABLED[variant],
     `min-w-[${metrics.minColumns}ch] ${theme.typography.chrome} ${className}`,
@@ -190,7 +190,8 @@ export function Button(props: ButtonProps): ReactElement {
       aria-label={props.name ?? label}
       data-testid={props.testId ?? `button-${testIdKey(label)}`}
       variant={BASE[variant]}
-      size={drawn}
+      // Three rows that `h-auto` keeps: `default` would shift the fill half a row off its words.
+      size={asked === "double" && drawn === "default" ? "large" : drawn}
       isDisabled={props.disabled === true}
       isPending={props.pending === true}
       autoFocus={props.autoFocus === true && !focusHeld}

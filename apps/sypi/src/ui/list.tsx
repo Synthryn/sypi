@@ -22,7 +22,6 @@ import { gap, px, py, SHEET_BLEED } from "./space.ts";
 import { testIdKey } from "./test-id.ts";
 import { useRevealSelf } from "./reveal-on-select.ts";
 import { fill } from "../text/template.ts";
-import { hugging } from "./control-size.ts";
 
 /**
  * The one row of a list or menu: an icon in a column of its own (so titles align), a title with an
@@ -194,7 +193,7 @@ export function ListRow({
         }
         // Centred: under NO_COLOR SyTUI wraps the content in "[ " and " ]", which must meet the words, not a card's padding row.
         return cn(defaultClassName, [
-          `${hugging(size)} ${wide} items-center text-left ${px(tight || bleed ? 1 : 2)}`,
+          `h-auto ${size === "small" ? "" : "mt-0 py-[16px]"} ${wide} items-center text-left ${px(tight || bleed ? 1 : 2)}`,
           // The kit's hover would paint over the selected fill: a chosen row keeps it under the pointer.
           selected ? "bg-selected data-[hovered]:bg-selected" : card ? "bg-raised" : "",
           card ? py(1) : "",

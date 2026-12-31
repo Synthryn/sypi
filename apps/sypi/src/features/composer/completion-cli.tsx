@@ -4,7 +4,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { asciiSafe } from "../tool-cards/card.tsx";
 import type { Candidate } from "./providers.ts";
 import { CompletionOption } from "./completion-option.tsx";
-import { hugging } from "../../ui/control-size.ts";
 
 const bare = (label: string): string => (label.startsWith("/") ? label.slice(1) : label);
 
@@ -56,7 +55,7 @@ export function CliCompletionList({
               className={({ defaultClassName }) =>
                 cn(
                   defaultClassName,
-                  `${hugging("small")} w-full px-0 ${chosen ? "bg-selected text-ink" : "text-ink"}`,
+                  `h-auto w-full px-0 ${chosen ? "bg-selected text-ink" : "text-ink"}`,
                 )
               }
             >
