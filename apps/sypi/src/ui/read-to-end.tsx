@@ -59,6 +59,7 @@ export function useReadToEnd(
     readonly seen: number;
     readonly rows: number;
     readonly height: number;
+    readonly width: number;
     readonly shown: boolean;
     readonly crowded: boolean;
   }>();
@@ -66,6 +67,7 @@ export function useReadToEnd(
     ({ subject, whole, event }: Measure): void => {
       const height = event.scrollExtent.height;
       const room = event.contentRect.height;
+      const { width } = event.contentRect;
       const shown = !over && inSight(event.contentRect, { columns, rows }, floating);
       const top = event.scrollOffset.row;
       const end = shown && top + room >= height;
@@ -73,19 +75,20 @@ export function useReadToEnd(
         const before = was?.subject === subject ? was : undefined;
         const extent = whole ? height : (before?.extent ?? 0);
         const seen = whole && end ? height : (before?.seen ?? -1);
-        // A jump over rows reads none of them.
-        const from = before?.rows ?? 0;
+        // A jump over rows reads none of them; wrapped to another width, the same words are other rows.
+        const from = before?.height === height && before.width === width ? before.rows : 0;
         const read = shown && top <= from ? Math.max(from, top + room) : from;
         // A drawn body can be left no row at all; one that is not drawn has no width either.
-        const crowded = before?.crowded === true || (event.contentRect.width > 0 && height > room);
+        const crowded = before?.crowded === true || (width > 0 && height > room);
         return before?.extent === extent &&
           before.seen === seen &&
           before.rows === read &&
           before.height === height &&
+          before.width === width &&
           before.shown === shown &&
           before.crowded === crowded
           ? was
-          : { subject, extent, seen, rows: read, height, shown, crowded };
+          : { subject, extent, seen, rows: read, height, width, shown, crowded };
       });
     },
     [columns, rows, floating, over],
