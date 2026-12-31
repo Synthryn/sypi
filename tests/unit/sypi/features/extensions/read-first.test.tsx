@@ -214,3 +214,17 @@ it("an update marks the permissions the installed version did not have", async (
   expect(marked).toHaveLength(1);
   expect(marked[0]).toContain("Call other tools");
 });
+
+describe.each(SURFACES.filter(({ name }) => /install|combined/u.test(name)))(
+  "$name of a package with a long name and id",
+  ({ reach }) => {
+    it.each(SMALL)("shows all of both first, at %i x %i", async (columns, rows) => {
+      const all = words(60);
+      const details = { ...SHORT, name: all.slice(0, 40).join(" "), id: all.slice(40).join("-") };
+      const { source, ran } = setup(details);
+      const m = await open(source, columns, rows);
+      await reach(m);
+      expect(await unseenWhenGranted(m, all, () => ran.length > 0)).toEqual([]);
+    });
+  },
+);

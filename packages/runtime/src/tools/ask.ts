@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   ASK_MODES,
+  MAX_ACTIVITY_TEXT,
   type ActivityEvent,
   type AskMode,
   type AskOption,
@@ -15,9 +16,6 @@ import { todoSessionKey } from "./todo.ts";
 
 export { ASK_MODES };
 
-const MAX_QUESTION = 1024;
-const MAX_LABEL = 200;
-const MAX_DESCRIPTION = 400;
 const MAX_OPTIONS = 16;
 const MAX_ANSWER_TEXT = 4096;
 const MAX_TIMEOUT_SECONDS = 3600;
@@ -34,7 +32,11 @@ export interface AskArguments {
   readonly timeoutSeconds: number | null;
 }
 
-const clip = (value: string, limit: number): string => value.trim().slice(0, limit);
+/** Text of a question as a card shows it: whole, or undefined when it is longer than a client takes. */
+const askable = (value: string): string | undefined => {
+  const text = value.trim();
+  return text.length <= MAX_ACTIVITY_TEXT ? text : undefined;
+};
 
 /** Checks untrusted model arguments; undefined when they cannot be asked. */
 export function parseAskArguments(
@@ -42,20 +44,21 @@ export function parseAskArguments(
 ): AskArguments | undefined {
   const mode = value["mode"];
   if (typeof mode !== "string" || !ASK_MODES.some((known) => known === mode)) return undefined;
-  const question =
-    typeof value["question"] === "string" ? clip(value["question"], MAX_QUESTION) : "";
-  if (question === "") return undefined;
+  const question = typeof value["question"] === "string" ? askable(value["question"]) : undefined;
+  if (!question) return undefined;
   const rawOptions = value["options"] ?? [];
   if (!Array.isArray(rawOptions) || rawOptions.length > MAX_OPTIONS) return undefined;
   const options: AskOption[] = [];
   for (const raw of rawOptions as unknown[]) {
     if (raw === null || typeof raw !== "object") return undefined;
     const { label, description } = raw as Record<string, unknown>;
-    if (typeof label !== "string" || clip(label, MAX_LABEL) === "") return undefined;
+    const name = typeof label === "string" ? askable(label) : undefined;
+    if (!name) return undefined;
     if (description !== undefined && description !== null && typeof description !== "string")
       return undefined;
-    const text = typeof description === "string" ? clip(description, MAX_DESCRIPTION) : "";
-    options.push({ label: clip(label, MAX_LABEL), description: text === "" ? null : text });
+    const text = askable(description ?? "");
+    if (text === undefined) return undefined;
+    options.push({ label: name, description: text === "" ? null : text });
   }
   const labels = options.map((option) => option.label);
   if (new Set(labels).size !== labels.length) return undefined;
@@ -63,7 +66,7 @@ export function parseAskArguments(
   const rawRecommended = value["recommended"] ?? [];
   if (!Array.isArray(rawRecommended) || !rawRecommended.every((label) => typeof label === "string"))
     return undefined;
-  const known = rawRecommended.map((label) => clip(label, MAX_LABEL));
+  const known = rawRecommended.map((label) => label.trim());
   // A recommendation naming no option is dropped, not an error: the question is still askable.
   const recommended = labels.filter((label) => known.includes(label));
   const timeout = value["timeoutSeconds"] ?? null;

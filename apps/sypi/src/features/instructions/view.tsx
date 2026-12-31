@@ -18,6 +18,7 @@ import {
 import { unreadSources, type Instructions, type InstructionsState } from "./model.ts";
 import { fill } from "../../text/template.ts";
 import type { RuleFiles } from "../../../../../packages/runtime/src/context/rule-files.ts";
+import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import { LongText } from "../../ui/long-text-view.tsx";
 import { ConfirmDialog } from "../confirm-dialog.tsx";
 
@@ -140,10 +141,9 @@ function TurnOnDialog({
 }): ReactElement {
   const { config } = useEnvironment();
   const ui = config.instructions;
-  const listed = files.sources.map(({ kind, id }) => `${kind}: ${id}`).join("\n");
-  const text = [ui.askNote, listed, maskForDisplay(files.text, config)]
-    .filter((part) => part !== "")
-    .join("\n\n");
+  const listed = files.sources.map(({ kind, id }) => showForApproval(`${kind}: ${id}`)).join("\n");
+  const said = showForApproval(maskForDisplay(files.text, config), "\n\t");
+  const text = [ui.askNote, listed, said].filter((part) => part !== "").join("\n\n");
   return (
     <ConfirmDialog
       title={ui.askTitle}

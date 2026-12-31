@@ -39,7 +39,7 @@ Restart and approved digest replacement retain the stable state namespace and da
 
 Address kind: `@memory` lists this profile's memories and `@memory/<id>` reads one with its source, as text. It is a read-only tool (`address`) with the same consent as the other lookups, reads only the admitted profile's store and exists only while the package is enabled.
 
-Review list: with `reviewMined` (on by default) a lesson found by auto-learn is not saved at once. `/memory-review` lists what waits (up to 32, oldest dropped), `/memory-accept <id|all>` saves it as a memory, `/memory-reject <id|all>` turns it down. Nothing waiting is recalled or searched. With `reviewMined: false` lessons are saved straight away.
+Review list: with `reviewMined` (on by default) a lesson found by auto-learn is not saved at once. `/memory-review` lists what waits (up to 32, oldest dropped), `/memory-accept <id|all>` saves it as a memory, `/memory-reject <id|all>` turns it down. Accepting saves only what this session was shown: when something in it was not listed yet, the list opens and nothing is saved until you run the command again. Nothing waiting is recalled or searched. With `reviewMined: false` lessons are saved straight away.
 
 ## Install
 

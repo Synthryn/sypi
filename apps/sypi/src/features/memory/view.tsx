@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { TextArea } from "@synthryn/sytui";
+import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import type { MemoryItem, PendingReflection } from "../../runtime/memory.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -87,10 +88,12 @@ function Pending({
     <Card compact={config.density === "compact"}>
       <GrantText gate={gate} className={gap}>
         <span className={`text-primary ${theme.typography.headline}`}>{labels.pendingLabel}</span>
-        <p className="text-ink break-words">{pending.text}</p>
+        <p className="text-ink break-words">{showForApproval(pending.text, "\n\t")}</p>
         {pending.sources.length > 0 && (
           <span className="text-subtle break-words">
-            {labels.pendingSourcesLabel.replace("{sources}", pending.sources.join(", "))}
+            {labels.pendingSourcesLabel.replace("{sources}", () =>
+              pending.sources.map((id) => showForApproval(id)).join(", "),
+            )}
           </span>
         )}
       </GrantText>

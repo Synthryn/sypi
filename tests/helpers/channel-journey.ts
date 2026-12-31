@@ -128,6 +128,8 @@ export interface JourneyOptions {
   respond(call: number, body: ControlObject): Response;
   /** A grant for `node` in the workspace, so a model-requested command waits for approval. */
   commands?: boolean;
+  /** A grant for the files of the workspace, so a model-requested write waits for approval. */
+  files?: boolean;
   /** `chatSenders`; defaults to U1 and U2. */
   senders?: string;
   /** `chatApprovers`; defaults to U1. */
@@ -200,6 +202,13 @@ export async function channelJourney(options: JourneyOptions) {
         ? {
             // A grant is relative to the folder a turn works in, so this one covers either folder.
             grants: [{ id: "folder", directory: ".", operations: ["read" as const] }],
+          }
+        : {}),
+      ...(options.files
+        ? {
+            grants: [
+              { id: "files", directory: ".", operations: ["read" as const, "write" as const] },
+            ],
           }
         : {}),
       ...(options.commands

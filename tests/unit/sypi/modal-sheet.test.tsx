@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Button } from "../../../apps/sypi/src/ui/button.tsx";
 import { ModalSheet } from "../../../apps/sypi/src/features/modal-sheet.tsx";
 import { mountKit } from "./ui/testing.tsx";
+import { wheel } from "./features/testing.tsx";
 
 const settings = { progress: { reduceMotion: true } };
 
@@ -124,12 +125,10 @@ describe("ModalSheet footer that grows", () => {
   it("takes its rows from a full body scrolled to its end", async () => {
     const t = await mountKit(<GrowingFooter />, settings, { columns: 100, rows: 30 });
     try {
-      // The focus brings the last row, and with it the end of the body, into view.
-      await t.view.user.keyboard("{Tab}");
-      expect(t.view.frame()).toContain("Choose");
-      await t.view.user.keyboard("{Enter}");
+      await wheel(t.view.user, t.view.getByText(/Entry 9/u), 90);
+      await t.view.user.press(t.view.getByRole("button", { name: "Choose" }));
       const lines = t.view.frame().split("\n");
-      const at = (words: string): number => lines.findIndex((line) => line.includes(words));
+      const at = (words: string): number => lines.findLastIndex((line) => line.includes(words));
       expect(at("Hint line"), t.view.frame()).toBeGreaterThan(at("Entry 5"));
       expect(at("Review one"), t.view.frame()).toBeGreaterThan(at("Hint line"));
       // All three rows of the button lie above the card's lower edge.

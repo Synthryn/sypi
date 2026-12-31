@@ -156,6 +156,15 @@ describe("the gate", () => {
     expect(cards).toHaveLength(2);
   });
 
+  it("asks again after the first part of a long question was refused or dismissed", async () => {
+    const { gate, cards } = gateFor(["No", "skipped", "No"]);
+    const path = `/other/${"long-folder-name/".repeat(120)}.env`;
+    expect(await gate.check(path)).toContain("the user refused this secret file");
+    expect(await gate.check(path)).toContain("which was not given");
+    expect(await gate.check("/w/.env")).toContain("the user refused this secret file");
+    expect(cards).toHaveLength(3);
+  });
+
   it("remembers Always, for a fresh gate too, and stops asking", async () => {
     const { gate, store, cards } = gateFor(["Always"]);
     expect(await gate.check("/w/.env")).toBeUndefined();

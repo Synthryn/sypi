@@ -96,6 +96,11 @@ it("takes one press where all of it fits", async () => {
   await eventually(async () => expect(await t.saved()).toContain("CLAUDE.md"));
 });
 
+it("writes out characters that would not show", async () => {
+  const t = await mount("Use\u200B tabs.\u{E0041}", "Be brief.", 100, 30);
+  expect(t.view.frame()).toContain("Use⟨U+200B⟩ tabs.⟨U+E0041⟩");
+});
+
 it("shows files again that changed after they were shown, and turns nothing on when refused", async () => {
   const t = await mount("Use tabs.", "Be brief.", 100, 30);
   await pause();

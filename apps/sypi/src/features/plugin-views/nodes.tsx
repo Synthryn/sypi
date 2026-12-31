@@ -43,9 +43,9 @@ import { ImageRoots, RichNode } from "./rich-nodes.tsx";
 import { isHiddenNode, payloadsOf } from "./payloads.ts";
 import { fill } from "../../text/template.ts";
 import { GrantText, useGrantGate } from "../../ui/grant-text.tsx";
-import { LongText } from "../../ui/long-text-view.tsx";
+import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import { asksApproval, wordsOf } from "./approval.ts";
-import { ApprovedWords, isControl, tableText, WholeNode } from "./whole-node.tsx";
+import { ApprovedWords, isControl, plain, tableText, WholeNode } from "./whole-node.tsx";
 
 /** `control` draws one live control; `tone` is the look the host chose for a button. */
 export type DrawControl = (node: PublicClientNode, tone: ButtonTone) => ReactNode;
@@ -152,13 +152,12 @@ function Group({
       </Fragment>
     );
   const repeated = titles.some((title) => sameTitle(title, node.label));
+  const label = approved === undefined ? node.label : showForApproval(node.label);
   const heading = repeated ? null : depth === 1 ? (
     // A long heading wraps in a narrow window instead of being cut off.
-    <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
-      {node.label}
-    </span>
+    <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>{label}</span>
   ) : (
-    <span className={`${theme.typography.headline} text-ink`}>{node.label}</span>
+    <span className={`${theme.typography.headline} text-ink`}>{label}</span>
   );
   const stack = (drawn: ReactNode): ReactElement => (
     <div className={`flex flex-col ${gap}`}>{drawn}</div>
@@ -282,7 +281,7 @@ function GuardedView({
         };
         return (
           <ViewButton
-            label={node.label}
+            label={approves ? showForApproval(node.label) : node.label}
             icon={node.icon}
             tone={tone}
             named={approves}
@@ -350,9 +349,7 @@ function GuardedView({
   const rich = shown.view.rich?.kind === "table" ? shown.view.rich : undefined;
   const approved = (said: ReactNode): ReactNode => (
     <GrantText gate={gate} className={gap}>
-      {rich !== undefined && (
-        <LongText className="text-ink break-words" text={tableText(rich.columns, rich.rows)} />
-      )}
+      {rich !== undefined && plain(tableText(rich.columns, rich.rows))}
       {said}
     </GrantText>
   );

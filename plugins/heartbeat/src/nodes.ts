@@ -1,6 +1,6 @@
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
-  | { kind: "button"; nodeId: string; label: string; icon?: string }
+  | { kind: "button"; nodeId: string; label: string; icon?: string; approves?: true }
   | { kind: "input"; nodeId: string; label: string; value: string; maxBytes: number }
   | { kind: "group"; nodeId: string; label: string; children: Node[] };
 type NodeKind = Node["kind"];

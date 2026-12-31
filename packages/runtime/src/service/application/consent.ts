@@ -13,6 +13,7 @@ import {
 } from "../grants.ts";
 import type { CommandAction } from "../../commands/command-review.ts";
 import { commandApprovalSummary } from "../../commands/command-summary.ts";
+import { channelSummary, fileSummary } from "../approval-preview.ts";
 import { ApprovalReviews } from "../approval-review.ts";
 import { originalRetentionSettings } from "../../artifacts/retention.ts";
 import { randomUUID } from "node:crypto";
@@ -546,7 +547,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
       ctx.managedPlugins?.channels?.offerApproval({
         submissionId: target.journalScope.submissionId,
         approvalId,
-        summary: ctx.redactor.text("transcript", `${operation} ${request.target.path}`),
+        ...fileSummary(operation, request.target.path, projected.preview, ctx.redactor),
       });
       ctx.publishQueue();
     });
@@ -685,11 +686,11 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
       ctx.managedPlugins?.channels?.offerApproval({
         submissionId: channel.scope.submissionId,
         approvalId: request.approvalId,
-        summary: ctx.redactor.text(
-          "transcript",
+        ...channelSummary(
           commandApprovalSummary(consentAction, ctx.workspaceDirectory),
+          ctx.redactor,
+          Boolean(prompt.action["redacted"] || prompt.action["truncated"]),
         ),
-        partial: Boolean(prompt.action["redacted"] || prompt.action["truncated"]),
       });
       ctx.publishQueue();
     });

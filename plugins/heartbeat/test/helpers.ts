@@ -150,6 +150,16 @@ export function app(start: number, behaviour: Behaviour = {}) {
     configure: (next: Record<string, unknown>) => void (settings = next),
     run: (text: string) => heartbeat.invoke("occ", scope, text),
     press,
+    /** The button that approves what the panel says, if it has one. */
+    approving: () =>
+      nodes().find((node) => node.kind === "button" && node.approves === true)?.nodeId,
+    /** Brings up the waiting checklist and presses the button under it. */
+    approve: async () => {
+      await heartbeat.invoke("occ", scope, "approve");
+      const shown = nodes().find((node) => node.kind === "button" && node.approves === true);
+      if (shown === undefined) throw new Error("nothing asks for approval");
+      return press(shown.nodeId);
+    },
     texts: () => nodes().flatMap((node) => (node.kind === "text" ? [node.text] : [])),
     buttons: () => nodes().flatMap((node) => (node.kind === "button" ? [node.label] : [])),
     /** The time the host is asked to wake the command at, if any. */

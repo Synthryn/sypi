@@ -1,6 +1,6 @@
 import { button, text, type Node } from "./nodes.ts";
 import type { Settings } from "./settings.ts";
-import type { Checklist } from "./checklist.ts";
+import type { Checklist, Pending } from "./checklist.ts";
 import type { Data, Entry } from "./store.ts";
 import { oneLine, clip, spendText } from "@synthryn/sypi/sdk/host";
 
@@ -57,7 +57,27 @@ function summary({ data, now }: Shown): string {
   return `Next check-in ${whenText(data.next, now)} (${inText(data.next, now)}).`;
 }
 
-/** The panel's nodes; the last is the wake request while a check-in is due some time. */
+/** The wake request while a check-in is due some time: a view without it would cancel the one before. */
+const wakeRequest = ({ paused, next }: Data, argument = "beat"): Node[] =>
+  paused || next === null ? [] : [text(wakeNodeId(next), argument)];
+
+/** A view of its own for the approval: the whole text a check-in would follow, then the button that allows exactly it. */
+export const approvalChildren = ({ data, notice }: Shown, pending: Pending): Node[] => [
+  text("status", notice),
+  text("path", `${pending.path}\nCheck-ins follow this text without asking, until it changes:`),
+  text("pending", pending.text),
+  ...wakeRequest(data, "beat (the next check-in stays due)"),
+  {
+    kind: "button",
+    nodeId: `approve:${pending.hash}`,
+    label: "Approve checklist",
+    icon: "jobs",
+    approves: true,
+  },
+  button("refresh", "Back", "refresh"),
+];
+
+/** The panel's nodes; the last is the wake request. */
 export function panelChildren(shown: Shown): Node[] {
   const { data, settings, now } = shown;
   const last = data.history[0];
@@ -72,12 +92,7 @@ export function panelChildren(shown: Shown): Node[] {
     ),
     text("last", last === undefined ? "Last: no check-in yet." : `Last: ${line(last, now)}`),
     text("checklist", shown.checklist),
-    ...(shown.pending === undefined
-      ? []
-      : [
-          text("pending", clip(shown.pending.text, 1500)),
-          button(`approve:${shown.pending.hash}`, "Approve checklist", "jobs"),
-        ]),
+    ...(shown.pending === undefined ? [] : [button("review", "Read and approve", "jobs")]),
     ...(data.started
       ? [
           text(
@@ -112,7 +127,7 @@ export function panelChildren(shown: Shown): Node[] {
     },
     button("savepath", "Save path", "edit"),
     button("refresh", "Refresh", "refresh"),
-    ...(data.paused || data.next === null ? [] : [text(wakeNodeId(data.next), "beat")]),
+    ...wakeRequest(data),
   ];
 }
 

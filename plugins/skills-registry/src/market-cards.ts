@@ -1,4 +1,4 @@
-import { PREVIEW_LINES, text, type Act, type Node } from "./cards.ts";
+import { text, type Act, type Node } from "./cards.ts";
 import type { Context, Mode } from "./context.ts";
 import { installs, REPOSITORY, type Listing } from "./market.ts";
 
@@ -116,7 +116,9 @@ export function marketNodes(
   return nodes;
 }
 
-/** The first lines of a SKILL.md, one per row, as the install review shows them. */
+const PREVIEW_LINES = 14;
+
+/** The first lines of a SKILL.md, one per row; the install review shows all of it. */
 export function previewOf(skill: string): string {
   const lines = skill.split("\n");
   const shown = lines

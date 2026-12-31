@@ -148,6 +148,29 @@ describe.each(["full", "minimal", "zen"])(
   },
 );
 
+const hide = (said: string): string => `${said}\u200B\u{E0041}`;
+
+it("writes out characters that would not show, wherever the view says them", async () => {
+  const all = ["heading", "words", "code", "cell", "badge", "file", "line"];
+  const t = await mount(
+    asking(
+      { kind: "group", nodeId: "g", label: hide("heading"), children: [text("s", hide("words"))] },
+      { kind: "code", nodeId: "code", language: "sh", text: hide("code") },
+      {
+        kind: "table",
+        nodeId: "table",
+        columns: [{ label: "File", align: "left" }],
+        rows: [[hide("cell")]],
+      },
+      { kind: "badges", nodeId: "badges", items: [{ label: hide("badge"), tone: "info" }] },
+      { kind: "diff", nodeId: "diff", label: hide("file"), text: `-old\n+${hide("line")}` },
+    ),
+    100,
+    60,
+  );
+  for (const said of all) expect(t.view.frame()).toContain(`${said}⟨U+200B⟩⟨U+E0041⟩`);
+});
+
 it("asks above the message box when its package is docked in a sidebar, where all of it can be shown", async () => {
   const t = await mount(LONG, 160, 30, { pluginViews: { dockedPanels: "files" } });
   expect(await unseen(t, ALL)).toEqual([]);

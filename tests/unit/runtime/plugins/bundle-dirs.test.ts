@@ -385,6 +385,13 @@ it("replaces either spelling of the plugin-root variable with the bundle's folde
   expect(server).toMatchObject({ command: `${dir}/run`, argv: [`${dir}/a`] });
 });
 
+it("keeps all of a long version and description", () => {
+  const { dir } = fixture(temp());
+  const long = { version: "1.0.0-".padEnd(600, "v"), description: `${"word ".repeat(300)}end` };
+  put(join(dir, ".claude-plugin", "plugin.json"), { name: "demo", ...long });
+  expect(scanBundles([dir]).bundles[0]).toMatchObject(long);
+});
+
 it("writes a Windows bundle folder into a hook line with slashes bash keeps", () => {
   expect(hookRoot("C:\\Users\\me\\demo", "win32")).toBe("C:/Users/me/demo");
   expect(hookRoot("/home/me/a\\b", "linux")).toBe("/home/me/a\\b");

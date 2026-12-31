@@ -75,3 +75,12 @@ it("does not read a symlinked file", () => {
     entries: [],
   });
 });
+
+it("lists every server of a file with more than 64", () => {
+  const names = Array.from({ length: 70 }, (_, at) => `server-${at}`);
+  const { root, bin } = workspace(
+    Object.fromEntries(names.map((name) => [name, { command: "tool" }])),
+  );
+  const { entries } = readMcpProjectFile(root, {}, none, bin);
+  expect(entries.map((entry) => entry.candidate.id)).toEqual(names);
+});

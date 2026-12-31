@@ -266,7 +266,9 @@ it("installs, stays closed until the user approves a host in /ssh, then the mode
     );
 
     await command();
-    expect(await act("approve:web", { kind: "press" })).toContain("Revoke web");
+    const asked = await act("review:web", { kind: "press" });
+    const approve = /"nodeId":"(approve:web:[0-9a-f]{64})"/u.exec(asked)?.[1] ?? "none";
+    expect(await act(approve, { kind: "press" })).toContain("Revoke web");
     requests.length = 0;
     await turn("Run on web");
     expect(fake.calls()).toHaveLength(1);

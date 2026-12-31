@@ -79,7 +79,7 @@
     {
       "id": "memory-accept",
       "name": "memory-accept",
-      "description": "Save a waiting mined memory by id, or all of them ({ text: id|all })",
+      "description": "Save a mined memory /memory-review listed, by id, or all of them ({ text: id|all })",
       "icon": "success"
     },
     {

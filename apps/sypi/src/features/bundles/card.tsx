@@ -3,11 +3,9 @@ import type { Bundle } from "../../../../../packages/runtime/src/plugins/bundle-
 import type { BundleView } from "../../../../../packages/runtime/src/plugins/bundle-host.ts";
 import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import { maskedLength } from "../../../../../packages/runtime/src/redaction/redactor.ts";
-import {
-  redactStructured,
-  SECRET_NAME,
-} from "../../../../../packages/runtime/src/redaction/structured.ts";
-import type { PluginBundlesConfig } from "../../config/domains/plugin-bundles.ts";
+import { SECRET_NAME } from "../../../../../packages/runtime/src/redaction/structured.ts";
+import type { SypiConfig } from "../../config/schema.ts";
+import { holdsSecret } from "../../redaction.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
@@ -21,10 +19,15 @@ import { launchLine, shownWord } from "../mcp/launch.ts";
 const named = (line: string, names: readonly string[]): string[] =>
   names.length === 0 ? [] : [fill(line, { names: names.map(shownWord).join(", ") })];
 
+/** Names whose value is hidden here even where it may be harmless: that it is set still shows. */
+const KEY_NAME = /pass|pwd|key/iu;
+
 /** Everything a bundle adds, a line each: names, whole commands and the variables of its servers. */
-function contentLines(bundle: Bundle, text: PluginBundlesConfig): string[] {
+function contentLines(bundle: Bundle, config: SypiConfig): string[] {
+  const text = config.pluginBundles;
   const variable = (server: string, name: string, value: string): string => {
-    const secret = SECRET_NAME.test(name) || redactStructured(`${name}=${value}`).changed;
+    const secret =
+      SECRET_NAME.test(name) || KEY_NAME.test(name) || holdsSecret(`${name}=${value}`, config);
     return fill(secret ? text.hiddenVariableLine : text.variableLine, {
       server: showForApproval(server),
       name: showForApproval(name),
@@ -74,10 +77,15 @@ export function BundleCard({
   const text = config.pluginBundles;
   const enabled = state === "enabled";
   const gate = useGrantGate(JSON.stringify([reviewing, bundle]));
+  const title = (
+    <span className="font-bold break-words">
+      {showForApproval(`${bundle.id} ${bundle.version}`)}
+    </span>
+  );
   return (
     <Card compact>
       <Row wrap>
-        <span className="font-bold">{showForApproval(`${bundle.id} ${bundle.version}`)}</span>
+        {!reviewing && title}
         <Badge tone={enabled ? "success" : "muted"}>
           {enabled ? text.enabledText : text.disabledText}
         </Badge>
@@ -99,6 +107,7 @@ export function BundleCard({
         )}
       </Row>
       <GrantText gate={gate}>
+        {reviewing && title}
         {bundle.description !== "" && (
           <span className="text-subtle break-words">{showForApproval(bundle.description)}</span>
         )}
@@ -113,7 +122,7 @@ export function BundleCard({
           })}
         </span>
         {(reviewing || enabled) &&
-          contentLines(bundle, text).map((line, at) => (
+          contentLines(bundle, config).map((line, at) => (
             <span key={at} className="break-words">
               {line}
             </span>

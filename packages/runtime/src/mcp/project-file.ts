@@ -17,8 +17,6 @@ import { resolveProgram } from "../commands/compound-command.ts";
 
 export const MCP_PROJECT_FILE = ".mcp.json";
 const MAX_FILE_BYTES = 64 * 1024;
-const MAX_SERVERS = 64;
-const MAX_NAME = 128;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/u;
 const SERVER_ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u;
 
@@ -145,13 +143,12 @@ export function readMcpProjectFile(
   if (!isRecord(servers))
     return { present: true, error: 'the file has no "mcpServers" object', entries: [] };
   const entries: McpProjectFileRead["entries"][number][] = [];
-  for (const [key, raw] of Object.entries(servers).slice(0, MAX_SERVERS)) {
-    const name = key.slice(0, MAX_NAME);
+  for (const [key, raw] of Object.entries(servers)) {
     const reject = (reason: string, extra: Partial<McpProjectCandidate> = {}) => {
       entries.push({
         candidate: {
           id: SERVER_ID.test(key) ? key : "",
-          name,
+          name: key,
           state: "rejected",
           droppedEnvValues: [],
           droppedHeaders: [],
@@ -223,7 +220,7 @@ export function readMcpProjectFile(
     }
     let definition: McpServerSetting;
     try {
-      definition = parseMcpServerSetting({ id: key, name, enabled: false, transport });
+      definition = parseMcpServerSetting({ id: key, name: key, enabled: false, transport });
     } catch {
       reject("the entry is not a valid server", { ...shown, ...common });
       continue;
@@ -236,7 +233,7 @@ export function readMcpProjectFile(
           ? "approved"
           : "changed";
     entries.push({
-      candidate: { id: key, name, state, ...shown, ...common, digest: digestOf(identity) },
+      candidate: { id: key, name: key, state, ...shown, ...common, digest: digestOf(identity) },
       definition,
     });
   }

@@ -23,12 +23,14 @@ import {
   type Entry,
   type Store,
 } from "./store.ts";
-import { fallbackText, panelChildren, PATH_BYTES, whenText } from "./view.ts";
+import { approvalChildren, fallbackText, panelChildren, PATH_BYTES, whenText } from "./view.ts";
 
 type Params = PluginHostMethodMap["plugin.view.action"]["params"];
 interface Session {
   notice: string;
   draft: string;
+  /** The panel shows the checklist that waits for approval, whole, instead of the schedule. */
+  approving: boolean;
 }
 interface Finished {
   readonly entry: Entry;
@@ -66,7 +68,7 @@ export class Heartbeat {
   private session(scope: PluginHostScope): Session {
     let found = this.sessions.get(scope.sessionId);
     if (!found) {
-      found = { notice: "", draft: "" };
+      found = { notice: "", draft: "", approving: false };
       this.sessions.set(scope.sessionId, found);
     }
     return found;
@@ -108,11 +110,16 @@ export class Heartbeat {
       checklist: checklist.line,
       pending: checklist.pending,
     };
+    const { pending } = checklist;
+    const children =
+      session.approving && pending !== undefined
+        ? approvalChildren(shown, pending)
+        : panelChildren(shown);
     await this.publisher.publish(
       occurrenceId,
       scope,
       this.registrations.panel,
-      panelDelivery(this.host.instance, scope, panelChildren(shown), fallbackText(shown)),
+      panelDelivery(this.host.instance, scope, children, fallbackText(shown)),
     );
   }
 
@@ -302,12 +309,16 @@ export class Heartbeat {
     return notice;
   }
 
-  /** Allows the workspace checklist as it is now; `hash` is the version a button offered. */
-  private async approve(settings: Settings, hash?: string): Promise<string> {
+  /** Allows the workspace checklist the person was shown whole: the one whose digest is `hash`, or none. */
+  private async approve(session: Session, settings: Settings, hash?: string): Promise<string> {
     const { pending } = this.checklist(this.store.read(), settings);
     if (pending === undefined) return "No workspace checklist is waiting for approval.";
-    if (hash !== undefined && hash !== pending.hash)
-      return "The file changed since it was shown; read it again, then approve.";
+    if (hash !== pending.hash) {
+      session.approving = true;
+      return hash === undefined
+        ? "Read the checklist here, then press Approve checklist in this panel."
+        : "The file changed since it was shown; read it again, then approve.";
+    }
     await this.store.update((data) => void (data.approved = pending.hash));
     return `Approved ${pending.path}.`;
   }
@@ -327,6 +338,7 @@ export class Heartbeat {
    */
   async invoke(occurrenceId: string, scope: PluginHostScope, argument: string): Promise<string> {
     const session = this.session(scope);
+    session.approving = false;
     const said = argument.trim();
     const [word = ""] = said.split(/\s+/u);
     const rest = said.slice(word.length).trim();
@@ -360,7 +372,7 @@ export class Heartbeat {
         session.notice = "Check-ins no longer expire.";
         break;
       case "approve":
-        session.notice = await this.approve(settings);
+        session.notice = await this.approve(session, settings);
         break;
       case "path":
         session.notice = await this.setPath(rest);
@@ -382,6 +394,7 @@ export class Heartbeat {
     const { occurrenceId, scope, nodeId, value } = params;
     if (!occurrenceId) throw new Error("Missing admitted occurrence");
     const session = this.session(scope);
+    session.approving = false;
     const settings = await this.settings(occurrenceId);
     if (value.kind === "input" && nodeId === "path") {
       session.draft = value.text;
@@ -389,8 +402,9 @@ export class Heartbeat {
     } else if (value.kind === "press") {
       if (nodeId === "pause") session.notice = await this.pause();
       else if (nodeId === "resume") session.notice = await this.resume(settings);
+      else if (nodeId === "review") session.notice = await this.approve(session, settings);
       else if (nodeId.startsWith("approve:"))
-        session.notice = await this.approve(settings, nodeId.slice("approve:".length));
+        session.notice = await this.approve(session, settings, nodeId.slice("approve:".length));
       else if (nodeId === "savepath") {
         session.notice = await this.setPath(session.draft);
         session.draft = "";

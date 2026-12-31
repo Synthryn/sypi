@@ -258,4 +258,13 @@ describe("a setting change put to the person", () => {
       settingsChangePort(fakeContext({ asks, sink: undefined })).request(makeRun(), change, both),
     ).rejects.toThrow(/no interactive client/u);
   });
+
+  it("is refused with the reason when the value is too long for a question", async () => {
+    const { asks, sink, events } = person(() => SETTING_CHANGE_CHOICES.save);
+    const long = { key: change.key, value: "v".repeat(1024) };
+    await expect(
+      settingsChangePort(fakeContext({ asks, sink })).request(makeRun(), long, both),
+    ).rejects.toThrow(/too long to show/u);
+    expect(events).toEqual([]);
+  });
 });

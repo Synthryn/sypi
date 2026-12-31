@@ -1580,8 +1580,9 @@ inputDialog("Name the release", {
 ```
 
 The effect is `{kind: "dialog.ask", dialog: "select" | "confirm" | "input", title, message?, options?, multiple?,
-confirmLabel?, declineLabel?, timeoutSeconds?}`: `title` is 1-256 bytes, `message` up to 768; `select` takes 1-16
-options with distinct labels (label up to 200, description up to 400) and `multiple` picks several;
+confirmLabel?, declineLabel?, timeoutSeconds?}`: `title` is 1-256 bytes, `message` up to 768, both together up to
+1023 characters; `select` takes 1-16 options with distinct labels (label up to 200, description up to 400) and
+`multiple` picks several;
 `confirm` takes two distinct button labels (default `Yes` and `No`); `input` takes none of those.
 `timeoutSeconds` is 1-600 (default 120). The value is `{outcome, selected, text, confirmed?}`
 (`expectDialogValue` checks it):
@@ -1645,7 +1646,7 @@ reaches the machine that it did not ask for.
   capability can start turns of the profile and answer approvals itself by forging `inbound` and `answer` frames for
   any id it likes (the host cannot tell a person's message from the package's own). The sender and approver lists, the
   code and the checks below defend against _other people in the channel_, not against the package.
-- **Shared channels are shared.** Mention replies and approval summaries (the file path or command about to run) are
+- **Shared channels are shared.** Mention replies and approval summaries (the file change or command about to run) are
   visible to everyone who can read the conversation. Use direct messages for approvals. Text the host sends back
   (replies, summaries) passes through the same secret redaction as the screen.
 - `hosts` are the only hosts the link may reach: an exact name or `*.suffix` (never a bare `*`). The address must be
@@ -1699,9 +1700,12 @@ An approval can be answered from a channel only when **all** of these hold, each
    and the conversation it was offered to. The package shows it to people (in the buttons and in the message text, for a
    reply word) and quotes it back.
    An approval is **not offered remotely** (it stays on the screen) when its summary would be cut (over 1000 characters
-   or over 2048 UTF-8 bytes, the frame limit) or the action's arguments are redacted or truncated: a person must be able
-   to review the whole of it before answering. A command's summary names where it runs (`Run <command> in <directory>`,
-   the directory relative to the workspace).
+   or over 2048 UTF-8 bytes, the frame limit) or a part of the change or of the action's arguments is masked, cut or
+   unknown: a person must be able to review the whole of it before answering. A file's summary is the operation and the
+   path, and for a write the changed lines as the card shows them (`edit notes.md`, then `@@` blocks with `-` and `+`
+   lines). A command's summary names where it runs (`Run <command> in <directory>`, the directory relative to the
+   workspace). Hidden characters are written out in both. Show a summary as plain text or in a code block, never as
+   formatted text.
 3. The answer quotes the exact `approvalId` and `nonce`, comes from a sender who is in `<id>Approvers` **and** `<id>Senders` **now**, from that
    conversation. The code is compared in constant time.
 4. The code is **single use**: it is spent before the decision is made. Three wrong codes void the offer; so does the

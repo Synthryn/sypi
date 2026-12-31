@@ -27,6 +27,7 @@ export interface Node {
   text?: string;
   label?: string;
   live?: boolean;
+  approves?: true;
   children?: Node[];
 }
 const flatten = (node: Node): string[] => [
@@ -34,10 +35,10 @@ const flatten = (node: Node): string[] => [
   ...(node.kind === "group" || node.kind === "button" ? [node.label ?? ""] : []),
   ...(node.children ?? []).flatMap(flatten),
 ];
+const buttons = (node: Node): Node[] =>
+  node.kind === "button" ? [node] : (node.children ?? []).flatMap(buttons);
 const find = (node: Node, label: string): Node | undefined =>
-  node.kind === "button" && node.label === label
-    ? node
-    : (node.children ?? []).map((child) => find(child, label)).find(Boolean);
+  buttons(node).find((button) => button.label === label);
 const byId = (node: Node, nodeId: string): Node | undefined =>
   node.nodeId === nodeId
     ? node
@@ -176,6 +177,8 @@ export function createHarness(initial: unknown = null, index?: FakeIndex) {
     requests,
     panel: () => flatten(last()).join("\n"),
     hasButton: (label: string) => find(last(), label) !== undefined,
+    /** Whether the button with this label approves all the panel says. */
+    approves: (label: string) => find(last(), label)?.approves === true,
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   };
 }

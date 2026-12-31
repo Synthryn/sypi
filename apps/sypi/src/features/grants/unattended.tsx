@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -26,7 +27,7 @@ function Choice({
   return (
     <div className="flex flex-col">
       <GrantText gate={gate}>
-        <span className="text-ink break-words">{words}</span>
+        <span className="text-ink break-words">{showForApproval(words)}</span>
       </GrantText>
       <Row wrap gap={1}>
         <GrantButton
@@ -86,7 +87,7 @@ export function UnattendedCard({ grants }: { readonly grants: Grants }): ReactEl
                 <span className="text-ink break-words">{heading}</span>
                 {lines.map((line) => (
                   <span key={line} className="text-ink break-words">
-                    {line}
+                    {showForApproval(line)}
                   </span>
                 ))}
               </div>

@@ -397,6 +397,24 @@ describe("approvals from Slack", () => {
     expect(JSON.stringify(blocks)).not.toContain("&amp;&amp;");
     r.finish?.();
   });
+
+  it("shows a change as it is, in a block its own text cannot end", async () => {
+    const r = await startRig();
+    await connect(r);
+    r.hold = true;
+    r.server.push(dm("U1", "go"));
+    await eventually(() => expect(r.delivered.length === 1).toBe(true));
+    const summary = "edit a.md\n@@ -1,1 +1,2 @@\n-*old*\n+`````\n+~new~";
+    r.hub.offerApproval({ submissionId: "s1", approvalId: "a1", summary });
+    await eventually(() => expect(posts(r).length === 1).toBe(true));
+    const [block] = JSON.parse(posts(r)[0]?.params["blocks"] ?? "[]") as {
+      text: { text: string };
+    }[];
+    const [, shown = "", ...rest] = block?.text.text.split("```") ?? [];
+    expect(shown.replaceAll("\u200b", "")).toBe(`\n${summary}\n`);
+    expect(rest).toHaveLength(1);
+    r.finish?.();
+  });
 });
 
 describe("oversized messages", () => {

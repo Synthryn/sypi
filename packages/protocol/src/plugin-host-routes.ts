@@ -1,3 +1,4 @@
+import { MAX_ACTIVITY_TEXT } from "./event-contract.ts";
 import { MODEL_ROLES } from "./model-controls.ts";
 import { isChildWorkEffect } from "./child-work-contract.ts";
 import { isPluginTurnEffectSpec } from "./plugin-turn-validation.ts";
@@ -85,6 +86,14 @@ function isDialogAsk(value: unknown): boolean {
         timeoutSeconds: integer(1, 600),
       },
     )
+  )
+    return false;
+  const { title, message } = value;
+  // Both go on one question card, the message on the line under the title.
+  if (
+    typeof title === "string" &&
+    typeof message === "string" &&
+    title.length + 1 + message.length > MAX_ACTIVITY_TEXT
   )
     return false;
   const options = Array.isArray(value["options"])

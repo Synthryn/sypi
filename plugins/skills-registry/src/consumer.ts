@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  plural,
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
 } from "@synthryn/sypi/sdk/host";
 import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import { IDLE, root } from "./declarations.ts";
@@ -12,11 +13,12 @@ import {
   hitCard,
   installedCard,
   kindsOf,
-  reviewCard,
+  text as textNode,
   type Act,
   type Node,
   type Review,
 } from "./cards.ts";
+import { reviewNodes } from "./review-view.ts";
 import { browseNodes, MODES, marketNodes } from "./market-cards.ts";
 import { closeDetail, openDetail, refresh } from "./market-ops.ts";
 import { configuration, type Configuration } from "./config.ts";
@@ -116,14 +118,23 @@ export class SkillsConsumer {
 
   private nodes(context: Context, config: Configuration): Node[] {
     const acts = new Map<string, Act>();
+    const status = textNode("status", context.status || IDLE);
+    // An open review has the panel to itself: its button approves everything the panel says.
+    const [open] = context.reviews;
+    if (open !== undefined) {
+      const [id, { review }] = open;
+      const more = context.reviews.size - 1;
+      const children = [
+        status,
+        ...(more === 0 ? [] : [textNode("more", `${plural(more, "more review")} after this one.`)]),
+        ...reviewNodes(id, review, acts),
+      ];
+      context.acts = acts;
+      return children;
+    }
     const directory = skillsRoot(this.environment.workspace, config.skillsDirectory);
     const installed = this.store.list(directory);
-    const children: Node[] = [
-      ...browseNodes(context),
-      { kind: "text", nodeId: "status", text: context.status || IDLE },
-    ];
-    for (const [id, entry] of [...context.reviews].slice(0, MAX_REVIEWS))
-      children.push(reviewCard(id, entry.review, acts));
+    const children: Node[] = [...browseNodes(context), status];
     if (context.mode !== "mine") {
       const byName = new Map(installed.map((entry) => [entry.name, entry]));
       children.push(

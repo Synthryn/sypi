@@ -9,6 +9,7 @@ import {
   setToolApproval,
   toolApprovalName,
 } from "../../../../packages/runtime/src/agent/tool-approval.ts";
+import { approvalDisplayAction } from "../../../../packages/runtime/src/commands/command-review.ts";
 
 afterEach(() => setToolApproval([]));
 
@@ -132,4 +133,25 @@ it("names plugin and MCP tools so mcp.* and <package>.* globs reach them", () =>
   } as unknown as FileToolCall;
   expect(toolApprovalName(mcp)).toBe("mcp.github.create_issue");
   expect(toolApprovalName(plugin)).toBe("pkg.t");
+});
+
+it("asks with all of a call's arguments, and says so when an approval cannot hold them", async () => {
+  setToolApproval([{ glob: "write", mode: "ask" }]);
+  const askedFor = async (content: string) => {
+    const decide = vi.fn<NonNullable<CommandToolExecutor["decide"]>>(async () => false);
+    const asks = { decide, execute: vi.fn<() => void>() } as unknown as CommandToolExecutor;
+    await executeFileToolBatch(rig().admitted, [{ ...put, content }], undefined, asks, "req");
+    const call = decide.mock.calls[0]?.[0].call;
+    if (call === undefined) throw new Error("nobody was asked");
+    return approvalDisplayAction({
+      executable: call.executable,
+      argv: call.argv,
+      cwd: "/work",
+      environment: {},
+    });
+  };
+  const whole = await askedFor(`${"line ".repeat(1000)}the end`);
+  expect(JSON.stringify(whole["argv"])).toContain("the end");
+  expect(whole["truncated"]).toBe(false);
+  expect((await askedFor("line ".repeat(4000)))["truncated"]).toBe(true);
 });

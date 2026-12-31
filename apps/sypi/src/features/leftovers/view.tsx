@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import type { LeftoverSource, LeftoverView } from "../../runtime/leftovers.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -20,8 +21,13 @@ function Changes({ item }: { readonly item: LeftoverView }): ReactElement {
   const { config } = useEnvironment();
   return (
     <div className="flex flex-col">
-      <span className="break-words text-ink">{rowText(config.leftovers.row, item)}</span>
-      <LongText className="text-subtle break-words" text={item.files.join("\n")} />
+      <span className="break-words text-ink">
+        {showForApproval(rowText(config.leftovers.row, item))}
+      </span>
+      <LongText
+        className="text-subtle break-words"
+        text={item.files.map((file) => showForApproval(file)).join("\n")}
+      />
     </div>
   );
 }

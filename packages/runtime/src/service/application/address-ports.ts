@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { SETTING_CHANGE_CHOICES } from "../../../../protocol/src/event-contract.ts";
+import {
+  MAX_ACTIVITY_TEXT,
+  SETTING_CHANGE_CHOICES,
+} from "../../../../protocol/src/event-contract.ts";
 import type { McpContextEntry } from "../../../../protocol/src/mcp-context.ts";
 import type { ControlObject, ControlValue } from "../../../../protocol/src/session-contract.ts";
 import type { McpReadResult, McpPort, McpResourceContent } from "../../addresses/kinds-mcp.ts";
@@ -27,6 +30,11 @@ function askPerson(
   const { runTools } = ctx;
   const sink = runTools.sinkFor(run.scope);
   if (run.attended !== true || sink === undefined || !runTools.asks.attached()) return undefined;
+  // A client drops a longer question, and the run would wait for an answer nobody can give.
+  if (args.question.length > MAX_ACTIVITY_TEXT)
+    throw new AddressError(
+      `this is too long to show to the user in one question (at most ${MAX_ACTIVITY_TEXT} characters), so they were not asked`,
+    );
   const signal = ctx.activeTurns.get(run.scope.submissionId)?.controller.signal;
   return runTools.asks.ask({
     sink,

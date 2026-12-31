@@ -44,6 +44,13 @@ export function showForApproval(text: string, keep = ""): string {
   return showHidden(text, keep).replace(PADDING, (run) => mark(`${run.length} spaces`));
 }
 
+/** The start of written-out `text`, at most `length` long, that ends inside neither a mark nor a character of two units. */
+export function cutShown(text: string, length: number): string {
+  if (text.length <= length) return text;
+  const whole = (text.codePointAt(length - 1) ?? 0) > 0xffff ? length - 1 : length;
+  return text.slice(0, whole).replace(/\u27E8[^\u27E9]{0,30}$/u, "");
+}
+
 /** For file content, tool output and pasted text on screen: only {@link SMUGGLED} characters are written out. */
 export function showSmuggled(text: string): string {
   return write(text, SMUGGLED, "");

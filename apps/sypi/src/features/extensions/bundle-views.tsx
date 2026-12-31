@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import type { DirectHandle } from "@synthryn/sytui";
+import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import type { ExtensionBundle } from "../../runtime/extensions.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -323,11 +324,18 @@ export function BundleReviewSheet({
         {review.reviews.map((item) => (
           <Card key={item.token} className={gapY(1)}>
             <Row wrap>
-              <span className={`${theme.typography.strong} text-ink`}>{item.details.name}</span>
+              <span
+                className={`min-w-0 max-w-full break-words ${theme.typography.strong} text-ink`}
+              >
+                {showForApproval(item.details.name)}
+              </span>
               <Chip
                 tone="accent"
                 text={fill(config.extensions.versionLabel, { version: item.details.version })}
               />
+              <span className="min-w-0 max-w-full text-subtle break-words">
+                {showForApproval(item.details.id)}
+              </span>
             </Row>
             <ReviewBody review={item} />
           </Card>

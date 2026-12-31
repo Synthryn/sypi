@@ -1,6 +1,7 @@
 import { Slack, SlackError } from "./api.ts";
 import { SOCKET_METHOD, type Host } from "./host.ts";
 import { list, record, text } from "./models.ts";
+import { fenced } from "./writes.ts";
 
 /** The channel id this package declares in its manifest. */
 export const CHANNEL = "slack";
@@ -217,7 +218,8 @@ export class SlackChannel {
   async approval(offer: Offer): Promise<void> {
     const { channel, thread } = split(offer.conversation);
     const value = JSON.stringify([offer.approvalId, offer.nonce]);
-    const shown = escape(offer.summary);
+    // In a code block, or Slack would read parts of a command or a change as formatting.
+    const shown = fenced(escape(offer.summary));
     const review = shown.length <= MAX_SUMMARY;
     const minutes = Math.max(1, Math.round((offer.expiresAt - Date.now()) / 60_000));
     const heading = review
@@ -248,7 +250,9 @@ export class SlackChannel {
       {
         channel,
         text: review
-          ? escape(`Approval needed: ${offer.summary.slice(0, 300)}`)
+          ? escape(
+              `Approval needed: ${offer.summary.length > 300 ? `${offer.summary.slice(0, 300)}…` : offer.summary}`,
+            )
           : "Approval needed: too long to review here - answer on screen.",
         blocks: JSON.stringify(blocks),
         unfurl_links: "false",

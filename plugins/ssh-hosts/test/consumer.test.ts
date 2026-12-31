@@ -85,7 +85,17 @@ function setup(offeredAgent = "") {
   const call = (tool: string, input: object) =>
     consumer.invoke("o", scope, tool, input as never, 10000);
   const panelText = () => JSON.stringify(host.panels.at(-1)?.root);
-  return { host, consumer, press, call, panelText };
+  /** The button that approves what the panel says, if it has one. */
+  const approving = () =>
+    (host.panels.at(-1)?.root.children as { nodeId: string; approves?: true }[] | undefined)?.find(
+      (node) => node.approves === true,
+    )?.nodeId;
+  /** Opens what an approval of `alias` covers and presses the button under it. */
+  const approve = async (alias: string) => {
+    await press(`review:${alias}`);
+    return press(approving() ?? "nothing asks for approval");
+  };
+  return { host, consumer, press, call, panelText, approving, approve };
 }
 
 async function configured() {
@@ -112,7 +122,7 @@ describe("approval gate", () => {
     expect(fake.calls()).toHaveLength(before);
     expect(t.panelText()).toContain("web wants to run: ls .");
 
-    await t.press("approve:web");
+    await t.approve("web");
     expect(t.panelText()).toContain("Revoke web");
     const result = (await t.call("ssh.exec", {
       host: "web",
@@ -135,9 +145,45 @@ describe("approval gate", () => {
     });
   });
 
+  it("approves only what was shown: every resolved setting whole, and not once it changed", async () => {
+    const t = await configured();
+    // The system's ssh: the approval follows what it resolves, not what the config seems to say.
+    const path = join(root, "changing");
+    const proxy = `ProxyCommand /bin/relay ${"--hop ".repeat(60)}%h`;
+    const config = `Host box\n  HostName one.example.com\n  User deploy\n  ${proxy}\n`;
+    writeFileSync(path, config);
+    await t.press("set", { kind: "input", text: "sshPath /usr/bin/ssh" });
+    await t.press("set", { kind: "input", text: `configPath ${path}` });
+    expect(t.approving()).toBeUndefined();
+    await t.press("review:box");
+    for (const line of [
+      "hostname: one.example.com",
+      "user: deploy",
+      "port: 22",
+      `proxycommand: /bin/relay ${"--hop ".repeat(60)}%h`,
+    ])
+      expect(t.panelText()).toContain(line);
+    const shown = t.approving() ?? "";
+    expect(t.host.state()["approved"]).toEqual({});
+
+    writeFileSync(path, config.replace("one.example.com", "two.example.com"));
+    await t.press(shown);
+    expect(t.host.state()["approved"]).toEqual({});
+    expect(t.panelText()).toContain("changed since it was shown");
+    expect(t.panelText()).toContain("hostname: two.example.com");
+    await t.press(t.approving() ?? "");
+    expect(t.panelText()).toContain("Revoke box");
+
+    await t.press("revoke:box");
+    await t.press("review:box");
+    await t.press("back");
+    expect(t.approving()).toBeUndefined();
+    expect(t.host.state()["approved"]).toEqual({});
+  });
+
   it("rejects unknown hosts and malformed input before running anything", async () => {
     const t = await configured();
-    await t.press("approve:web");
+    await t.approve("web");
     const before = fake.calls().length;
     for (const [tool, input, message] of [
       ["ssh.exec", { host: "nowhere", command: "true" }, "Unknown host"],
@@ -160,7 +206,7 @@ describe("tools", () => {
   it("lists hosts with approval and last use, contacting nothing", async () => {
     const t = await configured();
     await t.press("add", { kind: "input", text: "nas root@192.168.1.5:2222" });
-    await t.press("approve:nas");
+    await t.approve("nas");
     const before = fake.calls().length;
     await t.call("ssh.exec", { host: "nas", command: "true" });
     const listed = (await t.call("ssh.hosts", {})) as { hosts: Record<string, unknown>[] };
@@ -187,7 +233,7 @@ describe("tools", () => {
 
   it("reads files and lists directories through the approved host", async () => {
     const t = await configured();
-    await t.press("approve:web");
+    await t.approve("web");
     const file = join(root, "sample.txt");
     writeFileSync(file, "alpha\nbeta\ngamma\n");
     expect(
@@ -211,7 +257,7 @@ describe("tools", () => {
 
   it("keeps results inside one host frame even for escape-heavy output", async () => {
     const t = await configured();
-    await t.press("approve:web");
+    await t.approve("web");
     await t.press("set", { kind: "input", text: "maxOutput 20000" });
     const out = (await t.call("ssh.exec", {
       host: "web",
@@ -223,7 +269,7 @@ describe("tools", () => {
 
   it("caps the command timeout by the setting and the host deadline", async () => {
     const t = await configured();
-    await t.press("approve:web");
+    await t.approve("web");
     await t.press("set", { kind: "input", text: "maxTimeout 1" });
     // The command outlasts the test: only the capped timeout can end it in time.
     const result = await t.call("ssh.exec", {
@@ -258,7 +304,7 @@ describe("/ssh panel", () => {
     expect(t.panelText()).toMatch(/unreachable: ssh: connect/u);
     await t.press("check:web");
     expect(t.panelText()).toContain("web is reachable");
-    await t.press("approve:web");
+    await t.approve("web");
     await t.call("ssh.exec", { host: "web", command: "echo card" });
     // The open panel follows the call without /ssh being run again.
     expect(t.panelText()).toMatch(/web {2}·  ssh\.exec {2}·  echo card {2}·  \d+ ms {2}·  exit 0/u);
@@ -267,7 +313,7 @@ describe("/ssh panel", () => {
 
   it("keeps the filter the person typed when a call refreshes the panel", async () => {
     const t = await configured();
-    await t.press("approve:web");
+    await t.approve("web");
     await t.consumer.command("o", scope, "web");
     expect(t.panelText()).toContain("Hosts (1 of 2)");
     await t.call("ssh.exec", { host: "web", command: "true" });
@@ -279,7 +325,7 @@ describe("/ssh panel", () => {
 
   it("publishes no panel for a call when the person never opened /ssh", async () => {
     const t = await configured();
-    await t.press("approve:web");
+    await t.approve("web");
     const shown = t.host.panels.length;
     await t.call("ssh.exec", { host: "web", command: "true" });
     expect(t.host.panels).toHaveLength(shown);
@@ -295,7 +341,7 @@ describe("/ssh panel", () => {
     await t.press("add", { kind: "input", text: "web 1.2.3.4" });
     expect(t.panelText()).toContain("Not changed: web already exists");
     await t.press("add", { kind: "input", text: "pi pi@pi.local" });
-    await t.press("approve:pi");
+    await t.approve("pi");
     await t.press("remove:pi");
     expect(await t.call("ssh.exec", { host: "pi", command: "true" })).toMatchObject({
       refused: true,
@@ -311,7 +357,7 @@ describe("/ssh panel", () => {
 
   it("applies the connect timeout setting to the ssh command line", async () => {
     const t = await configured();
-    await t.press("approve:web");
+    await t.approve("web");
     await t.press("set", { kind: "input", text: "connectTimeout 3" });
     await t.call("ssh.exec", { host: "web", command: "true" });
     expect(fake.calls().at(-1)).toContain("ConnectTimeout=3");
@@ -333,7 +379,7 @@ describe("/ssh panel", () => {
 describe("calls that fail before anything ran", () => {
   it("report a refusal, not an unknown outcome, when ssh cannot be started", async () => {
     const t = await configured();
-    await t.press("approve:web");
+    await t.approve("web");
     await t.press("set", { kind: "input", text: `sshPath ${join(root, "missing-ssh")}` });
     expect(await t.call("ssh.exec", { host: "web", command: "true" })).toMatchObject({
       refused: true,
@@ -343,7 +389,7 @@ describe("calls that fail before anything ran", () => {
 
   it("report a refusal when the stored settings cannot be read, for every tool", async () => {
     const t = await configured();
-    await t.press("approve:web");
+    await t.approve("web");
     t.host.breakReads();
     expect(await t.call("ssh.exec", { host: "web", command: "true" })).toMatchObject({
       refused: true,
@@ -363,7 +409,7 @@ describe("the SSH agent", () => {
     const t = setup(offered);
     await t.press("set", { kind: "input", text: `sshPath ${fake.path}` });
     await t.press("set", { kind: "input", text: `configPath ${configFile}` });
-    await t.press("approve:web");
+    await t.approve("web");
     return t;
   };
 
@@ -406,7 +452,7 @@ const address = async (t: ReturnType<typeof setup>, path: string, query = "") =>
 describe("@ssh-hosts address", () => {
   it("reads a file of an approved host as text, and says when it is cut", async () => {
     const t = await configured();
-    await t.press("approve:web");
+    await t.approve("web");
     const file = join(root, "address.txt");
     writeFileSync(file, "alpha\nbeta\n");
     expect(await address(t, `web${file}`)).toBe("alpha\nbeta\n");
@@ -417,7 +463,7 @@ describe("@ssh-hosts address", () => {
 
   it("pages a remote file larger than one host string, and refuses an offset past its end", async () => {
     const t = await configured();
-    await t.press("approve:web");
+    await t.approve("web");
     await t.press("set", { kind: "input", text: "maxOutput 20000" });
     const file = join(root, "paged.txt");
     const body = Array.from({ length: 1500 }, (_, i) => `row ${i} é`).join("\n");
@@ -445,7 +491,7 @@ describe("@ssh-hosts address", () => {
         (await t.call("address-list", { path: "", query: "" })) as { entries: { path: string }[] }
       ).entries.map((entry) => entry.path);
     expect(await names()).not.toContain("web");
-    await t.press("approve:web");
+    await t.approve("web");
     expect(await names()).toContain("web");
   });
 
@@ -454,13 +500,13 @@ describe("@ssh-hosts address", () => {
     const before = fake.calls().length;
     expect(await address(t, "web/etc/hosts")).toMatch(/^Not read: .*not approved/u);
     expect(fake.calls()).toHaveLength(before);
-    await t.press("approve:web");
+    await t.approve("web");
     expect(await address(t, "web/no/such/file")).toMatch(/^Not read: cannot read regular file/u);
   });
 
   it("lists the hosts with their approval, and a folder one level", async () => {
     const t = await configured();
-    await t.press("approve:web");
+    await t.approve("web");
     expect(await address(t, "")).toMatch(/^web\/ .*approved\ndown\/ .*not approved$/u);
     const folder = join(root, "folder");
     mkdirSync(join(folder, "sub"), { recursive: true });
@@ -478,7 +524,7 @@ const write = (t: ReturnType<typeof setup>, path: string, content: string) =>
 describe("@ssh-hosts address write", () => {
   it("creates and replaces a file on an approved host, keeping the text exactly", async () => {
     const t = await configured();
-    await t.press("approve:web");
+    await t.approve("web");
     const file = join(root, "written.txt");
     const text = "line one\n'quoted' $HOME `x`\n\nend";
     expect((await write(t, `web${file}`, text)).text).toBe(
@@ -495,7 +541,7 @@ describe("@ssh-hosts address write", () => {
     const before = fake.calls().length;
     await expect(write(t, `web${file}`, "x")).rejects.toThrow(/not approved/u);
     expect(fake.calls()).toHaveLength(before);
-    await t.press("approve:web");
+    await t.approve("web");
     await expect(write(t, `web${root}`, "x")).rejects.toThrow(/not a regular file/u);
     await expect(write(t, `web${root}/missing/dir/f.txt`, "x")).rejects.toThrow(/no such folder/u);
     await expect(write(t, "web/", "x")).rejects.toThrow(/Name a file/u);

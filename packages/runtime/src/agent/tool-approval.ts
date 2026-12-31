@@ -103,7 +103,7 @@ export async function gateToolCall(
         kind: "command",
         callId: `${call.callId}-ask`,
         executable: realPath(process.execPath),
-        argv: ["tool", name, shown.length > 2000 ? `${shown.slice(0, 2000)}...` : shown],
+        argv: ["tool", name, shown],
         cwd: ".",
         why: `tools.approval asks before the model runs ${name}; the arguments are the last argument`,
       },

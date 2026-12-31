@@ -140,7 +140,7 @@ const commandDescriptions: Readonly<Record<string, string>> = {
   "reflect-apply": "Save the proposed memory summary with this id ({ text: id })",
   "reflect-discard": "Discard the proposed memory summary",
   review: "List memories mined automatically that wait for your review",
-  accept: "Save a waiting mined memory by id, or all of them ({ text: id|all })",
+  accept: "Save a mined memory /memory-review listed, by id, or all of them ({ text: id|all })",
   reject: "Turn down a waiting mined memory by id, or all of them ({ text: id|all })",
 };
 const commands = Object.entries(commandDescriptions).map(([name, description], position) => ({

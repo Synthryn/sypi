@@ -218,8 +218,8 @@ const ASK_SCHEMA: ControlObject = {
       items: {
         type: "object",
         properties: {
-          label: { type: "string" },
-          description: nullable({ type: "string" }),
+          label: { type: "string", description: "At most 1000 characters." },
+          description: nullable({ type: "string", description: "At most 1000 characters." }),
         },
         required: ["label", "description"],
         additionalProperties: false,
