@@ -5,7 +5,6 @@ import {
   type InMemoryGrants,
 } from "../../../../../apps/sypi/src/runtime/grants.ts";
 import { GRANTS_OPEN, grantsFeature } from "../../../../../apps/sypi/src/features/grants/index.tsx";
-import { CHOICE_ROLE } from "../../../../helpers/sytui-version.ts";
 import { GUARDED, pause, SMALL, unseenWhenGranted, words } from "../../ui/reading.ts";
 import { cellAt, mountFeature } from "../testing.tsx";
 import { toolSwitches } from "./switches.ts";
@@ -145,7 +144,7 @@ describe("what a scheduled run may do alone", () => {
     });
     const t = await mount(source, 100, 30);
     await scrollTo(t, "Pre-approved");
-    await t.view.user.press(t.view.getByRole(CHOICE_ROLE, { name: /^Pre-approved$/u }));
+    await t.view.user.press(t.view.getByRole("radio", { name: /^Pre-approved$/u }));
     await t.settle();
     await pause();
     expect(await allowed(source)).toMatchObject({ mode: "pre-approved", grantIds: [] });
