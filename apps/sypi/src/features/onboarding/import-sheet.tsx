@@ -65,7 +65,7 @@ export function ImportSheet({
   readonly view: ImportView;
   readonly text: Readonly<
     Record<
-      "title" | "nothing" | "taken" | "left" | "secrets" | "servers" | "confirm" | "cancel",
+      "title" | "nothing" | "taken" | "left" | "references" | "servers" | "confirm" | "cancel",
       string
     >
   >;
@@ -150,7 +150,7 @@ export function ImportSheet({
           </Section>
         )}
         {list(text.left, view.unsupported, "text-subtle")}
-        {list(text.secrets, view.secretReferences, "text-warning")}
+        {list(text.references, view.secretReferences, "text-warning")}
       </GrantText>
     </ReadingSheet>
   );

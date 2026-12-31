@@ -6,6 +6,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { testIdKey } from "../../ui/test-id.ts";
 import { keyActions } from "./editor-keys.ts";
 import type { EditorPage } from "./editor-page.ts";
+import { isExportPreview } from "./editor-state.ts";
 import { packTools, profileTools } from "./editor-tools.ts";
 import { type Target } from "./editor-rows.ts";
 import { RowLine } from "./editor-row-line.tsx";
@@ -257,7 +258,7 @@ export function RuntimeProfilesView({
         </div>
         {state.preview?.kind === "sources" ? (
           <SourcesSheet page={page} sheet={state.preview} />
-        ) : state.preview?.kind === "export" ? (
+        ) : isExportPreview(state.preview) ? (
           <ExportPanel page={page} preview={state.preview} />
         ) : (
           <div className={`flex flex-col flex-1 min-h-0 ${pad}`}>
@@ -295,7 +296,7 @@ export function RuntimeProfilesView({
               nothing: text.nothingCommitted,
               taken: text.mappedHeading,
               left: text.unsupportedHeading,
-              secrets: text.secretsHeading,
+              references: text.secretsHeading,
               servers: text.serversHeading,
               confirm: text.confirmImport,
               cancel: text.cancelImport,
