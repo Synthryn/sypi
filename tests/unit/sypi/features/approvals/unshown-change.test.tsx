@@ -43,3 +43,25 @@ it("tells the editor that a change cannot be shown, also where it draws its own 
   expect(drawn.toolCall["content"]).toBeUndefined();
   expect(drawn.toolCall["title"]).toBe(`edit: ${UNSHOWN}`);
 });
+
+it("tells the editor that a change goes on past what it is sent", () => {
+  const { unshown: _, ...plain } = request;
+  const diff = {
+    patch: "--- a\n+++ a\n@@ -0,0 +1,1 @@\n+x",
+    added: 9000,
+    removed: 0,
+    truncated: true,
+  };
+  const asked = permissionRequest("s", "c", plain, { ...EDIT, diff }, false);
+  expect(JSON.stringify(asked.toolCall["content"])).toContain("longer than what is shown here");
+  const drawn = permissionRequest("s", "c", plain, { ...EDIT, diff }, true);
+  expect(drawn.toolCall["title"]).toContain("longer than what is shown here");
+  const whole = permissionRequest(
+    "s",
+    "c",
+    plain,
+    { ...EDIT, diff: { ...diff, truncated: false } },
+    true,
+  );
+  expect(whole.toolCall["title"]).toBe("edit");
+});
