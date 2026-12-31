@@ -152,9 +152,11 @@ describe("layered layout", () => {
         ),
       );
       expect(shared, direction).toEqual([]);
-      for (const [x, y] of placed.paths.flat()) {
-        expect(x >= 0 && x <= placed.width && y >= 0 && y <= placed.height).toBe(true);
-      }
+      const points = placed.paths.flat();
+      expect(points.length).toBeGreaterThan(0);
+      expect(
+        points.filter(([x, y]) => x < 0 || x > placed.width || y < 0 || y > placed.height),
+      ).toEqual([]);
     }
   });
 

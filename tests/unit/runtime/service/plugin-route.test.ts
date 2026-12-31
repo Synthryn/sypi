@@ -928,6 +928,7 @@ it.each([
           ...(erased ? ["session.deleted", "session.deleted"] : []),
         ]);
         // The last one of a deletion is the shown profile's, checked above.
+        // test-lint-allow vacuous-universal: the phases above name every event of the lifecycle.
         for (const captured of erased ? lifecycle.slice(0, -1) : lifecycle) {
           expect(captured.origin).toEqual(opening.origin);
           expect(captured.event.context).toEqual(opening.event.context);
