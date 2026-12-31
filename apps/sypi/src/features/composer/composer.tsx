@@ -380,7 +380,9 @@ export function Composer(props: ComposerProps): ReactElement {
               cursor.current = event.cursor;
               wholePaste.selected(event);
             }}
-            onPaste={wholePaste.onPaste}
+            onPaste={(event) => {
+              wholePaste.onPaste(event);
+            }}
             onKeyDown={onKeyDown}
           />
           <ArgumentHint hint={argumentHint} after={draft.length} />

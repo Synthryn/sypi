@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import { useApp, type AppControls } from "@synthryn/sytui";
-import { useEffect } from "react";
+import { useApp } from "@synthryn/sytui";
+import { useCallback, useEffect } from "react";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { HistoryControl } from "../../runtime/control.ts";
 import { writeStdout } from "../../terminal-text.ts";
@@ -9,9 +9,12 @@ import type { Feature } from "../feature.ts";
 import { wholeConversation } from "./conversation.ts";
 
 /** Gives the terminal back to the shell's screen while `work` runs, then draws the app again. */
-export type WithTerminal = AppControls["withTerminal"];
+export type WithTerminal = <Result>(work: () => Promise<Result> | Result) => Promise<Result>;
 
-const useWithTerminal = (): WithTerminal => useApp().withTerminal;
+function useWithTerminal(): WithTerminal {
+  const app = useApp();
+  return useCallback((work) => app.withTerminal(work), [app]);
+}
 
 /** Runs the editor on the real terminal; resolves with its exit code, null when a signal ended it. */
 function runEditor({ command, args, file, cwd }: EditSession): Promise<number | null> {
