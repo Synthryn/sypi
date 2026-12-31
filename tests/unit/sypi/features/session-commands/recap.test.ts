@@ -133,6 +133,17 @@ describe("resume last session", () => {
     expect(lastSessionIn(listed, book, "/nowhere")).toBeUndefined();
   });
 
+  it("goes by the folder the runtime recorded, whatever this client remembers", () => {
+    const listed = [
+      { ...entry("printed", "50"), workspace: "/w" },
+      { ...entry("b", "60"), workspace: "/other" },
+      { ...entry("elsewhere", "70"), workspace: "/other" },
+      entry("unrecorded", "80"),
+    ];
+    expect(lastSessionIn(listed, book, "/w")?.id).toBe("printed");
+    expect(lastSessionIn([...listed, entry("a", "55")], book, "/w")?.id).toBe("a");
+  });
+
   it("opens it only when the setting is on, and keeps the new session when the switch fails", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sypi-resume-"));
     try {

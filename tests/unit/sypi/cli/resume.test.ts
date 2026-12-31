@@ -76,6 +76,19 @@ describe("resume at launch", () => {
       "no earlier session in this workspace to continue",
     ]);
   });
+
+  it("says which sessions --continue leaves out when nothing else is there", async () => {
+    const problems: string[] = [];
+    const served = opened([]);
+    const archived = { ...listed("old", "7"), archived: true, workspace: "/w" };
+    const list = () => Promise.resolve([archived, listed("unrecorded", "8")]);
+    Object.assign(served.control.library ?? {}, { list });
+    const report = (p: string) => void problems.push(p);
+    expect(await resumeRequested(served, where, { kind: "last" }, report)).toBe("fresh");
+    expect(problems).toEqual([
+      "no earlier session in this workspace to continue; archived sessions are left out; sessions with no recorded folder are left out",
+    ]);
+  });
 });
 
 describe("resume command printed on exit", () => {
