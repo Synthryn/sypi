@@ -1046,7 +1046,8 @@ it("keeps out of searches what a private connection starts, a copy too, and not 
   expect(await found()).toContain(run.sessionId);
 
   const fork = await run.call("client.session.fork", { excerptChars: 12 });
-  const { sessionId } = (fork as { result: { sessionId: string } }).result;
+  if (fork.kind !== "response" || "error" in fork) throw new Error(JSON.stringify(fork));
+  const sessionId = (fork.result as ControlObject)["sessionId"] as string;
   expect(await found()).not.toContain(sessionId);
   expect(await found()).toContain(run.sessionId);
 });
