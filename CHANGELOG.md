@@ -65,7 +65,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - The message box is quieter: the newline hint beside Send is gone (`ui.hintText` set to
   `{newline} newline` brings it back), and the context use with its bar moved to the status line, next
-  to the model.
+  to the model. The attachment icon is drawn as large as the icons in the header.
 - The terminal window or tab is named after the session (`multiplexers.terminalTitle`, now on).
 - The header no longer shows a gear button; `header.showGear` brings it back.
 - Code blocks are filled with the card colour; `chat.codeBackground` set to `sunk` is the old look.
