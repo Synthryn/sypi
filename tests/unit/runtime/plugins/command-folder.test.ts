@@ -3,10 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync }
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { setSandbox } from "../../../../packages/runtime/src/commands/sandbox.ts";
+import { setSandbox, systemHost } from "../../../../packages/runtime/src/commands/sandbox.ts";
 import { createCommandBackend } from "../../../../packages/runtime/src/plugins/backends/command.ts";
 import type { EffectBackendContext } from "../../../../packages/runtime/src/plugins/effects.ts";
 
+const sandboxTool = systemHost.tool(systemHost.platform === "darwin" ? "sandbox-exec" : "bwrap");
 const boxes: string[] = [];
 afterEach(() => {
   setSandbox("off");
@@ -48,7 +49,7 @@ it("accepts a folder of the package's own data, and no other package's or a link
   await expect(prepare(join(own, "link"))).rejects.toThrow("outside-workspace");
 });
 
-it.runIf(process.platform === "darwin")(
+it.runIf(sandboxTool)(
   "wraps a command unless the process of the host that asks is already in the sandbox",
   async () => {
     const { workspace } = folders(tmpdir());
@@ -63,11 +64,11 @@ it.runIf(process.platform === "darwin")(
       return (await backend.prepare(effect, context)).dispatch();
     };
     expect(await prepare("held")).toEqual({ executable: "true", argv: [] });
-    expect(await prepare("free")).toMatchObject({ executable: "/usr/bin/sandbox-exec" });
+    expect(await prepare("free")).toMatchObject({ executable: sandboxTool });
   },
 );
 
-it.runIf(process.platform === "darwin")(
+it.runIf(sandboxTool)(
   "a sandboxed command there writes to its own folder, not to the home folder or the workspace",
   async () => {
     // Not the temp folder: a sandboxed command may always write there.
@@ -94,7 +95,7 @@ function git(...args: string[]): string {
   return ran.stdout;
 }
 
-it.runIf(process.platform === "darwin")(
+it.runIf(sandboxTool)(
   "a sandboxed command in a worktree there reads the person's repository and cannot change it",
   async () => {
     const { root, own, prepare } = folders(homedir());

@@ -942,7 +942,7 @@ it.runIf(systemHost.platform === "darwin")("a command cannot read a Keychain ite
   }
 });
 
-it.runIf(systemHost.platform === "darwin")(
+it.runIf(available)(
   "a command cannot reach a container engine's socket, with the network allowed",
   async () => {
     // A socket path is at most 104 characters, so not under the checkout.
@@ -968,13 +968,25 @@ it.runIf(systemHost.platform === "darwin")(
       // The sockets are known by name, so their folders keep it.
       for (const folder of [join(terminal, ".."), join(home, "tmux"), join(home, ".docker", "run")])
         expect((await run(root, "/bin/mv", [folder, `${folder}-2`])).exitCode, folder).not.toBe(0);
-      const { argv } = sandboxed({ executable: "/bin/ls", argv: [], cwd: root }, root);
-      const closed = /\(deny network-outbound [^\n]*/u.exec(argv.join("\n"))?.[0];
-      expect(closed).toContain(join(realpathSync(tmpdir()), "podman"));
-      expect(closed).toContain(join(home, ".local/share/containers/podman"));
     } finally {
       for (const server of servers) server.close();
       rmSync(home, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(systemHost.platform === "darwin")(
+  "Seatbelt also closes container engine sockets that do not exist yet",
+  () => {
+    const root = fresh();
+    try {
+      setSandbox("workspace", { ...systemHost, home: root });
+      const { argv } = sandboxed({ executable: "/bin/ls", argv: [], cwd: root }, root);
+      const closed = /\(deny network-outbound [^\n]*/u.exec(argv.join("\n"))?.[0];
+      expect(closed).toContain(join(realpathSync(tmpdir()), "podman"));
+      expect(closed).toContain(join(root, ".local/share/containers/podman"));
+    } finally {
       rmSync(root, { recursive: true, force: true });
     }
   },
@@ -1121,7 +1133,12 @@ print(os.read(main, 99) if select.select([main], [], [], 0)[0] else "nothing")`,
     });
     const ended = new Promise((done) => other.on("close", done));
     const python = (script: string, ...argv: string[]) =>
-      run(root, "/usr/bin/python3", ["-c", `import os, pty, sys\n${script}`, ...argv]);
+      // On Linux that name is a link, which the runner refuses when no sandbox program comes first.
+      run(root, realpathSync("/usr/bin/python3"), [
+        "-c",
+        `import os, pty, sys\n${script}`,
+        ...argv,
+      ]);
     try {
       await named;
       const terminal = said.trim();

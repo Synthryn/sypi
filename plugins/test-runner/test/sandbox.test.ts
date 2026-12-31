@@ -21,7 +21,7 @@ const project = (file: string) => {
   return made;
 };
 
-it.runIf(process.platform === "darwin")(
+it.runIf(systemHost.platform === "darwin" || systemHost.tool("bwrap") !== undefined)(
   "a test cannot read the person's keys in a sandboxed session",
   async () => {
     home = realpathSync(mkdtempSync(join(tmpdir(), "sypi-home-")));
@@ -33,7 +33,7 @@ it.runIf(process.platform === "darwin")(
     setSandbox("workspace", { ...systemHost, home });
     const result = await harness(workspace, { framework: "node" }).invoke({});
     expect([result.passed, result.failed]).toEqual([0, 1]);
-    expect(result.text).toContain("EPERM");
+    expect(result.text).toMatch(/EPERM|EACCES/u);
   },
 );
 
