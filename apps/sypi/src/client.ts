@@ -308,7 +308,7 @@ async function main(): Promise<void> {
     let mounted = mountKey(config);
     let rebinding = false;
     actions.provide({ id: "app.redraw", run: redraw });
-    actions.provide(restartAction(args, workspace, client, restart, () => handle.exit(), privates));
+    actions.provide(restartAction(args, session, client, restart, () => handle.exit(), privates));
     const stopRebinding = configStore.subscribe(() => {
       const next = configStore.get();
       const keys = keysKey(next);
@@ -373,7 +373,7 @@ async function main(): Promise<void> {
     themes.stop();
     late.stop();
     uninstall();
-    const printed = exitResumeHint({ client, config: configStore, workspace, args });
+    const printed = exitResumeHint({ client, config: configStore, served: session, args });
     client.dispose();
     unbind();
     if (attachFailure !== undefined) throw attachFailure.error;
