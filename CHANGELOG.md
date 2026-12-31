@@ -64,6 +64,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   done.
 - A custom endpoint that sends empty fields in its stream no longer fails the whole reply.
 - A window that connects to a running SyPi is asked about an MCP tool that was already waiting.
+- `sypi --connect` keeps its model roles and bundles out of the data of the SyPi it connects to. "Stop
+  and quit" there ends only what that window started, and quitting asks about its background work,
+  jobs of plugins included.
+- With `session.private` on, sessions you fork or import are kept private, and a session you only
+  opened is not.
 - A plugin built with the SDK's manifest generator installs when it has an observer or a notification.
 - Nothing in the conversation moves when a code block closes or the message buttons load, and the
   button that jumps to the live reply no longer covers its last words.
