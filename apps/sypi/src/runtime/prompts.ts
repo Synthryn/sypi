@@ -70,6 +70,13 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
     if ("error" in reply) throw new Error(reply.error.message);
     return record(reply.result)?.["status"];
   };
+  /** Whether the runtime has this message already; one it has must not be sent a second time. */
+  const taken = async (submissionId: string): Promise<boolean> => {
+    if ((await peer.getAdmissionMetadata?.(submissionId))?.["status"] !== "available") return false;
+    unanswered = undefined;
+    await deps.reread();
+    return true;
+  };
   return {
     async send(text, attachments, images, role): Promise<ControlResult> {
       const tooLong = promptTooLong(text);
@@ -106,10 +113,19 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
       // message the runtime then does not take is withdrawn again.
       const message = (): string =>
         JSON.stringify([deps.sessionId(), role, text, attachments, images]);
-      let shown = unanswered?.message === message() ? unanswered.id : randomUUID();
+      const prior = unanswered?.message === message() ? unanswered.id : undefined;
+      try {
+        if (prior !== undefined && (await taken(prior))) return { ok: true, submissionId: prior };
+      } catch (error) {
+        return failure(error);
+      }
+      let shown = prior ?? randomUUID();
       let unsend = sending(shown, text);
       try {
         let status = await submit(text, attachments, images, selectionRevision, role, shown);
+        // The runtime may still have been taking the first one when it was asked.
+        if (status !== "admitted" && prior !== undefined && (await taken(prior)))
+          return { ok: true, submissionId: prior };
         if (status === "conflict") {
           // Another window may have deleted this window's profile, which moved it to another one;
           // the deleted profile has no draft left to read again.

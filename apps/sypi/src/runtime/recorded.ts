@@ -147,9 +147,7 @@ export async function loadRecordedSession(
   session: Pick<LibrarySession, "id" | "title">,
 ): Promise<ControlResult> {
   const known = client.get().entities.sessions[session.id];
-  if (session.id === current.sessionId || (known !== undefined && known.messageIds.length > 0)) {
-    return { ok: true };
-  }
+  if (known !== undefined && known.messageIds.length > 0) return { ok: true };
   if (peer.pageRecordedMessages === undefined || peer.pageRecordedAdmissions === undefined) {
     return { ok: false, reason: "this runtime cannot read stored sessions" };
   }

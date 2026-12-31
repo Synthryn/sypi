@@ -19,7 +19,7 @@ import { bindSettings } from "./config/bind.ts";
 import { SETTINGS } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
 import { cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
-import { parseArguments, resolveWorkspace } from "./runtime/launch-args.ts";
+import { namedSession, parseArguments, resolveWorkspace } from "./runtime/launch-args.ts";
 import { openLaunchSettings } from "./cli/launch-settings.ts";
 import { confirmFoldersTrusted } from "./config/trust.ts";
 import { loadStately } from "./ui/stately.ts";
@@ -104,7 +104,8 @@ async function main(): Promise<void> {
   const configStore = createStore(config);
   const themes = followThemeFolder({ initial, config: configStore, stateDirectory: own });
   const catalog = themes.catalog;
-  const open = (target: string): Promise<RuntimeSession> =>
+  const privates = privateSessions(() => configStore.get().privacy.private);
+  const open = (target: string, sessionId?: string): Promise<RuntimeSession> =>
     connectRuntimeFor(
       args,
       target,
@@ -113,6 +114,7 @@ async function main(): Promise<void> {
       config.runtime.access,
       extensionOptions(configStore),
       (entry) => systemEntryText(configStore.get().session, entry),
+      privates.named(sessionId),
     );
   const dropRunPlugins =
     fixture !== undefined || args.pluginFolders.length === 0
@@ -128,7 +130,7 @@ async function main(): Promise<void> {
   let early: PendingSession | undefined;
   let session: RuntimeSession;
   if (fixture === undefined) {
-    ready = drawn.then(() => open(workspace));
+    ready = drawn.then(() => open(workspace, namedSession(args)));
     if (args.fixtureScenario === "subagents") void ready.then(installSubagentsLater);
     early = pendingSession(workspace, ready);
     session = withWorkspaceSwitch({
@@ -189,7 +191,6 @@ async function main(): Promise<void> {
       hars,
       ready,
     });
-    const privates = privateSessions(() => configStore.get().privacy.private);
     const control = privates.track(forgettingMarks(effort.wrap(chain.control), home));
     const composer = createComposerFeature(
       runtimeSources(sources, control, {
@@ -306,7 +307,7 @@ async function main(): Promise<void> {
     let mounted = mountKey(config);
     let rebinding = false;
     actions.provide({ id: "app.redraw", run: redraw });
-    actions.provide(restartAction(args, workspace, client, restart, () => handle.exit()));
+    actions.provide(restartAction(args, workspace, client, restart, () => handle.exit(), privates));
     const stopRebinding = configStore.subscribe(() => {
       const next = configStore.get();
       const keys = keysKey(next);

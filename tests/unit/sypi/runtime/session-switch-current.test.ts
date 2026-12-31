@@ -16,6 +16,6 @@ it("resuming the session already shown is recorded as an open but is not adopted
     adopt,
   });
   expect(await resume({ id: "s1", title: "t" })).toEqual({ ok: true, sessionId: "s1" });
-  expect(openSession).toHaveBeenCalledExactlyOnceWith("s1", { whileIdle: true });
+  expect(openSession).toHaveBeenCalledExactlyOnceWith("s1");
   expect(adopt).not.toHaveBeenCalled();
 });

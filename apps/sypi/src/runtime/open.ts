@@ -22,6 +22,7 @@ import {
 import type { RuntimeSession } from "./connect.ts";
 import { homeQuitChoice } from "./leave.ts";
 import { postNoticeWhenOpen } from "./pending.ts";
+import type { NamedSession } from "./named-session.ts";
 import { openCurrent, runtimeStaleness, staleNotice, type Staleness } from "./upgrade.ts";
 import type { ExtensionsOptions } from "./extensions-peer.ts";
 import { requireApart, runtimeArguments, type Arguments, type ToolAccess } from "./launch-args.ts";
@@ -96,6 +97,8 @@ export async function connectRuntimeFor(
   access: ToolAccess,
   extensions: Omit<ExtensionsOptions, "checkout">,
   systemText: SystemText,
+  /** The session to open instead of the one the runtime picks for the folder. */
+  named?: NamedSession,
   // What the runtime repaired while starting; a caller without a transcript says it elsewhere.
   notice: (text: string) => void = (text) => postNoticeWhenOpen(client, text),
 ): Promise<RuntimeSession> {
@@ -124,6 +127,7 @@ export async function connectRuntimeFor(
         { ...extensions, checkout },
         systemText,
         args.connectOnly ? homeQuitChoice(sypiHome(process.env)) : undefined,
+        named,
       );
     };
     if (args.connectOnly) return connectedRuntime(stateDirectory).then(attach);

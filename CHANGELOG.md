@@ -98,6 +98,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A paste longer than the message box holds is sent whole; its end was lost.
 - Ctrl and Alt shortcuts work while the keyboard types Cyrillic, Greek or another script, in terminals
   that report the key as well as the letter (the Kitty keyboard protocol).
+- A window that loses the runtime, or fails to move to another folder, goes on in its own session. It
+  used to land in the folder's newest one, so a message, a private one too, could go to the session of
+  another window. When its session is gone it starts a new one and says so; when it cannot get its
+  session back nothing is sent and your draft stays.
+- A message on its way when the connection breaks can be sent again without the agent getting it twice.
+- `/restart` returns to the session while another window's run goes on, and `/restart` in a private
+  session, which is erased, starts a new one instead of reporting that the old one is missing.
 - After a restart the newest turns show their tool calls with name, file and changes again, as the
   older ones do, instead of as a closed card called "tool".
 - `sypi --continue` and `launch.resumeLast` find a session that `sypi --print` started in the folder,

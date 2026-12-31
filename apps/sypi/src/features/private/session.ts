@@ -1,4 +1,5 @@
 import type { RuntimeControl } from "../../runtime/control.ts";
+import type { NamedSession } from "../../runtime/named-session.ts";
 
 /**
  * Private sessions: the ones this run starts while `session.private` is on are erased when it ends.
@@ -8,6 +9,10 @@ import type { RuntimeControl } from "../../runtime/control.ts";
 export interface PrivateSessions {
   /** The control, with every session it starts while private remembered. */
   track(control: RuntimeControl): RuntimeControl;
+  /** `id` as a session to open; one started in its place while private is remembered too. */
+  named(id: string | undefined): NamedSession | undefined;
+  /** Whether `erase` would erase this session. */
+  erases(id: string): boolean;
   /** Erases the remembered sessions if still private; undefined when there were none. */
   erase(control: RuntimeControl): Promise<Erased | undefined>;
 }
@@ -51,6 +56,15 @@ export function privateSessions(isPrivate: () => boolean): PrivateSessions {
         },
       });
     },
+    named: (id) =>
+      id === undefined
+        ? undefined
+        : {
+            id,
+            private: isPrivate(),
+            started: (sessionId) => void note({ ok: true, sessionId }),
+          },
+    erases: (id) => isPrivate() && started.has(id),
     async erase(control) {
       if (!isPrivate() || started.size === 0) return undefined;
       const remove = control.library?.remove;

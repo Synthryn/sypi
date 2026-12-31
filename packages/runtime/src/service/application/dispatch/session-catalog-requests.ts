@@ -354,6 +354,7 @@ export async function handleSessionCatalogRequest(
           ctx.sessionPluginEvent(sessionId, "session.closed");
           ctx.sessionPluginEvent(sessionId, "session.deleted");
           ctx.pluginSessions.delete(sessionId);
+          ctx.sessions.delete(sessionId);
         }
       }
       return response(call, result);

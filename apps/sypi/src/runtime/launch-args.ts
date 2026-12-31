@@ -48,6 +48,10 @@ export interface LaunchArguments extends Arguments {
   readonly prompt: string | undefined;
 }
 
+/** The session the command line names, which the window opens in. */
+export const namedSession = (args: Pick<LaunchArguments, "resume" | "fork">): string | undefined =>
+  args.fork ?? (args.resume?.kind === "id" ? args.resume.id : undefined);
+
 /** The setting a flag overrides for one run; undefined for a flag that overrides none. */
 export function settingOverride(
   spec: { readonly flag: string; readonly setting?: string },
