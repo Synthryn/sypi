@@ -201,6 +201,9 @@ describe("the rows a draft takes", () => {
     ["cuts a word longer than the field", "a".repeat(25), 10, 3],
     ["counts an empty line", "a\n\nb", 10, 3],
     ["gives a full line one row", "a".repeat(10), 10, 1],
+    ["lets a blank hang at the end of a full row", "aaaaaaaaaa bbb cccccc", 10, 2],
+    ["lets many blanks hang at the end of a row", `aaaaaa${" ".repeat(20)}bbb`, 10, 2],
+    ["cuts a long word beside the text before it", `ab ${"c".repeat(14)}`, 12, 2],
   ])("%s", (_what, text, width, rows) => {
     expect(visualRows(text, width)).toBe(rows);
   });

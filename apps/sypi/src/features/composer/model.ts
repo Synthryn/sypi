@@ -179,12 +179,13 @@ function wrappedRows(line: string, width: number): number {
   let column = 0;
   for (const part of line.match(/\s+|\S+/gu) ?? []) {
     const size = cells(part);
-    if (column + size <= width) {
-      column += size;
+    // Blanks that do not fit hang over the edge: they start no row.
+    if (part.trim() === "") {
+      column = Math.min(width, column + size);
       continue;
     }
-    // A blank runs over the edge where it stands; a word too long for any row is cut across them.
-    if (part.trim() !== "" && column > 0) {
+    // A word too long for any row is cut where it stands instead of moving to the next one.
+    if (column + size > width && size <= width) {
       rows += 1;
       column = 0;
     }
