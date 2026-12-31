@@ -67,14 +67,23 @@ function headerBox(
 const HEADER_PAD = ["pl-0 pr-0", "pl-2 pr-0", "pl-4 pr-2", "pl-6 pr-4", "pl-8 pr-6"] as const;
 
 /** Pages that head themselves: the header naming them again would show the title twice. */
-const SELF_TITLED = new Set(["settings", "library"]);
+const SELF_TITLED = new Set([
+  "settings",
+  "library",
+  "changes-review",
+  "instructions",
+  "originals",
+  "session-replay",
+  "todo-board",
+  "usage",
+  "usage.receipts",
+]);
 
 const PAGE_TITLES: Readonly<Record<string, string>> = {
   extensions: "Plugins",
   models: "Models",
   profiles: "Profiles",
   themes: "Themes",
-  "changes-review": "Changes",
 };
 
 const sentence = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1);
