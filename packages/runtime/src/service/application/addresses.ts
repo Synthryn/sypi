@@ -49,7 +49,7 @@ import { sessionIdentity } from "./session-state.ts";
 import { homeOfSession } from "./session-home.ts";
 import type { RuntimeContext } from "./context.ts";
 import { wakeSession } from "./agent-wake.ts";
-import { clientOfRun } from "./run-window.ts";
+import { clientOfJob, clientOfRun } from "./run-window.ts";
 import { deliverJobNotice } from "./job-delivery.ts";
 
 const MAX_HISTORY_PAGES = 64;
@@ -566,6 +566,7 @@ export function installAddresses(ctx: RuntimeContext): void {
   });
   ctx.runTools.addresses.runtime = runtime;
   ctx.runTools.jobs.onNotice = (notice) => deliverJobNotice(ctx, notice);
+  ctx.runTools.jobs.clientOf = (job) => clientOfJob(ctx, job);
   ctx.runTools.jobs.onChange = () => notify(ctx.fanout, "runtime.jobs.changed", {});
 }
 

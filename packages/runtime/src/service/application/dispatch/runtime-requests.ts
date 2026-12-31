@@ -34,6 +34,7 @@ import { SESSION_SEARCH_BUDGET_RANGE } from "../../../storage/session-search.ts"
 import { closeAllKeepalives } from "../../../providers/anthropic/cache-keepalive.ts";
 import { closeAllWarmers } from "../../../providers/anthropic/cache-warmer.ts";
 import { prewarmSession } from "../prewarm.ts";
+import { stopWorkOf } from "../run-window.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -163,6 +164,14 @@ export async function handleRuntimeRequest(
       detachSettings.behavior = behavior;
       if (behavior === "stop") await stopAllWork();
       return response(call, { status: behavior === "stop" ? "stopped" : "continuing" });
+    }
+    case "client.window.stop": {
+      const clientId = ctx.clientInstances.get(rpcRequest.connectionId);
+      if (!objectParams(call.params, []) || clientId === undefined)
+        return rpcError(call, -32602, "invalid parameters");
+      if (!(await stopWorkOf(ctx, clientId)))
+        return rpcError(call, -32009, "your turn is just starting or ending; quit again");
+      return response(call, { status: "stopped" });
     }
     case "client.window.policy.set": {
       const params = objectParamsWithOptional(

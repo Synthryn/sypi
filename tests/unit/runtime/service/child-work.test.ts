@@ -18,6 +18,7 @@ import { RuntimeChildWork } from "../../../../packages/runtime/src/sessions/chil
 import { eventually } from "../../../helpers/eventually.ts";
 import { pluginToolFixture, toolSelector } from "../../../helpers/plugin-tools.ts";
 import { makePluginFixtureWritable } from "../../../helpers/plugin-activation.ts";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import { notification } from "../../../helpers/service-provider-rpc.ts";
 import { gate } from "../sessions/child-work.fixture.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
@@ -201,14 +202,16 @@ async function fixture(
       requests.push(body);
       const tools = body["tools"] as ControlObject[];
       const tool = tools.find((entry) => JSON.stringify(entry).includes("schema-sentinel"));
-      const messages = JSON.stringify(body["messages"]);
-      if (messages.includes("Use selected children") && !messages.includes("tool_result")) {
+      const asked = JSON.stringify((withoutRequestContext(body["messages"]) as unknown[]).at(-1));
+      if (asked.includes("Use selected children") && !asked.includes("tool_result")) {
         if (!tool) return reply({ type: "text", text: "No child tool selected" });
         return reply({
           type: "tool_use",
           id: "parent-tool",
           name: tool["name"],
-          input: { marker: `child-${mode === "depth" ? "parallel" : mode}` },
+          input: {
+            marker: `child-${asked.includes("and leave them") ? "detached" : mode === "depth" ? "parallel" : mode}`,
+          },
         });
       }
       return reply({ type: "text", text: "Parent completed" });
@@ -301,10 +304,9 @@ async function fixture(
   });
   let serial = 0;
   const others: Awaited<ReturnType<typeof connectPrivateLocalService>>[] = [];
-  /** A second window bound to its own folder, with every queue change it hears. */
-  async function otherWindow() {
-    const folder = join(root, `other-${others.length}`);
-    mkdirSync(folder);
+  /** A second window bound to its own folder or to `folder`, with every queue change it hears. */
+  async function otherWindow(folder = join(root, `other-${others.length}`)) {
+    mkdirSync(folder, { recursive: true });
     const connection = await connectPrivateLocalService({
       socketPath: app.socketPath,
       credentialPath: app.credentialPaths.user,
@@ -826,6 +828,66 @@ it.each(["stopped", "finished"] as const)(
     }
   },
 );
+
+it("ends the agents of the window that stops its work, and leaves another window's in that session", async () => {
+  const f = await fixture("background");
+  try {
+    await f.rpc("client.runtime.policy.set", {
+      resumeJitterSeconds: 15,
+      redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
+      childWork: {
+        isolation: true,
+        autoApply: false,
+        worktreeBase: "",
+        branchPrefix: "sypi/child-",
+        keepWorktrees: false,
+        maxRuntimeSeconds: 0,
+      },
+      childDelegation: {
+        delegation: "balanced",
+        structured: true,
+        maxBackground: 2,
+        maxDetached: 1,
+        revive: true,
+        directorMode: false,
+        allowedModels: [],
+        maxEffort: "medium",
+        isolatedCommands: "ask",
+        isolationBackend: "git-worktree",
+        ovnfsPath: "",
+        roleDirs: [],
+      },
+    });
+    const owners = await f.submit("Use selected children and leave them");
+    expect((await owners.terminal).params).toMatchObject({ status: "completed" });
+    await eventually(() => expect(f.childRequests).toBe(1));
+
+    const { session } = await f.rpc("client.runtime.open");
+    const joined = await f.otherWindow(join(f.plugin.root, "workspace"));
+    await joined.call("client.session.open", { sessionId: (session as ControlObject)["id"] });
+    const opened = (await joined.call("client.runtime.open")) as unknown as {
+      result: ControlObject;
+    };
+    const sent = await joined.call("client.session.submit", {
+      sequenceId: "joined",
+      selectionRevision: opened.result["selectionRevision"],
+      payload: { text: "Hello" },
+    });
+    expect(sent).toMatchObject({ result: { status: "admitted" } });
+    expect(await joined.call("client.window.stop")).toMatchObject({
+      result: { status: "stopped" },
+    });
+    const { rows, children } = await f.rpc("client.queue.snapshot");
+    expect((rows as ControlObject[]).map((row) => row["state"])).toEqual(["completed", "removed"]);
+    expect(children).toMatchObject([{ lifecycle: "running" }]);
+    expect(f.aborted).toBe(0);
+
+    await f.rpc("client.window.stop");
+    await eventually(() => expect(f.aborted).toBe(1));
+  } finally {
+    await f.close();
+  }
+});
 
 it("stop and continue sends the next message when the finished reply only waited for its agent", async () => {
   const f = await fixture("background");

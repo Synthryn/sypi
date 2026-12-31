@@ -29,6 +29,8 @@ export interface Job {
   readonly label: string;
   readonly startedAt: number;
   readonly scope: { readonly clientId: string; readonly submissionId: string };
+  /** The client whose work it is. */
+  readonly clientId: string;
   readonly sink: ((event: ActivityEvent) => void) | undefined;
   readonly output: OutputWindow;
   /** What each stream wrote, kept apart from `output` and created on its first byte. */
@@ -97,7 +99,7 @@ export const endOf = (result: OwnedCommandResult): JobEnd => {
 
 /** A running job record with its settle promise; `external` marks a job a package runs itself. */
 export function newJob(
-  from: Pick<Job, "sessionKey" | "callId" | "label" | "scope" | "sink">,
+  from: Pick<Job, "sessionKey" | "callId" | "label" | "scope" | "clientId" | "sink">,
   output: OutputWindow,
   external?: (finish: () => void) => NonNullable<Job["external"]>,
 ): { readonly job: Job; readonly finish: () => void } {
@@ -112,6 +114,7 @@ export function newJob(
     label: from.label,
     startedAt: Date.now(),
     scope: from.scope,
+    clientId: from.clientId,
     sink: from.sink,
     output,
     streams: {},

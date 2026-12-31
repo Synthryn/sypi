@@ -34,7 +34,8 @@ export async function exerciseChildren(frame, request, instanceId) {
   if (mode === "child-roles") return `roles:${roles.map((role) => role.roleId).join(",")}`;
   const isolated = mode === "child-isolated";
   const one = mode === "child-one";
-  const background = mode === "child-background";
+  const detached = mode === "child-detached";
+  const background = mode === "child-background" || detached;
   const start = (index) =>
     effect({
       kind: "child.start",
@@ -46,7 +47,7 @@ export async function exerciseChildren(frame, request, instanceId) {
       task: `Review child ${index}`,
       context: ["Explicit child context"],
       ...(isolated ? { isolation: "worktree" } : {}),
-      ...(background ? { background: true } : {}),
+      ...(detached ? { detached: true } : background ? { background: true } : {}),
     });
   const first = await start(0);
   if (background) {

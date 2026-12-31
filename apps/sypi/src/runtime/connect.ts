@@ -348,10 +348,8 @@ export async function connectRuntime(
       queue,
       ...leavingRuntime({
         connection,
-        peer,
         request,
         clientId,
-        shown: activeTarget,
         guest,
         async release() {
           stopListening();

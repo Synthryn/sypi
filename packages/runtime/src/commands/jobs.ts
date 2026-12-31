@@ -48,8 +48,8 @@ export interface JobLimits {
 /** What a job tells the agent unprompted: a batch of watched lines, or its ending. */
 export interface JobNotice {
   readonly sessionKey: string;
-  /** The turn that started the job. */
-  readonly scope: { readonly clientId: string; readonly submissionId: string };
+  /** The client whose work the job is. */
+  readonly clientId: string;
   readonly jobId: string;
   readonly kind: "lines" | "ended";
   readonly text: string;
@@ -89,6 +89,8 @@ export class JobManager {
   onNotice: ((notice: JobNotice) => boolean) | undefined;
   /** Set by the service: a job started or ended, in any session. */
   onChange: (() => void) | undefined;
+  /** Set by the service: the client a new job works for, when its scope does not name that itself. */
+  clientOf: ((job: Pick<Job, "sessionKey" | "scope">) => string) | undefined;
 
   constructor(limits: Partial<JobLimits> = {}) {
     this.#limits = Object.freeze({ ...DEFAULT_JOB_LIMITS, ...limits });
@@ -106,7 +108,10 @@ export class JobManager {
   /** Starts `input.command`; undefined when the running-job cap is reached. */
   start(input: JobStartInput): JobSnapshot | undefined {
     if (this.#running().length >= this.limits.maxRunning) return undefined;
-    const { job, finish } = newJob(input, new OutputWindow(this.limits.maxOutputBytes));
+    const { job, finish } = newJob(
+      this.#owned(input),
+      new OutputWindow(this.limits.maxOutputBytes),
+    );
     const { controller } = job;
     this.#jobs.set(job.jobId, job);
     const observe = (stream: JobStream) => (chunk: Buffer) => this.#append(job, chunk, stream);
@@ -161,11 +166,15 @@ export class JobManager {
     readonly input?: ((text: string) => void) | undefined;
   }): JobSnapshot | undefined {
     if (this.#running().length >= this.limits.maxRunning) return undefined;
-    const { job } = newJob(input, new OutputWindow(this.limits.maxOutputBytes), (done) => ({
-      stoppable: input.stop !== undefined,
-      finish: done,
-      ...(input.input ? { input: input.input } : {}),
-    }));
+    const { job } = newJob(
+      this.#owned(input),
+      new OutputWindow(this.limits.maxOutputBytes),
+      (done) => ({
+        stoppable: input.stop !== undefined,
+        finish: done,
+        ...(input.input ? { input: input.input } : {}),
+      }),
+    );
     const { controller } = job;
     this.#jobs.set(job.jobId, job);
     controller.signal.addEventListener(
@@ -331,6 +340,11 @@ export class JobManager {
     );
   }
 
+  /** Stops every running job of `clientId`'s work, in any session, those that outlive their run too. */
+  async stopFor(clientId: string): Promise<void> {
+    await this.#stop(this.#running().filter((job) => job.clientId === clientId));
+  }
+
   /** Whether the session's job outlives its run; undefined when the job is not the session's. */
   detached(sessionKey: string, jobId: string): boolean | undefined {
     return this.#own(sessionKey, jobId)?.detached;
@@ -454,7 +468,7 @@ export class JobManager {
       return (
         this.onNotice?.({
           sessionKey: job.sessionKey,
-          scope: job.scope,
+          clientId: job.clientId,
           jobId: job.jobId,
           kind,
           text: text.join("\n"),
@@ -485,6 +499,10 @@ export class JobManager {
     const atStart = page.from === window.start;
     const text = safe(decode(page.bytes, atStart, page.to === window.written), this.redact);
     return text.slice(-bytes).replace(/^[\udc00-\udfff]/u, "");
+  }
+
+  #owned<Input extends Pick<Job, "sessionKey" | "scope">>(input: Input) {
+    return { ...input, clientId: this.clientOf?.(input) ?? input.scope.clientId };
   }
 
   #own(sessionKey: string, jobId: string): Job | undefined {

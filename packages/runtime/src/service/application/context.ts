@@ -446,6 +446,8 @@ export interface RuntimeContext {
   };
   selectionToken: (profileId: string, connectionId: string) => string;
   promoteQueue: () => void;
+  /** Whether a pause of its session keeps this queued message from starting. */
+  heldByPause: (entry: { receipt: JournalQueueReceipt; resumeAfterStop?: boolean }) => boolean;
   commitApproval: (
     approvalId: string,
     target: ControlValue,
@@ -587,7 +589,8 @@ export interface RuntimeContext {
   pendingApprovalIds: (turn: ActiveTurn) => string[];
   updateIdle: () => void;
   clearDetachTimer: () => void;
-  stopActiveTurn: (active: ActiveTurn) => Promise<boolean>;
+  /** With `turn` its session's other agents and commands, which someone else may have started, go on. */
+  stopActiveTurn: (active: ActiveTurn, reach?: "session" | "turn") => Promise<boolean>;
   stopAllWork: () => Promise<void>;
   connectionAuthenticated: (
     connectionId: string,

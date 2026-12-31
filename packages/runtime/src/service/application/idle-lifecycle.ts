@@ -108,7 +108,7 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     detachTimer = undefined;
   };
   ctx.clearDetachTimer = clearDetachTimer;
-  const stopActiveTurn = async (active: ActiveTurn): Promise<boolean> => {
+  const stopActiveTurn: RuntimeContext["stopActiveTurn"] = async (active, reach = "session") => {
     ctx.pauseSession(active.identity, "stopped");
     revokeContinuationAllowance(active.identity);
     // A pending "keep working" prompt of this session answers Deny.
@@ -124,9 +124,9 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     // The file tools get no run signal, so their secret-file card is closed here.
     ctx.runTools.asks.withdraw(active.identity, "env-files");
     // A stopped session leaves no command running behind it, unless the jobs setting keeps them.
-    await ctx.runTools.jobs.stopForRun(todoSessionKey(active.identity));
+    if (reach === "session") await ctx.runTools.jobs.stopForRun(todoSessionKey(active.identity));
     ctx.childWork.stop(active.execution.runId);
-    ctx.childWork.stopSession(active.identity.sessionId);
+    if (reach === "session") ctx.childWork.stopSession(active.identity.sessionId);
     for (const [approvalId, entry] of ctx.approvalRecords) {
       if (!entry.receipt && sameExecution(entry.execution, active.execution))
         await ctx.commitApproval(approvalId, entry.target, "cancelled");

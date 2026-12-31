@@ -57,6 +57,7 @@ export function installQueue(ctx: RuntimeContext): void {
   ctx.trustedSelection = trustedSelection;
   ctx.selectionToken = selectionToken;
   ctx.promoteQueue = promoteQueue;
+  ctx.heldByPause = heldByPause;
   ctx.commitApproval = commitApproval;
 
   const queueFollowers = new Set<string>();

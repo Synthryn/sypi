@@ -2,7 +2,6 @@ import { sessionMailbox } from "../../addresses/kinds-session.ts";
 import type { JobNotice } from "../../commands/jobs.ts";
 import { wakeSession } from "./agent-wake.ts";
 import type { RuntimeContext } from "./context.ts";
-import { clientOfRun } from "./run-window.ts";
 
 /** What the turn a finished job starts is asked; the job's own text reaches it as a labelled message. */
 const JOB_WAKE_PROMPT =
@@ -31,12 +30,8 @@ export function deliverJobNotice(ctx: RuntimeContext, notice: JobNotice): boolea
     (turn) => turn.session.identity.sessionId === sessionId,
   );
   if (open !== undefined && !going)
-    void wakeSession(
-      ctx,
-      sessionId,
-      open.profile.id,
-      clientOfRun(ctx, notice.scope),
-      JOB_WAKE_PROMPT,
-    ).catch(() => undefined);
+    void wakeSession(ctx, sessionId, open.profile.id, notice.clientId, JOB_WAKE_PROMPT).catch(
+      () => undefined,
+    );
   return true;
 }

@@ -2,16 +2,14 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createExitPeer, type ExitPeer } from "../../../../packages/client/src/exit-peer.ts";
 import type { PrivateLocalConnection } from "../../../../packages/client/src/local-connection.ts";
-import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { privateRuntimeQueue } from "../../../../packages/client/src/remote-profile-peer/queue-wire.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import {
   readPrivateJson,
   writePrivateJsonAtomic,
 } from "../../../../packages/runtime/src/storage/private-files.ts";
-import { failure, type ControlResult } from "./control.ts";
+import { failure, methodMissing, type ControlResult } from "./control.ts";
 import { peerQuit, type QuitChoice, type QuitSource } from "./quit.ts";
-import type { activeRunTarget } from "./stop-run.ts";
 
 /** Where a window on someone else's runtime (`--connect`) keeps its remembered quit choice. */
 export interface QuitChoiceStore {
@@ -43,14 +41,8 @@ export function homeQuitChoice(home: string): QuitChoiceStore {
 
 /** What tells this window's own work from everyone else's. */
 interface WindowWork {
-  readonly peer: Pick<
-    RemoteProfilePeer,
-    "openWorkspace" | "stopSession" | "stopAndContinue" | "mutateQueue"
-  >;
   readonly request: (method: string, params: ControlObject) => Promise<unknown>;
   readonly clientId: string;
-  /** The run of the session on screen, if one is active. */
-  readonly shown: () => ReturnType<typeof activeRunTarget>;
 }
 
 type Row = ReturnType<typeof privateRuntimeQueue>["rows"][number];
@@ -60,7 +52,6 @@ type Row = ReturnType<typeof privateRuntimeQueue>["rows"][number];
  * sent or caused, never a run of someone else's that it shows, and it remembers the choice on this side.
  */
 function guestQuit(deps: WindowWork, exit: ExitPeer, choice: QuitChoiceStore): QuitSource {
-  const { peer, shown } = deps;
   // What its agents and commands started by themselves is its own too.
   const mine = (row: Row): boolean => (row.startedFor ?? row.scope.clientId) === deps.clientId;
   const live = async (): Promise<readonly Row[]> =>
@@ -68,26 +59,15 @@ function guestQuit(deps: WindowWork, exit: ExitPeer, choice: QuitChoiceStore): Q
       (row) => row.state === "queued" || row.state === "running",
     );
   const stopOwn = async (): Promise<void> => {
-    const rows = await live();
-    const running = rows.filter((row) => mine(row) && row.state === "running");
-    // The runtime names the run that is live now; the screen may still show an earlier step of it.
-    const target = [(await peer.openWorkspace()).activeStop, shown()].find((run) =>
-      running.some((row) => row.scope.identity.sessionId === run?.identity.sessionId),
-    );
-    const here = (row: Row): boolean => row.scope.identity.sessionId === target?.identity.sessionId;
-    if (!running.every(here))
-      throw new Error("a task you started runs in another session; open it and stop it there");
-    // Before the stop, or the next one would start; one left behind keeps the runtime busy for its owner.
-    for (const row of rows)
-      if (mine(row) && row.state === "queued") await peer.mutateQueue?.("remove", row);
-    if (target === undefined) return;
-    // A stop holds what waits behind it in the session; what someone else sent there goes on.
-    const others = rows.some(
-      (row) => !mine(row) && row.state === "queued" && row.held !== true && here(row),
-    );
-    const at = [target.identity, target.submissionId, target.execution] as const;
-    if (others && peer.stopAndContinue !== undefined) await peer.stopAndContinue(...at);
-    else await peer.stopSession(...at);
+    try {
+      await deps.request("client.window.stop", {});
+    } catch (error) {
+      if (!methodMissing(error)) throw error;
+      throw new Error(
+        "this runtime is from an older SyPi and cannot stop your work alone; stop it in its session, or keep it running",
+        { cause: error },
+      );
+    }
   };
   return {
     async state() {

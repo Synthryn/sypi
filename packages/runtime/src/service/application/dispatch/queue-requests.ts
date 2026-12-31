@@ -22,6 +22,7 @@ import {
 } from "../session-state.ts";
 import { EffectRefusal } from "../../../plugins/effects.ts";
 import { queueRow } from "../queue.ts";
+import { removeQueued } from "../queue-remove.ts";
 import { providerBindingIdentity, providerBindingFor } from "../provider-binding.ts";
 import type { RuntimeContext } from "../context.ts";
 import { admittedFolder, ownersToResume } from "../folder-owners.ts";
@@ -298,114 +299,103 @@ export async function handleQueueRequest(
             : entry.receipt.state !== "queued" && entry.receipt.state !== "suspended")
         )
           return rpcError(call, -32007, "queue target changed");
-        let current = sessions.get(scope.identity.sessionId);
-        if (resume) {
-          const available = profileCatalog.loadProfile(entry.receipt.enqueue.profileId);
-          const frozenProfile = entry.receipt.enqueue.frozenSelection?.profile.profile;
-          if (
-            available?.status !== "available" ||
-            !frozenProfile ||
-            entry.receipt.enqueue.references["providerBinding"] !==
-              providerBindingIdentity(providerBindingFor(frozenProfile, providers)) ||
-            selectMcpTools ||
-            entry.receipt.enqueue.references["commandApproval"] !==
-              digest(JSON.stringify(commandApprovalOptionsFor(entry.receipt.enqueue.profileId)))
-          )
-            return rpcError(call, -32004, "frozen selection bindings unavailable");
-          // The run resumes with the owners of the folder it was admitted in.
-          const owners = ownersToResume(ctx, entry.receipt.enqueue.frozenSelection);
-          if (owners === undefined)
-            return rpcError(call, -32004, "frozen workspace is unavailable");
-          const admitted = await (await owners).files.rehydrate(scope);
-          if (admitted.status !== "admitted")
-            return rpcError(call, -32004, "frozen selection could not be revalidated");
-          current ??= initialSession(
-            stateDirectory,
-            available.definition,
-            providers.length > 0,
-            scope.identity,
-          );
-          rememberSession(current);
-          if (
-            !current.projection.submissions.some(
-              (submission) =>
-                submission.clientId === scope.clientId &&
-                submission.submissionId === scope.submissionId,
-            )
-          ) {
-            appendEvent(
-              current,
-              {
-                kind: "submission.accepted",
-                clientId: scope.clientId,
-                submissionId: scope.submissionId,
-                disposition: "queued",
-                execution: executionOf(admitted),
-              },
-              fanout,
-            );
-            appendEvent(
-              current,
-              {
-                kind: "submission.suspended",
-                clientId: scope.clientId,
-                submissionId: scope.submissionId,
-              },
-              fanout,
-            );
-          }
-          const retained = current;
-          const approvalSettings = commandApprovalOptionsFor(current.profile.id);
-          let preparedPlugins: ReturnType<typeof prepareQueuedPlugins>;
-          let restoredMcp: readonly SelectedMcpTool[];
-          try {
-            restoredMcp = mcpConnections.select(
-              admitted.execution,
-              entry.receipt.enqueue.references,
-            );
-            preparedPlugins = prepareQueuedPlugins(admitted, retained);
-          } catch {
-            admitted.admission.generationLease?.release();
-            return rpcError(call, -32004, "frozen contribution bindings are unavailable");
-          }
-          entry.releaseCustomization = preparedPlugins.release;
-          entry.forget = () => void owners.then(({ files }) => files.forget(scope));
-          entry.run = () =>
-            executeQueued(retained, admitted, connectionId, fanout, approvalSettings, [
-              ...restoredMcp,
-              ...preparedPlugins.tools,
-            ]);
-          if (admitted.admission.generationLease) entry.lease = admitted.admission.generationLease;
-          if (ctx.pluginLifecycleActive) pluginOwners.set(JSON.stringify(scope), admitted);
+        if (!resume) {
+          await removeQueued(ctx, entry);
+          return response(call, entry.receipt);
         }
+        let current = sessions.get(scope.identity.sessionId);
+        const available = profileCatalog.loadProfile(entry.receipt.enqueue.profileId);
+        const frozenProfile = entry.receipt.enqueue.frozenSelection?.profile.profile;
+        if (
+          available?.status !== "available" ||
+          !frozenProfile ||
+          entry.receipt.enqueue.references["providerBinding"] !==
+            providerBindingIdentity(providerBindingFor(frozenProfile, providers)) ||
+          selectMcpTools ||
+          entry.receipt.enqueue.references["commandApproval"] !==
+            digest(JSON.stringify(commandApprovalOptionsFor(entry.receipt.enqueue.profileId)))
+        )
+          return rpcError(call, -32004, "frozen selection bindings unavailable");
+        // The run resumes with the owners of the folder it was admitted in.
+        const owners = ownersToResume(ctx, entry.receipt.enqueue.frozenSelection);
+        if (owners === undefined) return rpcError(call, -32004, "frozen workspace is unavailable");
+        const admitted = await (await owners).files.rehydrate(scope);
+        if (admitted.status !== "admitted")
+          return rpcError(call, -32004, "frozen selection could not be revalidated");
+        current ??= initialSession(
+          stateDirectory,
+          available.definition,
+          providers.length > 0,
+          scope.identity,
+        );
+        rememberSession(current);
+        if (
+          !current.projection.submissions.some(
+            (submission) =>
+              submission.clientId === scope.clientId &&
+              submission.submissionId === scope.submissionId,
+          )
+        ) {
+          appendEvent(
+            current,
+            {
+              kind: "submission.accepted",
+              clientId: scope.clientId,
+              submissionId: scope.submissionId,
+              disposition: "queued",
+              execution: executionOf(admitted),
+            },
+            fanout,
+          );
+          appendEvent(
+            current,
+            {
+              kind: "submission.suspended",
+              clientId: scope.clientId,
+              submissionId: scope.submissionId,
+            },
+            fanout,
+          );
+        }
+        const retained = current;
+        const approvalSettings = commandApprovalOptionsFor(current.profile.id);
+        let preparedPlugins: ReturnType<typeof prepareQueuedPlugins>;
+        let restoredMcp: readonly SelectedMcpTool[];
+        try {
+          restoredMcp = mcpConnections.select(admitted.execution, entry.receipt.enqueue.references);
+          preparedPlugins = prepareQueuedPlugins(admitted, retained);
+        } catch {
+          admitted.admission.generationLease?.release();
+          return rpcError(call, -32004, "frozen contribution bindings are unavailable");
+        }
+        entry.releaseCustomization = preparedPlugins.release;
+        entry.forget = () => void owners.then(({ files }) => files.forget(scope));
+        entry.run = () =>
+          executeQueued(retained, admitted, connectionId, fanout, approvalSettings, [
+            ...restoredMcp,
+            ...preparedPlugins.tools,
+          ]);
+        if (admitted.admission.generationLease) entry.lease = admitted.admission.generationLease;
+        if (ctx.pluginLifecycleActive) pluginOwners.set(JSON.stringify(scope), admitted);
         try {
           entry.receipt = await ctx.journal.transitionQueue({
             scope,
             expectedVersion: entry.receipt.version,
-            state: resume ? "queued" : "removed",
-            ...(resume ? { revalidated: true } : {}),
+            state: "queued",
+            revalidated: true,
           });
         } catch (error) {
-          if (resume) {
-            entry.lease?.release();
-            entry.releaseCustomization?.();
-            delete entry.releaseCustomization;
-            delete entry.lease;
-            delete entry.run;
-            pluginOwners.delete(JSON.stringify(scope));
-          }
-          throw error;
-        }
-        if (!resume) {
           entry.lease?.release();
           entry.releaseCustomization?.();
           delete entry.releaseCustomization;
           delete entry.lease;
+          delete entry.run;
           pluginOwners.delete(JSON.stringify(scope));
+          throw error;
         }
         indexQueue(entry.receipt);
         if (
-          current?.projection.submissions.some(
+          current.projection.submissions.some(
             (submission) =>
               submission.clientId === scope.clientId &&
               submission.submissionId === scope.submissionId,
@@ -414,14 +404,14 @@ export async function handleQueueRequest(
           appendEvent(
             current,
             {
-              kind: resume ? "submission.resumed" : "submission.removed",
+              kind: "submission.resumed",
               submissionId: scope.submissionId,
               clientId: scope.clientId,
             },
             fanout,
           );
         publishQueue();
-        if (resume) promoteQueue();
+        promoteQueue();
         return response(call, entry.receipt);
       });
     }
