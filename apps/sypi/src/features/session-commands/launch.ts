@@ -8,6 +8,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
 import { postNotice } from "../../state/notice.ts";
 import { LIBRARY_OPEN } from "../library/ids.ts";
+import { leftPrivateNotice } from "../private/left-over.ts";
 import { applyLaunchModel } from "../models/resolve.ts";
 import { addLaunchDirectories, forkRequested } from "./launch-extras.ts";
 import { watchMaxCost } from "./max-cost.ts";
@@ -24,12 +25,11 @@ const message = (error: unknown): string =>
 /**
  * Opens the session the command line asks for on the attached runtime: `--profile`, `--continue`
  * or `--resume` choose it (otherwise the launch setting does), then `--model` and `--effort` apply
- * to it. A refusal is posted to the session as a notice, before the launch prompt is sent. Rejects,
- * ending the launch, when a private run cannot start a session of its own.
+ * to it. A refusal is posted to the session as a notice, before the launch prompt is sent.
  */
 export async function openLaunchSession(deps: {
   readonly real: RuntimeSession;
-  /** The control that remembers the sessions this run starts; a private run starts on a new one of them. */
+  /** The control that remembers the sessions this run starts, to erase them when it is private. */
   readonly control: RuntimeControl;
   /** Attachment drafts that follow the typed text from the stand-in session to the opened one. */
   readonly carry: readonly { move(from: string, to: string): void }[];
@@ -58,12 +58,11 @@ export async function openLaunchSession(deps: {
         : args.resume !== undefined
           ? await resumeRequested(real, where, args.resume, report)
           : isPrivate
-            ? undefined
+            ? undefined // it was opened in a new session of its own
             : args.prompt !== undefined
               ? await startNew(control).catch((error: unknown) => report(message(error)))
               : await resumeLastSession(real, where, config, report);
-  // A private run never goes on in the ordinary session the runtime opened.
-  const opened = asked ?? (isPrivate ? await startNew(control) : real.sessionId);
+  const opened = asked ?? real.sessionId;
   adoptSession(client, opened, carry);
   if (args.maxCost !== undefined)
     watchMaxCost(args.maxCost, client, real.control, real.subagents.agents);
@@ -80,6 +79,8 @@ export async function openLaunchSession(deps: {
     if (failure !== undefined) report(failure);
   }
   for (const problem of problems) postNotice(client, problem);
+  const left = await leftPrivateNotice(control, config.get());
+  if (left !== undefined) postNotice(client, left);
   if (args.prompt === undefined) return;
   const sent = await deps.control.send(args.prompt);
   if (!sent.ok) postNotice(client, `could not send the launch prompt: ${sent.reason}`);

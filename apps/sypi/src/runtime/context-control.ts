@@ -55,11 +55,15 @@ export interface ContextControl {
   pruneContext?: ((request: PruneAsk, dryRun: boolean) => Promise<PruneOutcome>) | undefined;
 }
 
-/** Library deletion, apart from the rest of the library control. */
+/** Library deletion and what is left to delete, apart from the rest of the library control. */
 export interface LibraryRemoval {
   /**
    * Erase one stored session and its own data (shared stored outputs stay). Refuses the session the
    * runtime is serving. Absent when the runtime cannot delete.
    */
-  remove?: (session: Pick<LibrarySession, "id">) => Promise<ControlResult>;
+  remove?: (
+    session: Pick<LibrarySession, "id">,
+  ) => Promise<ControlResult & { /** Nothing was saved in it. */ readonly missing?: true }>;
+  /** How many private sessions are left in this folder that no open window will erase. */
+  leftPrivate?: () => Promise<number>;
 }

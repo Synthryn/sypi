@@ -1,39 +1,78 @@
-import type { RuntimeControl } from "../../runtime/control.ts";
+import type { ControlResult, RuntimeControl } from "../../runtime/control.ts";
 import type { NamedSession } from "../../runtime/named-session.ts";
+import type { AppStore } from "../../state/app-state.ts";
+import { createStore, type Store } from "../../state/create-store.ts";
 
 /**
  * Private sessions: the ones this run starts while `session.private` is on are erased when it ends.
- * A session the run only opened (the one the runtime resumed, or one picked in the library) is
- * never tracked, so nothing saved earlier is lost.
+ * A session the run only opened (one it continued, picked in the library, or came to by
+ * selecting another profile) is never tracked, so nothing saved earlier is lost.
  */
 export interface PrivateSessions {
-  /** The control, with every session it starts while private remembered. */
-  track(control: RuntimeControl): RuntimeControl;
-  /** `id` as a session to open; one started in its place while private is remembered too. */
+  /**
+   * The control, with every session it starts while private remembered, and every other session
+   * that something is sent in; `served` says which one is open.
+   */
+  track(
+    control: RuntimeControl,
+    served: { readonly sessionId: string | undefined },
+  ): RuntimeControl;
+  /** `id` as a session to open, or a new one for a private window without an id; one started is remembered. */
   named(id: string | undefined): NamedSession | undefined;
+  /** The sessions `erase` would erase while private. */
+  readonly started: Pick<Store<readonly string[]>, "get" | "subscribe">;
   /** Whether `erase` would erase this session. */
   erases(id: string): boolean;
-  /** Erases the remembered sessions if still private; undefined when there were none. */
+  /** Erases the remembered sessions if still private; undefined when there is nothing to say. */
   erase(control: RuntimeControl): Promise<Erased | undefined>;
 }
 
 export interface Erased {
-  /** Something private is still saved. */
+  /** Something sent in this run is still saved. */
   readonly kept: boolean;
-  /** The line that says so, or that says nothing was recorded. */
+  /** The line that says so, or that says what was erased. */
   readonly message: string;
 }
 
-const keeps = (why: string): Erased => ({ kept: true, message: `private session kept: ${why}` });
+const SENDS = ["send", "shell", "steer"] as const;
+const NEVER_USED = "private session erased: nothing from it was recorded";
+const ERASED =
+  "private session erased: its messages are deleted; usage records and permissions you gave stay";
+
+const kept = (why: string): string => `private session kept: ${why}`;
 
 export function privateSessions(isPrivate: () => boolean): PrivateSessions {
-  const started = new Set<string>();
+  const started = createStore<readonly string[]>([]);
+  /** Sessions that stay and hold something this run sent. */
+  const others = new Set<string>();
   const note = <R extends { readonly ok: boolean; readonly sessionId?: string }>(result: R): R => {
-    if (result.ok && result.sessionId !== undefined && isPrivate()) started.add(result.sessionId);
+    const { ok, sessionId } = result;
+    if (ok && sessionId !== undefined && isPrivate() && !started.get().includes(sessionId))
+      started.set([...started.get(), sessionId]);
     return result;
   };
+  const noteSent = (id: string | undefined): void => {
+    if (id !== undefined && isPrivate() && !started.get().includes(id)) others.add(id);
+  };
+  const eraseStarted = async (control: RuntimeControl): Promise<string> => {
+    const ids = started.get(); // the new session below saves nothing and is not one of them
+    const remove = control.library?.remove;
+    if (remove === undefined) return kept("this runtime cannot delete sessions");
+    // The runtime refuses to delete the session it serves: move to a new one first.
+    const away = await control.newSession?.();
+    if (away?.ok !== true)
+      return kept(away === undefined ? "this runtime cannot start sessions" : away.reason);
+    let refused: string | undefined;
+    let saved = false;
+    for (const id of ids) {
+      const result = await remove({ id });
+      if (!result.ok) refused ??= kept(result.reason);
+      else saved ||= result.missing !== true;
+    }
+    return refused ?? (saved ? ERASED : NEVER_USED);
+  };
   return {
-    track(control) {
+    track(control, served) {
       return new Proxy(control, {
         get(target, key) {
           // Read now, not when wrapping: before the runtime attaches, the stand-in has none of these.
@@ -52,37 +91,51 @@ export function privateSessions(isPrivate: () => boolean): PrivateSessions {
               start: async (...args: Parameters<typeof handoff.start>) =>
                 note(await handoff.start(...args)),
             };
-          return Reflect.get(target, key);
+          const value: unknown = Reflect.get(target, key);
+          if (typeof value === "function" && SENDS.some((name) => name === key))
+            return async (...args: unknown[]) => {
+              const before = served.sessionId;
+              try {
+                return (await Reflect.apply(value, target, args)) as ControlResult;
+              } finally {
+                // Refused too: a message whose reply was lost may have been taken. While the runtime
+                // still starts no session is served, and the message waits for the one that will be.
+                noteSent(before ?? served.sessionId);
+              }
+            };
+          return value;
         },
       });
     },
     named: (id) =>
-      id === undefined
+      id === undefined && !isPrivate()
         ? undefined
         : {
             id,
             private: isPrivate(),
             started: (sessionId) => void note({ ok: true, sessionId }),
           },
-    erases: (id) => isPrivate() && started.has(id),
+    started,
+    erases: (id) => isPrivate() && started.get().includes(id),
     async erase(control) {
-      if (!isPrivate() || started.size === 0) return undefined;
-      const remove = control.library?.remove;
-      if (remove === undefined) return keeps("this runtime cannot delete sessions");
-      const ids = [...started]; // the new session below saves nothing and is not one of them
-      // The runtime refuses to delete the session it serves: move to a new one first.
-      const away = await control.newSession?.();
-      if (away?.ok !== true) {
-        return keeps(away === undefined ? "this runtime cannot start sessions" : away.reason);
-      }
-      let kept: Erased | undefined;
-      for (const id of ids) {
-        const result = await remove({ id });
-        if (!result.ok) kept ??= keeps(result.reason);
-      }
-      return (
-        kept ?? { kept: false, message: "private session erased: nothing from it was recorded" }
-      );
+      if (!isPrivate()) return undefined;
+      const said = started.get().length === 0 ? undefined : await eraseStarted(control);
+      if (others.size === 0)
+        return said === undefined
+          ? undefined
+          : { kept: said !== ERASED && said !== NEVER_USED, message: said };
+      const staying = `what you sent in session ${[...others].join(", ")} is kept: this private run did not start it`;
+      return {
+        kept: true,
+        message: said === undefined || said === NEVER_USED ? staying : `${said}\n${staying}`,
+      };
     },
   };
+}
+
+/** Tells the status line which sessions are erased at the end. */
+export function syncErased(privates: Pick<PrivateSessions, "started">, app: AppStore): void {
+  const sync = (): void => app.set((state) => ({ ...state, erasedAtEnd: privates.started.get() }));
+  sync();
+  privates.started.subscribe(sync);
 }

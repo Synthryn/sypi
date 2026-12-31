@@ -177,7 +177,7 @@ export async function scene() {
       void session.setPolicy(policy);
     });
     await session.setPolicy(policy);
-    const control = privates.track(session.control);
+    const control = privates.track(session.control, session);
     const fresh = await control.newSession?.({ leaveRunning: true });
     if (fresh?.ok !== true) throw new Error("no session");
     client.switchSession(fresh.sessionId);

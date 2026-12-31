@@ -95,6 +95,11 @@ export const LibraryRow = memo(function LibraryRow({
       </Badge>
     ) : null,
     session.archived && ui.archived !== "" ? <Badge key="archived">{ui.archived}</Badge> : null,
+    session.private && ui.privateMark !== "" ? (
+      <Badge key="private" tone="warning">
+        {ui.privateMark}
+      </Badge>
+    ) : null,
     session.profileDeleted && ui.profileDeletedMark !== "" ? (
       <Badge key="deleted" tone="warning">
         {ui.profileDeletedMark}

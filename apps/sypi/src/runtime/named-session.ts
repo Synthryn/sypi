@@ -10,12 +10,13 @@ import type { ControlObject } from "../../../../packages/protocol/src/session-co
 import type { ClientStore } from "../state/client-store.ts";
 import { postNotice } from "../state/notice.ts";
 
-/** The session a window names when it opens a runtime, which on its own picks one for the folder. */
+/** The session a window asks for when it opens a runtime, which on its own picks one for the folder. */
 export interface NamedSession {
-  readonly id: string;
-  /** Whether the window is private, and so may only start a private session in place of a lost one. */
+  /** Absent for a private window that opens none by name: it gets a new one. */
+  readonly id?: string | undefined;
+  /** Whether the window is private, and so may only start private sessions. */
   readonly private: boolean;
-  /** Told the id of a session started because the named one is gone, before anything is sent to it. */
+  /** Told the id of a session started for the window, before anything is sent to it. */
   readonly started: (id: string) => void;
 }
 
@@ -36,9 +37,17 @@ type Reading = readonly [RemoteWorkspaceSnapshot, ...unknown[]];
 export const olderRuntime = (connection: Pick<PrivateLocalConnection, "features">): boolean =>
   connection.features?.includes(PICKS_ORDINARY) !== true;
 
+/** Has the sessions the window starts marked private from the start; false when the runtime cannot. */
+const markPrivate = ({ request }: Pick<Runtime<unknown>, "request">): Promise<boolean> =>
+  request("client.window.policy.set", { privateSessions: true }).then(
+    () => true,
+    () => false,
+  );
+
 /**
- * Opens `workspace` in the `named` session, else in the one the runtime picks. An older runtime's pick
- * is not read: a new session takes its place, and without one the window does not open.
+ * Opens `workspace` in the `named` session, else in the one the runtime picks. A private window never
+ * goes in that one, nor any window on an older runtime: it is not read, a new session takes its place,
+ * and without one the window does not open.
  */
 export async function openIn<Read extends Reading>(
   runtime: Runtime<Read> & { readonly connection: Pick<PrivateLocalConnection, "features"> },
@@ -46,14 +55,20 @@ export async function openIn<Read extends Reading>(
   named: NamedSession | undefined,
 ): Promise<Read> {
   const { peer, read } = runtime;
-  if (named !== undefined) return openNamed(runtime, workspace, named);
-  if (!olderRuntime(runtime.connection)) return read(workspace);
+  if (named?.id !== undefined) return openNamed(runtime, workspace, { ...named, id: named.id });
+  const older = olderRuntime(runtime.connection);
+  if (named?.private !== true && !older) return read(workspace);
   const { profile, projection } = (await peer.openWorkspace(workspace)).runtime;
+  // An older runtime is told with the rest of the settings; the window erases the session either way.
+  if (named?.private === true) await markPrivate(runtime);
   try {
-    await peer.createSession(profile.id);
+    const fresh = await peer.createSession(profile.id);
+    named?.started(fresh.runtime.projection.identity.sessionId);
   } catch (cause) {
     throw new Error(
-      `the SyPi runtime running here is an older version. It opened session ${projection.identity.sessionId}, which may be private, and could not start a new one, so nothing was sent; close every SyPi window and start it again`,
+      older
+        ? `the SyPi runtime running here is an older version. It opened session ${projection.identity.sessionId}, which may be private, and could not start a new one, so nothing was sent; close every SyPi window and start it again`
+        : `no private session could be started, so nothing was sent: ${cause instanceof Error ? cause.message : String(cause)}`,
       { cause },
     );
   }
@@ -84,17 +99,12 @@ async function whyNotOpened(
 export async function openNamed<Read extends Reading>(
   runtime: Runtime<Read>,
   workspace: string,
-  named: NamedSession,
+  named: NamedSession & { readonly id: string },
 ): Promise<Read> {
-  const { peer, request, read } = runtime;
+  const { peer, read } = runtime;
   const picked = await peer.openWorkspace(workspace);
   // Before anything can be sent: a session is marked private with its first message.
-  const marks =
-    !named.private ||
-    (await request("client.window.policy.set", { privateSessions: true }).then(
-      () => true,
-      () => false,
-    ));
+  const marks = !named.private || (await markPrivate(runtime));
   let expected = named.id;
   try {
     // Not only while the runtime is idle: other windows may be at work, and this one's run too.

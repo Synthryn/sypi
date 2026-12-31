@@ -79,6 +79,7 @@ export function historyMethods(
   | "getSessionMetadata"
   | "updateSessionMetadata"
   | "deleteSession"
+  | "countLeftPrivateSessions"
   | "getContextBlocks"
   | "dropContext"
   | "pageRecordedSessions"
@@ -485,6 +486,12 @@ export function historyMethods(
       return parseSessionDeleteResult(
         resultObject(await call("client.session.delete", { sessionId })),
       );
+    },
+    async countLeftPrivateSessions(): Promise<number> {
+      const { count } = resultObject(await call("client.window.private.left", {}));
+      if (typeof count !== "number" || !Number.isSafeInteger(count))
+        throw new Error("private runtime returned an invalid count of private sessions");
+      return count;
     },
     async getContextBlocks(): Promise<readonly ContextBlock[]> {
       return parseContextBlocks(resultObject(await call("client.session.context.blocks", {})));

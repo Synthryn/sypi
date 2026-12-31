@@ -26,7 +26,7 @@ import {
   objectParams,
 } from "../rpc-frames.ts";
 import { sessionIdentity } from "../session-state.ts";
-import type { SessionState } from "../../../sessions/session-state.ts";
+import { parseSessionState, type SessionState } from "../../../sessions/session-state.ts";
 import { releaseDirenv } from "../command-environment-prompts.ts";
 import { CLIENT_ID, HISTORY_ID } from "../runtime-state.ts";
 import type { RuntimeContext } from "../context.ts";
@@ -45,6 +45,12 @@ export async function handleSessionCatalogRequest(
   const elsewhere = async (sessionId: string) => {
     const cwd = await folderElsewhere(ctx, windowFolder(), sessionId);
     return cwd === undefined ? undefined : rpcError(call, -32004, chatElsewhere(cwd));
+  };
+  /** Whether the session and this window are both private. */
+  const privateToo = async (sessionId: string) => {
+    if (!ctx.runTools.addresses.privateConnections.has(connectionId)) return false;
+    const saved = await ctx.journal.readSessionState(sessionIdentity(stateDirectory, sessionId));
+    return parseSessionState(saved).private === true;
   };
   // `session.create` marks the sessions it starts; a copy or an import comes about without it.
   const keepPrivate = async (sessionId: string) => {
@@ -319,8 +325,9 @@ export async function handleSessionCatalogRequest(
       const params = objectParams(call.params, ["sessionId"]);
       if (!params || !catalogIdentifier(params["sessionId"]))
         return rpcError(call, -32602, "invalid session delete target");
+      // A private window that changed its folder still erases what it started in the first one.
       const refused = await elsewhere(params["sessionId"]);
-      if (refused) return refused;
+      if (refused && !(await privateToo(params["sessionId"]))) return refused;
       if (params["sessionId"] === own().identity.sessionId)
         return response(call, {
           status: "refused",

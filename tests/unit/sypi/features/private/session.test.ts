@@ -34,7 +34,7 @@ async function run(isPrivate: boolean) {
       },
     } as unknown as RuntimeControl;
     const privates = privateSessions(() => isPrivate);
-    const control = privates.track(raw);
+    const control = privates.track(raw, { sessionId: undefined });
     await journal.admit({ scope: scopeOf("older"), payload: { text: "saved before" } });
     await control.newSession?.();
     await journal.admit({ scope: scopeOf("started"), payload: { text: "typed in this run" } });
@@ -52,7 +52,7 @@ async function run(isPrivate: boolean) {
 
 it("a private run erases the sessions it started and keeps the ones it only opened", async () => {
   const result = await run(true);
-  expect(result.message).toBe("private session erased: nothing from it was recorded");
+  expect(result.message).toContain("its messages are deleted");
   expect(result.started).toBeUndefined();
   expect(result.older).toBeDefined();
 });
@@ -67,7 +67,7 @@ it("closing a private session drops the review marks that name its files", async
       library: { remove: async () => ({ ok: true as const }) },
     } as unknown as RuntimeControl;
     const privates = privateSessions(() => true);
-    const control = privates.track(forgettingMarks(raw, home));
+    const control = privates.track(forgettingMarks(raw, home), { sessionId: "new" });
     await control.newSession?.();
     await privates.erase(control);
     expect(JSON.parse(readFileSync(marks, "utf8"))).toEqual({ older: { b: "kept" } });
@@ -92,7 +92,7 @@ it("erases sessions started, forked and handed off after the runtime attached", 
   // What the client wraps before the runtime attaches has none of these yet.
   const raw: Record<string, unknown> = {};
   const privates = privateSessions(() => true);
-  const control = privates.track(raw as unknown as RuntimeControl);
+  const control = privates.track(raw as unknown as RuntimeControl, { sessionId: undefined });
   Object.assign(raw, {
     newSession: () => made(saved.includes("new") ? "away" : "new"),
     fork: { fork: () => made("forked") },
@@ -109,7 +109,7 @@ it("erases sessions started, forked and handed off after the runtime attached", 
   await control.handoff?.start({} as never);
   expect(await privates.erase(control)).toEqual({
     kept: false,
-    message: "private session erased: nothing from it was recorded",
+    message: expect.stringContaining("its messages are deleted"),
   });
   expect(removed).toEqual(["new", "forked", "handed-off"]);
 });

@@ -101,6 +101,25 @@ export async function sessionToResume(
   return (await latestSessionIn(ctx, workspace, profileId)) ?? randomUUID();
 }
 
+/**
+ * How many private sessions of the window's folder were left behind, by a crash for one. While another
+ * private window is open none is counted: after a reconnect only that window knows which it will erase.
+ */
+export async function leftPrivateSessions(
+  ctx: RuntimeContext,
+  connectionId: string,
+): Promise<number> {
+  for (const other of ctx.runTools.addresses.privateConnections)
+    if (other !== connectionId) return 0;
+  const used = new Set([...ctx.shownSessions()].map((shown) => shown.identity.sessionId));
+  for (const opened of ctx.openedSessions.values()) for (const id of opened) used.add(id);
+  const saved = await ctx.journal.privateSessionsIn(historyScope(ctx.stateDirectory), {
+    directory: ctx.workspaceOf(connectionId).directory,
+    unrecorded: true,
+  });
+  return saved.filter((id) => !used.has(id)).length;
+}
+
 /** Moves `ctx.seed`, which a new window of the launch folder is given, off a session no window may be put in. */
 export async function renewSeed(ctx: RuntimeContext): Promise<void> {
   const { seed } = ctx;

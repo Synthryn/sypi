@@ -51,6 +51,7 @@ export function useStatusParts(
   );
   const appState = useStore(app, (state) => state);
   const run = useStore(client, latestRun);
+  const sessionId = useStore(client, (state) => state.activeSessionId);
   const host = useHostFacts();
   const readings = useStore(probes.readings, (all) => all);
   const owner = useRef(Symbol(`statusline.${mode}`)).current;
@@ -64,6 +65,7 @@ export function useStatusParts(
   useProbes(owner, listed, tick);
   const data: SegmentData = {
     app: appState,
+    sessionId,
     run,
     host,
     theme,

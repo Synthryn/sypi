@@ -33,7 +33,7 @@ import { exitResumeHint } from "./features/quit/resume-hint.ts";
 import { relaunch, restartAction, type RestartRequest } from "./features/quit/restart.ts";
 import { signal } from "./runtime/signal.ts";
 import { finishQuit } from "./features/terminal-status/index.ts";
-import { privateSessions } from "./features/private/session.ts";
+import { privateSessions, syncErased } from "./features/private/session.ts";
 import { forgettingMarks } from "./features/changes-review/review.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
 import { FIRST_SCREEN, installFeatures, welcomeFeatures } from "./features/index.ts";
@@ -161,6 +161,7 @@ async function main(): Promise<void> {
     });
     // Typing and sending work at once; both belong to the session the runtime opens.
     if (ready !== undefined) showStandIn(client, args.resume);
+    syncErased(privates, store);
     const unbind = bindSettings(settings, home, { config: configStore, app: store });
     settings.start();
     // File mentions in a prompt become attachments the runtime reads; `!` lines run in the runtime.
@@ -191,7 +192,7 @@ async function main(): Promise<void> {
       hars,
       ready,
     });
-    const control = privates.track(forgettingMarks(effort.wrap(chain.control), home));
+    const control = privates.track(forgettingMarks(effort.wrap(chain.control), home), session);
     const composer = createComposerFeature(
       runtimeSources(sources, control, {
         arguments: { models: session.models, mcp: session.mcp, themes: () => catalog },

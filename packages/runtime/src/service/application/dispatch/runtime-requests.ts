@@ -35,6 +35,7 @@ import { closeAllKeepalives } from "../../../providers/anthropic/cache-keepalive
 import { closeAllWarmers } from "../../../providers/anthropic/cache-warmer.ts";
 import { prewarmSession } from "../prewarm.ts";
 import { approvalWaitMinutes, stopWorkOf, workState } from "../run-window.ts";
+import { leftPrivateSessions } from "../session-home.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -178,6 +179,10 @@ export async function handleRuntimeRequest(
       if (!(await stopWorkOf(ctx, clientId)))
         return rpcError(call, -32009, "your turn is just starting or ending; quit again");
       return response(call, { status: "stopped" });
+    }
+    case "client.window.private.left": {
+      if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+      return response(call, { count: await leftPrivateSessions(ctx, rpcRequest.connectionId) });
     }
     case "client.window.policy.set": {
       const params = objectParamsWithOptional(

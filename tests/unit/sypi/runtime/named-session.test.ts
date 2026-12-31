@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { privateSessions } from "../../../../apps/sypi/src/features/private/session.ts";
 import { restartAction } from "../../../../apps/sypi/src/features/quit/restart.ts";
 import { resumeRequested } from "../../../../apps/sypi/src/features/session-commands/resume-last.ts";
-import { openNamed } from "../../../../apps/sypi/src/runtime/named-session.ts";
+import { openIn, openNamed } from "../../../../apps/sypi/src/runtime/named-session.ts";
 import { withWorkspaceSwitch } from "../../../../apps/sypi/src/runtime/workspace-switch.ts";
 import type { ClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { PrivateRuntimeRpcError } from "../../../../packages/client/src/remote-profile-peer/wire.ts";
@@ -220,12 +220,62 @@ describe("a window that names its session", () => {
   });
 });
 
+it("a private window does not open when it can start no session of its own", async () => {
+  const read = vi.fn<() => Promise<[never]>>(() => Promise.resolve([served("ordinary")]));
+  const opening = openIn(
+    {
+      connection: { features: ["picks-ordinary-sessions"] },
+      peer: {
+        openWorkspace: () => Promise.resolve(served("ordinary")),
+        openSession: () => Promise.resolve(served("ordinary")),
+        getSessionMetadata: () => Promise.resolve(null),
+        createSession: () => Promise.reject(new Error("the disk is full")),
+      },
+      request: () => Promise.resolve({}),
+      read,
+    },
+    "/w",
+    privateSessions(() => true).named(undefined),
+  );
+  await expect(opening).rejects.toThrow("nothing was sent: the disk is full");
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("a private window that moves to another folder has a session of its own there and erases both", async () => {
+  await theirRuntime();
+  const other = join(root, "other");
+  mkdirSync(other);
+  const plain = await working(newClient(), "ordinary");
+  const there = await guest(newClient(), other);
+  const client = newClient();
+  const privates = privateSessions(() => true);
+  const open = (to: string, id?: string) => guest(client, to, [], privates.named(id));
+  const window = withWorkspaceSwitch({
+    initial: await open(workspace),
+    open,
+    released: () => Promise.resolve(),
+    notices: client,
+  });
+  const control = privates.track(window.control, window);
+  expect(await control.send("a secret")).toMatchObject({ ok: true });
+  await eventually(async () => expect((await window.exit.state()).active).toBe(false));
+  const first = window.sessionId;
+  expect(await control.changeDirectory?.(other)).toMatchObject({ ok: true });
+  expect([first, there.sessionId, plain.id]).not.toContain(window.sessionId);
+  expect(await privates.erase(control)).toMatchObject({
+    kept: false,
+    message: expect.stringContaining("its messages are deleted"),
+  });
+  const again = await guest(newClient());
+  expect((await again.control.library?.list())?.map((row) => row.id)).toEqual([plain.id]);
+});
+
 it("/restart does not name a private session, which is erased on the way out", async () => {
   await theirRuntime();
   const client = newClient();
   const window = await guest(client);
   const privates = privateSessions(() => true);
-  const fresh = await privates.track(window.control).newSession?.();
+  const fresh = await privates.track(window.control, window).newSession?.();
   if (fresh?.ok !== true) throw new Error("no session");
   client.switchSession(fresh.sessionId);
   const args = { ...connectTo(state), overrides: [] };

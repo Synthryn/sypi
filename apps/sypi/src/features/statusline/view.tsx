@@ -85,6 +85,7 @@ export function StatusLine({
     client,
     (s) => s.activeSessionId !== undefined && selectWaiting(s, { sessionId: s.activeSessionId }),
   );
+  const sessionId = useStore(client, (s) => s.activeSessionId);
   const lost = useStore(client, (s) => s.lost === true);
   useStore(focusEnd, (end) => end);
   const readings = useStore(probes.readings, (all) => all);
@@ -102,7 +103,7 @@ export function StatusLine({
   };
   let minute = false;
   const host = useHostFacts();
-  const data: SegmentData = { app: appState, run, host, theme, config, now, readings };
+  const data: SegmentData = { app: appState, sessionId, run, host, theme, config, now, readings };
   const sc = settings ?? config.statusline;
   useSecondTick(sc);
   const columns = width ?? viewport.columns;

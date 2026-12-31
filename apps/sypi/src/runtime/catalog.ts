@@ -83,9 +83,11 @@ export function libraryControl(
   const pageSessionCatalog = peer.pageSessionCatalog?.bind(peer);
   const updateSessionMetadata = peer.updateSessionMetadata?.bind(peer);
   const deleteSession = peer.deleteSession?.bind(peer);
+  const leftPrivate = peer.countLeftPrivateSessions?.bind(peer);
   if (pageSessionCatalog === undefined || updateSessionMetadata === undefined) return undefined;
   return {
     ...(resume === undefined ? {} : { resume }),
+    ...(leftPrivate === undefined ? {} : { leftPrivate }),
     profileId: () => snapshot()?.profile.id,
     recorded: recordedControl(peer, () => snapshot()?.projection.identity),
     pack: packControl(peer, () => process.cwd()),
@@ -107,8 +109,8 @@ export function libraryControl(
             try {
               const result = await deleteSession(session.id);
               if (result.status === "refused") return { ok: false, reason: result.reason };
-              if (result.status === "not-found" || result.setAside === undefined)
-                return { ok: true };
+              if (result.status === "not-found") return { ok: true, missing: true };
+              if (result.setAside === undefined) return { ok: true };
               return {
                 ok: true,
                 note: `Deleted. ${setAsideNotice(result.setAside)}`,

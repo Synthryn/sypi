@@ -138,7 +138,7 @@ export async function openRuntime(
   const privates = privateSessions(() => true);
   const { control } = session;
   return Object.assign(opened, {
-    control: privates.track(control),
+    control: privates.track(control, session),
     erasePrivate: () => privates.erase(control),
   });
 }

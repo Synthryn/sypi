@@ -368,4 +368,19 @@ describe("private and offline notice", () => {
     expect(mounted.view.frame()).toContain("offline");
     expect(mounted.view.frame()).not.toContain("local only");
   });
+
+  it("says private only of a session that the private run erases", async () => {
+    mounted = await mountFeature(withPrivacy, ["statusline"], {
+      settings: { session: { private: true } },
+      columns: 200,
+    });
+    const { app, client, view, settle } = mounted;
+    client.switchSession("mine");
+    app.set((state) => ({ ...state, erasedAtEnd: ["mine"] }));
+    await settle();
+    expect(view.frame()).toMatch(/(?<!not )private/);
+    app.set((state) => ({ ...state, erasedAtEnd: ["another"] }));
+    await settle();
+    expect(view.frame()).toContain("not private");
+  });
 });
