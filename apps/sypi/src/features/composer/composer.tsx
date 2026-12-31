@@ -33,6 +33,7 @@ import { completionRowId } from "./completion-option.tsx";
 import { ComposerFrame } from "./frame.tsx";
 import { CliFrame } from "./cli.tsx";
 import { useCatalog } from "./use-catalog.ts";
+import { useReady } from "./use-ready.ts";
 import { useRunning } from "./use-running.ts";
 import { walkPrompt } from "./recall.ts";
 import { useDraftRows } from "./draft-rows.ts";
@@ -80,6 +81,7 @@ export function Composer(props: ComposerProps): ReactElement {
   const draft = useStore(client, (state) => selectDraft(state, sessionId));
   const editing = useStore(client, (state) => selectSessionUi(state, sessionId).editing);
   const running = useRunning(client, sessionId);
+  const ready = useReady(draft, intake, sessionId);
   const remembered = memoryOf(memory, sessionId);
   const [width, setWidth] = useState(0);
   const [picked, setPicked] = useState(0);
@@ -91,7 +93,7 @@ export function Composer(props: ComposerProps): ReactElement {
   const copy = useCopy();
   const input = useRef<DirectHandle>(null);
   useFocusAction(actions, input);
-  const rows = useDraftRows(draft, width, config);
+  const draftRows = useDraftRows(config);
 
   const mode = useUiMode();
   const catalog = useCatalog(actions, app.actions);
@@ -339,15 +341,16 @@ export function Composer(props: ComposerProps): ReactElement {
       vimPending={app.keyPresets.pendingHint ? vimPending : undefined}
       completion={open || pasteMenu.open ? undefined : ghost.word}
       running={running}
-      ready={draft.trim() !== ""}
+      ready={ready}
+      draft={draft}
+      rowsAt={(columns = width) => draftRows(draft, columns)}
       shell={shellMode}
       onAttach={actions.get("images.attach") === undefined ? undefined : attach.toggle}
       onSend={() => void submit()}
       onStop={() => void actions.run(RUN_STOP)}
       field={
         <div
-          className="relative"
-          style={{ height: `${rows}rem` }}
+          className="relative h-full"
           onLayoutChange={({ rect }: DirectLayoutEvent) => setWidth(rect.width)}
         >
           <TextArea

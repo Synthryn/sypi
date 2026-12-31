@@ -197,7 +197,7 @@ export const composerSendLabel = textSetting({
 export const composerStopLabel = textSetting({
   id: "composer.stopLabel",
   default: "Stop",
-  description: "Text of the send button while a run is active.",
+  description: "Text of the send button while a run is active and nothing is typed.",
   ui: { tab: "Labels", group: "Composer", label: "Stop label" },
 });
 

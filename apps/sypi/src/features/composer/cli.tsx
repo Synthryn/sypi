@@ -36,7 +36,9 @@ export function CliFrame(props: FrameProps): ReactElement {
       <Slot id="composer.attachments.annotate" />
       <div className="flex flex-row items-start gap-1">
         {marker !== "" && <span className="shrink-0 font-bold text-primary">{marker}</span>}
-        <div className="flex flex-col flex-1 min-w-0">{props.field}</div>
+        <div className="flex-1 min-w-0" style={{ height: `${props.rowsAt()}rem` }}>
+          {props.field}
+        </div>
         {config.ui.hints && hint !== "" && props.ready !== true && columns >= 60 && (
           <span className={`shrink truncate whitespace-pre text-subtle ${theme.typography.chrome}`}>
             {`${hint} `}

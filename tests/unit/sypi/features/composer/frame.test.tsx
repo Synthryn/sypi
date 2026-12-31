@@ -20,15 +20,15 @@ describe("the composer card", () => {
     }
   });
 
-  it("renders the two-zone layout with the text field above the bottom toolbar on wide and narrow viewports", async () => {
+  it("draws the empty field and Send on one row on wide and narrow viewports", async () => {
     const wide = await mount({}, { columns: 120 });
     const narrow = await mount({}, { columns: 50 });
     try {
       const wideFrame = wide.view.frame();
-      expect(rowWith(wideFrame, "Send")).toBeGreaterThan(rowWith(wideFrame, "Message SyPi"));
+      expect(rowWith(wideFrame, "Send")).toBe(rowWith(wideFrame, "Message SyPi"));
       expect(wideFrame).not.toContain("ctx");
-      const stacked = narrow.view.frame();
-      expect(rowWith(stacked, "Send")).toBeGreaterThan(rowWith(stacked, "Message SyPi"));
+      const narrowFrame = narrow.view.frame();
+      expect(rowWith(narrowFrame, "Send")).toBe(rowWith(narrowFrame, "Message SyPi"));
     } finally {
       await wide.view.unmount();
       await narrow.view.unmount();
@@ -69,7 +69,7 @@ describe("the composer card", () => {
   });
 
   it("names Stop in words while a run is active, whatever ui.labels says", async () => {
-    const { view, client } = await mount({ ui: { labels: "none" } });
+    const { view, client, settle } = await mount({ ui: { labels: "none" } });
     try {
       client.push(
         { type: "session.opened", sessionId: "s1", seq: 1, title: "S" },
@@ -77,7 +77,7 @@ describe("the composer card", () => {
       );
       client.flush();
       client.switchSession("s1");
-      await view.user.keyboard("x");
+      await settle();
       expect(view.frame()).toContain("Stop");
     } finally {
       await view.unmount();
@@ -114,7 +114,7 @@ describe("the composer card", () => {
     }
   });
 
-  it("leaves the context use to the status line, Send quiet with its key inside, Stop and Queue while running", async () => {
+  it("leaves the context use to the status line, Send quiet with its key inside, Stop in its place while running", async () => {
     const { view, client, context, settle } = await mount({}, { columns: 120 });
     try {
       context.app.set((s) => ({
@@ -135,7 +135,7 @@ describe("the composer card", () => {
       await settle();
       const runningRow = view.frame().split("\n")[rowWith(view.frame(), "Stop")] ?? "";
       expect(runningRow).toContain("Stop");
-      expect(runningRow).toContain("Queue");
+      expect(runningRow).not.toContain("Send");
     } finally {
       await view.unmount();
     }

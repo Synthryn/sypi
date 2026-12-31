@@ -50,6 +50,8 @@ export const MINIMAL_KIT: PreviewKit = {
       list={null}
       app={ctx.app}
       field={<Field />}
+      rowsAt={() => 1}
+      draft=""
       pastes={[]}
       notice={undefined}
       running={false}

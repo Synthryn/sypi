@@ -6,7 +6,7 @@ The composer is the message box above the status line. It grows with its text (`
 
 | Key                                            | Does                                                                                                                                                                             |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Enter                                          | Send. The button reads `composer.sendLabel`, and `composer.stopLabel` while a run is active                                                                                      |
+| Enter                                          | Send. The button reads `composer.sendLabel`, and `composer.stopLabel` while a run is active and nothing is typed                                                                 |
 | Shift+Enter, `composer.newlineKey` (Alt+Enter) | New line                                                                                                                                                                         |
 | Up / Down                                      | Recall sent prompts of this session (`composer.historySize`, 0 turns it off); Up first restores a draft one edit cleared (`composer.keepClearedDraft`)                           |
 | Esc                                            | Stop the running task                                                                                                                                                            |

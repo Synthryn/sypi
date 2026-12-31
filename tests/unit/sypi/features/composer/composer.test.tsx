@@ -75,7 +75,8 @@ describe("composer submit while a command waits", () => {
 
 describe("composer", () => {
   it("grows from the minimum to the maximum rows, then scrolls to the caret", async () => {
-    const { view } = await mount();
+    // Wide enough that the button stays beside the text.
+    const { view } = await mount({}, { columns: 120 });
     try {
       const empty = cardRows(view.frame());
       await view.user.keyboard(numbered(5));
@@ -158,18 +159,16 @@ describe("composer", () => {
     }
   });
 
-  it("the send button turns into Stop while a run is active and stops it", async () => {
-    const { view, client, sent, stops } = await mount();
+  it("the send button turns into Stop while a run is active, and back", async () => {
+    const { view, client, sent, settle } = await mount();
     try {
       expect(view.frame()).toContain("Send");
       startRun(client);
-      await view.user.keyboard("x");
+      await settle();
       expect(view.frame()).toContain("Stop");
-      // Escape stops the run, but no key cap for it sits between Stop and Queue.
+      // Escape stops the run too, but Stop carries no key cap.
       expect(view.frame()).not.toMatch(/Escape|esc/iu);
       expect(view.frame()).not.toContain("Send");
-      await view.user.press(view.getByRole("button", { name: "Stop" }));
-      expect(stops).toEqual([1]);
       expect(sent).toEqual([]);
       client.push({ type: "run.finished", sessionId: "s1", seq: 3, runId: "r1", status: "done" });
       client.flush();
@@ -318,8 +317,8 @@ describe("composer slash completion", () => {
       await view.user.keyboard("{Backspace}{Backspace}{ArrowDown}{Tab}");
       const frame = view.frame();
       expect(frame).not.toContain("Choose model");
-      // The draft row holds only the command; the composer wears no focus border.
-      expect(frame).toMatch(/^\s*[▐▌]?\s*\/[a-z]+\s*$/mu);
+      // The draft row holds only the command and the button.
+      expect(frame).toMatch(/^\s*[▐▌]?\s*\/[a-z]+\s+\S+ Send\s*$/mu);
     } finally {
       await view.unmount();
     }

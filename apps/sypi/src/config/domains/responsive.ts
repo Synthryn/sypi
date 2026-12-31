@@ -46,8 +46,7 @@ const touchColumns = intSetting({
   default: 80,
   min: 0,
   max: 400,
-  description:
-    "At this width in columns or fewer the composer's controls are two rows tall, a finger's reach.",
+  description: "At this width in columns or fewer the header keeps less space at its sides.",
   ui: ui("Touch width"),
 });
 const composerHintColumns = intSetting({
@@ -55,7 +54,7 @@ const composerHintColumns = intSetting({
   default: 76,
   min: 10,
   max: 400,
-  description: "The composer shows its quiet key hint beside Send from this width in columns.",
+  description: "The composer shows its quiet key hint above the text from this width in columns.",
   ui: ui("Composer hint from width"),
 });
 const composerKeyColumns = intSetting({
@@ -63,7 +62,7 @@ const composerKeyColumns = intSetting({
   default: 56,
   min: 10,
   max: 400,
-  description: "The composer draws the key cap next to Send and Stop from this width in columns.",
+  description: "The composer draws the key cap in Send from this width in columns.",
   ui: ui("Composer key caps from width"),
 });
 const menuButton = choiceSetting({

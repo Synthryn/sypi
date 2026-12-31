@@ -39,6 +39,8 @@ const FULL_KIT: PreviewKit = {
       app={ctx.app}
       list={null}
       field={<Field />}
+      rowsAt={() => 1}
+      draft=""
       pastes={[]}
       notice={undefined}
       running={false}

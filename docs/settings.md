@@ -1570,9 +1570,9 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `responsive.compactBelowColumns` (integer, default `64`; 10 to 400): Below this width in columns the window counts as small.
 - `responsive.compactBelowRows` (integer, default `24`; 4 to 200): Below this height in rows the window counts as small.
 - `responsive.narrowColumns` (integer, default `60`; 10 to 400): Below this width, pages stack their rows (names above their details) and drop hints for keys a phone keyboard lacks.
-- `responsive.touchColumns` (integer, default `80`; 0 to 400): At this width in columns or fewer the composer's controls are two rows tall, a finger's reach.
-- `responsive.composerHintColumns` (integer, default `76`; 10 to 400): The composer shows its quiet key hint beside Send from this width in columns.
-- `responsive.composerKeyColumns` (integer, default `56`; 10 to 400): The composer draws the key cap next to Send and Stop from this width in columns.
+- `responsive.touchColumns` (integer, default `80`; 0 to 400): At this width in columns or fewer the header keeps less space at its sides.
+- `responsive.composerHintColumns` (integer, default `76`; 10 to 400): The composer shows its quiet key hint above the text from this width in columns.
+- `responsive.composerKeyColumns` (integer, default `56`; 10 to 400): The composer draws the key cap in Send from this width in columns.
 - `responsive.menuButton` (enum, default `"always"`; one of `"narrow"`, `"always"`, `"never"`): A button in the header that opens the command palette: a way in without a key chord. Narrow shows it below the stacking width.
 - `responsive.panelsButton` (boolean, default `true`): While a sidebar has no room beside the conversation, a header button opens it as a drawer over it.
 
@@ -2018,7 +2018,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Interface text: Hint
 
-- `ui.hintText` (string, default `""`): A quiet hint beside Send; {send} and {newline} become the keys bound to those actions, for example "{newline} newline". Empty shows none.
+- `ui.hintText` (string, default `""`): A quiet hint above the text; {send} and {newline} become the keys bound to those actions, for example "{newline} newline". Empty shows none.
 
 ### Interface text: Settings page
 

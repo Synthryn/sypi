@@ -5,7 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
 import { useShortcut } from "../../ui/shortcut.ts";
-import { useStopHint } from "./stop-hint.ts";
+import { StopHint, useStopHint } from "./stop-hint.tsx";
 import { selectRunView, type RunControl, type RunView } from "./model.ts";
 
 /** The line under the transcript that says what Esc will do and what the runtime has confirmed. */
@@ -55,7 +55,11 @@ export function StopLine({
   const { pad } = theme.spacing[config.density];
   return (
     <div className={`flex flex-row ${pad}`}>
-      <span className={`${theme.typography.chrome} ${tone}`}>{text}</span>
+      {view.phase === "running" && !view.confirming ? (
+        <StopHint className={`${theme.typography.chrome} ${tone}`} />
+      ) : (
+        <span className={`${theme.typography.chrome} ${tone}`}>{text}</span>
+      )}
     </div>
   );
 }

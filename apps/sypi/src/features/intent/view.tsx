@@ -10,7 +10,7 @@ import { useMetrics } from "../../ui/metrics.ts";
 import { gap, px, type Cols, HALF_PAD_BOTTOM } from "../../ui/space.ts";
 import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { useTicker } from "../ticker.ts";
-import { useStopHint } from "../run-control/stop-hint.ts";
+import { StopHint } from "../run-control/stop-hint.tsx";
 import { formatElapsed, intentText, sameIntent, selectIntent } from "./model.ts";
 import { probes } from "../statusline/probes.ts";
 
@@ -39,7 +39,6 @@ export function IntentLine({
   const mode = useUiMode();
   const { touch, page } = useMetrics();
   const layout = useTranscriptLayout();
-  const stopHint = useStopHint();
   const model = useStore(client, selectIntent, sameIntent);
   const timing = useStore(probes.readings, (all) => all.timing);
   const asked = useStore(app, (state) => state.compactionAsked);
@@ -94,8 +93,8 @@ export function IntentLine({
               : intentText({ ...model, elapsedMs: model.elapsedMs + run }, config.intent)}
         {!asking && turn}
       </span>
-      {!touch && !plain && !asking && stopHint !== "" && (
-        <span className={`shrink-0 ${theme.typography.footnote}`}>{stopHint}</span>
+      {!touch && !plain && !asking && (
+        <StopHint className={`shrink-0 ${theme.typography.footnote}`} />
       )}
     </div>
   );

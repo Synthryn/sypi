@@ -87,7 +87,7 @@ describe("a draft typed while an approval waits in a short window", () => {
     [80, 20, 6],
     [80, 24, 8],
   ])(
-    "keeps the status bar, Stop, Queue and the caret at %dx%d with %d lines",
+    "keeps the status bar, the button and the caret at %dx%d with %d lines",
     async (columns, rows, count) => {
       const t = await waiting({ columns: 120, rows: 36 });
       const draft = Array.from({ length: count }, (_, at) => `line ${at + 1}`).join("\n");
@@ -98,7 +98,7 @@ describe("a draft typed while an approval waits in a short window", () => {
       const frame = t.view.frame();
       expect(frame).toContain("Allow once");
       expect(frame).toContain("● runtime");
-      expect(frame).toContain("Stop");
+      expect(frame).toContain(count === 0 ? "Stop" : "Send");
       expect(frame).toContain(count === 0 ? "Message SyPi" : `line ${count}`);
     },
   );

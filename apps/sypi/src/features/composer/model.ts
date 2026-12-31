@@ -171,12 +171,35 @@ export function cutWord(text: string, at: number): string {
   return text.slice(0, from) + text.slice(wordEnd(text, from));
 }
 
+/** Rows one line takes in a field that wraps at words: a word that does not fit starts the next row. */
+function wrappedRows(line: string, width: number): number {
+  const taken = cells(line);
+  if (taken <= width) return 1;
+  let rows = 1;
+  let column = 0;
+  for (const part of line.match(/\s+|\S+/gu) ?? []) {
+    const size = cells(part);
+    if (column + size <= width) {
+      column += size;
+      continue;
+    }
+    // A blank runs over the edge where it stands; a word too long for any row is cut across them.
+    if (part.trim() !== "" && column > 0) {
+      rows += 1;
+      column = 0;
+    }
+    const end = column + size;
+    const more = Math.ceil(end / width) - 1;
+    rows += more;
+    column = end - more * width;
+  }
+  return rows;
+}
+
 /** Rows the text occupies at `width` columns, counting soft wraps (unknown width: line breaks only). */
 export function visualRows(text: string, width: number): number {
   let rows = 0;
-  for (const line of text.split("\n")) {
-    rows += width > 0 ? Math.max(1, Math.ceil(cells(line) / width)) : 1;
-  }
+  for (const line of text.split("\n")) rows += width > 0 ? wrappedRows(line, width) : 1;
   return rows;
 }
 

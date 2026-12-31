@@ -96,7 +96,7 @@ const hintText = textSetting({
   default: "",
   empty: true,
   description:
-    'A quiet hint beside Send; {send} and {newline} become the keys bound to those actions, for example "{newline} newline". Empty shows none.',
+    'A quiet hint above the text; {send} and {newline} become the keys bound to those actions, for example "{newline} newline". Empty shows none.',
   ui: { tab: "Composer", group: "Hint", label: "Hint text" },
 });
 const cliHintText = textSetting({

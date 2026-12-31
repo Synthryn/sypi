@@ -68,8 +68,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The message box is one row: attachment icon, text and button stand side by side, and it grows with
+  the text. Where a narrow window leaves the text too little room, a longer text takes the whole width
+  and the icon and the button move below it.
+- One button instead of Stop and Queue: while a reply runs it is Stop as long as nothing is typed,
+  and Send once there is a draft or an image; that message waits for the reply as before. Esc stops
+  the reply with a draft too. An image can be sent without text by the button, not only by Enter.
 - The message box is quieter: the newline hint beside Send is gone (`ui.hintText` set to
-  `{newline} newline` brings it back), and the context use with its bar moved to the status line, next
+  `{newline} newline` brings it back, now above the text), and the context use with its bar moved to the status line, next
   to the model. The attachment icon is drawn as large as the icons in the header.
 - The terminal window or tab is named after the session (`multiplexers.terminalTitle`, now on).
 - The header no longer shows a gear button; `header.showGear` brings it back.

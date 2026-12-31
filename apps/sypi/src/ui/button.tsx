@@ -79,6 +79,8 @@ const DISABLED: Readonly<Partial<Record<ButtonVariant, string>>> = {
 export interface ButtonProps {
   /** The words of the button; with no visible words it is still the accessible name. */
   readonly label: string;
+  /** The accessible name where it says more than the words; it starts with them. */
+  readonly name?: string;
   readonly onPress: () => void;
   readonly icon?: IconId;
   /** A mark drawn before the words (a checkbox glyph) in a run of its own, so it cannot change the words' font. */
@@ -185,7 +187,7 @@ export function Button(props: ButtonProps): ReactElement {
   );
   return (
     <Pressable
-      aria-label={label}
+      aria-label={props.name ?? label}
       data-testid={props.testId ?? `button-${testIdKey(label)}`}
       variant={BASE[variant]}
       size={drawn}
