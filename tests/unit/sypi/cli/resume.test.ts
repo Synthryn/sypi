@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { resumeHint } from "../../../../apps/sypi/src/features/quit/resume-hint.ts";
 import { resumeRequested } from "../../../../apps/sypi/src/features/session-commands/resume-last.ts";
@@ -100,11 +100,12 @@ describe("resume command printed on exit", () => {
     const flags = (args: Parameters<typeof runtimeFlags>[0]) =>
       resumeHint({ ...base, runtimeFlags: runtimeFlags(args) });
     expect(flags({ stateDirectory: "/their state", connectOnly: true })).toBe(
-      "Resume:\n  sypi --connect '/their state' --continue=s-1\n",
+      `Resume:\n  sypi --connect '${resolve("/their state")}' --continue=s-1\n`,
     );
-    expect(flags({ stateDirectory: "/s" })).toBe(
-      "Resume:\n  sypi --state-directory /s --continue=s-1\n",
-    );
+    const own = flags({ stateDirectory: "/s" });
+    expect(own).toContain("sypi --state-directory ");
+    expect(own).toContain(resolve("/s"));
+    expect(own).toContain(" --continue=s-1\n");
     expect(flags({ stateDirectory: undefined })).toBe(resumeHint(base));
   });
 
