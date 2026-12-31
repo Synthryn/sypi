@@ -11,3 +11,4 @@ minimumReleaseAgeExclude:
 
 overrides:
   vite: ^6.4.6
+  ws: ^8.23.2
