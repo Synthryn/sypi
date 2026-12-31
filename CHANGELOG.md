@@ -101,10 +101,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A window that loses the runtime, or fails to move to another folder, goes on in its own session. It
   used to land in the folder's newest one, so a message, a private one too, could go to the session of
   another window. When its session was deleted it starts a new one and says so; when it cannot get
+- After a reconnect, messages could go to another window's conversation, private ones too: a window that
+  lost the runtime, or failed to move to another folder, landed in the folder's newest session. It now
+  goes on in its own. When its session was deleted it starts a new one and says so; when it cannot get
   back a session that is still saved, nothing is sent and your draft stays.
 - A message on its way when the connection breaks can be sent again without the agent getting it twice.
 - `/restart` returns to the session while another window's run goes on, and `/restart` in a private
-  session, which is erased, starts a new one instead of reporting that the old one is missing.
+  session, which is erased, starts a new one instead of reporting that the old one is missing. After
+  `/cd` it starts in the folder the session works in now, and the printed resume command names it.
 - After a restart the newest turns show their tool calls with name, file and changes again, as the
   older ones do, instead of as a closed card called "tool".
 - `sypi --continue` and `launch.resumeLast` find a session that `sypi --print` started in the folder,

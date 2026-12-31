@@ -3,9 +3,13 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { privateSessions } from "../../../../apps/sypi/src/features/private/session.ts";
 import { restartAction } from "../../../../apps/sypi/src/features/quit/restart.ts";
+import { exitResumeHint } from "../../../../apps/sypi/src/features/quit/resume-hint.ts";
 import { resumeRequested } from "../../../../apps/sypi/src/features/session-commands/resume-last.ts";
+import { namedSession, parseArguments } from "../../../../apps/sypi/src/runtime/launch-args.ts";
 import { openIn, openNamed } from "../../../../apps/sypi/src/runtime/named-session.ts";
 import { withWorkspaceSwitch } from "../../../../apps/sypi/src/runtime/workspace-switch.ts";
+import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import type { ClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { PrivateRuntimeRpcError } from "../../../../packages/client/src/remote-profile-peer/wire.ts";
 import { eventually } from "../../../helpers/eventually.ts";
@@ -270,6 +274,35 @@ it("a private window that moves to another folder has a session of its own there
   expect((await again.control.library?.list())?.map((row) => row.id)).toEqual([plain.id]);
 });
 
+it("/restart after a move to another folder opens the same session there", async () => {
+  await theirRuntime();
+  const other = join(root, "other");
+  mkdirSync(other);
+  const client = newClient();
+  const window = withWorkspaceSwitch({
+    initial: await guest(client),
+    open: (to, id) => guest(client, to, [], privateSessions(() => false).named(id)),
+    released: () => Promise.resolve(),
+    notices: client,
+  });
+  cleanup.push(() => window.close());
+  expect(await window.control.changeDirectory?.(other)).toMatchObject({ ok: true });
+  client.switchSession(window.sessionId);
+  expect(await window.control.send("asked there")).toMatchObject({ ok: true });
+  await eventually(() => expect(shown(client)).toContain("answer 1"));
+  const request: { argv?: readonly string[] } = {};
+  const args = { ...connectTo(state), overrides: [] };
+  restartAction(args, window, client, request, () => undefined).run();
+  const next = parseArguments(request.argv ?? [], {});
+  expect(next.workspace).toBe(other);
+  const named = privateSessions(() => false).named(namedSession(next));
+  expect((await guest(newClient(), next.workspace, [], named)).sessionId).toBe(window.sessionId);
+  const config = createStore(testConfig());
+  expect(exitResumeHint({ client, config, served: window, args: next })).toContain(
+    `--continue=${window.sessionId} --workspace ${other}`,
+  );
+});
+
 it("/restart does not name a private session, which is erased on the way out", async () => {
   await theirRuntime();
   const client = newClient();
@@ -280,7 +313,7 @@ it("/restart does not name a private session, which is erased on the way out", a
   client.switchSession(fresh.sessionId);
   const args = { ...connectTo(state), overrides: [] };
   const request: { argv?: readonly string[] } = {};
-  restartAction(args, workspace, client, request, () => undefined, privates).run();
+  restartAction(args, window, client, request, () => undefined, privates).run();
   expect(request.argv?.some((word) => word.startsWith("--continue"))).toBe(false);
 });
 

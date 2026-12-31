@@ -234,14 +234,14 @@ describe("a window on someone else's runtime (--connect)", () => {
     await theirRuntime();
     const notices: string[] = [];
     const client = newClient();
-    await guest(client, workspace, notices);
+    const window = await guest(client, workspace, notices);
     expect(notices.join("\n")).toMatch(
       /never stops or replaces it: \/restart starts only this window/u,
     );
 
     const request: { argv?: readonly string[] } = {};
     const args = { ...connectTo(state), overrides: [] };
-    restartAction(args, workspace, client, request, () => undefined).run();
+    restartAction(args, window, client, request, () => undefined).run();
     expect(request.argv?.slice(0, 2)).toEqual(["--connect", state]);
     expect(request.argv).not.toContain("--state-directory");
   });

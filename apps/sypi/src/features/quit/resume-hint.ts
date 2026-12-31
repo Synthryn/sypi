@@ -1,5 +1,6 @@
 import type { SypiConfig } from "../../config/schema.ts";
 import { runtimeFlags, type Arguments } from "../../runtime/launch-args.ts";
+import type { RuntimeSession } from "../../runtime/connect-shared.ts";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
@@ -41,7 +42,8 @@ export function resumeHint(session: {
 export function exitResumeHint(deps: {
   readonly client: ClientStore;
   readonly config: Store<SypiConfig>;
-  readonly workspace: string;
+  /** The session served, which names the folder it works in now. */
+  readonly served: Pick<RuntimeSession, "status">;
   /** `fixture` is set for a scripted run, which has no session worth resuming. */
   readonly args: Pick<Arguments, "fixture" | "stateDirectory" | "connectOnly">;
 }): string | undefined {
@@ -52,7 +54,7 @@ export function exitResumeHint(deps: {
     id: activeSessionId,
     userMessages: userMessageCount(entities, activeSessionId ?? ""),
     private: deps.config.get().privacy.private,
-    workspace: deps.workspace,
+    workspace: deps.served.status.workspace,
     cwd: realPath(process.cwd()),
     label: deps.config.get().quit.resumeLabel,
     runtimeFlags: runtimeFlags(deps.args),
