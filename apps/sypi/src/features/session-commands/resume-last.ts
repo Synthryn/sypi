@@ -7,10 +7,14 @@ import type { Store } from "../../state/create-store.ts";
 import { parseActivity, type ActivityBook } from "../home/activity.ts";
 import { fileStorage } from "../ledger/file-storage.ts";
 
+const folderOf = (session: LibrarySession, book: ActivityBook): string | undefined =>
+  session.workspace ?? book[session.id]?.workspace;
+
 /**
- * The most recent session that ran in `workspace`, the one the runtime serves included. The catalogue is shared by
- * every workspace and does not say where a session ran, so the home dashboard's activity record
- * decides; a session it never saw is not offered.
+ * The most recent session that ran in `workspace`, the one the runtime serves included. The runtime
+ * records the folder of every session, whichever client started it; for one from before it did, the
+ * home dashboard's activity record decides. An archived session, or one neither knows the folder
+ * of, is not offered.
  */
 export function lastSessionIn(
   listed: readonly LibrarySession[],
@@ -18,8 +22,25 @@ export function lastSessionIn(
   workspace: string,
 ): LibrarySession | undefined {
   return listed
-    .filter((session) => !session.archived && book[session.id]?.workspace === workspace)
+    .filter((session) => !session.archived && folderOf(session, book) === workspace)
     .toSorted((a, b) => (BigInt(b.sequence) > BigInt(a.sequence) ? 1 : -1))[0];
+}
+
+/** Why `lastSessionIn` found nothing, naming the sessions it left out by rule. */
+function noneToContinue(
+  listed: readonly LibrarySession[],
+  book: ActivityBook,
+  workspace: string,
+): string {
+  const left = [
+    ...(listed.some((session) => session.archived && folderOf(session, book) === workspace)
+      ? ["archived sessions are left out"]
+      : []),
+    ...(listed.some((session) => folderOf(session, book) === undefined)
+      ? ["sessions with no recorded folder are left out"]
+      : []),
+  ];
+  return ["no earlier session in this workspace to continue", ...left].join("; ");
 }
 
 /**
@@ -64,19 +85,19 @@ export async function resumeRequested(
   try {
     if (library?.resume === undefined) throw new Error("this runtime cannot switch sessions");
     const listed = await library.list();
+    const book =
+      request.kind === "id"
+        ? {}
+        : parseActivity(fileStorage(join(where.home, "home-activity.json")).read());
     const target =
       request.kind === "id"
         ? listed.find((session) => session.id === request.id)
-        : lastSessionIn(
-            listed,
-            parseActivity(fileStorage(join(where.home, "home-activity.json")).read()),
-            where.workspace,
-          );
+        : lastSessionIn(listed, book, where.workspace);
     if (target === undefined) {
       throw new Error(
         request.kind === "id"
           ? `no session "${request.id}" to continue`
-          : "no earlier session in this workspace to continue",
+          : noneToContinue(listed, book, where.workspace),
       );
     }
     const resumed = await library.resume(target);
