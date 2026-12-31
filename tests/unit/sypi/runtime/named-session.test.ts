@@ -1,0 +1,216 @@
+import { copyFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { privateSessions } from "../../../../apps/sypi/src/features/private/session.ts";
+import { restartAction } from "../../../../apps/sypi/src/features/quit/restart.ts";
+import { resumeRequested } from "../../../../apps/sypi/src/features/session-commands/resume-last.ts";
+import { openNamed } from "../../../../apps/sypi/src/runtime/named-session.ts";
+import { withWorkspaceSwitch } from "../../../../apps/sypi/src/runtime/workspace-switch.ts";
+import type { ClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
+import { PrivateRuntimeRpcError } from "../../../../packages/client/src/remote-profile-peer/wire.ts";
+import { eventually } from "../../../helpers/eventually.ts";
+import {
+  cleanup,
+  connectTo,
+  guest,
+  newClient,
+  root,
+  state,
+  theirRuntime,
+  workspace,
+} from "./connect-only-fixture.ts";
+import { textsOf } from "./offline-runtime-fixture.ts";
+import { relay, saved, scene } from "./reconnect-fixture.ts";
+
+const shown = (client: ClientStore) =>
+  textsOf(client, client.get().activeSessionId ?? "").join("\n");
+
+/** A guest window with a session of its own, in which `text` was sent and answered. */
+async function working(client: ClientStore, text: string, at = state) {
+  const window = await guest(client, workspace, [], undefined, at);
+  const fresh = await window.control.newSession?.({ leaveRunning: true });
+  if (fresh?.ok !== true) throw new Error("no session");
+  client.switchSession(fresh.sessionId);
+  expect(await window.control.send(text)).toMatchObject({ ok: true });
+  await eventually(() => expect(shown(client)).toContain("answer"));
+  await eventually(async () => expect((await window.exit.state()).active).toBe(false));
+  return { window, id: fresh.sessionId };
+}
+
+const served = (sessionId: string) =>
+  ({ runtime: { profile: { id: "p" }, projection: { identity: { sessionId } } } }) as never;
+const refused = (code: number) => () => Promise.reject(new PrivateRuntimeRpcError("refused", code));
+const gone = refused(-32004);
+const unknown = refused(-32601);
+
+describe("a window that names its session", () => {
+  it.each([
+    { runtime: "does not know the request", open: unknown, starts: 0, says: "did not open" },
+    {
+      runtime: "serves another session",
+      open: () => Promise.resolve(served("other")),
+      starts: 0,
+      says: "another session",
+    },
+    {
+      runtime: "lost it and cannot start one",
+      open: gone,
+      create: unknown,
+      starts: 1,
+      says: "refused",
+    },
+    { runtime: "lost it and serves another", open: gone, starts: 1, says: "another session" },
+    {
+      runtime: "cannot start a private one",
+      open: gone,
+      mark: unknown,
+      private: true,
+      starts: 0,
+      says: "cannot start a private",
+    },
+  ])("is not opened when the runtime $runtime", async (row) => {
+    const createSession = vi.fn<() => Promise<never>>(
+      row.create ?? (() => Promise.resolve(served("fresh"))),
+    );
+    const opening = openNamed(
+      {
+        peer: {
+          openWorkspace: () => Promise.resolve(served("other")),
+          openSession: row.open,
+          createSession,
+        },
+        request: row.mark ?? (() => Promise.resolve({})),
+        read: () => Promise.resolve([served("other")]),
+      },
+      "/w",
+      { id: "mine", private: row.private === true, started: () => undefined },
+    );
+    await expect(opening).rejects.toThrow(row.says);
+    expect(createSession).toHaveBeenCalledTimes(row.starts);
+  });
+
+  it("sends nothing and keeps the draft when an older runtime cannot open it", async () => {
+    const runtime = await scene();
+    const a = await runtime.window();
+    await a.ask("first of A");
+    const b = await runtime.window();
+    await b.ask("first of B");
+    a.client.setDraft(a.id, "not sent yet");
+    a.line.lacks("client.session.open");
+    a.line.cut();
+    await eventually(() => expect(a.texts()).toContain("Could not reconnect"));
+    expect(await a.control.send("into the void")).toMatchObject({ ok: false });
+    expect(runtime.requests).toHaveLength(2);
+    expect(a.client.get().activeSessionId).toBe(a.id);
+    expect(a.client.get().ui[a.id]?.draft).toBe("not sent yet");
+    expect(a.texts()).not.toContain("first of B");
+    expect(await saved(b.control)).toEqual({ [a.id]: "2", [b.id]: "2" });
+  });
+
+  it("returns to it when a move to another folder fails", async () => {
+    const runtime = await theirRuntime();
+    const client = newClient();
+    const a = await working(client, "first of A");
+    const b = await working(newClient(), "first of B");
+    const switched = withWorkspaceSwitch({
+      initial: a.window,
+      open: (to, id) => guest(client, to, [], privateSessions(() => false).named(id)),
+      released: () => Promise.resolve(),
+      notices: client,
+    });
+    cleanup.push(() => switched.close());
+    const moved = await switched.control.changeDirectory?.(join(root, "missing"));
+    expect(moved).toMatchObject({ ok: false, reason: expect.stringContaining("unavailable") });
+    expect(switched.sessionId).toBe(a.id);
+    expect(await switched.control.send("second of A")).toMatchObject({ ok: true });
+    await eventually(() => expect(shown(client)).toContain("answer 3"));
+    expect(runtime.requests.at(-1)).toContain("first of A");
+    expect(await saved(b.window.control)).toEqual({ [a.id]: "4", [b.id]: "2" });
+  });
+
+  it("is given back to each of several guests of one runtime (--connect)", async () => {
+    const runtime = await theirRuntime();
+    const near = join(root, "near");
+    mkdirSync(near, { mode: 0o700 });
+    copyFileSync(join(state, "runtime-user.token"), join(near, "runtime-user.token"));
+    const line = await relay(join(near, "runtime.sock"), join(state, "runtime.sock"));
+    const guests: {
+      client: ClientStore;
+      id: string;
+      switched: ReturnType<typeof withWorkspaceSwitch>;
+    }[] = [];
+    for (const name of ["A", "B", "C"]) {
+      const client = newClient();
+      const { window, id } = await working(client, `first of ${name}`, near);
+      const switched = withWorkspaceSwitch({
+        initial: window,
+        open: (to, sessionId) =>
+          guest(client, to, [], privateSessions(() => false).named(sessionId), near),
+        released: () => Promise.resolve(),
+        notices: client,
+      });
+      cleanup.push(() => switched.close());
+      guests.push({ client, id, switched });
+    }
+    line.cut();
+    for (const { client } of guests)
+      await eventually(() => expect(shown(client)).toContain("Reconnected"));
+    for (const [index, { client, id, switched }] of guests.entries()) {
+      expect(switched.sessionId).toBe(id);
+      expect(await switched.control.send("again")).toMatchObject({ ok: true });
+      await eventually(() => expect(shown(client)).toContain(`answer ${index + 4}`));
+      expect(runtime.requests.at(-1)).toContain(`first of ${"ABC"[index]}`);
+    }
+  });
+
+  it("opens in it after /restart while another window's run goes on", async () => {
+    const runtime = await theirRuntime();
+    const a = await working(newClient(), "first of A");
+    const b = await working(newClient(), "first of B");
+    await a.window.close();
+    const release = runtime.hold();
+    expect(await b.window.control.send("a long one")).toMatchObject({ ok: true });
+    await eventually(() => expect(runtime.requests).toHaveLength(3));
+    const problems: string[] = [];
+    const client = newClient();
+    const again = await guest(client, workspace, [], privateSessions(() => false).named(a.id));
+    const request = { kind: "id", id: a.id } as const;
+    expect(
+      await resumeRequested(again, { home: root, workspace }, request, (text) =>
+        problems.push(text),
+      ),
+    ).toBe(a.id);
+    expect(problems).toEqual([]);
+    release();
+  });
+
+  it("gets a new one and is told so when the command line names one that is gone", async () => {
+    await theirRuntime();
+    const b = await working(newClient(), "first of B");
+    const problems: string[] = [];
+    const window = await guest(newClient(), workspace, [], privateSessions(() => false).named("x"));
+    const opened = await resumeRequested(
+      window,
+      { home: root, workspace },
+      { kind: "id", id: "x" },
+      (text) => problems.push(text),
+    );
+    expect(opened).toBe(window.sessionId);
+    expect(opened).not.toBe(b.id);
+    expect(problems).toEqual(['no session "x" to continue']);
+  });
+});
+
+it("/restart does not name a private session, which is erased on the way out", async () => {
+  await theirRuntime();
+  const client = newClient();
+  const window = await guest(client);
+  const privates = privateSessions(() => true);
+  const fresh = await privates.track(window.control).newSession?.();
+  if (fresh?.ok !== true) throw new Error("no session");
+  client.switchSession(fresh.sessionId);
+  const args = { ...connectTo(state), overrides: [] };
+  const request: { argv?: readonly string[] } = {};
+  restartAction(args, workspace, client, request, () => undefined, privates).run();
+  expect(request.argv?.some((word) => word.startsWith("--continue"))).toBe(false);
+});

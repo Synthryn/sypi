@@ -1,6 +1,7 @@
 import { openLaunchSession } from "./features/session-commands/launch.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import { showRuntime } from "./runtime/open.ts";
+import { carryToReplacement } from "./runtime/named-session.ts";
 import type { PendingSession } from "./runtime/pending.ts";
 import type { AppStore } from "./state/app-state.ts";
 
@@ -18,6 +19,7 @@ export async function followAttach(
   },
 ): Promise<void> {
   let real: RuntimeSession;
+  carryToReplacement(deps.launch.client, deps.launch.carry);
   try {
     real = await pending;
     await deps.arrived;

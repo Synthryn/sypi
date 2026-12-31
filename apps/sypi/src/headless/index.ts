@@ -126,6 +126,7 @@ export async function openRuntime(
     runtime.access,
     { policy: () => ({ enableScope, settleMode, purgeOnRemove }) },
     () => "",
+    undefined,
     (text) => writeStderr(`sypi: ${text}\n`),
   );
   // The runtime only tunes requests (cache retention among them) by what it has been told.

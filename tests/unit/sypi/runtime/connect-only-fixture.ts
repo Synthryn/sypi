@@ -126,16 +126,23 @@ export async function theirRuntime() {
   };
 }
 
-/** This person's window there. */
-export async function guest(client: ClientStore, where = workspace, notices: string[] = []) {
+/** This person's window there, opened in the `named` session if given; `at` is the folder it connects to. */
+export async function guest(
+  client: ClientStore,
+  where = workspace,
+  notices: string[] = [],
+  named?: Parameters<typeof connectRuntimeFor>[7],
+  at = state,
+) {
   const session = await connectRuntimeFor(
-    connectTo(state),
+    connectTo(at),
     where,
     client,
     250,
     ACCESS,
     EXTENSIONS,
     () => "",
+    named,
     (text) => void notices.push(text),
   );
   cleanup.push(() => session.close());

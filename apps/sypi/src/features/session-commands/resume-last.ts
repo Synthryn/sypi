@@ -116,9 +116,10 @@ export async function resumeLastSession(
 
 /**
  * The session `--continue` or `--resume` names, made the one the runtime serves: the workspace's
- * latest for a bare `--continue`, the session with that id otherwise. A refusal is reported and
- * leaves the session the runtime opened, or for a bare `--continue` one that is not private, which
- * `starter` starts if need be. The bare `--resume` picker is the client's to open.
+ * latest for a bare `--continue`, the session with that id otherwise, in which the window was opened
+ * already unless it is gone. A refusal is reported and leaves the session the runtime opened, or for
+ * a bare `--continue` one that is not private, which `starter` starts if need be. The bare
+ * `--resume` picker is the client's to open.
  */
 export async function resumeRequested(
   opened: Opened,
@@ -133,9 +134,11 @@ export async function resumeRequested(
   try {
     if (library?.resume === undefined) throw new Error("this runtime cannot switch sessions");
     listed = await library.list();
-    let target: LibrarySession | undefined;
+    let target: Pick<LibrarySession, "id" | "title"> | undefined;
     if (request.kind === "id") {
       target = listed.find((session) => session.id === request.id);
+      // One without a message is in no list.
+      if (opened.sessionId === request.id) target ??= { id: request.id, title: null };
       if (target === undefined) throw new Error(`no session "${request.id}" to continue`);
     } else {
       const book = parseActivity(fileStorage(join(where.home, "home-activity.json")).read());

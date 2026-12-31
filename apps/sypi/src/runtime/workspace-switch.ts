@@ -14,6 +14,7 @@ import { unavailableMcpContext } from "./mcp-context.ts";
 import { pendingPluginProfile, unavailablePluginProfile } from "./plugin-profile.ts";
 import { unavailablePluginSecrets } from "./plugin-secrets.ts";
 import { noPluginViews } from "./plugin-views.ts";
+import { showReplacement } from "./named-session.ts";
 
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -45,8 +46,8 @@ function follow<T extends object>(get: () => T, own: Partial<T> = {}): T {
  */
 export function withWorkspaceSwitch(options: {
   readonly initial: RuntimeSession;
-  /** Attach to (starting if needed) the runtime serving `workspace`. */
-  readonly open: (workspace: string) => Promise<RuntimeSession>;
+  /** Attach to (starting if needed) the runtime serving `workspace`, in `sessionId` when given. */
+  readonly open: (workspace: string, sessionId?: string) => Promise<RuntimeSession>;
   /** Rejects when a move to `workspace` is not allowed; asked before the current runtime is left. */
   readonly admit?: (workspace: string) => Promise<void>;
   /** Resolves once the runtime that was left has exited. */
@@ -172,14 +173,15 @@ export function withWorkspaceSwitch(options: {
     const { workspace } = current.status;
     say("[SyPi warning] Lost the connection to the runtime; reconnecting.");
     try {
+      const { sessionId } = current;
       void current.close().catch(() => undefined);
-      attach(await options.open(workspace));
+      attach(await options.open(workspace, sessionId), sessionId);
       say(
         "[SyPi] Reconnected. A turn that was running may have been cut off; check it before you send it again.",
       );
     } catch (error) {
       say(
-        `[SyPi warning] Could not reconnect: ${message(error)}. What you typed is kept; restart SyPi.`,
+        `[SyPi warning] Could not reconnect: ${message(error)}. Nothing is sent and what you typed is kept; restart SyPi.`,
       );
     } finally {
       moving = false;
@@ -187,7 +189,8 @@ export function withWorkspaceSwitch(options: {
   };
   let unsubscribeLost = current.onLost?.(() => void reconnect());
   let unsubscribeViews = current.pluginViews?.subscribe(() => fireAll(viewListeners));
-  const attach = (next: RuntimeSession): void => {
+  /** `asked` is the session `next` was opened for; another one it serves replaces a lost one. */
+  const attach = (next: RuntimeSession, asked?: string): void => {
     unsubscribe?.();
     unsubscribeViews?.();
     unsubscribeFailures?.();
@@ -215,6 +218,7 @@ export function withWorkspaceSwitch(options: {
     fire();
     fireAll(extensionListeners);
     fireAll(viewListeners);
+    if (options.notices !== undefined) showReplacement(options.notices, asked, next.sessionId);
   };
   void options.pending?.then(
     (real) => (closed ? undefined : attach(real)),
@@ -231,6 +235,7 @@ export function withWorkspaceSwitch(options: {
         return { ok: false, reason: message(error) };
       }
       const from = current.status.workspace;
+      const { sessionId } = current;
       const left = await current.detach();
       if (!left.ok) return left;
       try {
@@ -246,7 +251,7 @@ export function withWorkspaceSwitch(options: {
         const reason = message(error);
         try {
           await options.released();
-          attach(await options.open(from));
+          attach(await options.open(from, sessionId), sessionId);
         } catch (restore) {
           return {
             ok: false,

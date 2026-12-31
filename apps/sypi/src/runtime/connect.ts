@@ -48,6 +48,7 @@ import { wireExtensions } from "./extensions-wire.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { peerQueue } from "./queue-peer.ts";
 import { windowId } from "./window-id.ts";
+import { openNamed, type NamedSession } from "./named-session.ts";
 import { leavingRuntime, type QuitChoiceStore } from "./leave.ts";
 import { endRuns } from "./connection-lost.ts";
 import { activeRunTarget, stopAgentRun } from "./stop-run.ts";
@@ -87,6 +88,8 @@ export async function connectRuntime(
   systemText?: SystemText,
   /** Set on someone else's runtime (`--connect`), which is never asked to leave or to remember. */
   guest?: QuitChoiceStore,
+  /** The session to open instead of the one the runtime picks for the folder. */
+  named?: NamedSession,
 ): Promise<RuntimeSession> {
   const clientId = extensions?.interactive ? `${INTERFACE_CLIENT_PREFIX}${windowId()}` : windowId();
   const connection = await connectPrivateLocalService({
@@ -204,7 +207,10 @@ export async function connectRuntime(
     const subagents = createSubagentSource(call, childEntries(request));
     const queue = peerQueue(peer, subagents, () => activeTarget(), { clientId });
     // Only the first open names the folder: a resync must not fail because it was since removed.
-    const [opened, openCommand] = await read(workspace);
+    const [opened, openCommand] =
+      named === undefined
+        ? await read(workspace)
+        : await openNamed({ peer, request, read }, workspace, named);
     root = realPath(workspace);
     if (opened.runtime.selectionRevision !== undefined)
       await peer.loadDraft(opened.runtime.profile.id);

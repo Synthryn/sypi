@@ -297,7 +297,7 @@ it("a message whose reply was lost is sent again under the same ID and runs once
   const next = notification(
     app.connection,
     "runtime.session.terminal",
-    (notice) => (notice.params as { submissionId?: string }).submissionId === sent[2],
+    (notice) => (notice.params as { submissionId?: string }).submissionId === sent[1],
   );
   expect(await control.send("next")).toEqual({ ok: true, submissionId: expect.any(String) });
   await next;
@@ -307,10 +307,10 @@ it("a message whose reply was lost is sent again under the same ID and runs once
   const again = notification(
     app.connection,
     "runtime.session.terminal",
-    (notice) => (notice.params as { submissionId?: string }).submissionId === sent[3],
+    (notice) => (notice.params as { submissionId?: string }).submissionId === sent[2],
   );
   expect(await control.send("once")).toEqual({ ok: true, submissionId: expect.any(String) });
-  expect(sent[3]).not.toBe(sent[0]);
+  expect(sent[2]).not.toBe(sent[0]);
   await again;
   expect(requests).toHaveLength(3);
 });
