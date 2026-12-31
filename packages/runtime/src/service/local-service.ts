@@ -27,6 +27,7 @@ import {
 } from "../../../protocol/src/private-endpoint.ts";
 import {
   createPrivateStreamReader,
+  NAMES_SESSION,
   PICKS_ORDINARY,
   PRIVATE_PROTOCOL_VERSION,
 } from "../../../protocol/src/private-stream.ts";
@@ -423,6 +424,8 @@ export async function startPrivateLocalService(input: {
     connectionId: string,
     principal: PrivateLocalPrincipal,
     clientInstanceId: string,
+    /** Whether the client said `NAMES_SESSION`. */
+    namesSession: boolean,
   ) => void;
   readonly onConnectionClosed?: (
     connectionId: string,
@@ -601,6 +604,7 @@ export async function startPrivateLocalService(input: {
             connectionId,
             principal,
             Reflect.get(call.params as object, "clientInstanceId") as string,
+            Reflect.get(call.params as object, NAMES_SESSION) === true,
           );
           if (principal === "user") {
             const sendNotice = (outgoing: Uint8Array): boolean => {

@@ -230,3 +230,23 @@ export function privateSessionsIn(
     .all(scope.runtimeId, scope.historyId, directory, directory, unrecorded ? 1 : 0)
     .map((row) => String(row["id"]));
 }
+
+/** Whether the client instance sent a message in a session that works in `directory`. */
+export function clientWorkedIn(
+  database: DatabaseSync,
+  scope: { readonly runtimeId: string; readonly historyId: string },
+  clientId: string,
+  directory: string,
+): boolean {
+  return (
+    database
+      .prepare(
+        `SELECT 1 FROM session_home_v2 h JOIN journal_submissions s
+           ON s.runtime_id = h.runtime_id AND s.history_id = h.history_id
+             AND s.session_id = h.session_id AND s.client_id = ?
+         WHERE h.runtime_id = ? AND h.history_id = ?
+           AND json_extract(h.state_json, '$.cwd') = ? LIMIT 1`,
+      )
+      .get(clientId, scope.runtimeId, scope.historyId, directory) !== undefined
+  );
+}

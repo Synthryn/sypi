@@ -277,6 +277,12 @@ export interface PrivateJournal extends QueueJournal {
     scope: { readonly runtimeId: string; readonly historyId: string },
     folder: SessionFolder,
   ): Promise<readonly string[]>;
+  /** Whether the client instance sent a message in a session that works in `directory`. */
+  clientWorkedIn(
+    scope: { readonly runtimeId: string; readonly historyId: string },
+    clientId: string,
+    directory: string,
+  ): Promise<boolean>;
   /** Searches the newest sessions of `profileId`; see `searchSessions`. */
   searchSessions(
     scope: { readonly runtimeId: string; readonly historyId: string },
@@ -616,6 +622,8 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
         folder: folder ?? null,
       })) ?? undefined,
     privateSessionsIn: (scope, folder) => request({ type: "session-home-private", scope, folder }),
+    clientWorkedIn: (scope, clientId, directory) =>
+      request({ type: "session-home-client", scope, clientId, directory }),
     searchSessions: (scope, profileId, search, mask) =>
       searchSessions(
         {

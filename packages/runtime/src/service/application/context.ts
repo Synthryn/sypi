@@ -271,6 +271,10 @@ export interface RuntimeContext {
   openedSessions: Map<string, Set<string>>;
   /** Every private session's id, and the runs and sessions started from one, to that session's id. */
   privateWork: Map<string, string>;
+  /** Connections of a client from before `NAMES_SESSION`. */
+  olderClients: Set<string>;
+  /** Which folders each client instance opened, as `<client>\n<folder identity>`. */
+  clientFolders: Set<string>;
   /** The sessions of private connections that closed, with when. */
   leftPrivate: Map<string, number>;
   /** The last deletion or opening of a session; the next one waits for it (`inTurn`). */
@@ -613,6 +617,7 @@ export interface RuntimeContext {
     connectionId: string,
     principal: PrivateLocalPrincipal,
     clientInstanceId: string,
+    namesSession: boolean,
   ) => void;
   connectionClosed: (connectionId: string, principal: PrivateLocalPrincipal | undefined) => void;
 

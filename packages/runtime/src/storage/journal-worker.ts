@@ -22,6 +22,7 @@ import { findExisting, importConversation, readPackSource } from "./session-pack
 import { sqliteSessionSource } from "./session-search.ts";
 import {
   latestSessionOf,
+  clientWorkedIn,
   privateSessionsIn,
   readSessionHome,
   readSessionState,
@@ -364,6 +365,9 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "session-home-private":
             value = privateSessionsIn(database, message.scope, message.folder);
+            break;
+          case "session-home-client":
+            value = clientWorkedIn(database, message.scope, message.clientId, message.directory);
             break;
           case "session-search-sessions":
             value = sqliteSessionSource(database, message.scope, message.profileId).sessions(

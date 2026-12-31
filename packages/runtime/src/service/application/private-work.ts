@@ -66,6 +66,8 @@ export function listedRows(
   rows: readonly SessionCatalogRow[],
   recovery: SessionCatalogQuery["recovery"],
 ): SessionCatalogRow[] {
+  // An older client cannot read the mark, and would offer the session as an ordinary one.
+  if (ctx.olderClients.has(connectionId)) return rows.filter((row) => row.private !== true);
   const known = knownTo(ctx, connectionId);
   return rows.flatMap((row) => {
     const { sessionId } = row.identity;
