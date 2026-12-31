@@ -62,8 +62,10 @@ it("shows every capability before the card that gives them in every folder", asy
   expect(await ask(many)).toBe("allow");
   expect(questions.length).toBeGreaterThan(1);
   const shown = questions.flatMap((question) => question.split(/[\s,]+/u));
-  for (const capability of many.slice(0, -1)) expect(shown).toContain(capability);
-  expect(shown).toContain(`${many.at(-1)}.`);
+  expect(shown.filter((word) => word.startsWith("service."))).toEqual([
+    ...many.slice(0, -1),
+    `${many.at(-1)}.`,
+  ]);
 });
 
 it("takes a refusal of an early card as the refusal", async () => {
