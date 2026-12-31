@@ -46,10 +46,12 @@ const PLAIN = "plain";
 /** Narrowest view that keeps the split layout; narrower draws one column. */
 const SPLIT_MIN = 80;
 
-/** Long code lines wrap at a space, or at any column when a word is wider than the view. */
+/**
+ * Long code lines wrap at a space, or at any column when a word is wider than the view. A line may
+ * come in several pieces (its changed words), so they flow as one text.
+ */
 const WRAPPED = {
-  code: "flex-1 min-w-0 flex flex-col",
-  token: "font-mono break-words",
+  code: "flex-1 min-w-0 whitespace-pre-wrap break-words",
 } as const;
 
 /**
