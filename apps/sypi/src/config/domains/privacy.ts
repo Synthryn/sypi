@@ -15,7 +15,7 @@ const PRIVACY_TEXT = textTable("privacy", UI, {
     "Status line text in a private run while the open session is one it will not erase, such as a continued one; empty hides it.",
   ],
   leftOver: [
-    "Private sessions left over in this folder: {count}. They stay until you delete them in /sessions, where they are marked; those of other profiles show with {scope}.",
+    "Private sessions left over in this folder: {count}. They stay until you delete them in /sessions, where they are marked; keep one that a window still waiting to reconnect is in. Those of other profiles show with {scope}.",
     "Left-over notice",
     "Shown once at start when private sessions are still saved, after a crash for one; {count} is how many, {scope} the library's profile scope key. Empty shows none.",
   ],

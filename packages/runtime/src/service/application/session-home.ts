@@ -101,9 +101,13 @@ export async function sessionToResume(
   return (await latestSessionIn(ctx, workspace, profileId)) ?? randomUUID();
 }
 
+/** How long the sessions of a private window that went away are kept for it to come back to. */
+const RETURN_GRACE_MS = 10 * 60_000;
+
 /**
  * How many private sessions of the window's folder were left behind, by a crash for one. While another
  * private window is open none is counted: after a reconnect only that window knows which it will erase.
+ * Nor are those of one that went away a moment ago and may only have lost its connection.
  */
 export async function leftPrivateSessions(
   ctx: RuntimeContext,
@@ -113,6 +117,9 @@ export async function leftPrivateSessions(
     if (other !== connectionId) return 0;
   const used = new Set([...ctx.shownSessions()].map((shown) => shown.identity.sessionId));
   for (const opened of ctx.openedSessions.values()) for (const id of opened) used.add(id);
+  for (const [id, closedAt] of ctx.leftPrivate)
+    if (Date.now() - closedAt < RETURN_GRACE_MS) used.add(id);
+    else ctx.leftPrivate.delete(id);
   const saved = await ctx.journal.privateSessionsIn(historyScope(ctx.stateDirectory), {
     directory: ctx.workspaceOf(connectionId).directory,
     unrecorded: true,
@@ -120,11 +127,16 @@ export async function leftPrivateSessions(
   return saved.filter((id) => !used.has(id)).length;
 }
 
-/** Moves `ctx.seed`, which a new window of the launch folder is given, off a session no window may be put in. */
-export async function renewSeed(ctx: RuntimeContext): Promise<void> {
+/**
+ * Moves `ctx.seed`, which a new window of the launch folder is given, off a session no window may be
+ * put in, one just `deleted` too.
+ */
+export async function renewSeed(ctx: RuntimeContext, deleted = false): Promise<void> {
   const { seed } = ctx;
-  if (await offered(ctx, seed)) return;
-  const sessionId = await sessionToResume(ctx, ctx.launchWorkspace, seed.profile.id);
+  if (!deleted && (await offered(ctx, seed))) return;
+  const sessionId = deleted
+    ? ((await latestSessionIn(ctx, ctx.launchWorkspace, seed.profile.id)) ?? randomUUID())
+    : await sessionToResume(ctx, ctx.launchWorkspace, seed.profile.id);
   const identity = sessionIdentity(ctx.stateDirectory, sessionId);
   await ctx.loadSessionRecovery(identity);
   const next = ctx.sessions.get(sessionId) ?? (await restoredSession(ctx, seed.profile, identity));
@@ -133,6 +145,19 @@ export async function renewSeed(ctx: RuntimeContext): Promise<void> {
   await ctx.refreshAssistantWindow(next);
   // Another window may have moved it meanwhile.
   if (ctx.seed === seed) ctx.seed = next;
+}
+
+/**
+ * Runs what deletes a session and what puts a window in a saved one after each other, so no window
+ * ends up in a session that was deleted while it was being opened.
+ */
+export function inTurn<T>(ctx: RuntimeContext, move: () => Promise<T>): Promise<T> {
+  const result = ctx.sessionMoves.then(move);
+  ctx.sessionMoves = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
 }
 
 /**

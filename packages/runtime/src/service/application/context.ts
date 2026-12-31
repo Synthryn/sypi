@@ -269,6 +269,10 @@ export interface RuntimeContext {
   clientActivity: Map<string, { sessionId: string | undefined; lastActiveMs: number }>;
   /** The sessions each connection created or opened, by connection ID: the ones it may attach ACP MCP servers to. */
   openedSessions: Map<string, Set<string>>;
+  /** The sessions of private connections that closed, with when. */
+  leftPrivate: Map<string, number>;
+  /** The last deletion or opening of a session; the next one waits for it (`inTurn`). */
+  sessionMoves: Promise<void>;
   childUsage: ReturnType<typeof createChildUsage>;
   indexQueue: (receipt: JournalQueueReceipt) => void;
   restoreQueue: () => Promise<void>;

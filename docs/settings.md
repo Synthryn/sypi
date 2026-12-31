@@ -4836,7 +4836,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `privacy.privateLabel` (default `"private"`): Private label
 - `privacy.keptLabel` (default `"not private"`): Not-private label
-- `privacy.leftOver` (default `"Private sessions left over in this folder: {count}. They stay until you delete them in /sessions, where they are marked; those of other profiles show with {scope}."`): Left-over notice
+- `privacy.leftOver` (default `"Private sessions left over in this folder: {count}. They stay until you delete them in /sessions, where they are marked; keep one that a window still waiting to reconnect is in. Those of other profiles show with {scope}."`): Left-over notice
 - `privacy.localLabel` (default `"local only"`): Local label
 - `privacy.offlineLabel` (default `"offline"`): Offline label
 
