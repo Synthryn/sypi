@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   inMemoryGrants,
@@ -65,9 +66,11 @@ const allowed = async (source: InMemoryGrants) => {
   return read.value;
 };
 
-/** Tab from the first control of the page to the one `steps` before its end. */
-const fromTheEnd = async (t: Awaited<ReturnType<typeof mount>>, steps: number): Promise<void> => {
-  await t.view.user.keyboard("{Shift>}" + "{Tab}".repeat(steps) + "{/Shift}");
+/** Shift+Tab from the first control of the page to its last; the first press may only show the focus. */
+const toTheEnd = async (t: Awaited<ReturnType<typeof mount>>): Promise<void> => {
+  const first = t.focused();
+  for (let press = 0; press < 2 && isDeepStrictEqual(t.focused(), first); press++)
+    await t.view.user.keyboard("{Shift>}{Tab}{/Shift}");
 };
 
 /** Wheels the page down until `text` and the rows under it are on screen. */
@@ -93,7 +96,7 @@ describe("what a scheduled run may do alone", () => {
       });
       await source.setUnattended("main", { mode: "pre-approved", grantIds: [] });
       const t = await mount(source, columns, rows);
-      await fromTheEnd(t, 1);
+      await toTheEnd(t);
       let done = false;
       const set = vi.spyOn(source, "setUnattended").mockImplementation(async (_, value) => {
         done = true;
@@ -120,7 +123,7 @@ describe("what a scheduled run may do alone", () => {
         done = value.mode === "pre-approved";
         return Promise.resolve({ ok: true, value });
       });
-      await fromTheEnd(t, 1);
+      await toTheEnd(t);
       await t.view.user.keyboard("{ArrowRight}");
       expect(await unseenWhenGranted(t, [...all, "Warning:", "once."], () => done)).toEqual([]);
     },

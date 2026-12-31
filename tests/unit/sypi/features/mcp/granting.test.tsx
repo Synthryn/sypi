@@ -187,10 +187,8 @@ describe("allowing a read from a server", () => {
 
   it.each(SMALL)("waits until all it names was shown, at %i x %i", async (columns, rows) => {
     const { m, context } = await ask(all.join(" "), [columns, rows]);
-    // The granting button comes after the refusal.
-    await focusOn(m, "Deny");
-    await m.view.user.keyboard("{Tab}");
-    expect(await unseenWhenGranted(m, all, () => context.reads() > 0)).toEqual([]);
+    const read = (): boolean => context.reads() > 0;
+    expect(await unseen(m, /Show rest|Allow Once/u, all, read)).toEqual([]);
   });
 
   it("takes one press where all of it fits", async () => {

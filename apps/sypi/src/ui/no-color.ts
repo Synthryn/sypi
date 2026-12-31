@@ -9,5 +9,5 @@ export function useNoColor(): boolean {
   return config.environment.colorDepth === "monochrome" || Boolean(process.env["NO_COLOR"]);
 }
 
-/** Cells SyTUI's `[ ` and ` ]` add to a button's words. */
+/** Cells SyTUI's `[ ` and ` ]` add to a status line segment; the kit's `Button` holds them in its padding. */
 export const BRACKET_CELLS = 4;

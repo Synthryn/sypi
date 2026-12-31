@@ -1,4 +1,4 @@
-import { act } from "react";
+import { setImmediate } from "node:timers/promises";
 import type { mountFeature } from "../features/testing.tsx";
 import { vi } from "vitest";
 
@@ -15,11 +15,16 @@ export const SMALL = [
 export const words = (count: number): string[] =>
   Array.from({ length: count }, (_, at) => `word${String(at + 1).padStart(3, "0")}`);
 
+/** Lets what waits be drawn: a few turns of the event loop, which the faked timers leave alone. */
+export async function drawn(): Promise<void> {
+  for (let turn = 0; turn < 4; turn++) await setImmediate();
+}
+
 /** Lets the guard's time pass and what waits be drawn. */
 export async function pause(): Promise<void> {
-  await act(async () => Promise.resolve());
+  await drawn();
   await vi.advanceTimersByTimeAsync(1100);
-  await act(async () => Promise.resolve());
+  await drawn();
 }
 
 /** Walks the focus to the button `name` with Tab, as a person without a pointer does. */

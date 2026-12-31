@@ -119,6 +119,7 @@ function Browser({ context }: { readonly context: McpContext }): ReactElement {
             label={fill(item.family === "resource" ? labels.resourceLabel : labels.promptLabel, {
               name: item.name,
             })}
+            className="max-w-full"
             onPress={() => context.select(item.reference)}
           />
         </Row>

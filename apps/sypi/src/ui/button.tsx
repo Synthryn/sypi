@@ -205,7 +205,8 @@ export function Button(props: ButtonProps): ReactElement {
         props.onFocus?.(event);
       }}
       {...(props.onBlur === undefined ? {} : { onBlur: props.onBlur })}
-      className={({ defaultClassName }) => cn(defaultClassName, own)}
+      // As a string, or SyTUI's brackets (keyboard focus, NO_COLOR) widen the button instead of taking its padding.
+      className={cn(own)}
     >
       {content}
     </Pressable>

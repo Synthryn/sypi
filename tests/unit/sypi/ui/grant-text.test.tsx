@@ -1,10 +1,10 @@
-import { act, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmDialog } from "../../../../apps/sypi/src/features/confirm-dialog.tsx";
 import { ModalSheet } from "../../../../apps/sypi/src/features/modal-sheet.tsx";
 import { GrantButton } from "../../../../apps/sypi/src/ui/grant-button.tsx";
 import { GrantText, useGrantGate } from "../../../../apps/sypi/src/ui/grant-text.tsx";
-import { unseenWhenGranted } from "./reading.ts";
+import { drawn, unseenWhenGranted } from "./reading.ts";
 import { mountKit } from "./testing.tsx";
 
 beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
@@ -68,14 +68,14 @@ describe.each(SURFACES)("a button that grants something, %s", (_, Surface) => {
         const frame = t.view.frame();
         for (const word of all) if (frame.includes(word)) seen.add(word);
       };
-      await act(async () => Promise.resolve());
+      await drawn();
       look();
       const name = (): RegExp => (t.view.queryByRole("button", { name: "Run" }) ? /Run/u : /rest/u);
       t.view.getByRole("button", { name: name() });
       for (let press = 0; press < 90 && grant.mock.calls.length === 0; press++) {
         await t.view.user.keyboard("{Tab}".repeat(press === 0 && Surface === Page ? 1 : 0));
         await t.view.user.keyboard("{Enter}");
-        await act(async () => Promise.resolve());
+        await drawn();
         if (grant.mock.calls.length === 0) look();
         await vi.advanceTimersByTimeAsync(1100);
       }
@@ -96,7 +96,7 @@ describe.each(SURFACES)("a button that grants something, %s", (_, Surface) => {
       rows,
     });
     try {
-      await act(async () => Promise.resolve());
+      await drawn();
       await t.view.user.press(t.view.getByRole("button", { name: "Run" }));
       expect(grant).toHaveBeenCalledTimes(1);
     } finally {
@@ -112,11 +112,11 @@ describe.each(SURFACES)("a button that grants something, %s", (_, Surface) => {
       rows: 16,
     });
     try {
-      await act(async () => Promise.resolve());
+      await drawn();
       if (Surface === Page) await t.view.user.keyboard("{Tab}");
       for (let press = 0; press < 40 && !t.view.frame().includes("word100"); press++) {
         await t.view.user.keyboard("{Enter}");
-        await act(async () => Promise.resolve());
+        await drawn();
       }
       expect(t.view.frame()).toContain("word100");
       await t.view.user.keyboard("{Enter}{Enter}");
@@ -136,9 +136,9 @@ describe.each(SURFACES)("a button that grants something, %s", (_, Surface) => {
       rows: 16,
     });
     try {
-      await act(async () => Promise.resolve());
+      await drawn();
       await t.redraw(<Surface text={words(200).join(" ")} grant={grant} />);
-      await act(async () => Promise.resolve());
+      await drawn();
       if (Surface === Page) await t.view.user.keyboard("{Tab}");
       await t.view.user.keyboard("{Enter}");
       expect(grant).not.toHaveBeenCalled();
@@ -178,7 +178,7 @@ describe("a question with long button labels on a short window", () => {
         // One row, between the side borders: the lower edge does not cut it.
         expect(line, t.view.frame()).toMatch(new RegExp(`│.*${label}.*│`, "u"));
       };
-      await act(async () => Promise.resolve());
+      await drawn();
       whole("Keep current model");
       whole("Show rest");
       const granted = (): boolean => {
