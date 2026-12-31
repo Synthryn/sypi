@@ -88,6 +88,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   lost the runtime, or failed to move to another folder, landed in the folder's newest session. It now
   goes on in its own. When its session was deleted it starts a new one and says so; when it cannot get
   back a session that is still saved, nothing is sent and your draft stays.
+- Starting SyPi while 0.1.0-alpha.1 still runs in the background replaces that one when nothing uses it.
+  While a window or a run does, the start ends and says to close it first; nothing you typed is sent.
 - A message on its way when the connection breaks can be sent again without the agent getting it twice,
   and it leaves the message box by itself when it did arrive.
 - A message on its way when SyPi ends is no longer lost: the next start in the folder puts it in the

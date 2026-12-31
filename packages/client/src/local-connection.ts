@@ -24,6 +24,7 @@ import {
   NAMES_SESSION,
   PRIVATE_PROTOCOL_VERSION,
 } from "../../protocol/src/private-stream.ts";
+import { SignInRefused } from "./sign-in-refused.ts";
 
 const AUTH_METHOD = "runtime.private.authenticate";
 const AUTH_ID = "private-auth";
@@ -181,6 +182,8 @@ export async function connectPrivateLocalService(input: {
   readonly credentialPath: string;
   /** Reuse this key when reconnecting an existing client instance. */
   readonly clientInstanceId?: string;
+  /** Signs in as 0.1.0-alpha.1 does, which refuses any field it does not know. */
+  readonly plainSignIn?: boolean;
 }): Promise<PrivateLocalConnection> {
   // Refuses at once where nothing can be checked, instead of waiting for a credential.
   requireAccessChecks();
@@ -215,6 +218,7 @@ export async function connectPrivateLocalService(input: {
   const closeListeners = new Set<() => void>();
   const progress = progressDecoder();
   let authenticated = false;
+  let answered = false;
   /** Set until a pipe's listener has proved itself; the credential is sent only after. */
   let awaitedProof: string | undefined;
   const authenticate = () =>
@@ -223,8 +227,7 @@ export async function connectPrivateLocalService(input: {
       encodeRpcRequest(AUTH_METHOD, AUTH_ID, {
         token: credential,
         clientInstanceId: input.clientInstanceId ?? randomUUID(),
-        progressDeltas: true,
-        [NAMES_SESSION]: true,
+        ...(input.plainSignIn === true ? {} : { progressDeltas: true, [NAMES_SESSION]: true }),
       }),
     );
   let closed = false;
@@ -269,6 +272,7 @@ export async function connectPrivateLocalService(input: {
       return;
     }
     if (!authenticated) {
+      answered = true;
       if (!exactAuthResponse(frame)) throw new Error("private runtime authentication failed");
       mismatch = versionMismatch(frame);
       if (mismatch) throw mismatch;
@@ -332,11 +336,9 @@ export async function connectPrivateLocalService(input: {
   } catch {
     socket.destroy();
     if (mismatch) throw mismatch;
-    throw new Error(
-      awaitedProof === undefined
-        ? "private runtime authentication failed"
-        : "private runtime endpoint did not prove it is your runtime",
-    );
+    if (awaitedProof !== undefined)
+      throw new Error("private runtime endpoint did not prove it is your runtime");
+    throw answered ? new Error("private runtime authentication failed") : new SignInRefused();
   }
   if (closed) throw disconnected();
 

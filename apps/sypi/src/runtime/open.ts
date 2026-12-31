@@ -23,7 +23,13 @@ import type { RuntimeSession } from "./connect.ts";
 import { homeQuitChoice } from "./leave.ts";
 import { postNoticeWhenOpen } from "./pending.ts";
 import type { NamedSession } from "./named-session.ts";
-import { openCurrent, runtimeStaleness, staleNotice, type Staleness } from "./upgrade.ts";
+import {
+  openCurrent,
+  openPastOlder,
+  runtimeStaleness,
+  staleNotice,
+  type Staleness,
+} from "./upgrade.ts";
 import type { ExtensionsOptions } from "./extensions-peer.ts";
 import { requireApart, runtimeArguments, type Arguments, type ToolAccess } from "./launch-args.ts";
 import { realPath } from "../../../../packages/protocol/src/real-path.ts";
@@ -144,9 +150,12 @@ export async function connectRuntimeFor(
   const network = networkStamp(proxySetting, process.env);
   let staleness: Staleness | undefined;
   const { session, stale } = await openCurrent({
-    open,
+    // Someone else's runtime is never asked to leave.
+    open: args.connectOnly
+      ? open
+      : () => openPastOlder(stateDirectory, () => fileURLToPath(findRuntimeEntry()), open),
     current: () => {
-      // Someone else's runtime, possibly on another machine: never ask it to leave.
+      // Possibly on another machine.
       if (args.connectOnly) return true;
       let entry: URL;
       try {
