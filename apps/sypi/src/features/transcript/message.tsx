@@ -347,8 +347,9 @@ export const MessageItem = memo(function MessageItem({
   // The action bar's row is empty room under the message too, so it counts toward the spacing. It
   // is kept here, not by the bar: the bar loads after the first frame and nothing may move then.
   // A touch bar is three rows tall and opens on a tap, so nothing is kept free for it.
-  const reserved = barShown && config.messageActions.reserveRow && !touch;
-  const rows = Math.max(0, config.transcript.spacing - (reserved ? 1 : 0));
+  const barRow = barShown && !touch;
+  const reserved = barRow && config.messageActions.reserveRow;
+  const rows = Math.max(0, config.transcript.spacing - (barRow ? 1 : 0));
   const gap = group?.continues === true ? "" : (SPACING_CLASS[rows] ?? "");
   return (
     <div
