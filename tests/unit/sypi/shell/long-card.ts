@@ -25,11 +25,17 @@ export const drawn = async (t: Live): Promise<string> => {
   return t.view.frame();
 };
 /** The client with a request of `detail` waiting. */
-export async function asked(columns: number, rows: number, detail: object): Promise<Live> {
+export async function asked(
+  columns: number,
+  rows: number,
+  detail: object,
+  settings: Record<string, Record<string, unknown>> = {},
+): Promise<Live> {
   const t = await waiting(
     { columns, rows },
     {
-      approvals: { smoothScroll: false },
+      ...settings,
+      approvals: { smoothScroll: false, ...settings["approvals"] },
       layout: { leftSidebarMinColumns: 400, rightSidebarMinColumns: 400 },
     },
   );

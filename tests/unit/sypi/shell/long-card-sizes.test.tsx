@@ -59,3 +59,29 @@ it("lowers the message box's controls only while a card waits, and no others", a
   await drawn(t);
   expect(tall).toEqual({ "session.pills": true, composer: true });
 });
+
+it.each([
+  [40, 20, { approvals: { once: "Allow this one time only" } }],
+  [80, 24, { ui: { touch: true } }],
+  [100, 30, { ui: { touch: true } }],
+])(
+  "keeps Deny a row away from an answer under it for a finger (%dx%d)",
+  async (columns, rows, settings) => {
+    const near: string[] = [];
+    let wrapped = 0;
+    for (const [name, detail] of LONG) {
+      const t = await asked(columns, rows, detail, settings);
+      const lines = (await drawn(t)).split("\n");
+      const deny = lines.findIndex((line) => line.includes("Deny"));
+      const allows = lines.flatMap((line, at) =>
+        /Allow (?:once|for|this)|Always/u.test(line) ? [at] : [],
+      );
+      if (deny < 0 || allows.length === 0) near.push(`${name}: an answer is gone`);
+      if (allows.some((at) => Math.abs(at - deny) === 1)) near.push(name);
+      if (allows.some((at) => at !== deny)) wrapped++;
+      await t.view.unmount();
+    }
+    expect(near).toEqual([]);
+    expect(wrapped).toBeGreaterThan(0);
+  },
+);

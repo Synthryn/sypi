@@ -9,7 +9,8 @@ import type { ApprovalChoice } from "../../runtime/control.ts";
 import type { ApprovalDetail } from "../../state/entities.ts";
 import { Button } from "../../ui/button.tsx";
 import { ControlHeight } from "../../ui/control-size.ts";
-import { DockActions, DockCard, useRoomy } from "../../ui/dock-card.tsx";
+import { DockActions, DockCard, FINGER_GAP, useRoomy } from "../../ui/dock-card.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
 import { cutLine } from "../../ui/long-text.ts";
 import { GOES_ON } from "../tool-cards/diff-fit.ts";
 import { Icon } from "../../ui/icon.tsx";
@@ -55,6 +56,7 @@ export function FullCommandCard({
   readonly answers: ReactNode;
 }): ReactElement {
   const { theme } = useEnvironment();
+  const { fingers } = useMetrics();
   // A short window keeps its rows for the command: first the hairlines go, then the title row.
   const bare = maxRows < 8;
   const rule = maxRows < 10 ? "" : "border-t border-hair";
@@ -84,7 +86,7 @@ export function FullCommandCard({
       {moreBelow}
       <div className={`flex flex-col shrink-0 ${px(2)}`}>{status}</div>
       <div
-        className={`flex flex-row flex-wrap items-center shrink-0 ${rule} gap-x-col-1 pl-col-2 pr-col-1 ${py(0)} ${pad}`}
+        className={`flex flex-row flex-wrap items-center shrink-0 ${rule} ${fingers ? FINGER_GAP : "gap-x-col-1"} pl-col-2 pr-col-1 ${py(0)} ${pad}`}
       >
         {answers}
       </div>

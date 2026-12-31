@@ -122,6 +122,9 @@ export function DockHeader({
   );
 }
 
+/** Keeps a row between two lines of buttons: a finger aimed at Deny must not land on an Allow under it. */
+export const FINGER_GAP = "gap-x-col-1 gap-y-row-1";
+
 /**
  * The answers of a docked card: one trailing row of buttons, a row of air above it where the window
  * has one to give. The card sets the buttons' height (leave `size` unset); order them as the
@@ -135,12 +138,13 @@ export function DockActions({
   readonly children: ReactNode;
   readonly flush?: boolean;
 }): ReactElement {
-  const { tight } = useMetrics();
-  // The same gap between two lines of buttons is half a row, which a full card has not got.
+  const { tight, fingers } = useMetrics();
+  // Between two lines of buttons that gap is half a row, which a full card has not got.
   const crowded = useContext(ControlHeight) === "row";
+  const apart = fingers ? FINGER_GAP : crowded ? "gap-x-col-1" : "gap-col-1";
   return (
     <div
-      className={`flex flex-row flex-wrap items-center justify-end shrink-0 ${crowded ? "gap-x-col-1" : "gap-col-1"} ${tight || flush ? "" : "pt-row-1"}`}
+      className={`flex flex-row flex-wrap items-center justify-end shrink-0 ${apart} ${tight || flush ? "" : "pt-row-1"}`}
     >
       {children}
     </div>
