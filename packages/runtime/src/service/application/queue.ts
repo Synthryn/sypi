@@ -28,6 +28,7 @@ import { childInWindow } from "./child-scope.ts";
 import { folderPart, sessionFolder, type WholeQueue } from "./queue-folders.ts";
 import { admittedFolder } from "./folder-owners.ts";
 import type { RuntimeContext } from "./context.ts";
+import { knownTo, privateSubject } from "./private-work.ts";
 import { isDiskFull, onWaitingForSpace, onceSpaceReturns } from "../../storage/full-disk.ts";
 
 type QueueSnapshot = NonNullable<PrivateRuntimeSnapshot["queue"]>;
@@ -53,6 +54,7 @@ export function installQueue(ctx: RuntimeContext): void {
   ctx.queueSnapshot = queueSnapshot;
   ctx.queueFrame = queueFrame;
   ctx.fanout = fanout;
+  ctx.fanoutOf = (sessionId) => (frame) => fanout(frame, sessionId);
   ctx.publishQueue = publishQueue;
   ctx.trustedSelection = trustedSelection;
   ctx.selectionToken = selectionToken;
@@ -96,13 +98,14 @@ export function installQueue(ctx: RuntimeContext): void {
   }
   /**
    * The queue as the window on `connectionId` sees it: its folder's messages, holds, approvals and
-   * policy, and only subagents its session started.
+   * policy, and only subagents its session started. Of a private session only its own windows see any.
    */
   function queueSnapshot(connectionId: string): QueueSnapshot {
     return queueFor(wholeQueue(), connectionId);
   }
   function queueFor(whole: WholeQueue, connectionId: string): QueueSnapshot {
-    const folder = folderPart(whole, ctx.workspaceOf(connectionId).identity);
+    const known = knownTo(ctx, connectionId);
+    const folder = folderPart(whole, ctx.workspaceOf(connectionId).identity, known);
     // A waiting approval's target shows the call's arguments; only a controlling window sees it.
     const snapshot = ctx.controllingUsers.has(connectionId)
       ? folder
@@ -210,10 +213,14 @@ export function installQueue(ctx: RuntimeContext): void {
   }
   /** Prompts that show a call's arguments go only to windows that control the session. */
   const CONTROLLER_ONLY = /^runtime\.(?:\w+\.)*(?:approval|consent)\.(?:pending|resolved)$/u;
-  function fanout(frame: Uint8Array): boolean {
+  function fanout(frame: Uint8Array, of?: string): boolean {
     let sent = false;
     const notice = parseRpcEnvelope(frame);
     const about = noticeSession(notice);
+    const subject =
+      of ??
+      about ??
+      (notice.kind === "notification" ? privateSubject(ctx, notice.params) : undefined);
     const controllerOnly = notice.kind === "notification" && CONTROLLER_ONLY.test(notice.method);
     // A session snapshot carries the queue its origin window sees; each window gets its own folder's.
     const whole =
@@ -229,6 +236,7 @@ export function installQueue(ctx: RuntimeContext): void {
       // A session's own stream goes only to windows showing it; connections without a window see all.
       const shows = ctx.windows.get(connectionId)?.session.identity.sessionId;
       if (about !== undefined && shows !== undefined && shows !== about) continue;
+      if (!knownTo(ctx, connectionId)(subject)) continue;
       try {
         let outgoing = frame;
         if (

@@ -26,7 +26,10 @@ it("holds only unfinished turns and the 64 newest finished ones", async () => {
   const ctx = {
     stateDirectory,
     options: {},
-    journal: { pageQueue: async () => ({ receipts: saved }) },
+    journal: {
+      pageQueue: async () => ({ receipts: saved }),
+      readSessionState: async () => undefined,
+    },
   } as unknown as RuntimeContext;
   installSharedState(ctx);
   await ctx.restoreQueue();

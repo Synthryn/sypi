@@ -37,6 +37,7 @@ import {
 } from "./provider-binding.ts";
 import { latestSessionIn, recordSessionCwd, restoredSession } from "./session-home.ts";
 import type { RuntimeContext } from "./context.ts";
+import { joinPrivate } from "./private-work.ts";
 import { pluginToolOwner } from "./queued-plugins.ts";
 import {
   admittedWorkspace,
@@ -260,6 +261,8 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     publish: (snapshot) => {
       const previous = ctx.childSnapshots.get(snapshot.child.execution.runId);
       ctx.childSnapshots.set(snapshot.child.execution.runId, snapshot);
+      for (const id of [snapshot.child.identity.sessionId, snapshot.child.execution.runId])
+        joinPrivate(ctx, id, snapshot.parent.identity.sessionId);
       if (snapshot.lifecycle === "terminal") {
         ctx.childIntents.delete(snapshot.child.identity.sessionId);
         ctx.childProgress.delete(snapshot.child.identity.sessionId);
@@ -408,7 +411,6 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
           childSession,
           admitted,
           family.connectionId,
-          ctx.fanout,
           family.approval,
           childTools,
           signal,

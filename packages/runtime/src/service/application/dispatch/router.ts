@@ -9,6 +9,7 @@ import type { PrivateLocalPrincipal } from "../../local-service.ts";
 import { rpcError } from "../rpc-frames.ts";
 import { SavedPluginReconciliationError } from "../plugin-sessions.ts";
 import type { RuntimeContext } from "../context.ts";
+import { hiddenFrom } from "../private-work.ts";
 import { type DispatchRequest, UNHANDLED } from "./request.ts";
 import { handleContextRequest } from "./context-requests.ts";
 import { handleSideRequest } from "./side-requests.ts";
@@ -281,6 +282,21 @@ const DECIDES = new Set([
   "client.context.consent.decide",
 ]);
 
+/** Answered by id, for a window that is not in the session too. */
+const READS_ONE_SESSION = new Set([
+  "client.session.usage.get",
+  "client.session.usage.requests.list",
+  "client.session.usage.requests.page",
+  "client.session.contributors.get",
+  "client.session.metadata.get",
+  "client.session.admission.metadata.get",
+  "client.session.history.page",
+  "client.session.recorded.preview",
+  "client.session.recorded.turns",
+  "client.session.recorded.messages.page",
+  "client.session.recorded.admissions.page",
+]);
+
 /** A snapshot reply (the result itself, or its `snapshot`) shows a pending approval's arguments. */
 function withoutPendingApproval(reply: Uint8Array): Uint8Array {
   const envelope = parseRpcEnvelope(reply);
@@ -365,6 +381,13 @@ async function route(
     const handled = await handle(ctx, rpcRequest);
     if (handled !== UNHANDLED) return handled;
   }
+  if (
+    READS_ONE_SESSION.has(call.method) &&
+    isRecord(call.params) &&
+    typeof call.params["sessionId"] === "string" &&
+    hiddenFrom(ctx, connectionId, call.params["sessionId"])
+  )
+    return rpcError(call, -32004, "session is unavailable");
   try {
     const refused = await guardProfileDraft(ctx, rpcRequest);
     if (refused) return refused;

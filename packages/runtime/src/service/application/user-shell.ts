@@ -8,6 +8,7 @@ import { notify } from "./rpc-frames.ts";
 import { initialSession, appendEvent } from "./session-state.ts";
 import type { PrivateRuntimeSnapshot } from "./types.ts";
 import type { RuntimeContext } from "./context.ts";
+import { joinPrivate, knownTo } from "./private-work.ts";
 import { approveCommandsIn, ownersOf, type FolderOwners } from "./folder-owners.ts";
 import { shellHistoryId } from "../../storage/session-purge.ts";
 
@@ -85,6 +86,8 @@ export function installUserShell(ctx: RuntimeContext): void {
       const control = initialSession(ctx.stateDirectory, loaded.definition, false, identity);
       const execution = control.execution;
       runId = execution.runId;
+      joinPrivate(ctx, identity.sessionId, sessionId);
+      joinPrivate(ctx, runId, sessionId);
       const admitted = {
         admission: result.admission,
         execution,
@@ -220,8 +223,10 @@ export function installUserShell(ctx: RuntimeContext): void {
       return refusedShell("the runtime could not start the command");
     }
   }
-  const activeStopSnapshot = (): PrivateRuntimeSnapshot["activeStop"] => {
+  const activeStopSnapshot = (connectionId: string): PrivateRuntimeSnapshot["activeStop"] => {
+    const known = knownTo(ctx, connectionId);
     for (const active of ctx.activeTurns.values()) {
+      if (!known(active.identity.sessionId)) continue;
       return {
         identity: active.identity,
         submissionId: active.submissionId,

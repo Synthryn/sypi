@@ -397,7 +397,12 @@ export function installAddresses(ctx: RuntimeContext): void {
       },
       peers: (except, profileId) =>
         [...ctx.sessions.values()]
-          .filter((other) => other.identity.sessionId !== except && other.profile.id === profileId)
+          .filter(
+            (other) =>
+              other.identity.sessionId !== except &&
+              other.profile.id === profileId &&
+              !ctx.privateWork.has(other.identity.sessionId),
+          )
           .map((other) => ({
             id: other.identity.sessionId,
             title: other.profile.displayName,
@@ -424,6 +429,7 @@ export function installAddresses(ctx: RuntimeContext): void {
                 );
           if (clientId === undefined || clientId === exceptClientId) return [];
           if (attached === undefined || attached.profile.id !== profileId) return [];
+          if (ctx.privateWork.has(attached.identity.sessionId)) return [];
           return [
             {
               id: clientId,
@@ -474,13 +480,17 @@ export function installAddresses(ctx: RuntimeContext): void {
         ),
       list: (profileId) =>
         [...ctx.sessions.values()]
-          .filter((current) => current.profile.id === profileId)
+          .filter(
+            ({ profile, identity }) =>
+              profile.id === profileId && !ctx.privateWork.has(identity.sessionId),
+          )
           .map((current) => ({
             id: current.identity.sessionId,
             title: current.profile.displayName,
             status: running().has(current.identity.sessionId) ? "running" : "idle",
           })),
       transcript: async (id, profileId) => {
+        if (ctx.privateWork.has(id)) return undefined;
         const current = session(id, profileId);
         if (current !== undefined) return readTranscript(ctx, current.identity, current.profile.id);
         return storedTranscript(id, profileId);

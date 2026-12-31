@@ -242,9 +242,12 @@ it("a private session stays one when its queued run is resumed after a restart",
     const id = (created["session"] as ControlObject)["id"];
     await holdWith(f, hidden, "attach: a secret");
     await f.restart(f.folders.a);
+    // The window that sent it finds it again; another does not see it.
     const other = await f.window("other", f.folders.a);
-    const queued = (await rows(other)).get("attach: a secret");
-    await other.rpc("client.queue.resume", {
+    expect([...(await rows(other)).keys()]).toEqual([]);
+    const back = await f.window("hidden", f.folders.a);
+    const queued = (await rows(back)).get("attach: a secret");
+    await back.rpc("client.queue.resume", {
       scope: queued?.["scope"] ?? null,
       expectedVersion: queued?.["version"] ?? null,
     });

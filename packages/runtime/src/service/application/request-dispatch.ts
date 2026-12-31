@@ -193,8 +193,8 @@ export function installRequestDispatch(ctx: RuntimeContext): void {
         ctx.views,
         ctx.providers,
         connectionId,
-        ctx.pendingApprovalSnapshot(),
-        ctx.activeStopSnapshot(),
+        ctx.pendingApprovalSnapshot(connectionId),
+        ctx.activeStopSnapshot(connectionId),
       ),
     });
   }

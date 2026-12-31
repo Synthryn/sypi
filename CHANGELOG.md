@@ -114,6 +114,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   many there are, leaving out those of a window that closed in the last ten minutes and may come back. The
   status line says "not private" in a session that the private run will not erase, and
   SyPi says "nothing from it was recorded" only of a private session that was never used.
+- Other windows no longer see what waits or runs in a private session: not its messages, their number or
+  its permission questions, and it is not in their session list while a window has it open.
 - A private session stays private when its import fails half-way, and when a profile is opened in the
   profile editor after SyPi's background process restarted.
 - The last session of a folder can be deleted from a private window.

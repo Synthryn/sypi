@@ -52,17 +52,25 @@ export function sessionFolder(ctx: RuntimeContext, sessionId: string): string {
   return ctx.launchWorkspace.identity;
 }
 
-/** The part of the queue a window of `folder` sees. */
-export function folderPart(whole: WholeQueue, folder: string): QueueSnapshot {
+/** The part of the queue a window of `folder` sees; `known` tells of a session whether it may. */
+export function folderPart(
+  whole: WholeQueue,
+  folder: string,
+  known: (sessionId: string) => boolean,
+): QueueSnapshot {
   const { snapshot, rowFolders, sessionFolders, policies } = whole;
   const here = (identity: EventHistoryIdentity | undefined) =>
-    identity !== undefined && sessionFolders.get(identity.sessionId) === folder;
+    identity !== undefined &&
+    sessionFolders.get(identity.sessionId) === folder &&
+    known(identity.sessionId);
   return {
     ...snapshot,
     ...(policies.get(folder) ?? FIFO),
     pausedSessions: snapshot.pausedSessions.filter(here),
     approvals: snapshot.approvals.filter((approval) => here(approval.scope.identity)),
     waitingApprovals: snapshot.waitingApprovals.filter((waiting) => here(waiting.identity)),
-    rows: snapshot.rows.filter((_row, index) => rowFolders[index] === folder),
+    rows: snapshot.rows.filter(
+      (row, index) => rowFolders[index] === folder && known(row.scope.identity.sessionId),
+    ),
   };
 }

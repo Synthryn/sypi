@@ -11,6 +11,7 @@ import type { OwnedSession } from "../../commands/process-runner.ts";
 import { randomUUID } from "node:crypto";
 import { initialSession, appendEvent } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
+import { joinPrivate } from "./private-work.ts";
 import { approveCommandsIn, type FolderOwners } from "./folder-owners.ts";
 
 export function installMcpConnections(ctx: RuntimeContext): void {
@@ -169,9 +170,12 @@ export function mcpLauncher(
       disposition: "started",
       execution,
     });
+    const askedIn = approvalSession(profileId);
+    joinPrivate(ctx, identity.sessionId, askedIn);
+    joinPrivate(ctx, execution.runId, askedIn);
     ctx.mcpCommandOperations.set(execution.runId, {
       session: control,
-      sessionId: approvalSession(profileId),
+      sessionId: askedIn,
       execution,
       submissionId: scope.submissionId,
     });

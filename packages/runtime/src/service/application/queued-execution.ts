@@ -95,7 +95,6 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     current: SessionContext,
     admitted: Admitted,
     connectionId: string,
-    sendFrame: (frame: Uint8Array) => boolean,
     approvalSettingsForRequest: RuntimeCommandApprovalOptions,
     mcpTools?: readonly SelectedModelTool[],
     childSignal?: AbortSignal,
@@ -108,6 +107,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         runtimeId: current.identity.runtimeId,
       });
     const actualExecution = executionOf(admitted);
+    const sendFrame = ctx.fanoutOf(current.identity.sessionId);
     const folder = await ownersOfAdmitted(ctx, admitted.admission.frozenSelection);
     // A pre-approved unattended run sees only its listed grants and is never put to a person.
     const listed = unattendedGrantIds(admitted.admission, admitted.grantAuthority !== undefined);
@@ -338,12 +338,12 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         ctx.views,
         ctx.providers,
         connectionId,
-        ctx.pendingApprovalSnapshot(),
-        ctx.activeStopSnapshot(),
+        ctx.pendingApprovalSnapshot(connectionId),
+        ctx.activeStopSnapshot(connectionId),
       ),
     });
     notify(sendFrame, "runtime.command.stop.state", {
-      activeStop: ctx.activeStopSnapshot() ?? null,
+      activeStop: ctx.activeStopSnapshot(connectionId) ?? null,
     });
     let outcome: ClientTurnDisplayResult | undefined;
     let backgroundWoken = false; // woken by agents that ended while the turn only waited for them
@@ -869,7 +869,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         ctx.activeTurns.delete(activeTurn.submissionId);
       warmer?.release();
       notify(sendFrame, "runtime.command.stop.state", {
-        activeStop: ctx.activeStopSnapshot() ?? null,
+        activeStop: ctx.activeStopSnapshot(connectionId) ?? null,
       });
     }
     const result = outcome;
