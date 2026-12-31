@@ -217,7 +217,7 @@ export function ImportPreview({
         nothing: text["importNothing"] ?? "",
         taken: text["importTaken"] ?? "",
         left: text["importLeft"] ?? "",
-        secrets: text["importSecrets"] ?? "",
+        references: text["importSecrets"] ?? "",
         servers: text["importServers"] ?? "",
         confirm: text["importConfirm"] ?? "",
         cancel: text["importCancel"] ?? "",

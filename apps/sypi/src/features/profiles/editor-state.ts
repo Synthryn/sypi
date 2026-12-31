@@ -24,6 +24,10 @@ export type Preview =
   /** Other tools' files found on this machine: the checked ones become a disabled copy. */
   | ({ readonly kind: "sources" } & ImportTreeState);
 
+export const isExportPreview = (
+  preview: Preview | undefined,
+): preview is Extract<Preview, { kind: "export" }> => preview?.kind === "export";
+
 export interface EditorState {
   readonly open: boolean;
   readonly tab: "runtime" | "client";
