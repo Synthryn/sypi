@@ -59,7 +59,8 @@ describe("the frame says each fact once", () => {
     const usual = await mount(undefined, 80);
     await eventually(async () => {
       await usual.settle();
-      expect(usual.view.frame()).toMatch(/ctx 18%\s+\u00b7\s+claude-4/u);
+      // How wide the time of day is decides whether the meter fits here; the count always does.
+      expect(usual.view.frame()).toMatch(/ctx 18%(?: [^\s\u00b7]+)?\s+\u00b7\s+claude-4/u);
     });
     expect(count(usual.view.frame(), "18%")).toBe(1);
     await usual.stop();
