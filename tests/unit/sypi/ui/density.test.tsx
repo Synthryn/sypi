@@ -11,7 +11,7 @@ import { mountKit } from "./testing.tsx";
 // The frame shows text, not colour: the focus fill is swapped for an indent the test can see.
 vi.mock("../../../../apps/sypi/src/ui/surfaces.tsx", async (original) => ({
   ...(await original<typeof Surfaces>()),
-  ROW_FOCUS: "data-[focus-visible]:pl-8",
+  kitRowFocus: () => "data-[focus-visible]:pl-8",
 }));
 
 /** Rows a block chrome button takes: the line a marker under it lands on. */

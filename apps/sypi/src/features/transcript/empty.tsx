@@ -41,7 +41,8 @@ export function ModelButton({ app, actions }: Omit<HomeProps, "client">): ReactE
   );
 }
 
-const CARD = "w-full bg-surface data-[hovered]:bg-raised data-[pressed]:bg-selected";
+const CARD =
+  "w-full bg-surface data-[hovered]:bg-raised data-[hovered]:data-[focus-visible]:bg-raised data-[pressed]:bg-selected";
 
 /** Rows the suggestions need for `count` buttons in rows of `perRow`, one blank row between rows. */
 const rowsFor = (count: number, perRow: number, buttonRows: number): number => {

@@ -1,13 +1,13 @@
 import { useContext, type ReactElement } from "react";
-import { Button as Pressable } from "@synthryn/sytui";
+import { Button as Pressable, cn } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { Icon, IconSlot } from "./icon.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { Kbd } from "./kbd.tsx";
 import { gap, px } from "./space.ts";
 import { useRowHeights } from "./metrics.ts";
-import { INSET_RING, ROW_FOCUS } from "./surfaces.tsx";
-import { ControlHeight, DOUBLE_HEIGHT, contentSized, withoutFocusColors } from "./control-size.ts";
+import { INSET_RING, kitRowFocus } from "./surfaces.tsx";
+import { ControlHeight, DOUBLE_HEIGHT, hugging } from "./control-size.ts";
 
 interface ChromeButtonProps {
   readonly icon: IconId;
@@ -40,10 +40,13 @@ export function ChromeButton(props: ChromeButtonProps): ReactElement {
       data-testid={props.testId}
       onPress={props.onPress}
       className={({ defaultClassName, isHovered }) =>
-        `${withoutFocusColors(contentSized(defaultClassName))} ${graphics ? INSET_RING : ROW_FOCUS} flex flex-row items-center ${size} rounded-button ring-1 ring-inset ring-hair ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
-          // Lighter than rest under the pointer, and the accent's tint while held.
-          isHovered ? "bg-overlay" : "bg-raised"
-        } data-[hovered]:bg-overlay data-[pressed]:bg-selected`
+        cn(
+          defaultClassName,
+          `${hugging("small")} ${graphics ? INSET_RING : kitRowFocus("bg-overlay text-ink")} ${size} rounded-button ring-1 ring-inset ring-hair ${px(1)} ${gap(1)} ${theme.typography.chrome} text-ink ${
+            // Lighter than rest under the pointer, and the accent's tint while held.
+            isHovered ? "bg-overlay" : "bg-raised"
+          } data-[hovered]:bg-overlay data-[pressed]:bg-selected`,
+        )
       }
     >
       <IconSlot>

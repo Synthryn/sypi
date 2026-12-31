@@ -1,4 +1,5 @@
 import { createContext } from "react";
+import type { ControlSize } from "@synthryn/sytui";
 
 /**
  * The height a container (header, composer, card) gives the controls in it that name no size of
@@ -13,29 +14,8 @@ export const ControlHeight = createContext<"regular" | "compact" | "double" | "r
 export const DOUBLE_HEIGHT = "min-h-[2rem]";
 
 /**
- * A button's default classes for content that sets its own height (a row with a subtitle), where
+ * Classes for a kit button of `size` whose content sets its height (a row with a subtitle), where
  * SyTUI fixes a height for each size.
  */
-export function contentSized(classes = ""): string {
-  return classes
-    .replace(/(?<=^|\s)(?:h-4|mt-4)(?=\s|$)/gu, "")
-    .replace(/(?<=^|\s)(?:h-8|h-12)(?=\s|$)/gu, "py-[16px]");
-}
-
-/**
- * A button's default classes without the kit's focus colours, for a button that paints its own focus.
- * The kit's fill wins over ours, and an icon or key cap with a colour of its own is unreadable on it.
- * Its colours for the children (`**:`) go too: they win over the ink our fill needs.
- */
-export const withoutFocusColors = (classes = ""): string =>
-  classes
-    .split(/\s+/u)
-    .filter((name) => !/\[focus-visible\]:(?:\S+:)?(?:bg|text)-/u.test(name))
-    .join(" ");
-
-/** The focus states of the kit's button, without its sizes and fills. */
-export const focusClasses = (classes: string): string =>
-  classes
-    .split(" ")
-    .filter((name) => name.startsWith("data-[focus"))
-    .join(" ");
+export const hugging = (size: ControlSize): string =>
+  size === "small" ? "h-auto" : "mt-0 h-auto py-[16px]";

@@ -1,13 +1,12 @@
 import type { ReactElement, ReactNode } from "react";
-import { Button as Pressable } from "@synthryn/sytui";
+import { Button as Pressable, cn } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { INSET_RING, ROW_FOCUS } from "../../ui/surfaces.tsx";
+import { INSET_RING, kitRowFocus } from "../../ui/surfaces.tsx";
 import type { Placed } from "./layout.ts";
-import { withoutFocusColors } from "../../ui/control-size.ts";
 
 /** A desktop segment drops the kit's column of padding, so the separator alone spaces the bar. */
-export const bareSegment = (kit: string): string => kit.replace("px-2", "").replace("rounded", "");
+const BARE = "px-0 rounded-none";
 
 /**
  * Half a column of the separator's space on each side: the round focus ring stands clear of the first
@@ -39,10 +38,14 @@ function PressSegment({
       variant="quiet"
       size={metrics.touch ? metrics.button : "small"}
       onPress={() => void actions.run(action)}
-      className={({ defaultClassName }) => {
-        const kit = withoutFocusColors(defaultClassName);
-        return `${metrics.touch ? kit : `${bareSegment(kit)} ${graphics ? RING_ROOM : ""}`} ${className} ${graphics ? INSET_RING : ROW_FOCUS}`;
-      }}
+      className={({ defaultClassName }) =>
+        cn(
+          defaultClassName,
+          metrics.touch ? "" : graphics ? RING_ROOM : BARE,
+          className,
+          graphics ? INSET_RING : kitRowFocus(),
+        )
+      }
     >
       {children}
     </Pressable>

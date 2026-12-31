@@ -11,6 +11,7 @@ import {
 } from "../../../../../apps/sypi/src/features/transcript/chat-look.ts";
 import { transcriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
 import { timeText } from "../../../../../apps/sypi/src/features/transcript/turn-header.tsx";
+import { mountKit } from "../../ui/testing.tsx";
 
 type Values = Record<string, Record<string, unknown>>;
 type Mounted = Awaited<ReturnType<typeof mountFeature>>;
@@ -169,10 +170,17 @@ describe("chat.markdownSpacing and chat.headingStyle", () => {
 });
 
 describe("the line under a table's head", () => {
-  it("has the colour of the app's other lines and no second one", () => {
-    const head = markdownClasses(chat({}))?.["tableHead"]?.split(" ") ?? [];
-    expect(head).toContain("border-b");
-    expect(head.filter((name) => /^border-[a-z]{2,}/u.test(name))).toEqual(["border-hair"]);
+  it("is drawn in the colour of the app's other lines", async () => {
+    const { view } = await mountKit(
+      <div className="flex flex-col">
+        <div className={markdownClasses(chat({}))?.["tableHead"] ?? ""}>Head</div>
+        <div className="flex flex-col border-b border-hair">Head</div>
+      </div>,
+    );
+    const [head, rule, like, line] = view.ansi().split("\n");
+    await view.unmount();
+    expect(rule).toContain("─");
+    expect([head, rule]).toEqual([like, line]);
   });
 });
 
@@ -241,8 +249,8 @@ describe("chat.code*", () => {
     expect(codeBlockProps(chat({ codeBackground: "card" }), false).classes?.root).toContain(
       "bg-card",
     );
-    expect(codeBlockProps(chat({ codeBackground: "none" }), false).classes?.root).not.toContain(
-      "bg-",
+    expect(codeBlockProps(chat({ codeBackground: "none" }), false).classes?.root).toContain(
+      "bg-transparent",
     );
   });
 });

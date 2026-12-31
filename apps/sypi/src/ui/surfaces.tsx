@@ -28,6 +28,24 @@ export const FOCUS_INK = "data-[focus-visible]:text-ink data-[focus-visible]:**:
 /** Keyboard focus on a row or segment: stronger than the selected fill, so Tab shows on a selected row too. */
 export const ROW_FOCUS = `data-[focus-visible]:bg-[color-mix(in_srgb,var(--color-primary)_45%,var(--color-surface))] ${FOCUS_INK}`;
 
+const under = (states: string, classes: string): string =>
+  classes
+    .split(" ")
+    .map((name) => `${states}:${name}`)
+    .join(" ");
+
+/**
+ * `ROW_FOCUS` for SyTUI's one-row button, which names its own focus colours again for a selected one
+ * and under the pointer, where `hover` shows.
+ */
+export const kitRowFocus = (hover = "bg-hover text-ink"): string =>
+  [
+    ROW_FOCUS,
+    under("data-[selected]", ROW_FOCUS),
+    under("data-[hovered]:data-[focus-visible]", hover),
+    under("data-[selected]:data-[hovered]:data-[focus-visible]", hover),
+  ].join(" ");
+
 /**
  * Keyboard focus of a button or segment on pixels: one ring, inside the box, so that no window or
  * card edge cuts it. A ring has no room on cells, where the fill above shows it instead.

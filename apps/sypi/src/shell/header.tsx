@@ -4,6 +4,7 @@ import {
   Menu,
   MenuItem,
   MenuTrigger,
+  cn,
   useRenderContext,
 } from "@synthryn/sytui";
 import { modelParts } from "../features/effort/status.ts";
@@ -30,13 +31,8 @@ import { regionsFor } from "./regions.ts";
 import { barBox } from "./responsive.ts";
 import { useClientSlice, useShellClient } from "./shell-client.ts";
 import { PanelsButton, SIDEBAR_TOGGLE, useDrawn } from "./sidebars.tsx";
-import {
-  ControlHeight,
-  DOUBLE_HEIGHT,
-  contentSized,
-  withoutFocusColors,
-} from "../ui/control-size.ts";
-import { INSET_RING, ROW_FOCUS } from "../ui/surfaces.tsx";
+import { ControlHeight, DOUBLE_HEIGHT, hugging } from "../ui/control-size.ts";
+import { INSET_RING, ROW_FOCUS, kitRowFocus } from "../ui/surfaces.tsx";
 import { MENU_ITEM, MenuPopover } from "../ui/menu.tsx";
 
 /**
@@ -253,9 +249,12 @@ export function Header({
               data-testid="header-model"
               onPress={() => void actions.run("model.pick")}
               className={({ defaultClassName, isHovered }) =>
-                `${withoutFocusColors(contentSized(defaultClassName))} ${graphics ? INSET_RING : ROW_FOCUS} self-stretch flex flex-row items-center shrink min-w-0 rounded-button pl-col-1 ${tall} ${gap(1)} ${theme.typography.chrome} text-ink ${
-                  isHovered ? "bg-mist" : ""
-                }`
+                cn(
+                  defaultClassName,
+                  `${hugging("small")} ${graphics ? INSET_RING : kitRowFocus()} self-stretch shrink min-w-0 rounded-button pl-col-1 ${tall} ${gap(1)} ${theme.typography.chrome} text-ink ${
+                    isHovered ? "bg-mist" : ""
+                  }`,
+                )
               }
             >
               <span className="min-w-0 truncate">{model.head}</span>

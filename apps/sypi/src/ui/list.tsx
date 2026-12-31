@@ -6,6 +6,7 @@ import {
   SearchField as Field,
   type DirectHandle,
   type KeyboardEvent,
+  cn,
 } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { useSearchHeight, useSearchRows } from "./search-rows.ts";
@@ -15,13 +16,13 @@ import type { IconId } from "../theme/tokens.ts";
 import { Icon, IconSlot } from "./icon.tsx";
 import { fieldInk } from "./text-box.tsx";
 import { useMetrics } from "./metrics.ts";
-import { INSET_RING, PRESSED, ROW_FOCUS } from "./surfaces.tsx";
+import { INSET_RING, PRESSED, ROW_FOCUS, kitRowFocus } from "./surfaces.tsx";
 import { Kbd } from "./kbd.tsx";
 import { gap, px, py, SHEET_BLEED } from "./space.ts";
 import { testIdKey } from "./test-id.ts";
 import { useRevealSelf } from "./reveal-on-select.ts";
 import { fill } from "../text/template.ts";
-import { contentSized, focusClasses, withoutFocusColors } from "./control-size.ts";
+import { hugging } from "./control-size.ts";
 
 /**
  * The one row of a list or menu: an icon in a column of its own (so titles align), a title with an
@@ -169,41 +170,40 @@ export function ListRow({
       </div>
     );
   }
+  const size = look !== undefined || (dense && !metrics.touch) ? "small" : metrics.button;
   return (
     <Pressable
       ref={self}
       {...(title === undefined ? {} : { "aria-label": title })}
       {...attributes}
       variant="quiet"
-      size={look !== undefined || (dense && !metrics.touch) ? "small" : metrics.button}
+      size={size}
       isDisabled={disabled}
       excludeFromTabOrder={!tabStop}
       onPress={onPress}
       {...(onPressStart === undefined ? {} : { onPressStart })}
       {...(onHover === undefined ? {} : { onHoverStart: onHover })}
       className={({ defaultClassName }) => {
-        // On cells a focused row shows the tint only: a ring is a box painted over its neighbours.
-        const kit = graphics
-          ? withoutFocusColors(defaultClassName)
-          : withoutFocusColors(defaultClassName).replace(/data-\[focus-visible\]:ring-\S+/gu, "");
-        const focus = graphics ? INSET_RING : ROW_FOCUS;
-        // The library's focus marks stay; a plain row's sizes and fills are its own.
+        // A plain row's sizes and fills are its own.
         if (look !== undefined) {
           // Two cells for each of SyTUI's brackets, the width the words around the row allow for.
           const brackets = noColor
             ? "[&>[aria-hidden]]:w-col-2 [&>[aria-hidden]:last-child]:text-right"
             : "";
-          return `${focusClasses(kit)} ${plainClasses} ${focus} ${brackets} text-left`;
+          return `${plainClasses} ${graphics ? INSET_RING : `${ROW_FOCUS} data-[focus-visible]:underline`} ${brackets} text-left`;
         }
-        // The kit's hover (`mist`) would paint over the selected fill: a chosen row keeps it under the pointer.
-        const states = selected
-          ? contentSized(kit).replace(/data-\[hovered\]:bg-\S+/u, "data-[hovered]:bg-selected")
-          : contentSized(kit);
         // Centred: under NO_COLOR SyTUI wraps the content in "[ " and " ]", which must meet the words, not a card's padding row.
-        // On a sheet's column the row's own padding is the whole of it: the kit's would add to it.
-        const skin = bleed ? states.replace(/(?<=^|\s)px-\d+(?=\s|$)/gu, "") : states;
-        const own = `${selected ? "bg-selected" : card ? "bg-raised" : ""} ${skin} ${wide} items-center text-left`;
-        return `${own} ${px(tight || bleed ? 1 : 2)} ${card ? `rounded-card ${py(1)}` : ""} ${focus} ${className}`;
+        return cn(defaultClassName, [
+          `${hugging(size)} ${wide} items-center text-left ${px(tight || bleed ? 1 : 2)}`,
+          // The kit's hover would paint over the selected fill: a chosen row keeps it under the pointer.
+          selected ? "bg-selected data-[hovered]:bg-selected" : card ? "bg-raised" : "",
+          card ? `rounded-card ${py(1)}` : "",
+          // On cells a focused row shows the tint only: a ring is a box painted over its neighbours.
+          graphics
+            ? INSET_RING
+            : `${kitRowFocus(selected ? "bg-selected text-ink" : undefined)} data-[focus-visible]:ring-0`,
+          className,
+        ]);
       }}
     >
       {body}

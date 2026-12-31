@@ -4,6 +4,7 @@ import {
   MARKDOWN_CLASSES,
   type CodeBlockProps,
   type MarkdownProps,
+  cn,
 } from "@synthryn/sytui";
 import type { ChatConfig } from "../../config/domains/chat.ts";
 import type { Theme } from "../../theme/tokens.ts";
@@ -27,7 +28,7 @@ const ROOT_GAP = { tight: "gap-0", normal: "gap-1", loose: "gap-y-row-1" } as co
 export const markdownGap = (chat: ChatConfig): string => ROOT_GAP[chat.markdownSpacing];
 
 /** The line under a table's head, in the colour of the app's other lines. */
-const TABLE_HEAD = `${MARKDOWN_CLASSES.tableHead.replace(" border-border", "")} border-hair`;
+const TABLE_HEAD = cn(MARKDOWN_CLASSES.tableHead, "border-hair");
 
 /** Markdown classes for the spacing and heading settings; the library's own where nothing changes. */
 export function markdownClasses(chat: ChatConfig): MarkdownProps["classes"] {
@@ -194,12 +195,11 @@ export function codeBlockProps(
   lineNumbers: boolean,
   headed = false,
 ): Partial<CodeBlockProps> {
-  const fill = { card: "bg-card", sunk: "bg-canvas", none: "" }[chat.codeBackground];
+  const fill = { card: "bg-card", sunk: "bg-canvas", none: "bg-transparent" }[chat.codeBackground];
   const border = chat.codeBorder === "line" ? "border border-border" : "";
-  const root = CODE_BLOCK_CLASSES.root.replace("bg-card", fill).replace("px-2", "px-4");
   return {
     lineNumbers,
     wrap: chat.codeWrap,
-    classes: { root: `${root} ${headed ? "pt-0" : ""} ${border}`.trim() },
+    classes: { root: cn(CODE_BLOCK_CLASSES.root, fill, "px-4", headed && "pt-0", border) },
   };
 }

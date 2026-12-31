@@ -1,10 +1,10 @@
 import type { ReactElement } from "react";
-import { Button as Pressable } from "@synthryn/sytui";
+import { Button as Pressable, cn } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { asciiSafe } from "../tool-cards/card.tsx";
 import type { Candidate } from "./providers.ts";
 import { CompletionOption } from "./completion-option.tsx";
-import { contentSized } from "../../ui/control-size.ts";
+import { hugging } from "../../ui/control-size.ts";
 
 const bare = (label: string): string => (label.startsWith("/") ? label.slice(1) : label);
 
@@ -54,9 +54,10 @@ export function CliCompletionList({
               excludeFromTabOrder
               onPress={() => onPick(top + offset)}
               className={({ defaultClassName }) =>
-                `${contentSized(defaultClassName)} flex flex-row items-center w-full px-0 ${
-                  chosen ? "bg-selected text-ink" : "text-ink"
-                }`
+                cn(
+                  defaultClassName,
+                  `${hugging("small")} w-full px-0 ${chosen ? "bg-selected text-ink" : "text-ink"}`,
+                )
               }
             >
               <span className="shrink-0 whitespace-pre text-primary">
