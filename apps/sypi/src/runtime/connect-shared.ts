@@ -221,6 +221,8 @@ export interface RuntimeSession {
   readonly pluginSecrets?: PluginSecretsSource;
   /** MCP resources and prompts of the active profile, with their own consent; absent without MCP. */
   readonly mcpContext?: McpContextSource;
+  /** Set on a runtime from before it kept windows out of private sessions; its lists may not mark them. */
+  readonly olderRuntime?: boolean;
   /** What packages publish: views, layouts and commands; absent without the plugin connection. */
   readonly pluginViews?: PluginViews;
   /** The profile draft behind plugin order and layout; absent without a profile connection. */

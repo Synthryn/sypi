@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, it } from "vitest";
+import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { DEFAULT_SESSION_CATALOG_QUERY } from "../../../../packages/protocol/src/session-catalog.ts";
 import { fixture } from "./isolated-child.fixture.ts";
 
 function role(folder: string, name: string): void {
@@ -147,6 +149,26 @@ it("an agent started from another folder asks as that folder's own agent and can
     const ran = await f.runIn(outside, "Use one child", { command: "session" });
     expect(ran).toMatchObject({ status: "completed", raised: { rationale: "leave a marker" } });
     expect(readFileSync(join(outside, "child.txt"), "utf8")).toBe("ran");
+  } finally {
+    await f.close();
+  }
+});
+
+it("lists an agent's own session with the parent's profile, no folder and no start, and never puts a window in it", async () => {
+  const f = await fixture();
+  try {
+    f.setChildCommand("child");
+    await f.runIn(f.workspaceDirectory, "Use one child", { command: "allow-once" });
+    const connection = await f.connect();
+    const peer = createRemoteProfilePeer(connection);
+    const { identity } = (await peer.openWorkspace(f.workspaceDirectory)).runtime.projection;
+    const page = await peer.pageSessionCatalog?.(DEFAULT_SESSION_CATALOG_QUERY);
+    expect(page?.sessions).toMatchObject([
+      { profileId: "profile", startedAt: null, workspace: null },
+      { profileId: "profile", startedAt: expect.any(Number), workspace: expect.any(String) },
+    ]);
+    expect(identity.sessionId).toBe(page?.sessions[1]?.identity.sessionId);
+    await connection.close();
   } finally {
     await f.close();
   }

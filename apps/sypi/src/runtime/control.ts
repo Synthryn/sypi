@@ -86,10 +86,7 @@ export interface RuntimeControl
    * model on the next prompt.
    */
   shell(command: string, addToContext: boolean): Promise<ControlResult>;
-  /**
-   * Ask the runtime to stop what is running: the user's shell command if there is one, else the
-   * active run. Resolves once the request was acknowledged, not when the work ended.
-   */
+  /** Stop the user's shell command, else the active run. Resolves once acknowledged, not once it ended. */
   stop(): Promise<ControlResult>;
   /** Hand `text` to the running turn, read at its next safe boundary instead of queued. */
   steer?(text: string): Promise<ControlResult>;
@@ -369,12 +366,13 @@ export interface LibrarySession {
   /** Admission order as a decimal string; a larger number is more recent. */
   readonly sequence: string;
   readonly revision: string; // the metadata revision an update is checked against
-  /** When it last changed (epoch ms), where its last turn stands, its message count and the folder it was recorded in, each if known; `private` when a private run started it. */
+  /** When it last changed (epoch ms), where its last turn stands, its message count and the folder it was recorded in, each if known; `private` when a private run started it, `helper` when it is a helper agent's, which cannot be opened. */
   readonly updatedAt?: number;
   readonly recovery?: RecoveryName;
   readonly messages?: number;
   readonly workspace?: string;
   readonly private?: true;
+  readonly helper?: true;
 }
 
 export interface LibraryChange {

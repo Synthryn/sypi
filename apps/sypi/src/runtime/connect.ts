@@ -48,7 +48,7 @@ import { wireExtensions } from "./extensions-wire.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { peerQueue } from "./queue-peer.ts";
 import { windowId } from "./window-id.ts";
-import { openNamed, type NamedSession } from "./named-session.ts";
+import { olderRuntime, openIn, type NamedSession } from "./named-session.ts";
 import { leavingRuntime, type QuitChoiceStore } from "./leave.ts";
 import { endRuns } from "./connection-lost.ts";
 import { activeRunTarget, stopAgentRun } from "./stop-run.ts";
@@ -207,10 +207,11 @@ export async function connectRuntime(
     const subagents = createSubagentSource(call, childEntries(request));
     const queue = peerQueue(peer, subagents, () => activeTarget(), { clientId });
     // Only the first open names the folder: a resync must not fail because it was since removed.
-    const [opened, openCommand] =
-      named === undefined
-        ? await read(workspace)
-        : await openNamed({ peer, request, read }, workspace, named);
+    const [opened, openCommand] = await openIn(
+      { connection, peer, request, read },
+      workspace,
+      named,
+    );
     root = realPath(workspace);
     if (opened.runtime.selectionRevision !== undefined)
       await peer.loadDraft(opened.runtime.profile.id);
@@ -387,6 +388,7 @@ export async function connectRuntime(
         return guest === undefined ? sendPolicy(request, roles.split(policy)) : tellOwn(policy);
       },
       readback: () => exclusive(async () => apply(...(await read()))),
+      olderRuntime: olderRuntime(connection),
       get sessionId() {
         return session.snapshot?.projection.identity.sessionId;
       },

@@ -86,16 +86,22 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - A window that loses the runtime, or fails to move to another folder, goes on in its own session. It
   used to land in the folder's newest one, so a message, a private one too, could go to the session of
-  another window. When its session is gone it starts a new one and says so; when it cannot get its
-  session back nothing is sent and your draft stays.
+  another window. When its session was deleted it starts a new one and says so; when it cannot get
+  back a session that is still saved, nothing is sent and your draft stays.
 - A message on its way when the connection breaks can be sent again without the agent getting it twice.
 - `/restart` returns to the session while another window's run goes on, and `/restart` in a private
   session, which is erased, starts a new one instead of reporting that the old one is missing.
 - After a restart the newest turns show their tool calls with name, file and changes again, as the
   older ones do, instead of as a closed card called "tool".
 - `sypi --continue` and `launch.resumeLast` find a session that `sypi --print` started in the folder,
-  instead of saying there is none. `--continue` without an id never opens a private session, in
-  `sypi --print` too.
+  instead of saying there is none.
+- SyPi never opens a private or an archived session by itself: not at a plain start, with
+  `launch.resumeLast` or with `--continue` without an id, in `sypi --print` too. A second window used to
+  show the private session of the first. When a private run cannot start a session of its own it ends
+  instead of going on in a saved one, and beside a running SyPi of an older version, which may still
+  pick a private session, a window starts a new one.
+- `--continue` names a newer session it left out because no folder is recorded for it, such as an
+  imported one.
 - `sypi --print --continue` continues the last session after a helper agent ran, instead of ending with
   "session is unavailable".
 - A dialog opened over another one survives a window that becomes narrow or wide.

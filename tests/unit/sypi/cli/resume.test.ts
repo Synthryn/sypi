@@ -25,7 +25,6 @@ describe("resume at launch", () => {
     ({
       sessionId: "fresh",
       control: {
-        newSession: () => Promise.resolve({ ok: true as const, sessionId: "new" }),
         library: {
           list: () => Promise.resolve([listed("a", "5"), listed("b", "9"), listed("c", "20")]),
           resume: (target: { id: string }) => {
@@ -55,7 +54,7 @@ describe("resume at launch", () => {
     expect(await resumeRequested(serving, where, { kind: "last" }, () => {})).toBe("b");
   });
 
-  it("reports a missing session, staying in the opened one for an id or the picker", async () => {
+  it("reports a missing session, and leaves the choice open for a bare --continue and the picker", async () => {
     const resumed: string[] = [];
     const problems: string[] = [];
     const report = (p: string) => void problems.push(p);
@@ -69,13 +68,24 @@ describe("resume at launch", () => {
         { kind: "last" },
         report,
       ),
-    ).toBe("new");
-    expect(await resumeRequested(opened(resumed), where, { kind: "pick" }, report)).toBe("fresh");
+    ).toBeUndefined();
+    expect(await resumeRequested(opened(resumed), where, { kind: "pick" }, report)).toBeUndefined();
     expect(resumed).toEqual([]);
     expect(problems).toEqual([
       'no session "zz" to continue',
       "no earlier session in this workspace to continue",
     ]);
+  });
+
+  it("continues nothing unnamed on an older runtime, whose list may hold unmarked private sessions", async () => {
+    const resumed: string[] = [];
+    const problems: string[] = [];
+    const older = { ...opened(resumed), olderRuntime: true };
+    const report = (p: string) => void problems.push(p);
+    expect(await resumeRequested(older, where, { kind: "last" }, report)).toBeUndefined();
+    expect(await resumeRequested(older, where, { kind: "id", id: "a" }, report)).toBe("a");
+    expect(resumed).toEqual(["a"]);
+    expect(problems).toEqual([expect.stringContaining("older version")]);
   });
 
   it("says which sessions --continue leaves out when nothing else is there", async () => {
@@ -85,7 +95,7 @@ describe("resume at launch", () => {
     const list = () => Promise.resolve([archived, listed("unrecorded", "8")]);
     Object.assign(served.control.library ?? {}, { list });
     const report = (p: string) => void problems.push(p);
-    expect(await resumeRequested(served, where, { kind: "last" }, report)).toBe("new");
+    expect(await resumeRequested(served, where, { kind: "last" }, report)).toBeUndefined();
     expect(problems).toEqual([
       "no earlier session in this workspace to continue; archived sessions are left out; sessions with no recorded folder are left out",
     ]);

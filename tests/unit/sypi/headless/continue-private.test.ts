@@ -1,236 +1,252 @@
 import { join } from "node:path";
-import { expect, it } from "vitest";
-import { resolveOverrides } from "../../../../apps/sypi/src/cli/overrides.ts";
-import { SETTINGS } from "../../../../apps/sypi/src/config/definitions.ts";
+import { describe, expect, it } from "vitest";
 import {
-  resumeLastSession,
-  resumeRequested,
-} from "../../../../apps/sypi/src/features/session-commands/resume-last.ts";
-import { parseHeadless } from "../../../../apps/sypi/src/headless/args.ts";
-import { openRuntime, runHeadless } from "../../../../apps/sypi/src/headless/index.ts";
-import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
-import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
+  historyScope,
+  sessionIdentity,
+} from "../../../../packages/runtime/src/service/application/session-state.ts";
+import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import { eventually } from "../../../helpers/eventually.ts";
-import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
-import { io, start } from "./harness.ts";
-
-type Runtime = Awaited<ReturnType<typeof start>>;
+import { start } from "./harness.ts";
+import { open, print, privateWindow, type Runtime } from "./launch-fixture.ts";
 
 const NONE = "no earlier session in this workspace to continue";
-const ONLY_PRIVATE = `${NONE}; private sessions are left out`;
-const envOf = (runtime: Runtime) => ({ SYPI_HOME: join(runtime.root, "home") });
-const argvOf = (runtime: Runtime, flags: string[]) => [
-  "--print",
-  "--json",
-  "hi",
-  "--connect",
-  runtime.stateDirectory,
-  "--workspace",
-  runtime.workspace,
-  ...flags,
+const ways = [
+  { how: "a plain start", line: [], resumeLast: false, says: () => "" },
+  { how: "launch.resumeLast", line: [], resumeLast: true, says: () => "" },
+  {
+    how: "--continue",
+    line: ["--continue"],
+    resumeLast: false,
+    says: (left: string) => `${NONE}${left}`,
+  },
 ];
+const PACK = { includeFiles: false, maxBytes: 1_000_000 };
 
-async function print(runtime: Runtime, ...flags: string[]) {
-  const streams = io();
-  const code = await runHeadless(argvOf(runtime, flags), streams, envOf(runtime));
-  return {
-    exit: code,
-    ...(JSON.parse(streams.out) as { sessionId?: string; error: string | null }),
-  };
+/** The runtime ends and another starts on what it saved. */
+async function restarted(runtime: Runtime): Promise<Runtime> {
+  await runtime.die();
+  return start({ root: runtime.root });
 }
 
-/** A window on the runtime, opened with `flags`. */
-async function open(runtime: Runtime, ...flags: string[]) {
-  const client = createClientStore();
-  const options = parseHeadless(argvOf(runtime, flags));
-  const settings = resolveOverrides(SETTINGS, options.overrides);
-  const session = await openRuntime({ ...options, settings }, envOf(runtime), client);
-  return {
-    session,
-    /** Settles once `count` runs were seen here and all of them ended. */
-    ended: (count = 1) =>
-      eventually(() => {
-        client.flush();
-        const states = Object.values(client.get().entities.runs).map((run) => run.status);
-        expect(states.length).toBeGreaterThanOrEqual(count);
-        expect(states).not.toContain("running");
-      }),
-    close: async () => {
-      client.dispose();
-      await session.close();
-    },
-  };
-}
-
-/** A window of a private run in a new session, which has been sent `text` if given. */
-async function privateWindow(runtime: Runtime, text?: string) {
-  const window = await open(runtime, "--private");
-  const fresh = await window.session.control.newSession?.();
-  if (fresh?.ok !== true) throw new Error("no private session");
-  const { sessionId } = fresh;
-  if (text === undefined) return { ...window, sessionId };
-  const asked = runtime.bodies.length;
-  expect(await window.session.control.send(text)).toMatchObject({ ok: true });
-  await eventually(() => expect(runtime.bodies.length).toBeGreaterThan(asked));
-  return { ...window, sessionId };
-}
-
-/** What a second window opens with `--continue`, and with `launch.resumeLast` on. */
-async function continued(
-  runtime: Runtime,
-  how: "--continue" | "launch.resumeLast",
-  ...flags: string[]
-) {
-  const window = await open(runtime, ...flags);
-  const where = { home: envOf(runtime).SYPI_HOME, workspace: runtime.workspace };
-  const problems: string[] = [];
-  const report = (problem: string) => void problems.push(problem);
-  const sessionId =
-    how === "--continue"
-      ? await resumeRequested(window.session, where, { kind: "last" }, report)
-      : await resumeLastSession(
-          window.session,
-          where,
-          createStore(testConfig({ launch: { resumeLast: true } })),
-          { report },
-        );
-  return { ...window, sessionId, problems };
-}
-
-/** The real sessions, as if those in `folderless` had recorded no folder. */
-const listing =
-  (folderless: readonly (string | undefined)[]): typeof openRuntime =>
-  async (...args) => {
-    const session = await openRuntime(...args);
-    const { library } = session.control;
-    if (library === undefined) throw new Error("no library");
-    const list = library.list.bind(library);
-    library.list = async () =>
-      (await list()).map(({ workspace, ...row }) =>
-        workspace === undefined || folderless.includes(row.id) ? row : { ...row, workspace },
-      );
-    return session;
-  };
-
-const ways = ["--continue", "launch.resumeLast"] as const;
-
-it.each(ways)(
-  "%s passes over a private session open in another window, which can still erase it",
-  async (how) => {
+describe.each(ways)("$how", ({ line, resumeLast, says }) => {
+  it("never shows a private session of another window, which can still erase it", async () => {
     const runtime = await start();
     const ordinary = await print(runtime);
     const hidden = await privateWindow(runtime, "a secret");
-    await hidden.ended();
-    const second = await continued(runtime, how);
-    expect(second.sessionId).toBe(ordinary.sessionId);
-    expect(second.problems).toEqual([]);
-    expect(await hidden.session.erasePrivate?.()).toMatchObject({ kept: false });
+    const second = await open(runtime);
+    expect(second.id()).not.toBe(hidden.id());
+    // The private window closes before the second one has finished starting.
+    expect(await hidden.erase()).toMatchObject({ kept: false });
+    expect(await second.launch(line, resumeLast)).not.toContain("private");
+    expect(second.id()).toBe(ordinary.sessionId);
+    expect(JSON.stringify(second.client.get().entities)).not.toContain("a secret");
     await second.close();
     await hidden.close();
-  },
-);
+  });
 
-it.each(ways)(
-  "%s starts a new session when the only one is private and still at work",
-  async (how) => {
+  it("starts apart from a private session that is the only one and still at work", async () => {
     const runtime = await start();
-    const hidden = await privateWindow(runtime, "hang forever");
-    const second = await continued(runtime, how);
-    expect(second.sessionId).toBe(second.session.sessionId);
-    expect(second.sessionId).not.toBe(hidden.sessionId);
-    expect(second.problems).toEqual(how === "--continue" ? [ONLY_PRIVATE] : []);
-    await hidden.session.control.stop();
-    await hidden.ended();
-    expect(await hidden.session.erasePrivate?.()).toMatchObject({ kept: false });
+    const hidden = await privateWindow(runtime);
+    expect(await hidden.control.send("hang forever")).toMatchObject({ ok: true });
+    await eventually(() => expect(runtime.bodies).toHaveLength(1));
+    const second = await open(runtime);
+    const said = await second.launch(line, resumeLast);
+    expect(said).toContain(says("; private sessions are left out"));
+    expect(second.id()).not.toBe(hidden.id());
+    await hidden.control.stop();
     await second.close();
     await hidden.close();
-  },
-);
-
-it.each(ways)("%s passes over a private session left behind by a crash", async (how) => {
-  const before = await start();
-  const ordinary = await print(before);
-  const hidden = await privateWindow(before, "a secret");
-  await hidden.ended();
-  await hidden.close(); // without erasing, as a killed window
-  await before.die();
-  const runtime = await start({ root: before.root });
-  const window = await continued(runtime, how);
-  expect(window.sessionId).toBe(ordinary.sessionId);
-  expect(window.problems).toEqual([]);
-  await window.close();
-});
-
-it.each(ways)("%s leaves a private window alone that has sent nothing yet", async (how) => {
-  const runtime = await start();
-  const hidden = await privateWindow(runtime);
-  const second = await continued(runtime, how);
-  expect(second.sessionId).toBe(second.session.sessionId);
-  expect(second.sessionId).not.toBe(hidden.sessionId);
-  expect(second.problems).toEqual(how === "--continue" ? [NONE] : []);
-  expect(await second.session.control.library?.list()).toEqual([]);
-  await second.session.control.send("an ordinary question");
-  await second.ended();
-  await hidden.session.control.send("a secret");
-  await hidden.ended();
-  expect(await hidden.session.erasePrivate?.()).toMatchObject({ kept: false });
-  const saved = await second.session.control.library?.list();
-  expect(saved?.map((session) => session.id)).toEqual([second.sessionId]);
-  await second.close();
-  await hidden.close();
-});
-
-it("a private --continue erases the session it started, never the one it continued", async () => {
-  const before = await start();
-  const ordinary = await print(before);
-  const hidden = await privateWindow(before, "a secret");
-  await hidden.ended();
-  await hidden.close(); // without erasing, as a killed window
-  await before.die();
-  const runtime = await start({ root: before.root });
-  const window = await continued(runtime, "--continue", "--private");
-  expect(window.sessionId).toBe(ordinary.sessionId);
-  expect(await window.session.erasePrivate?.()).toBeUndefined();
-  await window.close();
-
-  const empty = await start();
-  const alone = await continued(empty, "--continue", "--private");
-  expect(alone.problems).toEqual([NONE]);
-  await alone.session.control.send("a secret");
-  await alone.ended();
-  expect(await alone.session.erasePrivate?.()).toMatchObject({ kept: false });
-  expect(await alone.session.control.library?.list()).toEqual([]);
-  await alone.close();
-});
-
-it("--print --continue takes a session with no recorded folder, as a helper agent's, only when none has one", async () => {
-  const runtime = await start();
-  const older = await print(runtime);
-  const newer = await print(runtime);
-  const resume = async (folderless: readonly (string | undefined)[]) => {
-    const streams = io();
-    const argv = argvOf(runtime, ["--continue"]);
-    expect(await runHeadless(argv, streams, envOf(runtime), listing(folderless))).toBe(0);
-    return (JSON.parse(streams.out) as { sessionId: string }).sessionId;
-  };
-  expect(await resume([older.sessionId, newer.sessionId])).toBe(newer.sessionId);
-  expect(await resume([newer.sessionId])).toBe(older.sessionId);
-});
-
-it("--print --continue passes over a private session, and says so when there is no other", async () => {
-  const runtime = await start();
-  const hidden = await privateWindow(runtime, "a secret");
-  await hidden.ended();
-  expect(await print(runtime, "--continue")).toMatchObject({
-    exit: 1,
-    error: "no earlier session to continue; private sessions are left out",
   });
-  const ordinary = await print(runtime);
-  await hidden.session.control.send("another secret");
-  await hidden.ended(2);
-  expect(await print(runtime, "--continue")).toMatchObject({
-    exit: 0,
-    sessionId: ordinary.sessionId,
+
+  it("starts apart from a private window that has sent nothing yet", async () => {
+    const runtime = await start();
+    const hidden = await privateWindow(runtime);
+    const second = await open(runtime);
+    expect(await second.launch(line, resumeLast)).toContain(says(""));
+    expect(second.id()).not.toBe(hidden.id());
+    await second.ask("an ordinary question");
+    await hidden.ask("a secret");
+    expect(await hidden.erase()).toMatchObject({ kept: false });
+    expect((await second.listed()).map(({ id, messages }) => [id, messages])).toEqual([
+      [second.id(), 2],
+    ]);
+    await second.close();
+    await hidden.close();
   });
-  await hidden.close();
+
+  it("passes over a private session left behind by a crash", async () => {
+    const before = await start();
+    const ordinary = await print(before);
+    const hidden = await privateWindow(before, "a secret");
+    await hidden.close(); // without erasing, as a killed window
+    const runtime = await restarted(before);
+    const window = await open(runtime);
+    await window.launch(line, resumeLast);
+    expect(window.id()).toBe(ordinary.sessionId);
+    await window.close();
+  });
+
+  it.each([{ restart: false }, { restart: true }])(
+    "does not stay in an archived session (runtime restarted: $restart)",
+    async ({ restart }) => {
+      const before = await start();
+      const ordinary = await print(before);
+      const first = await open(before);
+      const [row] = await first.listed();
+      if (row === undefined) throw new Error("no saved session");
+      expect(await first.control.library?.update(row, { archived: true })).toMatchObject({
+        ok: true,
+      });
+      await first.close();
+      const runtime = restart ? await restarted(before) : before;
+      const window = await open(runtime);
+      const said = await window.launch(line, resumeLast);
+      expect(said).toContain(says("; archived sessions are left out"));
+      expect(window.id()).not.toBe(ordinary.sessionId);
+      await window.close();
+    },
+  );
+});
+
+describe("a private run", () => {
+  it("--continue erases the session it started, never the one it continued", async () => {
+    const runtime = await start();
+    const ordinary = await print(runtime);
+    const window = await open(runtime, "--private");
+    await window.launch(["--continue"]);
+    expect(window.id()).toBe(ordinary.sessionId);
+    expect(await window.erase()).toBeUndefined();
+    await window.close();
+
+    const empty = await start();
+    const alone = await open(empty, "--private");
+    expect(await alone.launch(["--continue"])).toContain(NONE);
+    await alone.ask("a secret");
+    expect(await alone.erase()).toMatchObject({ kept: false });
+    expect(await alone.listed()).toEqual([]);
+    await alone.close();
+  });
+
+  it("does not mark the session it continues after the runtime restarted", async () => {
+    const before = await start();
+    const ordinary = await print(before);
+    const runtime = await restarted(before);
+    const window = await open(runtime, "--private");
+    await window.launch([`--continue=${ordinary.sessionId}`]);
+    await window.ask("go on");
+    expect(await window.listed()).toMatchObject([{ id: ordinary.sessionId, messages: 4 }]);
+    expect((await window.listed())[0]).not.toHaveProperty("private");
+    await window.close();
+  });
+
+  it("stays in its session when the profile in use is selected again", async () => {
+    const runtime = await start();
+    await print(runtime);
+    const hidden = await privateWindow(runtime, "a secret");
+    const mine = hidden.id();
+    const profileId = (await hidden.listed()).find((row) => row.id === mine)?.profileId ?? "";
+    expect(await hidden.session.admin.editor.activate(profileId)).toMatchObject({ ok: true });
+    expect(hidden.id()).toBe(mine);
+    await hidden.close();
+  });
+
+  it("ends the launch, sending nothing, when it can start no session of its own", async () => {
+    const runtime = await start();
+    await print(runtime);
+    const window = await open(runtime, "--private");
+    window.control.newSession = () => Promise.resolve({ ok: false, reason: "the disk is full" });
+    await expect(window.launch(["a secret"])).rejects.toThrow("the disk is full");
+    expect(runtime.bodies).toHaveLength(1);
+    await window.close();
+  });
+});
+
+describe("sypi --print --continue", () => {
+  it("passes over a private session, and says so when there is no other", async () => {
+    const runtime = await start();
+    const hidden = await privateWindow(runtime, "a secret");
+    expect(await print(runtime, "--continue")).toMatchObject({
+      exit: 1,
+      error: "no earlier session to continue; private sessions are left out",
+    });
+    const ordinary = await print(runtime);
+    await hidden.ask("another secret");
+    expect(await print(runtime, "--continue")).toMatchObject({
+      exit: 0,
+      sessionId: ordinary.sessionId,
+    });
+    await hidden.close();
+  });
+
+  it("names a newer imported session it leaves out, and takes none from an unknown folder", async () => {
+    const runtime = await start();
+    const ordinary = await print(runtime);
+    const window = await open(runtime);
+    const file = join(runtime.root, "one.sypi");
+    expect(await window.control.library?.pack?.pack(ordinary.sessionId, file, PACK)).toMatchObject({
+      ok: true,
+    });
+    expect(await window.control.library?.pack?.unpack(file, PACK)).toMatchObject({ ok: true });
+    const imported = (await window.listed()).find((row) => row.workspace === undefined)?.id ?? "";
+    const left = `a newer session with no recorded folder is left out; --continue=${imported} opens it`;
+    expect(await window.launch(["--continue"])).toContain(left);
+    expect(await print(runtime, "--continue")).toMatchObject({
+      sessionId: ordinary.sessionId,
+      err: expect.stringContaining(left),
+    });
+    await window.control.newSession?.();
+    expect(await window.control.library?.remove?.({ id: ordinary.sessionId })).toMatchObject({
+      ok: true,
+    });
+    expect(await print(runtime, "--continue")).toMatchObject({
+      exit: 1,
+      error: "no earlier session to continue; sessions with no recorded folder are left out",
+    });
+    await window.close();
+  });
+
+  it("does not mention a helper agent's session that is the newest", async () => {
+    const before = await start();
+    const ordinary = await print(before);
+    await before.die();
+    const { runtimeId, historyId } = historyScope(before.stateDirectory);
+    const journal = await openJournal(join(before.stateDirectory, "journal.sqlite"));
+    const [saved] = (
+      await journal.pageSessionCatalog(
+        { runtimeId, historyId, clientId: null },
+        {
+          title: "",
+          profileId: null,
+          recovery: null,
+          view: "all",
+          pinnedOnly: false,
+          order: "recent",
+        },
+      )
+    ).sessions;
+    // As a helper's run is admitted: under its parent's profile, with no home of its own.
+    const scope = {
+      identity: sessionIdentity(before.stateDirectory, "helper"),
+      clientId: "helper",
+      submissionId: "task",
+      profileId: saved?.profileId ?? "",
+    };
+    await journal.admit({ scope, payload: { text: "a task" } });
+    await journal.conversation.appendRecord({
+      ...scope,
+      recordId: "user",
+      kind: "user-message",
+      content: { text: "a task" },
+    });
+    await journal.close();
+    const runtime = await start({ root: before.root });
+    const window = await open(runtime);
+    expect((await window.listed())[0]).toMatchObject({ id: "helper", helper: true });
+    expect(await window.launch(["--continue"])).not.toContain("left out");
+    expect(window.id()).toBe(ordinary.sessionId);
+    await window.close();
+    const printed = await print(runtime, "--continue");
+    expect(printed).toMatchObject({ exit: 0, sessionId: ordinary.sessionId });
+    expect(printed.err).not.toContain("left out");
+  });
 });

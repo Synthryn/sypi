@@ -17,7 +17,7 @@ import { sameExecution } from "../../../sessions/command-result.ts";
 import { sameHistoryIdentity, pauseKey, appendEvent, executionOf } from "../session-state.ts";
 import { CLIENT_ID } from "../runtime-state.ts";
 import { providerBindingFor, providerBindingForReferences } from "../provider-binding.ts";
-import { recordSessionCwd } from "../session-home.ts";
+import { neverUsed, recordSessionCwd } from "../session-home.ts";
 import { withSessionModel } from "../../../sessions/session-state.ts";
 import type { RuntimeContext } from "../context.ts";
 import { ownersOf, type FolderOwners } from "../folder-owners.ts";
@@ -266,7 +266,7 @@ export async function handleSessionRunRequest(
               current,
               // One that already holds messages was started by someone else, or before.
               ctx.runTools.addresses.privateConnections.has(connectionId) &&
-                ctx.views.loadSessionView(current.identity).length === 0,
+                (await neverUsed(ctx, current.identity)),
               folder.workspace.directory,
             );
           }

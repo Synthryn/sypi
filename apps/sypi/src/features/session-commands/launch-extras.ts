@@ -41,5 +41,5 @@ export async function forkRequested(
   });
   if (forked?.ok === true) return forked.sessionId;
   report(`--fork: ${forked === undefined ? "this runtime cannot fork" : forked.reason}`);
-  return switched;
+  return undefined;
 }

@@ -28,6 +28,7 @@ import {
   folderElsewhere,
   homeOfSession,
   recordSessionCwd,
+  renewSeed,
   restoredSession,
   sessionToResume,
 } from "../session-home.ts";
@@ -81,6 +82,11 @@ export async function handleProfileLifecycleRequest(
       if (!params) return rpcError(call, -32602, "invalid parameters");
       if ("workspace" in params) {
         const unbound = ctx.windows.get(connectionId)?.workspace === undefined;
+        if (unbound && !ctx.openedSessions.has(connectionId)) {
+          await renewSeed(ctx);
+          if (ctx.windowOf(connectionId).session !== ctx.seed)
+            ctx.enterWindow(connectionId, ctx.seed);
+        }
         const refused = bindWorkspace(ctx, connectionId, params["workspace"]);
         if (refused) return rpcError(call, refused.code, refused.message);
         const workspace = ctx.windowOf(connectionId).workspace;
@@ -461,6 +467,7 @@ export async function handleProfileLifecycleRequest(
         ctx,
         windowFolder(ctx, connectionId),
         entry.profile.definition.id,
+        ctx.windowOf(connectionId).session,
       );
       return enterSession(ctx, rpcRequest, entry.profile, sessionId);
     }
@@ -468,7 +475,10 @@ export async function handleProfileLifecycleRequest(
       const params = objectParamsWithOptional(call.params, ["profileId"], ["whileIdle"]);
       const entry = idleProfileEntry(ctx, params);
       if ("error" in entry) return rpcError(call, entry.error.code, entry.error.message);
-      return enterSession(ctx, rpcRequest, entry.profile, randomUUID(), true);
+      return enterSession(ctx, rpcRequest, entry.profile, randomUUID(), {
+        owns: true,
+        priv: ctx.runTools.addresses.privateConnections.has(connectionId),
+      });
     }
     case "client.session.open": {
       const params = objectParamsWithOptional(call.params, ["sessionId"], ["whileIdle"]);
@@ -488,7 +498,7 @@ export async function handleProfileLifecycleRequest(
           entry.error.code,
           entry.error.code === -32004 ? "session is unavailable" : entry.error.message,
         );
-      return enterSession(ctx, rpcRequest, entry.profile, params["sessionId"], true);
+      return enterSession(ctx, rpcRequest, entry.profile, params["sessionId"], { owns: true });
     }
     default:
       return UNHANDLED;
@@ -550,11 +560,13 @@ async function moveWindow(
   connectionId: string,
   profile: AvailableProfile["definition"],
   sessionId: string,
+  /** The session is new and its window private. */
+  priv = false,
 ): Promise<SessionContext> {
   const identity = sessionIdentity(ctx.stateDirectory, sessionId);
   await ctx.loadSessionRecovery(identity);
   const session = ctx.sessions.get(sessionId) ?? (await restoredSession(ctx, profile, identity));
-  await recordSessionCwd(ctx, session, false, windowFolder(ctx, connectionId).directory);
+  await recordSessionCwd(ctx, session, priv, windowFolder(ctx, connectionId).directory);
   // Re-inserted last, so `sessionOfProfile` finds the session most recently open in a profile.
   ctx.sessions.delete(sessionId);
   ctx.rememberSession(session);
@@ -574,8 +586,8 @@ async function enterSession(
   { call, connectionId }: DispatchRequest,
   entry: AvailableProfile,
   sessionId: string,
-  /** True for `session.create` and `session.open`: the connection may then attach ACP MCP servers to it. */
-  owns = false,
+  /** `owns` for `session.create` and `session.open`: the connection may then attach ACP MCP servers to it. */
+  { owns = false, priv = false }: { readonly owns?: boolean; readonly priv?: boolean } = {},
 ): Promise<Uint8Array> {
   const { profileCatalog, views, providers } = ctx;
   const workspace = windowFolder(ctx, connectionId);
@@ -585,8 +597,8 @@ async function enterSession(
   ctx.onboarding = undefined;
   ctx.skillSettingsGeneration++;
   profileCatalog.openDraft(connectionId, entry.definition.id);
-  const session = await moveWindow(ctx, connectionId, entry.definition, sessionId);
-  if (workspace === ctx.launchWorkspace) ctx.seed = session;
+  const session = await moveWindow(ctx, connectionId, entry.definition, sessionId, priv);
+  if (workspace === ctx.launchWorkspace && session.state.private !== true) ctx.seed = session;
   // Recorded only for a connection still open, so a closed one leaves nothing behind.
   if (owns && ctx.isAttached(connectionId)) {
     let opened = ctx.openedSessions.get(connectionId);

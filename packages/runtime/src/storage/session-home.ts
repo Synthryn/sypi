@@ -68,19 +68,28 @@ export interface SessionFolder {
 const IN_FOLDER = `(? IS NULL OR json_extract(h.state_json, '$.cwd') = ?
   OR (? = 1 AND json_extract(h.state_json, '$.cwd') IS NULL))`;
 
+/** Whether session `h`, or `id` where it has no row, may be opened unasked: neither private nor archived. */
+const offered = (id: string) => `json_extract(h.state_json, '$.private') IS NOT 1
+  AND NOT EXISTS (SELECT 1 FROM session_catalogue_v1 c WHERE c.runtime_id = ? AND c.history_id = ?
+    AND c.session_id = ${id} AND c.archived = 1)`;
+
 /** The newest admission any session of `profileId` in the folder has, as `[runtime, history, profile, profile, runtime, history, ...folder]`. */
-const LATEST_ADMISSION = `SELECT s.session_id, s.admission_sequence FROM ${PROFILE_SESSIONS} c
+const latestAdmission = (
+  only = "",
+) => `SELECT s.session_id, s.admission_sequence FROM ${PROFILE_SESSIONS} c
   JOIN journal_submissions s
     ON s.runtime_id = ? AND s.history_id = ? AND s.session_id = c.session_id
   LEFT JOIN session_home_v2 h
     ON h.runtime_id = s.runtime_id AND h.history_id = s.history_id AND h.session_id = c.session_id
-  WHERE ${IN_FOLDER}
+  WHERE ${IN_FOLDER} ${only}
   ORDER BY length(s.admission_sequence) DESC, s.admission_sequence DESC LIMIT 1`;
+const LATEST_ADMISSION = latestAdmission();
+const LATEST_OFFERED = latestAdmission(`AND ${offered("s.session_id")}`);
 
 /**
  * The session of `profileId` the user was last in: the one that admitted work most recently
  * (legacy self-hosted ones included), unless a session that has admitted nothing was given its
- * own model after that admission.
+ * own model after that admission. Never a private or an archived one: those are opened only by name.
  */
 export function latestSessionOf(
   database: DatabaseSync,
@@ -108,8 +117,10 @@ export function latestSessionOf(
     scope.runtimeId,
     scope.historyId,
     ...inFolder,
+    scope.runtimeId,
+    scope.historyId,
   ];
-  const latest = database.prepare(LATEST_ADMISSION).get(...args) as
+  const latest = database.prepare(LATEST_OFFERED).get(...args) as
     | { readonly session_id: string; readonly admission_sequence: string }
     | undefined;
   const sequence = latest?.admission_sequence ?? "0";
@@ -123,12 +134,19 @@ export function latestSessionOf(
            >= (length(?), ?)
          AND NOT EXISTS (SELECT 1 FROM journal_submissions s WHERE s.runtime_id = h.runtime_id
            AND s.history_id = h.history_id AND s.session_id = h.session_id)
-         AND ${IN_FOLDER}
+         AND ${IN_FOLDER} AND ${offered("h.session_id")}
        ORDER BY h.created_at DESC, h.rowid DESC LIMIT 1`,
     )
-    .get(scope.runtimeId, scope.historyId, profileId, sequence, sequence, ...inFolder) as
-    | { readonly session_id: string }
-    | undefined;
+    .get(
+      scope.runtimeId,
+      scope.historyId,
+      profileId,
+      sequence,
+      sequence,
+      ...inFolder,
+      scope.runtimeId,
+      scope.historyId,
+    ) as { readonly session_id: string } | undefined;
   return touched?.session_id ?? latest?.session_id;
 }
 

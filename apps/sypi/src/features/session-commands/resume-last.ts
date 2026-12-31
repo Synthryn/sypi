@@ -2,156 +2,146 @@ import { join } from "node:path";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { ResumeRequest } from "../../runtime/launch-args.ts";
 import type { RuntimeSession } from "../../runtime/connect-shared.ts";
-import type { LibrarySession, RuntimeControl } from "../../runtime/control.ts";
+import type { LibrarySession } from "../../runtime/control.ts";
 import type { Store } from "../../state/create-store.ts";
 import { parseActivity, type ActivityBook } from "../home/activity.ts";
 import { fileStorage } from "../ledger/file-storage.ts";
 
 /** The most recent of `listed` that may be continued unnamed: never an archived or a private one. */
-export function newestToContinue(listed: readonly LibrarySession[]): LibrarySession | undefined {
+function newestToContinue(listed: readonly LibrarySession[]): LibrarySession | undefined {
   return listed
     .filter((session) => !session.archived && session.private !== true)
     .toSorted((a, b) => (BigInt(b.sequence) > BigInt(a.sequence) ? 1 : -1))[0];
 }
 
-/** The rules by which `newestToContinue` passed over some of `listed`, in words. */
-export function leftOut(listed: readonly LibrarySession[]): string[] {
-  return [
-    ...(listed.some((session) => session.archived) ? ["archived sessions are left out"] : []),
-    ...(listed.some((session) => session.private) ? ["private sessions are left out"] : []),
-  ];
+/**
+ * The most recent session to continue unnamed of those that `ranHere`, with the sessions left out by
+ * rule in words: all of them when there is none to continue, else a newer one that may be the one
+ * meant. `ranHere` is undefined for a session whose folder nobody recorded, as an imported one. A
+ * helper agent's session cannot be opened and is not mentioned.
+ */
+export function lastToContinue(
+  listed: readonly LibrarySession[],
+  ranHere: (session: LibrarySession) => boolean | undefined,
+): { readonly found: LibrarySession | undefined; readonly leftOut: readonly string[] } {
+  const own = listed.filter((session) => session.helper !== true);
+  const here = own.filter((session) => ranHere(session) === true);
+  const unknown = own.filter((session) => ranHere(session) === undefined);
+  const found = newestToContinue(here);
+  if (found === undefined)
+    return {
+      found,
+      leftOut: [
+        ...(here.some((session) => session.archived) ? ["archived sessions are left out"] : []),
+        ...(here.some((session) => session.private) ? ["private sessions are left out"] : []),
+        ...(unknown.length > 0 ? ["sessions with no recorded folder are left out"] : []),
+      ],
+    };
+  const newer = newestToContinue(unknown);
+  return {
+    found,
+    leftOut:
+      newer !== undefined && BigInt(newer.sequence) > BigInt(found.sequence)
+        ? [`a newer session with no recorded folder is left out; --continue=${newer.id} opens it`]
+        : [],
+  };
 }
-
-export const FOLDERLESS_LEFT_OUT = "sessions with no recorded folder are left out";
 
 /**
- * The sessions of `listed` that ran in `workspace`. The runtime lists a window the sessions recorded
- * in its folder, however the path to it is spelled, and those from before it recorded folders; of
- * these the home dashboard's activity record knows some.
+ * Whether a session ran in `workspace`. The runtime lists a window the sessions recorded in its
+ * folder, however the path to it is spelled, and those from before it recorded folders; of these the
+ * home dashboard's activity record knows some.
  */
-const ranIn = (
-  listed: readonly LibrarySession[],
-  book: ActivityBook,
-  workspace: string,
-): LibrarySession[] =>
-  listed.filter(
-    (session) => session.workspace !== undefined || book[session.id]?.workspace === workspace,
-  );
+export const ranIn =
+  (book: ActivityBook, workspace: string) =>
+  (session: LibrarySession): boolean | undefined => {
+    const recorded = book[session.id]?.workspace;
+    if (session.workspace !== undefined) return true;
+    return recorded === undefined ? undefined : recorded === workspace;
+  };
 
-/** The most recent session that ran in `workspace` and may be continued, the one the runtime serves included. */
-export function lastSessionIn(
-  listed: readonly LibrarySession[],
-  book: ActivityBook,
-  workspace: string,
-): LibrarySession | undefined {
-  return newestToContinue(ranIn(listed, book, workspace));
+/** Why the sessions of a runtime from before private ones were marked are not continued unnamed. */
+export const OLDER_RUNTIME =
+  "the SyPi runtime running here is an older version that cannot tell which sessions are private, so none is opened by itself; close every SyPi window and start it again";
+
+type Opened = Pick<RuntimeSession, "control" | "sessionId" | "olderRuntime">;
+interface Where {
+  readonly home: string;
+  readonly workspace: string;
 }
 
-/** Why `lastSessionIn` found nothing, naming the sessions it left out by rule. */
-function noneToContinue(
-  listed: readonly LibrarySession[],
-  book: ActivityBook,
-  workspace: string,
-): string {
-  const unknown = listed.some(
-    (session) => session.workspace === undefined && book[session.id]?.workspace === undefined,
-  );
-  return [
-    "no earlier session in this workspace to continue",
-    ...leftOut(ranIn(listed, book, workspace)),
-    ...(unknown ? [FOLDERLESS_LEFT_OUT] : []),
-  ].join("; ");
-}
-
-type Opened = Pick<RuntimeSession, "control" | "sessionId">;
-type Starter = Pick<RuntimeControl, "newSession">;
-
-/**
- * The session to stay in when none is continued: the one the runtime opened, or a new one unless
- * that is a saved session known not to be private. One without a message is in no list yet, and a
- * private window may be in it.
- */
-async function outOfPrivate(
+/** The workspace's latest session, made the one the runtime serves, or why there is none to continue. */
+async function continueLast(
   opened: Opened,
-  listed: readonly LibrarySession[],
-  starter: Starter,
+  where: Where,
   report: (problem: string) => void,
-): Promise<string | undefined> {
-  if (listed.some((session) => session.id === opened.sessionId && session.private !== true))
-    return opened.sessionId;
-  const fresh = await starter.newSession?.({ leaveRunning: true });
-  if (fresh?.ok === true) return fresh.sessionId;
-  report(`could not start a new session: ${fresh?.reason ?? "this runtime cannot start sessions"}`);
-  return opened.sessionId;
+): Promise<{ readonly sessionId: string } | { readonly none: string }> {
+  const { library } = opened.control;
+  if (library?.resume === undefined) throw new Error("this runtime cannot switch sessions");
+  if (opened.olderRuntime === true) return { none: OLDER_RUNTIME };
+  const book = parseActivity(fileStorage(join(where.home, "home-activity.json")).read());
+  const { found, leftOut } = lastToContinue(await library.list(), ranIn(book, where.workspace));
+  if (found === undefined)
+    return { none: ["no earlier session in this workspace to continue", ...leftOut].join("; ") };
+  const resumed = await library.resume(found);
+  if (!resumed.ok) throw new Error(resumed.reason);
+  for (const left of leftOut) report(left);
+  return { sessionId: resumed.sessionId };
 }
 
 /**
- * The session to open at launch: with `launch.resumeLast` on, the workspace's latest session is made
- * the one the runtime serves; when there is none, or the switch fails and is reported, the window
- * stays out of a private one. With the setting off it is the session the runtime opened.
+ * With `launch.resumeLast` on, the workspace's latest session is made the one the runtime serves.
+ * Undefined when the setting is off, there is none, or the switch fails and is reported.
  */
 export async function resumeLastSession(
   opened: Opened,
-  where: { readonly home: string; readonly workspace: string },
+  where: Where,
   config: Store<SypiConfig>,
-  diagnostics: { report(problem: string): void },
+  report: (problem: string) => void,
 ): Promise<string | undefined> {
-  const library = opened.control.library;
-  if (!config.get().launch.resumeLast || library?.resume === undefined) return opened.sessionId;
-  let listed: readonly LibrarySession[] = [];
+  if (!config.get().launch.resumeLast) return undefined;
   try {
-    const book = parseActivity(fileStorage(join(where.home, "home-activity.json")).read());
-    listed = await library.list();
-    const target = lastSessionIn(listed, book, where.workspace);
-    if (target !== undefined) {
-      const resumed = await library.resume(target);
-      if (!resumed.ok) throw new Error(resumed.reason);
-      return resumed.sessionId;
-    }
+    const last = await continueLast(opened, where, report);
+    return "none" in last ? undefined : last.sessionId;
   } catch (error) {
-    diagnostics.report(`could not resume the last session: ${String(error)}`);
+    report(`could not resume the last session: ${String(error)}`);
+    return undefined;
   }
-  return outOfPrivate(opened, listed, opened.control, (problem) => diagnostics.report(problem));
 }
 
 /**
  * The session `--continue` or `--resume` names, made the one the runtime serves: the workspace's
  * latest for a bare `--continue`, the session with that id otherwise, in which the window was opened
- * already unless it is gone. A refusal is reported and leaves the session the runtime opened, or for
- * a bare `--continue` one that is not private, which `starter` starts if need be. The bare
- * `--resume` picker is the client's to open.
+ * already; when that one is gone, it is the new one opened in its place. Undefined when a bare
+ * `--continue` found none, which is reported, and for the bare `--resume`, whose picker is the
+ * client's to open.
  */
 export async function resumeRequested(
   opened: Opened,
-  where: { readonly home: string; readonly workspace: string },
+  where: Where,
   request: ResumeRequest,
   report: (problem: string) => void,
-  starter: Starter = opened.control,
 ): Promise<string | undefined> {
-  const library = opened.control.library;
-  if (request.kind === "pick") return opened.sessionId;
-  let listed: readonly LibrarySession[] = [];
+  if (request.kind === "pick") return undefined;
   try {
-    if (library?.resume === undefined) throw new Error("this runtime cannot switch sessions");
-    listed = await library.list();
-    let target: Pick<LibrarySession, "id" | "title"> | undefined;
-    if (request.kind === "id") {
-      target = listed.find((session) => session.id === request.id);
-      // One without a message is in no list.
-      if (opened.sessionId === request.id) target ??= { id: request.id, title: null };
-      if (target === undefined) throw new Error(`no session "${request.id}" to continue`);
-    } else {
-      const book = parseActivity(fileStorage(join(where.home, "home-activity.json")).read());
-      target = lastSessionIn(listed, book, where.workspace);
-      if (target === undefined) throw new Error(noneToContinue(listed, book, where.workspace));
+    if (request.kind === "last") {
+      const last = await continueLast(opened, where, report);
+      if ("none" in last) throw new Error(last.none);
+      return last.sessionId;
     }
+    const { library } = opened.control;
+    if (library?.resume === undefined) throw new Error("this runtime cannot switch sessions");
+    const listed = (await library.list()).find((session) => session.id === request.id);
+    // One without a message is in no list.
+    const target = listed ?? (opened.sessionId === request.id && { id: request.id, title: null });
+    if (target === false) throw new Error(`no session "${request.id}" to continue`);
     const resumed = await library.resume(target);
     if (!resumed.ok) throw new Error(resumed.reason);
     return resumed.sessionId;
   } catch (error) {
     report(error instanceof Error ? error.message : String(error));
+    return request.kind === "id" ? opened.sessionId : undefined;
   }
-  return request.kind === "id" ? opened.sessionId : outOfPrivate(opened, listed, starter, report);
 }
 
 /** A new session under the runtime profile `profile`, by name or id, as a headless run starts one. */
@@ -173,6 +163,6 @@ export async function startUnderProfile(
     return fresh.sessionId;
   } catch (error) {
     report(error instanceof Error ? error.message : String(error));
-    return opened.sessionId;
+    return undefined;
   }
 }
