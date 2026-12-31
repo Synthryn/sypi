@@ -143,7 +143,7 @@ describe("resume last session", () => {
     expect(lastSessionIn([...listed, entry("a", "55")], book, "/w")?.id).toBe("a");
   });
 
-  it("opens it only when the setting is on, and keeps the new session when the switch fails", async () => {
+  it("opens it only when the setting is on, and starts a new session when the switch fails", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sypi-resume-"));
     try {
       writeFileSync(join(dir, "home-activity.json"), JSON.stringify(book));
@@ -152,6 +152,7 @@ describe("resume last session", () => {
       const opened = {
         sessionId: "fresh",
         control: {
+          newSession: () => Promise.resolve({ ok: true as const, sessionId: "new" }),
           library: {
             list: () => Promise.resolve([entry("a", "5"), entry("b", "9")]),
             resume: (target: { id: string }) => {
@@ -174,7 +175,7 @@ describe("resume last session", () => {
       expect(resumed).toEqual([]);
       expect(await resumeLastSession(opened, where, on, diagnostics)).toBe("b");
       refuse = true;
-      expect(await resumeLastSession(opened, where, on, diagnostics)).toBe("fresh");
+      expect(await resumeLastSession(opened, where, on, diagnostics)).toBe("new");
       expect(problems).toEqual(["could not resume the last session: Error: busy"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });

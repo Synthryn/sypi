@@ -5,7 +5,11 @@ import type { ModelControls } from "../../../../packages/protocol/src/model-cont
 import { forkConfig } from "../config/domains/fork.ts";
 import { applyLaunchModel, withheld } from "../features/models/resolve.ts";
 import { addLaunchDirectories } from "../features/session-commands/launch-extras.ts";
-import { leftOut, newestToContinue } from "../features/session-commands/resume-last.ts";
+import {
+  FOLDERLESS_LEFT_OUT,
+  leftOut,
+  newestToContinue,
+} from "../features/session-commands/resume-last.ts";
 import { fill } from "../text/template.ts";
 import type { HeadlessOptions } from "./args.ts";
 
@@ -47,14 +51,21 @@ export async function prepareSession(
     if (!forked.ok) throw new Error(`--fork: ${forked.reason}`);
   } else if (options.continue !== undefined) {
     const sessions = (await control.library?.list()) ?? [];
+    // Helper agents' sessions are listed too, without a folder, and cannot be opened.
+    const recorded = sessions.filter((entry) => entry.workspace !== undefined);
+    const candidates = recorded.length > 0 ? recorded : sessions;
     const found =
       options.continue === "last"
-        ? newestToContinue(sessions)
+        ? newestToContinue(candidates)
         : sessions.find((entry) => entry.id === options.continue);
     if (found === undefined) {
       throw new Error(
         options.continue === "last"
-          ? ["no earlier session to continue", ...leftOut(sessions)].join("; ")
+          ? [
+              "no earlier session to continue",
+              ...leftOut(candidates),
+              ...(candidates.length < sessions.length ? [FOLDERLESS_LEFT_OUT] : []),
+            ].join("; ")
           : `no session "${options.continue}" to continue`,
       );
     }

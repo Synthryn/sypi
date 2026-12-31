@@ -25,6 +25,7 @@ describe("resume at launch", () => {
     ({
       sessionId: "fresh",
       control: {
+        newSession: () => Promise.resolve({ ok: true as const, sessionId: "new" }),
         library: {
           list: () => Promise.resolve([listed("a", "5"), listed("b", "9"), listed("c", "20")]),
           resume: (target: { id: string }) => {
@@ -54,7 +55,7 @@ describe("resume at launch", () => {
     expect(await resumeRequested(serving, where, { kind: "last" }, () => {})).toBe("b");
   });
 
-  it("reports a missing session and keeps the fresh one; the picker leaves it alone", async () => {
+  it("reports a missing session, staying in the opened one for an id or the picker", async () => {
     const resumed: string[] = [];
     const problems: string[] = [];
     const report = (p: string) => void problems.push(p);
@@ -68,7 +69,7 @@ describe("resume at launch", () => {
         { kind: "last" },
         report,
       ),
-    ).toBe("fresh");
+    ).toBe("new");
     expect(await resumeRequested(opened(resumed), where, { kind: "pick" }, report)).toBe("fresh");
     expect(resumed).toEqual([]);
     expect(problems).toEqual([
@@ -84,7 +85,7 @@ describe("resume at launch", () => {
     const list = () => Promise.resolve([archived, listed("unrecorded", "8")]);
     Object.assign(served.control.library ?? {}, { list });
     const report = (p: string) => void problems.push(p);
-    expect(await resumeRequested(served, where, { kind: "last" }, report)).toBe("fresh");
+    expect(await resumeRequested(served, where, { kind: "last" }, report)).toBe("new");
     expect(problems).toEqual([
       "no earlier session in this workspace to continue; archived sessions are left out; sessions with no recorded folder are left out",
     ]);

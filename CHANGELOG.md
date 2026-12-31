@@ -103,6 +103,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - `sypi --continue` and `launch.resumeLast` find a session that `sypi --print` started in the folder,
   instead of saying there is none. `--continue` without an id never opens a private session, in
   `sypi --print` too.
+- `sypi --print --continue` continues the last session after a helper agent ran, instead of ending with
+  "session is unavailable".
 - A dialog opened over another one survives a window that becomes narrow or wide.
 - On a short window a dialog keeps rows for its text: its buttons become one row tall.
 - On a small window a question, a permission and a settings change keep every answer inside their card,

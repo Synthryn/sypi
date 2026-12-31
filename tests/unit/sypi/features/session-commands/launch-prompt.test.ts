@@ -18,6 +18,8 @@ const argsWith = (extra: Partial<LaunchArguments>): LaunchArguments =>
 
 function launch(extra: Partial<LaunchArguments>) {
   const log: string[] = [];
+  const client = createClientStore();
+  client.push({ type: "session.opened", sessionId: "first", seq: 1, title: "" });
   const real = {
     sessionId: "first",
     models: {},
@@ -52,11 +54,11 @@ function launch(extra: Partial<LaunchArguments>) {
       config: {
         get: () => ({ privacy: { private: false }, launch: { resumeLast: false } }),
       } as never,
-      client: createClientStore(),
+      client,
       actions: { run: async () => undefined } as never,
       diagnostics: { report() {} },
     });
-  return { log, run };
+  return { log, run, client };
 }
 
 describe("launch prompt", () => {
@@ -70,6 +72,29 @@ describe("launch prompt", () => {
     const { log, run } = launch({ prompt: "go on", resume: { kind: "id", id: "old" } });
     await run();
     expect(log).toEqual(["resume:old", "send:go on"]);
+  });
+
+  it("starts the session of a --continue that found none as one this run started", async () => {
+    const { log, run } = launch({ resume: { kind: "last" }, prompt: "go on" });
+    await run();
+    expect(log).toEqual(["new", "send:go on"]);
+  });
+
+  it("keeps no row for the empty session it left, but one for a session with messages", async () => {
+    const left = launch({ resume: { kind: "last" } });
+    await left.run();
+    expect(left.client.get().entities.sessions).not.toHaveProperty("first");
+
+    const used = launch({ resume: { kind: "last" } });
+    used.client.push({
+      type: "message.started",
+      sessionId: "first",
+      seq: 2,
+      messageId: "m",
+      role: "user",
+    });
+    await used.run();
+    expect(used.client.get().entities.sessions).toHaveProperty("first");
   });
 
   it("sends nothing without a prompt", async () => {
