@@ -48,6 +48,8 @@ export const terminalOptions = ({ environment: e, progress, ui, appearance }: Sy
     onFocus: ({ focused }: { readonly focused: boolean }) => setPollFocus(focused),
     onKey: noteKey,
   },
+  // A reply's links are written by others: only the menu's "Open link" opens one.
+  openLinks: false,
   hyperlinks: e.hyperlinks,
   textSizing: e.textSizing,
   frameBudgetMs: e.frameBudgetMs,
