@@ -327,7 +327,8 @@ and `--offline`, and shown on the status line while on (`privacy.privateLabel`,
   while a window has it open; a message of theirs can wait for one they are not told about. On
   disk nothing is hidden while SyPi runs: the messages are saved like any session's, and a crash
   or a killed terminal leaves them until you delete the session in the library, where it is
-  marked. SyPi never deletes such a session by itself; the next start in the folder says how many
+  marked. One in which you only ran `!` commands is not listed there, though a crash leaves its
+  commands and their output on disk too. SyPi never deletes such a session by itself; the next start in the folder says how many
   there are (`privacy.leftOver`), unless another private window is open, which may still erase its
   own. Those of one that closed in the last ten minutes are not counted yet: it may only have lost
   its connection. SyPi never opens a private session by itself: a new window, `--continue` without
