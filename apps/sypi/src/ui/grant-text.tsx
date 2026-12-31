@@ -133,10 +133,15 @@ function Measured({
   const boxes = useStore(boxesOver, (all) => all);
   const text = useRef<DirectHandle>(null);
   const read = useRef(0);
+  const drawn = useRef("");
   const take = useCallback((): Look | undefined => {
     const words = text.current?.getRect();
     const frame = box?.current?.getRect();
     if (!words || !frame) return undefined;
+    // Wrapped to another width, the same words are other rows.
+    const size = `${words.width} ${words.height}`;
+    if (drawn.current !== size) read.current = 0;
+    drawn.current = size;
     const top = frame.row - words.row;
     if (!over && top <= read.current && inSight(frame, { columns, rows }, sheet))
       read.current = Math.min(words.height, Math.max(read.current, top + frame.height));
