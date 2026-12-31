@@ -90,7 +90,7 @@ function start(args = []) {
   const term = new Terminal({ cols: 110, rows: 36, allowProposedApi: true });
   const child = pty.spawn(
     process.execPath,
-    ["--no-memory-reducer", "--max-semi-space-size=4", ENTRY, "--model", "mock-1", ...args],
+    ["--no-memory-reducer", "--max-semi-space-size=2", ENTRY, "--model", "mock-1", ...args],
     { name: "xterm-256color", cols: 110, rows: 36, cwd: project, env },
   );
   let exit;

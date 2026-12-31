@@ -14,7 +14,7 @@ class Sypi < Formula
     # Homebrew's own Node, by full path: the first `node` on PATH may be a version SyPi refuses.
     package = libexec/"lib/node_modules/@synthryn/sypi"
     [
-      ["sypi", "dist/apps/sypi/src/main.js", "--no-memory-reducer", "--max-semi-space-size=4"],
+      ["sypi", "dist/apps/sypi/src/main.js", "--no-memory-reducer", "--max-semi-space-size=2"],
       ["sypi-runtime", "dist/packages/runtime/src/main.js"],
     ].each do |command, entry, *flags|
       (bin/command).write <<~SH

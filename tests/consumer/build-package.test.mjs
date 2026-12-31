@@ -946,7 +946,7 @@ void test("private package installs its commands and launches the client", async
     };
     // The client caps V8's young generation, which only the node command line can do.
     const shebangs = {
-      sypi: "#!/usr/bin/env -S node --no-memory-reducer --max-semi-space-size=4",
+      sypi: "#!/usr/bin/env -S node --no-memory-reducer --max-semi-space-size=2",
       "sypi-runtime": "#!/usr/bin/env node",
     };
     const commands = Object.entries(commandPaths);

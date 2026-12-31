@@ -78,7 +78,7 @@
     "build": "node scripts/build.mjs",
     "docs:dev": "pnpm --dir web install --frozen-lockfile && pnpm --dir web run dev",
     "docs:build": "pnpm --dir web install --frozen-lockfile && pnpm --dir web run build",
-    "start": "node --no-memory-reducer --max-semi-space-size=4 scripts/start.mjs",
+    "start": "node --no-memory-reducer --max-semi-space-size=2 scripts/start.mjs",
     "media": "node docs/media-src/record.mjs",
     "perf": "node scripts/build.mjs && node scripts/perf/run.mjs",
     "hooks:install": "node scripts/install-git-hooks.mjs",
