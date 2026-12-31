@@ -1963,6 +1963,8 @@ for (const compaction of ["ask", "auto"] as const) {
   });
 }
 
+// 70 whole turns: each ends with a session snapshot of up to 140 KB, which a slow machine takes about
+// a second for. Its size falls back every 80 turns or so, so a longer session costs no more a turn.
 it("goes on for 70 short turns after Compact", async () => {
   const f = await fixture({
     limits: UNKNOWN_MODEL_LIMITS,
@@ -1980,7 +1982,7 @@ it("goes on for 70 short turns after Compact", async () => {
   } finally {
     await f.close();
   }
-});
+}, 180_000);
 
 it("a 16,000-token window compacts with the default kept span", async () => {
   const f = await fixture({
