@@ -197,7 +197,7 @@ export function createEditorPage(deps: {
       const previewed = await reading(() => transfer.previewImport(value.trim()));
       if (previewed === undefined) return;
       if (!previewed.ok) return refused(previewed.reason);
-      patch({ preview: { kind: "import", path: value.trim(), view: previewed.value } });
+      patch({ preview: { kind: "import", view: previewed.value } });
       return;
     }
     if (draft === undefined) return;
@@ -269,10 +269,13 @@ export function createEditorPage(deps: {
     reading,
   });
   const close = () => (cancelRead(), patch({ open: false, input: undefined, preview: undefined }));
-  const closePreview = () => (
-    cancelRead(),
-    patch({ preview: undefined, ...closedNotice(state.get().preview, text(), nameOf) })
-  );
+  const closePreview = () => {
+    cancelRead();
+    const { preview } = state.get();
+    if (preview?.kind === "import" && preview.sources !== undefined)
+      return patch({ preview: { kind: "sources", ...preview.sources }, notice: undefined });
+    patch({ preview: undefined, ...closedNotice(preview, text(), nameOf) });
+  };
   return idleWhileCreating(() => state.get().creating, {
     state,
     rows,
@@ -309,11 +312,9 @@ export function createEditorPage(deps: {
     async enter() {
       const s = state.get();
       if (s.preview !== undefined) {
-        if (s.preview.kind === "import") return transfers.confirmImport();
         if (s.preview.kind === "sources")
-          return transfers.openRow() ? undefined : transfers.confirmSources();
-        if (s.preview.kind === "starter") return transfers.confirmStarter();
-        return s.preview.reviewed ? undefined : transfers.reviewExport();
+          return transfers.openRow() ? undefined : transfers.previewSources();
+        return s.preview.kind === "export" ? transfers.reviewExport() : undefined;
       }
       if (s.focus === "profiles") return activate();
       const row = rows()[s.row];

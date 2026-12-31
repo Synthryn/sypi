@@ -2,7 +2,10 @@ import type { ReactElement } from "react";
 import type { AgentDisclosure, ProviderEntry } from "../../runtime/models.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
+import { GrantButton } from "../../ui/grant-button.tsx";
+import { GrantText, useGrantGate } from "../../ui/grant-text.tsx";
 import { fill } from "../../text/template.ts";
+import { FitScroll } from "../onboarding/fit-scroll.tsx";
 
 const MIB = 1024 * 1024;
 
@@ -30,6 +33,7 @@ export function InstallCard({
   const { config, theme } = useEnvironment();
   const text = config.models;
   const { gap } = theme.spacing[config.density];
+  const gate = useGrantGate(JSON.stringify([provider.label, disclosure]));
   const rows: readonly (readonly [string, string])[] = [
     [text.installVersion, `${disclosure.version} (${disclosure.platform})`],
     [text.installSource, disclosure.sourceUrl],
@@ -46,28 +50,32 @@ export function InstallCard({
     [text.installLicense, disclosure.license],
   ];
   return (
-    // The release details scroll inside a fixed sheet; the warning and the choice stay in view.
+    // What is installed scrolls inside a fixed sheet, the warnings first; the choice stays in view.
     <div className={`flex flex-col h-full min-h-0 ${gap}`}>
-      <span className={`${theme.typography.strong} text-ink`}>
-        {fill(text.installTitle, { provider: provider.label })}
-      </span>
-      <span className="text-warning">{text.installBody}</span>
-      <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto ${gap}`}>
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex flex-col">
-            <span className="text-subtle">{label}</span>
-            <span className={`text-ink break-words ${theme.typography.mono}`}>{value}</span>
+      <FitScroll>
+        <GrantText gate={gate} className={gap}>
+          <span className={`${theme.typography.strong} text-ink`}>
+            {fill(text.installTitle, { provider: provider.label })}
+          </span>
+          <div className="flex flex-col">
+            <span className="text-warning">{text.installBody}</span>
+            <span className="text-warning">{disclosure.executes}</span>
           </div>
-        ))}
-      </div>
-      <span className="text-warning">{disclosure.executes}</span>
+          <div className="flex flex-col">
+            {rows.map(([label, value]) => (
+              <span key={label} className={`text-ink break-words ${theme.typography.mono}`}>
+                {`${label}: ${value}`}
+              </span>
+            ))}
+          </div>
+        </GrantText>
+      </FitScroll>
       <div className={`flex flex-row ${gap}`}>
-        <Button
+        <GrantButton
           testId="login-install-approve"
+          rest={gate.rest}
           label={text.installApprove}
-          variant="primary"
-          iconOnly={false}
-          onPress={busy ? () => undefined : approve}
+          onPress={busy ? () => undefined : () => gate.allow(approve)}
         />
         <Button
           testId="login-install-cancel"

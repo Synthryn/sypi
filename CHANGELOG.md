@@ -19,6 +19,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
   cover `approvals.enabled` switched off, and linear mode only advises to hear the rest first.
 - The same holds for a package's permission, a settings change and any question of a package, an MCP
   server or SyPi itself: while part of it is below, the button says "Show rest" and shows it.
+- SyPi shows the whole request before it can be allowed, also in everything you open yourself:
+  installing or updating a plugin or bundle, plugin permissions, catalog sources, MCP servers, provider
+  agents, model hosts, plans, memory reflections, unattended permissions, interrupted work, rule files,
+  project prompts and profile imports. Reviews now list every file, server variable and command, an
+  update marks new permissions, and a value that looks secret is masked and said to be.
+- Questions name every folder and the whole path of a secret file; a very long one comes in parts.
+- `/plan approve` brings up the plan instead of approving it, `/apply-leftovers` lists every changed
+  file and asks first, and `u` in `/instructions` shows what the rule files say before turning them on.
+- A project's settings file can no longer reword these questions.
+- Plugins: a button may carry `approves: true`; it takes the press once all of its view was shown.
 - Plugins other than the official ones run in an operating-system sandbox on macOS and Linux
   (`plugins.sandbox`, now on). One that does not declare network, files or programs gets none, and
   such a plugin does not start where the sandbox cannot.
@@ -72,6 +82,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A paste longer than the message box holds is sent whole; its end was lost.
 - Ctrl and Alt shortcuts work while the keyboard types Cyrillic, Greek or another script, in terminals
   that report the key as well as the letter (the Kitty keyboard protocol).
+- A dialog opened over another one survives a window that becomes narrow or wide.
+- On a short window a dialog keeps rows for its text: its buttons become one row tall.
 - On a small window a question, a permission and a settings change keep every answer inside their card,
   show the time left whole, and no longer keep a processor core busy while they wait.
 - Deleting a session also deletes its checkpoints when it was opened under another profile, and after

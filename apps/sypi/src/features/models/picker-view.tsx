@@ -3,7 +3,7 @@ import { useRenderContext } from "@synthryn/sytui";
 import { useStore } from "../../state/store.ts";
 import { useUiMode } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Button } from "../../ui/button.tsx";
+import { ConfirmDialog } from "../confirm-dialog.tsx";
 import { EffortRow } from "./effort-row.tsx";
 import { ErrorState, Loading, Skeleton } from "../../ui/feedback.tsx";
 import { formatChord } from "../../actions/chord-text.ts";
@@ -243,35 +243,16 @@ export function PickerView({
       to: destinationName(pending, state.accounts, text),
     });
     return (
-      <ModalSheet
-        label={text.destinationTitle}
+      <ConfirmDialog
         title={text.destinationTitle}
-        onClose={() => picker.declineDestination()}
+        message={<span className="break-words">{notice}</span>}
+        confirm={text.destinationConfirm}
+        cancel={text.destinationCancel}
+        grants={notice}
         width={60}
-        footer={
-          <>
-            <Button
-              label={text.destinationCancel}
-              testId="models-destination-cancel"
-              variant="quiet"
-              size="regular"
-              iconOnly={false}
-              onPress={() => picker.declineDestination()}
-            />
-            <Button
-              label={text.destinationConfirm}
-              testId="models-destination-confirm"
-              variant="primary"
-              size="regular"
-              iconOnly={false}
-              autoFocus
-              onPress={() => void picker.confirmDestination()}
-            />
-          </>
-        }
-      >
-        <span className="text-subtle break-words">{notice}</span>
-      </ModalSheet>
+        onConfirm={() => void picker.confirmDestination()}
+        onClose={() => picker.declineDestination()}
+      />
     );
   }
   if (state.stage === "levels" && pending !== undefined) {

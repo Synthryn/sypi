@@ -20,16 +20,18 @@ disabling and removing apply at once: there is no reload step.
 2. Read the review: origin, version, digest, the permission declaration and the **unsigned**
    label. Official packages run with full user access; others run in an operating-system sandbox by
    default on macOS and Linux ([Plugins in a sandbox](security.md#plugins-in-a-sandbox)).
-3. **Install**. Editing the path discards the review.
+3. **Install**. Nothing installs before all of the review was on screen: until then the button shows
+   its next page. Editing the path discards the review.
 
 **Catalog sources.** Under the installed list, **Catalog sources** takes `owner/repo` (read as the
 address in `extensionSources.shorthand`, GitHub's raw `index.json` by default) or the https address of
 a JSON index. **Review source** makes one plain GET through a guarded fetch (https only, public addresses, size and time bounded) and shows what the index lists;
-the source is kept (`extensionSources.list`) only when you press **Add source**. **Browse** lists a kept
+the source is kept (`extensionSources.list`) only when you press **Add source**, which waits until the whole list was on screen. **Browse** lists a kept
 source's packages again, **Remove** forgets it. Listed packages are community and unsigned, and nothing
 installs from a source: you get the archive yourself and review it as a local package, as above.
 
-**Update** goes through the same review and shows progress with drain and cancel. **Enable** and
+**Update** goes through the same review, which marks the permissions the installed version did not
+have as **New**, and shows progress with drain and cancel. **Enable** and
 **Disable** apply where `extensions.enableScope` says (`project`, `global` or `profile`).
 **Remove** asks first (`extensions.confirmRemove`) and can keep or delete the package's data
 (`extensions.purgeOnRemove` sets the default); the review names the data namespaces and discloses
@@ -127,8 +129,8 @@ it disappears on its own when the asker stops waiting. The card's wording and co
   into a request.
 - **Workspace folders** (`mcp.roots`, `ask` by default). A server using a current-protocol
   connection may ask which folders you work in (`roots/list`). `off` never advertises it. `ask`
-  shows the workspace and added folders with the server's name once per server and remembers your
-  answer until the runtime restarts; `on` answers every server that asks. A refusal, a dismissal
+  shows the workspace and every added folder with the server's name once per server (over several
+  cards when they do not fit on one) and remembers your answer until the runtime restarts; `on` answers every server that asks. A refusal, a dismissal
   or a timeout answers an empty list, and a dismissal or timeout is asked again next time. When
   you add or remove a folder, servers that were told them hear that the list changed. This only
   tells a server the paths; reading them still goes through SyPi's own tools and consent. While a

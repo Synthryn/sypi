@@ -43,6 +43,11 @@ export const MCP_FIELD_LABELS = labelSettings("mcp", "MCP servers", {
     "Headers: {names}",
     "Shown on a server with request headers; {names} lists each name with set or unset.",
   ],
+  envSummary: [
+    "Variables summary text",
+    "Environment: {names}",
+    "Shown on a server started with variables; {names} lists each name and whether its value is stored.",
+  ],
   timeoutHeading: [
     "Timeout heading",
     "Timeout",

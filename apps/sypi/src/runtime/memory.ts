@@ -39,8 +39,8 @@ export interface MemorySource {
   /** Replace the text of `id`; the provenance stays. */
   update(id: string, text: string): Promise<ControlResult>;
   forget(id: string): Promise<ControlResult>;
-  /** Save the pending reflection as a memory. */
-  approveReflection(): Promise<ControlResult>;
+  /** Save the pending reflection `id` as a memory; refused when another one waits by now. */
+  approveReflection(id: string): Promise<ControlResult>;
   /** Drop the pending reflection without saving it. */
   discardReflection(): Promise<ControlResult>;
 }
@@ -78,8 +78,9 @@ export function inMemoryMemory(
       items = items.filter((item) => item.id !== id);
       return Promise.resolve({ ok: true });
     },
-    approveReflection() {
-      if (!pending) return Promise.resolve({ ok: false, reason: "no summary is waiting" });
+    approveReflection(id) {
+      if (pending?.id !== id)
+        return Promise.resolve({ ok: false, reason: "that summary is no longer waiting" });
       items = [...items, { id: pending.id, text: pending.text, source: "reflection" }];
       pending = undefined;
       return Promise.resolve({ ok: true });

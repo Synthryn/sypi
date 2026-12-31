@@ -95,7 +95,7 @@ export function SourcesSheet({
           testId="profile-sources-import"
           variant="primary"
           label={t.importLabel}
-          onPress={() => void page.confirmSources()}
+          onPress={() => void page.previewSources()}
         />
         <Button
           testId="profile-sources-cancel"

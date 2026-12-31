@@ -34,7 +34,7 @@ export interface BundleMcpSink {
   remove(id: string): Promise<unknown>;
 }
 
-interface BundleView {
+export interface BundleView {
   readonly bundle: Bundle;
   /** `enabled` only while the stored consent matches the bundle's contents exactly. */
   readonly state: "disabled" | "enabled";

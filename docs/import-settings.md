@@ -1,8 +1,11 @@
 # Import settings
 
 On the Import step of onboarding, pick what to take with Space or a click and
-press Enter for a preview. Enter or **Confirm import** then creates a profile and
-makes it the active one; Esc or **Cancel import** leaves everything unimported.
+press Enter for a preview. It shows all the profile would hold: the whole instruction
+text, the command or address of every server and the name and description of every
+skill. Enter or **Confirm import** then creates a profile and makes it the active one,
+once you have seen all of it (until then the button shows the next page); Esc or
+**Cancel import** leaves everything unimported.
 
 Portable import previews explain every transfer warning in plain language,
 including bindings, Skills, dependencies and permissions that need separate review.
@@ -38,8 +41,9 @@ for MCP servers, instructions, rules and skills that other tools left under the
 home and the current project. The sheet lists what each tool has, with one
 checkbox per item and a preview of the lines a copy would add; the highlighted
 item's unsupported fields and credential names are shown under it. Nothing is
-checked at first. Space checks an item, Enter creates a new profile from the
-checked ones, Esc imports nothing. Items that cannot be imported (a secret-like
+checked at first. Space checks an item, Enter previews what a new profile made
+from the checked ones would hold, and Enter there creates it; Esc goes back, and on the
+sheet imports nothing. Items that cannot be imported (a secret-like
 text, a private path, bad skill metadata, a command that cannot be found, a
 linked path) stay listed with the reason and cannot be checked.
 
@@ -55,8 +59,9 @@ Profiles the running profile stays the same until you choose **Use** (onboarding
 makes the imported profile active).
 
 A skill is imported as a skill: its `SKILL.md` alone is copied to
-`~/.sypi/skills/<name>/`, where `$name` finds it, and nothing reads it until you
-do. A skill you already have under that name is never replaced, and scripts,
+`~/.sypi/skills/<name>/`, where `$name` finds it. The model sees its name and
+description at once; nothing reads its text until you type `$name`, and the preview
+names the folder the texts come from instead of showing them. A skill you already have under that name is never replaced, and scripts,
 assets and tool permissions are left behind.
 
 | Tool           | Servers (home / project)                                                                                     | Instructions, rules and skills                                                                                   |

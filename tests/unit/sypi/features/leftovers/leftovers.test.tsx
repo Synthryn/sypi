@@ -55,7 +55,7 @@ describe("interrupted isolated work", () => {
   it("applying one asks the runtime for exactly that leftover and drops it from the card", async () => {
     const t = await mount();
     await t.keep(EDIT, NOTES);
-    expect(await t.control.settle("apply", "a1")).toEqual({ ok: true });
+    expect(await t.control.settle("apply", ["a1"])).toEqual({ ok: true });
     await t.settle();
     expect(t.calls).toEqual([["apply", "a1"]]);
     expect(t.view.frame()).not.toContain("sypi/child-aaaa");
@@ -78,7 +78,7 @@ describe("interrupted isolated work", () => {
     const t = await mount();
     await t.keep(EDIT);
     t.failWith("the child's changes do not apply");
-    await t.control.settle("apply", "a1");
+    await t.control.settle("apply", ["a1"]);
     await t.settle();
     expect(t.view.frame()).toContain("sypi/child-aaaa");
     expect(t.view.frame()).toContain("Not settled: the child's changes do not apply");

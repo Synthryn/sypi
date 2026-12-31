@@ -856,7 +856,6 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `extensions.heavyCpuPercent` (integer, default `50`; 1 to 6400): Recent CPU use, in percent of one core, above which a running plugin is flagged as heavy.
 - `extensions.resourcePollMs` (integer, default `2000`; 0 to 60000): Milliseconds between readings of each plugin's memory and CPU while the manager is open; 0 reads once. Nothing is read while it is closed.
 - `extensions.showCatalog` (boolean, default `true`): List the catalog's plugins that are not installed yet.
-- `extensions.maxFiles` (integer, default `12`; 1 to 500): Files of a package listed in its review before 'and N more'.
 - `extensions.fieldMaxLines` (integer, default `4`; 1 to 20): Rows a text field here grows to as its value wraps; past them it shows the end.
 - `extensions.reviewWidth` (integer, default `80`; 40 to 300): Width of the review sheet, in cells; it never grows past the screen.
 - `extensions.enableScope` (enum, default `"project"`; one of `"project"`, `"global"`, `"profile"`): Where turning a plugin on or off applies: this project, every project, or this profile.
@@ -867,7 +866,6 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Plugins: Catalog sources
 
 - `extensionSources.list` (object, default `[]`; not in project files): Catalog sources you added in the plugin manager: the https address of each community index (a JSON document). Add and remove them there; every source is reviewed before it is kept, and a listed package still goes through the normal package review.
-- `extensionSources.shown` (integer, default `12`; 1 to 100): Packages of a catalog source listed in its review before 'and N more'.
 
 ### Plugins: Plugin bundles
 
@@ -1755,8 +1753,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Approval and permission text: Permissions
 
-- `grants.commandLine` (string, default `"run {executable} in {cwd}: {mode}"`): How a command permission is written; {executable}, {cwd} and {mode}.
-- `grants.unattendedDefaultPackages` (string, default `""`): Comma-separated origin/id of the packages preselected when you switch to pre-approved, e.g. local:sypi-example/tool.
+- `grants.commandLine` (string, default `"run {executable} in {cwd}: {mode}"`; not in project files): How a command permission is written; {executable}, {cwd} and {mode}.
+- `grants.unattendedDefaultPackages` (string, default `""`; not in project files): Comma-separated origin/id of the packages preselected when you switch to pre-approved, e.g. local:sypi-example/tool.
 
 ### Approval and permission text: Network destinations
 
@@ -1879,7 +1877,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Session text: Instruction preview
 
 - `instructions.keyRefresh` (string, default `"r"`): Reads the preview again.
-- `instructions.keyUseUnread` (string, default `"u"`): Turns on the sources whose files are not read.
+- `instructions.keyUseUnread` (string, default `"u"`): Shows the text of the files that are not read and asks whether to turn them on.
 - `instructions.keyUp` (string, default `"arrowup"`): Scrolls the preview up a line.
 - `instructions.keyDown` (string, default `"arrowdown"`): Scrolls the preview down a line.
 - `instructions.keyPageUp` (string, default `"pageup"`): Scrolls the preview up a page.
@@ -1889,7 +1887,6 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `extensions.pathPlaceholder` (string, default `"Plugin folder path"`): Hint in the field that takes a local plugin folder.
 - `extensions.commandsLabel` (string, default `"Commands"`): Heading over the commands a package adds.
-- `extensions.moreFiles` (string, default `"and {count} more"`): Shown after the listed files when there are more; {count} is how many.
 - `extensions.hostValueUserThemesDirectory` (string, default `"Your themes folder"`): Shown for a package that receives the location of your user themes folder.
 - `extensions.hostValueDataDirectory` (string, default `"A private folder for its own files"`): Shown for a package that receives a private folder to keep its own files in.
 - `extensions.hostValueHomeDirectory` (string, default `"Your home folder (to read its own per-user files)"`): Shown for a package that receives the location of your home folder.
@@ -1908,6 +1905,10 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Plugin, MCP and skill text: Plan mode
 
 - `planMode.chipApproved` (string, default `""`): Status-line text after a plan is approved and until it is cleared; empty shows nothing.
+
+### Plugin, MCP and skill text: Plugin bundles
+
+- `pluginBundles.commandsLine` (string, default `"Commands: {names}"`; not in project files): Names of the saved prompts a bundle's commands would become; {names} lists them.
 
 ### Panel and dialog text: Command palette
 
@@ -2028,7 +2029,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Profile and onboarding text: Import sheet
 
-- `importSheet.keys` (string, default `"↑↓←→ browse  Space check  Enter import checked  Esc cancel"`): Hint line of the sheet.
+- `importSheet.keys` (string, default `"↑↓←→ browse  Space check  Enter preview import  Esc cancel"`): Hint line of the sheet.
 
 ### Profile and onboarding text: Onboarding profile steps
 
@@ -2909,10 +2910,6 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `models.signedOutDone` (default `"Signed out of {provider}."`): Signed-out text
 - `models.modelRequired` (default `"Choose the model this account should use."`): Model-required text
 - `models.refusal` (default `"{provider} cannot be added yet: {reason}"`): Refusal text
-- `models.destinationTitle` (default `"History goes to another account"`): Destination heading
-- `models.destinationNotice` (default `"This conversation's history will be sent to {to} instead of {from}."`): Destination notice
-- `models.destinationName` (default `"{provider} / {account} / {model}"`): Destination name
-- `models.destinationConfirm` (default `"Send history there"`): Destination confirm button
 - `models.destinationCancel` (default `"Keep current model"`): Destination cancel button
 - `models.storageWarning` (default `"Keys are stored without an OS keychain: {warning}"`): Storage warning
 - `models.switching` (default `"Switching to {model}..."`): Switching text
@@ -2947,14 +2944,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `models.cycleNone` (default `"No other model to switch to."`): Cycle refusal
 - `models.noModel` (default `"No listed model is in use, so there is no reasoning effort to set. Choose one with /model."`): No model refusal
 - `models.noReasoning` (default `"{model} takes no reasoning effort."`): No reasoning refusal
-- `models.confirmTitle` (default `"Send your prompts to {origin}?"`): Host confirmation title
-- `models.confirmBody` (default `"Your prompts and the code in them will be sent to this host. Allow it only if you trust it."`): Host confirmation warning
-- `models.confirmAllow` (default `"Allow"`): Allow button
 - `models.flowAgent` (default `"provider's own agent"`): Agent flow
 - `models.agentInstruction` (default `"The agent opened its own Google sign-in in your browser. Finish it there; if no page opened, use this address:"`): Agent sign-in instruction
-- `models.installTitle` (default `"Install {provider}'s agent?"`): Agent install title
-- `models.installBody` (default `"This downloads a program from the source below and runs it on this machine. Nothing is downloaded until you approve this exact release."`): Agent install notice
-- `models.installApprove` (default `"Install this release"`): Agent install button
 - `models.signInButton` (default `"Sign in"`): Endpoint sign-in button
 - `models.agentUpdateButton` (default `"Update agent"`): Agent update button
 - `models.agentRemoveButton` (default `"Remove agent"`): Agent remove button
@@ -2962,15 +2953,25 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `models.agentCurrent` (default `"{provider}'s agent is up to date ({version})."`): Agent current text
 - `models.agentRemoved` (default `"Removed {provider}'s agent."`): Agent removed text
 - `models.agentSignedOutDone` (default `"Signed out of {provider} in SyPi. This does not sign its agent out of Google: revoke access at myaccount.google.com/permissions to do that."`): Agent signed-out text
-- `models.installVersion` (default `"Version"`): Agent version label
-- `models.installSource` (default `"Downloaded from"`): Agent source label
-- `models.installSize` (default `"Size"`): Agent size label
-- `models.installChecksum` (default `"SHA-256"`): Agent checksum label
-- `models.installVerification` (default `"Verification"`): Agent verification label
-- `models.installLocation` (default `"Installed to"`): Agent location label
-- `models.installRuns` (default `"Runs"`): Agent program label
-- `models.installLicense` (default `"License"`): Agent license label
-- `models.installUnknownSize` (default `"not published"`): Unknown size text
+- `models.destinationTitle` (default `"History goes to another account"`; not in project files): Destination heading
+- `models.destinationNotice` (default `"This conversation's history will be sent to {to} instead of {from}."`; not in project files): Destination notice
+- `models.destinationName` (default `"{provider} / {account} / {model}"`; not in project files): Destination name
+- `models.destinationConfirm` (default `"Send history there"`; not in project files): Destination confirm button
+- `models.confirmTitle` (default `"Send your prompts to {origin}?"`; not in project files): Host confirmation title
+- `models.confirmBody` (default `"Your prompts and the code in them will be sent to this host. Allow it only if you trust it."`; not in project files): Host confirmation warning
+- `models.confirmAllow` (default `"Allow"`; not in project files): Allow button
+- `models.installTitle` (default `"Install {provider}'s agent?"`; not in project files): Agent install title
+- `models.installBody` (default `"This downloads a program from the source below and runs it on this machine. Nothing is downloaded until you approve this exact release."`; not in project files): Agent install notice
+- `models.installApprove` (default `"Install this release"`; not in project files): Agent install button
+- `models.installVersion` (default `"Version"`; not in project files): Agent version label
+- `models.installSource` (default `"Downloaded from"`; not in project files): Agent source label
+- `models.installSize` (default `"Size"`; not in project files): Agent size label
+- `models.installChecksum` (default `"SHA-256"`; not in project files): Agent checksum label
+- `models.installVerification` (default `"Verification"`; not in project files): Agent verification label
+- `models.installLocation` (default `"Installed to"`; not in project files): Agent location label
+- `models.installRuns` (default `"Runs"`; not in project files): Agent program label
+- `models.installLicense` (default `"License"`; not in project files): Agent license label
+- `models.installUnknownSize` (default `"not published"`; not in project files): Unknown size text
 - `models.deprecatedBadge` (default `"deprecated"`): Deprecated tag
 - `models.catalogHint` (default `"For more accurate model details and choices, turn on the public catalogs (models.dev, pi.dev, OpenRouter). Only public model lists are fetched; no keys or chat content are sent."`): Catalog hint
 - `models.defaultOnlyHint` (default `"{providers} does not list its models, so only its default is shown."`): Default-only explanation
@@ -3082,7 +3083,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Approval and permission text: Permissions
 
 - `grants.title` (default `"Permissions"`): Title
-- `grants.profileLine` (default `"Profile {profile}"`): Profile text
+- `grants.profileLine` (default `"Profile {profile}"`; not in project files): Profile text
 - `grants.emptyLabel` (default `"No permission is granted."`): Empty text
 - `grants.emptyHint` (default `"Permissions appear here when you allow a file, command or network use."`): Empty hint
 - `grants.refreshLabel` (default `"Refresh permissions"`): Refresh button
@@ -3091,24 +3092,24 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `grants.activeLabel` (default `"active"`): Active text
 - `grants.revokedLabel` (default `"revoked"`): Revoked text
 - `grants.expiredLabel` (default `"expired"`): Expired text
-- `grants.savedLine` (default `"saved {date}"`): Saved text
-- `grants.untilLine` (default `"until {date}"`): Until text
-- `grants.workspaceScope` (default `"this workspace"`): Workspace scope text
-- `grants.allScope` (default `"all workspaces"`): All scope text
-- `grants.fileLine` (default `"{operations} files {kind} {path}"`): File text
-- `grants.modeExact` (default `"these exact arguments"`): Exact mode text
-- `grants.modePositions` (default `"arguments matching a pattern"`): Positions mode text
-- `grants.modeProgram` (default `"any arguments (high risk)"`): Program mode text
-- `grants.pluginLine` (default `"plugin {packageId}: {capability}"`): Plugin text
-- `grants.mcpLine` (default `"MCP {serverIdentity}: {tool}"`): MCP text
-- `grants.mcpContextLine` (default `"MCP {serverIdentity}: {operation} {target}"`): MCP context text
-- `grants.sourceLine` (default `"{source} · revision {revision}"`): Source text
+- `grants.savedLine` (default `"saved {date}"`; not in project files): Saved text
+- `grants.untilLine` (default `"until {date}"`; not in project files): Until text
+- `grants.workspaceScope` (default `"this workspace"`; not in project files): Workspace scope text
+- `grants.allScope` (default `"all workspaces"`; not in project files): All scope text
+- `grants.fileLine` (default `"{operations} files {kind} {path}"`; not in project files): File text
+- `grants.modeExact` (default `"these exact arguments"`; not in project files): Exact mode text
+- `grants.modePositions` (default `"arguments matching a pattern"`; not in project files): Positions mode text
+- `grants.modeProgram` (default `"any arguments (high risk)"`; not in project files): Program mode text
+- `grants.pluginLine` (default `"plugin {packageId}: {capability}"`; not in project files): Plugin text
+- `grants.mcpLine` (default `"MCP {serverIdentity}: {tool}"`; not in project files): MCP text
+- `grants.mcpContextLine` (default `"MCP {serverIdentity}: {operation} {target}"`; not in project files): MCP context text
+- `grants.sourceLine` (default `"{source} · revision {revision}"`; not in project files): Source text
 - `grants.sourceManual` (default `"approved by you"`): Manual source text
 - `grants.sourceStarter` (default `"starter set"`): Starter source text
 - `grants.sourceLegacy` (default `"migrated"`): Legacy source text
 - `grants.unconfirmed` (default `"Permission change unconfirmed: {reason}. Refresh before retrying."`): Unconfirmed text
 - `grants.revokedNotice` (default `"Revoked {name}"`): Revoked notice
-- `grants.legacyLine` (default `"Your settings allow running {executable} in {directory}."`): Legacy text
+- `grants.legacyLine` (default `"Your settings allow running {executable} in {directory}."`; not in project files): Legacy text
 - `grants.legacyWorkspace` (default `"the workspace folder"`): Legacy workspace text
 - `grants.starterHeading` (default `"Starter {starter}"`): Starter heading
 - `grants.starterNone` (default `"No starter permissions requested. Review permissions later in Profiles."`): No starter text
@@ -3117,19 +3118,19 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `grants.starterConfirm` (default `"Confirm starter permissions"`): Confirm button
 - `grants.starterConfirmed` (default `"Starter permissions confirmed. Review or revoke them in Profiles."`): Confirmed notice
 - `grants.moreLabel` (default `"and {count} more"`): More text
-- `grants.unattendedTitle` (default `"Scheduled and heartbeat runs"`): Scheduled runs title
-- `grants.unattendedIntro` (default `"A scheduled or heartbeat run has nobody to ask. Choose what it may do alone. A change applies to runs that start after it."`): Scheduled runs intro
-- `grants.unattendedReadOnly` (default `"Read only"`): Read only button
-- `grants.unattendedPreApproved` (default `"Pre-approved"`): Pre-approved button
-- `grants.unattendedWarning` (default `"Warning: with pre-approved on, a scheduled run can write files, run commands and send with no one watching, using only the permissions you allow below. Anything else is refused and noted in the run's result. Revoking a permission stops it at once."`): Pre-approved warning
-- `grants.unattendedPick` (default `"Permissions a scheduled run may use:"`): Pick text
-- `grants.unattendedNoGrants` (default `"No active permissions yet. Approve something in a session first; it will be listed here."`): No permissions text
-- `grants.unattendedAllow` (default `"Allow {name} in scheduled runs"`): Allow button
-- `grants.unattendedRemove` (default `"Stop allowing {name}"`): Remove button
-- `grants.unattendedPackagesTitle` (default `"Packages that may start these runs:"`): Allowed packages heading
-- `grants.unattendedPackageAllow` (default `"Allow {package}"`): Allow package button
-- `grants.unattendedPackageRemove` (default `"Stop allowing {package}"`): Remove package button
-- `grants.unattendedSaved` (default `"Saved. Runs that start from now on follow it."`): Saved notice
+- `grants.unattendedTitle` (default `"Scheduled and heartbeat runs"`; not in project files): Scheduled runs title
+- `grants.unattendedIntro` (default `"A scheduled or heartbeat run has nobody to ask. Choose what it may do alone. A change applies to runs that start after it."`; not in project files): Scheduled runs intro
+- `grants.unattendedReadOnly` (default `"Read only"`; not in project files): Read only button
+- `grants.unattendedPreApproved` (default `"Pre-approved"`; not in project files): Pre-approved button
+- `grants.unattendedWarning` (default `"Warning: with pre-approved on, a scheduled run can write files, run commands and send with no one watching, using only the permissions you allow below. Anything else is refused and noted in the run's result. Revoking a permission stops it at once."`; not in project files): Pre-approved warning
+- `grants.unattendedPick` (default `"Permissions a scheduled run may use:"`; not in project files): Pick text
+- `grants.unattendedNoGrants` (default `"No active permissions yet. Approve something in a session first; it will be listed here."`; not in project files): No permissions text
+- `grants.unattendedAllow` (default `"Allow {name} in scheduled runs"`; not in project files): Allow button
+- `grants.unattendedRemove` (default `"Stop allowing {name}"`; not in project files): Remove button
+- `grants.unattendedPackagesTitle` (default `"Packages that may start these runs:"`; not in project files): Allowed packages heading
+- `grants.unattendedPackageAllow` (default `"Allow {package}"`; not in project files): Allow package button
+- `grants.unattendedPackageRemove` (default `"Stop allowing {package}"`; not in project files): Remove package button
+- `grants.unattendedSaved` (default `"Saved. Runs that start from now on follow it."`; not in project files): Saved notice
 - `grants.forgetAllLabel` (default `"Forget all remembered approvals"`): Forget all button
 - `grants.forgetAllQuestion` (default `"Forget all {count} remembered approvals? You will be asked again the next time. Scheduled runs lose the permissions they relied on."`): Forget all question
 - `grants.forgetConfirmLabel` (default `"Forget all"`): Forget all confirm button
@@ -3141,7 +3142,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `grants.toolsLast` (default `"At least one tool stays on."`): Last tool text
 - `grants.toolsUnsaved` (default `"The tool choice was not saved."`): Tools not saved text
 - `grants.toolsRestart` (default `"Applies when the runtime next starts."`): Tools restart text
-- `grants.unattendedFailed` (default `"Scheduled runs setting not saved: {reason}"`): Failed text
+- `grants.unattendedFailed` (default `"Scheduled runs setting not saved: {reason}"`; not in project files): Failed text
 
 ### Approval and permission text: Network destinations
 
@@ -3954,6 +3955,10 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `instructions.close` (default `"Close"`): Close button
 - `instructions.hints` (default `"{refresh} refresh  {up}/{down} scroll  {pageUp}/{pageDown} page  Esc close"`): Hints
 - `instructions.unreadLine` (default `"Not read: {sources}.  Press {useUnread} to turn them on."`): Unread files line
+- `instructions.askTitle` (default `"Turn these rule files on?"`; not in project files): Turn on title
+- `instructions.askNote` (default `"The agent is told what these files say, from the next message on. Files with the same names in the folders it works in are read too, and later changes to them are read without asking."`; not in project files): Turn on note
+- `instructions.askYes` (default `"Turn on"`; not in project files): Turn on button
+- `instructions.askNo` (default `"Keep off"`; not in project files): Keep off button
 
 ### Session text: Meta addresses
 
@@ -3968,10 +3973,11 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Session text: Interrupted work
 
-- `leftovers.title` (default `"An interrupted run left isolated work with unsettled changes:"`): Card heading
-- `leftovers.row` (default `"{branch} · {count} files"`): Row text
-- `leftovers.applyLabel` (default `"Apply"`): Apply button
+- `leftovers.title` (default `"An interrupted run left isolated work with unsettled changes:"`; not in project files): Card heading
+- `leftovers.row` (default `"{branch} · {count} files"`; not in project files): Row text
+- `leftovers.applyLabel` (default `"Apply"`; not in project files): Apply button
 - `leftovers.discardLabel` (default `"Discard"`): Discard button
+- `leftovers.applyAllTitle` (default `"Apply all interrupted isolated work?"`; not in project files): Apply all title
 - `leftovers.failed` (default `"Not settled"`): Failure prefix
 
 ### Session text: Saved resets
@@ -4070,6 +4076,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `extensions.hostValueSshAgentSocket` (default `"Your SSH agent (used only if you turn it on in the package)"`): SSH agent text
 - `extensions.hostValuePackageSettings` (default `"Its settings file and workspace"`): Package settings text
 - `extensions.hostValueEnvironmentPassthrough` (default `"Environment variables you name in its settings"`): Environment passthrough text
+- `extensions.newPermissionLabel` (default `"New"`; not in project files): New permission mark
 
 ### Plugin, MCP and skill text: MCP servers
 
@@ -4139,7 +4146,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `mcp.headerUnset` (default `"no value yet"`): Header unset text
 - `mcp.headerNameInvalid` (default `"a header name is letters, digits and - _ . only"`): Header name error
 - `mcp.headerValueInvalid` (default `"a header value is plain printable characters, up to 8192, with no spaces at either end"`): Header value error
-- `mcp.headersSummary` (default `"Headers: {names}"`): Headers summary text
+- `mcp.headersSummary` (default `"Headers: {names}"`; not in project files): Headers summary text
+- `mcp.envSummary` (default `"Environment: {names}"`; not in project files): Variables summary text
 - `mcp.timeoutHeading` (default `"Timeout"`): Timeout heading
 - `mcp.timeoutPlaceholder` (default `"Timeout in seconds (empty: {seconds})"`): Timeout hint
 - `mcp.timeoutSummary` (default `"timeout {seconds} s"`): Timeout summary text
@@ -4152,19 +4160,19 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `mcp.projectFileOff` (default `"The project's .mcp.json is not read. Turn it on under Settings, MCP, Server access."`): Project file off text
 - `mcp.projectFileNone` (default `"{file} lists no servers."`): Project file empty text
 - `mcp.projectFileError` (default `"{file} cannot be used: {error}"`): Project file error text
-- `mcp.candidatePending` (default `"not approved yet"`): Pending state text
-- `mcp.candidateApproved` (default `"approved"`): Approved state text
-- `mcp.candidateChanged` (default `"changed since you approved it"`): Changed state text
-- `mcp.candidateRejected` (default `"cannot be used"`): Rejected state text
-- `mcp.candidateRuns` (default `"Command: {command}"`): Command line text
-- `mcp.candidateAddress` (default `"Address: {address}"`): Address line text
-- `mcp.candidateResolved` (default `"Would run: {program}"`): Resolved program text
-- `mcp.candidateEnvDropped` (default `"Environment values in the file are ignored: {names}"`): Ignored variables text
-- `mcp.candidateHeadersDropped` (default `"Header values in the file are ignored: {names}"`): Ignored headers text
-- `mcp.candidateDigest` (default `"Digest {digest}"`): Digest text
-- `mcp.approveLabel` (default `"Approve"`): Approve button
-- `mcp.approveNote` (default `"Approving saves it turned off. It runs only this exact command."`): Approval note
-- `mcp.approveNoteRemote` (default `"Approving saves it turned off. It connects only to this exact address."`): Remote approval note
+- `mcp.candidatePending` (default `"not approved yet"`; not in project files): Pending state text
+- `mcp.candidateApproved` (default `"approved"`; not in project files): Approved state text
+- `mcp.candidateChanged` (default `"changed since you approved it"`; not in project files): Changed state text
+- `mcp.candidateRejected` (default `"cannot be used"`; not in project files): Rejected state text
+- `mcp.candidateRuns` (default `"Command: {command}"`; not in project files): Command line text
+- `mcp.candidateAddress` (default `"Address: {address}"`; not in project files): Address line text
+- `mcp.candidateResolved` (default `"Would run: {program}"`; not in project files): Resolved program text
+- `mcp.candidateEnvDropped` (default `"Environment values in the file are ignored: {names}"`; not in project files): Ignored variables text
+- `mcp.candidateHeadersDropped` (default `"Header values in the file are ignored: {names}"`; not in project files): Ignored headers text
+- `mcp.candidateDigest` (default `"Digest {digest}"`; not in project files): Digest text
+- `mcp.approveLabel` (default `"Approve"`; not in project files): Approve button
+- `mcp.approveNote` (default `"Approving saves it turned off. It runs only this exact command."`; not in project files): Approval note
+- `mcp.approveNoteRemote` (default `"Approving saves it turned off. It connects only to this exact address."`; not in project files): Remote approval note
 - `mcp.projectFileLoading` (default `"Reading the project file..."`): Project file loading text
 
 ### Plugin, MCP and skill text: MCP context
@@ -4182,7 +4190,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `mcpContext.resourceLabel` (default `"Resource: {name}"`): Resource row
 - `mcpContext.promptLabel` (default `"Prompt: {name}"`): Prompt row
 - `mcpContext.untrustedBanner` (default `"Third-party context · selection and loading never retrieve content"`): Untrusted banner
-- `mcpContext.consentBanner` (default `"Exact context consent · server content is not user authority"`): Consent banner
+- `mcpContext.consentBanner` (default `"Exact context consent · server content is not user authority"`; not in project files): Consent banner
 - `mcpContext.idleStatus` (default `"Load advertised contexts; selection alone never retrieves data."`): Idle status
 - `mcpContext.loadingStatus` (default `"Loading declared context metadata only"`): Loading status
 - `mcpContext.loadedStatus` (default `"Declared metadata loaded · no resource or prompt content fetched"`): Loaded status
@@ -4198,11 +4206,11 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `mcpContext.argumentsInvalid` (default `"Prompt arguments must be a JSON object of string values"`): Arguments invalid
 - `mcpContext.staleOwner` (default `"The profile changed; reopen the context view"`): Stale owner status
 - `mcpContext.denyLabel` (default `"Deny"`): Deny button
-- `mcpContext.onceLabel` (default `"Allow Once"`): Once button
-- `mcpContext.workspaceLabel` (default `"Workspace"`): Workspace button
-- `mcpContext.allLabel` (default `"Always"`): Everywhere button
-- `mcpContext.confirmRisk` (default `"Confirm: {risk}"`): High risk confirm
-- `mcpContext.operationLine` (default `"{operation} {target} on {server}"`): Operation line
+- `mcpContext.onceLabel` (default `"Allow Once"`; not in project files): Once button
+- `mcpContext.workspaceLabel` (default `"Workspace"`; not in project files): Workspace button
+- `mcpContext.allLabel` (default `"Always"`; not in project files): Everywhere button
+- `mcpContext.confirmRisk` (default `"Confirm: {risk}"`; not in project files): High risk confirm
+- `mcpContext.operationLine` (default `"{operation} {target} on {server}"`; not in project files): Operation line
 - `mcpContext.promptInserted` (default `"Prompt inserted as visible input · review before sending"`): Inserted status
 - `mcpContext.promptHeader` (default `"[MCP prompt /{command} · server {server} · untrusted server content]"`): Inserted header
 - `mcpContext.holdLoading` (default `"MCP prompt mappings loading"`): Hold while loading
@@ -4369,24 +4377,27 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `extensionSources.summary` (default `"{url} lists {count} packages (index revision {revision}). Entries are community and unsigned; adding the source installs nothing."`): Review summary
 - `extensionSources.entry` (default `"{id} {version} (community, unsigned): {description}"`): Package line
 - `extensionSources.archive` (default `"Archive: {url}"`): Archive line
-- `extensionSources.more` (default `"and {count} more"`): More text
 - `extensionSources.added` (default `"Added source {url}"`): Added text
 
 ### Plugin, MCP and skill text: Plugin bundles
 
-- `pluginBundles.heading` (default `"Plugin bundles"`): Heading
-- `pluginBundles.empty` (default `"No bundles found. Add a folder in pluginBundles.directories or start with --plugin-dir."`): Empty text
-- `pluginBundles.enableLabel` (default `"Review and enable"`): Enable button
-- `pluginBundles.disableLabel` (default `"Disable"`): Disable button
-- `pluginBundles.disabledText` (default `"disabled"`): Disabled text
-- `pluginBundles.enabledText` (default `"enabled"`): Enabled text
-- `pluginBundles.changedText` (default `"changed since you enabled it: review it again"`): Changed text
-- `pluginBundles.confirmLabel` (default `"Enable exactly this"`): Confirm button
-- `pluginBundles.cancelLabel` (default `"Cancel"`): Cancel button
-- `pluginBundles.contents` (default `"{skills} skills, {commands} commands, {rules} rules, {hooks} hooks, {servers} MCP servers"`): Contents line
-- `pluginBundles.hookLine` (default `"Runs on {event}: {command}"`): Hook line
-- `pluginBundles.serverLine` (default `"Starts MCP server {name}: {command}"`): MCP server line
-- `pluginBundles.problemLine` (default `"Skipped {where}: {reason}"`): Problem line
+- `pluginBundles.heading` (default `"Plugin bundles"`; not in project files): Heading
+- `pluginBundles.empty` (default `"No bundles found. Add a folder in pluginBundles.directories or start with --plugin-dir."`; not in project files): Empty text
+- `pluginBundles.enableLabel` (default `"Review and enable"`; not in project files): Enable button
+- `pluginBundles.disableLabel` (default `"Disable"`; not in project files): Disable button
+- `pluginBundles.disabledText` (default `"disabled"`; not in project files): Disabled text
+- `pluginBundles.enabledText` (default `"enabled"`; not in project files): Enabled text
+- `pluginBundles.changedText` (default `"changed since you enabled it: review it again"`; not in project files): Changed text
+- `pluginBundles.confirmLabel` (default `"Enable exactly this"`; not in project files): Confirm button
+- `pluginBundles.cancelLabel` (default `"Cancel"`; not in project files): Cancel button
+- `pluginBundles.contents` (default `"{skills} skills, {commands} commands, {rules} rules, {hooks} hooks, {servers} MCP servers"`; not in project files): Contents line
+- `pluginBundles.skillsLine` (default `"Skills: {names}"`; not in project files): Skills line
+- `pluginBundles.rulesLine` (default `"Rules: {names}"`; not in project files): Rules line
+- `pluginBundles.hookLine` (default `"Runs on {event}: {command}"`; not in project files): Hook line
+- `pluginBundles.serverLine` (default `"Starts MCP server {name}: {command}"`; not in project files): MCP server line
+- `pluginBundles.variableLine` (default `"Sets {name} for {server}: {value}"`; not in project files): Server variable line
+- `pluginBundles.hiddenVariableLine` (default `"Sets {name} for {server}: {value}, hidden because it looks secret"`; not in project files): Hidden server variable line
+- `pluginBundles.problemLine` (default `"Skipped {where}: {reason}"`; not in project files): Problem line
 - `onboarding.bundleIconCode` (default `"λ"`): Coding icon
 - `onboarding.bundleIconAgent` (default `"⊛"`): Agent icon
 - `onboarding.bundleIconWeb` (default `"⊕"`): Web icon
@@ -5088,7 +5099,11 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `importSheet.blockedHeading` (default `"Cannot import"`): Blocked heading
 - `importSheet.chosenCount` (default `"{count} chosen"`): Chosen count
 - `importSheet.moreLines` (default `"… {count} more lines"`): More lines text
-- `importSheet.importLabel` (default `"Import checked"`): Import button
+- `importSheet.importLabel` (default `"Preview import"`): Import button
+- `importSheet.instructionsHeading` (default `"Instructions"`): Instructions heading
+- `importSheet.serverPasses` (default `"passes {names}"`): Server values text
+- `importSheet.skillsHeading` (default `"Skills"`): Skills heading
+- `importSheet.skillsNote` (default `"The full texts of these skills are not shown here. They come from {folders}; the model sees names and descriptions at once and a full text when $name is typed."`): Skills note
 - `importSheet.cancelLabel` (default `"Cancel"`): Cancel button
 
 ### Profile and onboarding text: Onboarding profile steps
@@ -5152,7 +5167,6 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `onboarding.importOpen` (default `"▾"`): Open folder mark
 - `onboarding.importClosed` (default `"▸"`): Closed folder mark
 - `onboarding.importHints` (default `"↑↓←→ browse  Space pick  Esc skip all"`): Import key hints
-- `onboarding.importPreviewHints` (default `"Enter confirm  Esc cancel"`): Import preview key hints
 - `onboarding.importProject` (default `"This project"`): Project folder
 - `onboarding.importKindSkill` (default `"skill"`): Skill kind
 - `onboarding.importKindMcp` (default `"MCP server"`): MCP kind

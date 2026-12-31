@@ -1,4 +1,6 @@
 import type { AskFolderPermission } from "../../plugins/folder-permission.ts";
+import { showForApproval } from "../../redaction/hidden-text.ts";
+import { askInFull } from "../../tools/ask-in-full.ts";
 import { askDialog } from "../../tools/dialog.ts";
 import type { RuntimeContext, WindowContext } from "./context.ts";
 import { newestWindowIn, showsIn } from "./folder-hosts.ts";
@@ -27,25 +29,31 @@ export function folderPermissionPrompt(ctx: RuntimeContext): AskFolderPermission
       newestWindowIn(ctx, request.folderIdentity, request.profileId) ??
       (await nextWindow(request.folderIdentity, request.profileId));
     const target = window.session;
-    const value = await askDialog({
-      broker: ctx.runTools.asks,
-      sink: (event) => appendEvent(target, event, ctx.fanout),
-      identity: target.identity,
-      origin: { id: request.packageId, origin: request.origin },
-      // A timeout is no answer here: the next evaluation asks again.
-      timeoutAnswersNothing: true,
-      spec: {
+    const [name, folder] = [showForApproval(request.name), showForApproval(request.grantedFolder)];
+    const capabilities = request.capabilities.map((capability) => showForApproval(capability));
+    const value = await askInFull(
+      {
         kind: "dialog.ask",
         dialog: "confirm",
         timeoutSeconds: 600,
         title: "Permissions",
         message:
-          `${request.name} has permission only in ${request.grantedFolder}. ` +
-          `Give it permission in every folder?\nIt may use: ${request.capabilities.join(", ")}.`,
+          `${name} has permission only in ${folder}. ` +
+          `Give it permission in every folder?\nIt may use: ${capabilities.join(", ")}.`,
         confirmLabel: "Give it permission",
         declineLabel: "Don't allow",
       },
-    });
+      (spec) =>
+        askDialog({
+          broker: ctx.runTools.asks,
+          sink: (event) => appendEvent(target, event, ctx.fanout),
+          identity: target.identity,
+          origin: { id: request.packageId, origin: request.origin },
+          // A timeout is no answer here: the next evaluation asks again.
+          timeoutAnswersNothing: true,
+          spec,
+        }),
+    );
     if (value === "cancelled" || value.outcome !== "answered") return undefined;
     const choice = value.confirmed === true ? "allow" : "deny";
     notify(ctx.fanout, "runtime.plugin.permission.answered", {

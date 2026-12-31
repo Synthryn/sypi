@@ -212,8 +212,13 @@ describe("onboarding import: a tree of what other tools left", () => {
     await m.keys(" ");
     await m.keys("{Enter}");
     await until(m, "Nothing committed");
-    expect(m.frame()).toContain("Confirm import");
-    expect(m.frame()).toContain("Enter confirm");
+    expect(m.frame()).toContain("Show rest");
+    expect(m.frame()).toContain("Cancel import");
+    await eventually(async () => {
+      if (!m.frame().includes("Confirm import")) await m.keys("{Enter}");
+      expect(m.frame()).toContain("Confirm import");
+    });
+    expect(m.admin.transfer.imported).toEqual([]);
   });
 
   it("an open preview offers only Confirm and Cancel, and Tab stops only on buttons you can see", async () => {
@@ -232,11 +237,11 @@ describe("onboarding import: a tree of what other tools left", () => {
           ? ""
           : middle
               .slice(at.column, at.column + at.width)
-              .replaceAll(/[\u2590\u258c\s]+/gu, " ")
+              .replaceAll(/[\u2590\u258c\u2502\s]+/gu, " ")
               .trim(),
       );
     }
-    expect(stops).toEqual(["Skip setup", "Confirm import", "Cancel import", "Skip setup"]);
+    expect(stops).toEqual(["Cancel import", "Confirm import", "Cancel import", "Confirm import"]);
   });
 
   it("Tab goes round only the buttons, each one showing its ring, with or without picks", async () => {

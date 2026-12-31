@@ -3,6 +3,7 @@ import {
   choiceSetting,
   intSetting,
   sensitive,
+  textSetting,
   type ReadSetting,
 } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
@@ -198,7 +199,7 @@ const labels = labelSettings("extensions", "Plugin manager", {
   copyDigestLabel: [
     "Copy digest button",
     "Copy digest",
-    "Button in a review that copies the whole archive digest, which the review shows shortened.",
+    "Button under a review that copies the archive digest.",
   ],
   pinnedLabel: [
     "Catalog pin text",
@@ -219,11 +220,6 @@ const labels = labelSettings("extensions", "Plugin manager", {
     "No source text",
     "Type the path of the new version above and press Review.",
     "Shown when an update is asked for a package whose source is not known.",
-  ],
-  moreFiles: [
-    "More files text",
-    "and {count} more",
-    "Shown after the listed files when there are more; {count} is how many.",
   ],
   memoryLabel: [
     "Memory text",
@@ -257,6 +253,17 @@ const labels = labelSettings("extensions", "Plugin manager", {
   ],
 });
 
+/** Marks part of a permission question, so a project file cannot set it. */
+const extensionsNewPermission = sensitive(
+  textSetting({
+    id: "extensions.newPermissionLabel",
+    default: "New",
+    empty: true,
+    description:
+      "Marks a permission in the review of an update that the installed version did not have.",
+    ui: { tab: "Labels", group: "Plugin manager", label: "New permission mark" },
+  }),
+);
 const extensionsConfirmRemove = sensitive(
   boolSetting({
     id: "extensions.confirmRemove",
@@ -296,14 +303,6 @@ const extensionsResourcePoll = intSetting({
   description:
     "Milliseconds between readings of each plugin's memory and CPU while the manager is open; 0 reads once. Nothing is read while it is closed.",
   ui: { tab: "Plugins", group: "Plugin manager", label: "Resource reading interval" },
-});
-const extensionsMaxFiles = intSetting({
-  id: "extensions.maxFiles",
-  default: 12,
-  min: 1,
-  max: 500,
-  description: "Files of a package listed in its review before 'and N more'.",
-  ui: { tab: "Plugins", group: "Plugin manager", label: "Files in review" },
 });
 const extensionsFieldMaxLines = intSetting({
   id: "extensions.fieldMaxLines",
@@ -354,7 +353,7 @@ export const EXTENSIONS_SETTINGS = [
   extensionsHeavyCpu,
   extensionsResourcePoll,
   extensionsShowCatalog,
-  extensionsMaxFiles,
+  extensionsNewPermission,
   extensionsFieldMaxLines,
   ...LAYOUT_SETTINGS,
   extensionsEnableScope,
@@ -368,7 +367,7 @@ export type ExtensionsConfig = ReturnType<typeof labels.read> &
   BundleLayoutConfig & {
     readonly confirmRemove: boolean;
     readonly showCatalog: boolean;
-    readonly maxFiles: number;
+    readonly newPermissionLabel: string;
     readonly fieldMaxLines: number;
     readonly enableScope: "project" | "global" | "profile";
     readonly settleMode: "drain" | "cancel";
@@ -385,7 +384,7 @@ export function extensionsConfig(get: ReadSetting): ExtensionsConfig {
     ...capabilities.read(get),
     confirmRemove: get(extensionsConfirmRemove),
     showCatalog: get(extensionsShowCatalog),
-    maxFiles: get(extensionsMaxFiles),
+    newPermissionLabel: get(extensionsNewPermission),
     fieldMaxLines: get(extensionsFieldMaxLines),
     ...bundleLayoutConfig(get),
     enableScope: get(extensionsEnableScope),

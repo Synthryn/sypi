@@ -26,6 +26,7 @@ class FakeEffects extends Effects {
     phase: string;
     transition: string;
     controls: string[];
+    approving: string[];
   }[] = [];
   failReads = false;
   startInPlan = false;
@@ -83,6 +84,9 @@ class FakeEffects extends Effects {
         controls: nodes
           .filter((n) => n.kind === "button" || n.kind === "input")
           .map((n) => n.nodeId),
+        approving: nodes.flatMap((n) =>
+          n.kind === "button" && n.approves === true ? [n.nodeId] : [],
+        ),
       });
       return { revision: `p${this.published.length}` };
     }
@@ -167,7 +171,7 @@ it("each command word makes its transition and publishes the panel with the cont
   await t.said("revise cover logout");
   expect(t.last()).toMatchObject({ phase: "planning" });
   await t.mode.submit("occ", scope(), PLAN);
-  await t.said("approve");
+  await t.press("approve");
   expect(t.last()).toMatchObject({ phase: "approved", controls: ["cancel"] });
   await t.said("status");
   expect(t.last()?.phase).toBe("approved");
@@ -184,8 +188,8 @@ it("the panel names each transition once and repeats it for a view that is only 
   await t.press("feedback", { kind: "input", text: "cover logout" });
   await t.said("status");
   expect(t.last()?.transition).toBe("2");
-  await t.said("approve");
-  await t.said("approve");
+  await t.press("approve");
+  await t.press("approve");
   expect(t.last()?.transition).toBe("3");
   await t.said("cancel");
   await t.said("cancel");
@@ -194,6 +198,16 @@ it("the panel names each transition once and repeats it for a view that is only 
   const again = app(t.effects);
   await again.said("");
   expect(again.last()?.transition).toBe("5");
+});
+
+it("the word approve allows nothing: it brings up the panel, whose button says that it approves", async () => {
+  const t = app();
+  await t.said("");
+  await t.mode.submit("occ", scope(), PLAN);
+  await t.said("approve");
+  expect(t.last()).toMatchObject({ phase: "review", approving: ["approve"] });
+  expect(t.last()?.status).toContain("press Approve in this panel");
+  expect(await t.tool(t.edit)).toMatchObject({ status: "refused" });
 });
 
 it("a transition the phase does not allow leaves the mode and says why in the panel", async () => {
@@ -271,7 +285,7 @@ it("holds MCP and package tools that are not read-only while planning or waiting
     reason: "policy",
     message: HOLD,
   });
-  await t.said("approve");
+  await t.press("approve");
   expect(await t.tool(call("mcp", false))).toEqual({ status: "unchanged" });
 });
 
@@ -279,7 +293,7 @@ it("approval releases the hold and pins the plan in every request until it is ca
   const t = app();
   await t.said("");
   await t.mode.submit("occ", scope(), PLAN);
-  await t.said("approve");
+  await t.press("approve");
   expect(await t.tool(t.edit)).toEqual({ status: "unchanged" });
   for (const run of ["run-1", "run-2", "run-9"])
     expect(added(await t.model(run))).toContain("1. Change the check [files: a.ts]");
@@ -302,7 +316,7 @@ it("the agent's plan outside plan mode, after approval or malformed comes back a
     columns: ["#", "Step", "Files"],
     rows: [["1", "Change the check", "a.ts"]],
   });
-  await t.said("approve");
+  await t.press("approve");
   expect(await refused(PLAN)).toMatchObject({ text: expect.stringContaining("already approved") });
 });
 
@@ -310,7 +324,7 @@ it("a plan mode and its plan survive the package process restarting", async () =
   const first = app();
   await first.said("fix login");
   await first.mode.submit("occ", scope(), PLAN);
-  await first.said("approve");
+  await first.press("approve");
   const second = app(first.effects);
   expect(added(await second.model())).toContain("Rework login");
   await second.said("status");
@@ -349,7 +363,7 @@ it("autosave is off by default: nothing is written", async () => {
   const t = app();
   await t.said("");
   await t.mode.submit("occ", scope(), PLAN);
-  await t.said("approve");
+  await t.press("approve");
   expect(t.effects.written).toEqual([]);
 });
 
@@ -361,7 +375,7 @@ it("submitting writes nothing, even with autosave on; approving saves the plan, 
   await t.mode.submit("occ", scope(), PLAN);
   expect(effects.written).toEqual([]);
   expect(t.last()?.phase).toBe("review");
-  await t.said("approve");
+  await t.press("approve");
   const [first] = effects.written;
   expect(first).toMatchObject({
     path: join("/ws", "notes/plans/20260304-050607-rework-login.md"),
@@ -374,7 +388,7 @@ it("submitting writes nothing, even with autosave on; approving saves the plan, 
   expect(t.last()?.status).toContain("Saved to notes/plans/20260304-050607-rework-login.md");
   await t.said("");
   await t.mode.submit("occ", scope(), PLAN);
-  await t.said("approve");
+  await t.press("approve");
   expect(effects.written).toHaveLength(2);
   expect(effects.written[1]?.path).toBe(first?.path);
   expect(effects.written[1]?.expectedDigest).toBe(
@@ -404,7 +418,7 @@ it("a blank folder means .sypi/plans; a folder outside the workspace writes noth
   const one = app(blank);
   await one.said("");
   await one.mode.submit("occ", scope(), PLAN);
-  await one.said("approve");
+  await one.press("approve");
   expect(blank.written[0]?.path).toBe(join("/ws", ".sypi/plans/20260304-050607-rework-login.md"));
 
   for (const outside of ["/etc", "../elsewhere", "plans/../../x", "a\\b"]) {
@@ -413,7 +427,7 @@ it("a blank folder means .sypi/plans; a folder outside the workspace writes noth
     const t = app(effects);
     await t.said("");
     await t.mode.submit("occ", scope(), PLAN);
-    await t.said("approve");
+    await t.press("approve");
     expect(effects.written).toEqual([]);
     expect(t.last()?.status).toContain("Autosave failed");
     expect(t.last()?.phase).toBe("approved");
@@ -427,7 +441,7 @@ it("a refused write is reported in the panel and never fails the transition", as
   const t = app(effects);
   await t.said("");
   await t.mode.submit("occ", scope(), PLAN);
-  await t.said("approve");
+  await t.press("approve");
   expect(t.last()).toMatchObject({ phase: "approved" });
   expect(t.last()?.status).toContain("Autosave failed");
 });

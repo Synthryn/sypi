@@ -69,6 +69,16 @@ async function openSheet(m: Mounted, folder = ""): Promise<void> {
   });
 }
 
+/** Enter on the sheet previews what is checked; Enter on the preview, which fits, imports it. */
+async function importChecked(m: Mounted): Promise<void> {
+  await m.keys("{Enter}");
+  await eventually(async () => {
+    await m.settle();
+    expect(m.frame()).toContain("Confirm import");
+  });
+  await m.keys("{Enter}");
+}
+
 describe("import sheet from other tools", () => {
   it("lists what each tool left, previews it, and imports only what is checked, disabled", async () => {
     const { roots, admin } = scene();
@@ -99,7 +109,7 @@ describe("import sheet from other tools", () => {
     await m.keys(" ");
     expect(m.frame()).toContain("+ Always run the formatter.");
     expect(m.frame()).toContain("2 chosen");
-    await m.keys("{Enter}");
+    await importChecked(m);
 
     expect(admin.transfer.imported).toHaveLength(1);
     const made = admin.transfer.imported[0];
@@ -153,11 +163,31 @@ describe("import sheet from other tools", () => {
     await m.keys(" ");
     // Everything: the one .codex server joins the Cursor one already checked.
     expect(m.frame()).toContain("2 chosen");
-    await m.keys("{Enter}");
+    await importChecked(m);
     expect(admin.transfer.imported[0]?.view.servers.map((s) => s.id).toSorted()).toEqual([
       "files",
       "search",
     ]);
+  });
+
+  it("Esc on the preview goes back to the sheet with its checks, importing nothing", async () => {
+    const { admin } = scene();
+    const m = await mountProfiles(admin, { columns: 120 });
+    await openSheet(m);
+    await m.keys(`${down(ROW.files)} {Enter}`);
+    await eventually(async () => {
+      await m.settle();
+      expect(m.frame()).toContain("Confirm import");
+    });
+    expect(m.frame()).toContain("/usr/bin/example --read-only");
+    await m.keys("{Escape}");
+    expect(m.frame()).not.toContain("Confirm import");
+    expect(m.frame()).toContain("Found in other tools");
+    expect(m.frame()).toContain("1 chosen");
+    expect(admin.transfer.imported).toEqual([]);
+    // The keys are the sheet's again.
+    await m.keys("{ArrowUp} ");
+    expect(m.frame()).toContain("0 chosen");
   });
 
   it("Esc leaves the sheet and imports nothing", async () => {
@@ -215,7 +245,7 @@ describe("import sheet from other tools", () => {
     expect(m.frame()).toContain("uvx: not found on PATH");
     await m.keys("{ArrowUp}");
     await m.keys(" ");
-    await m.keys("{Enter}");
+    await importChecked(m);
     const made = admin.transfer.imported[0];
     expect(made?.view.servers.map((s) => [s.id, s.enabled, s.transport])).toEqual([
       ["fetch", false, { kind: "stdio", command: join(bin, "npx"), argv: ["-y", "fetch-server"] }],

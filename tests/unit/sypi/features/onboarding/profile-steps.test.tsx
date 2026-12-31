@@ -20,6 +20,10 @@ const flat = (frame: string): string =>
 const allowRow = (frame: string): string =>
   frame.split("\n").find((row) => row.includes("Allow these")) ?? "";
 
+/** A window all of an offer fits in: one press allows it. */
+const tall = (admin = onboardingAdmin()): Promise<Mounted> =>
+  mountOnboarding(freshRoot(), undefined, admin, undefined, { columns: 100, rows: 60 });
+
 const forward = async (m: Mounted, times: number): Promise<void> => {
   for (let i = 0; i < times; i += 1) await m.keys("{ArrowRight}");
 };
@@ -32,7 +36,7 @@ const until = (m: Mounted, text: string): Promise<void> =>
 
 describe("onboarding starter and permissions", () => {
   it("says in plain lines what runs without asking, allows nothing until confirmed, then lists it", async () => {
-    const m = await mountOnboarding(freshRoot());
+    const m = await tall();
     await forward(m, 1);
     expect(m.frame()).toContain("Choose a starter");
     expect(m.frame()).toContain("Import a profile");
@@ -51,21 +55,23 @@ describe("onboarding starter and permissions", () => {
       "Asks first: read, search, workspace_search, glob elsewhere, edit, write elsewhere, other commands",
     );
     expect(frame).toContain("Never runs: nothing");
-    expect(frame).not.toContain("glob src/**");
     expect(frame).toContain("Risk: can change files and run git with any arguments");
     expect(frame.toLowerCase()).not.toContain("grant");
     expect(frame).toContain("Allow these");
-    await m.keys("d");
-    expect(m.frame()).toContain("read/edit files glob src/**");
-    expect(m.frame()).toContain("run /usr/bin/git in .: any arguments (high risk)");
-    await m.keys("d");
-    expect(m.frame()).not.toContain("glob src/**");
+    // The exact rules are part of what is allowed: they need no press.
+    expect(frame).toContain("read/edit files glob src/**");
+    expect(frame).toContain("run /usr/bin/git in .: any arguments (high risk)");
     const before = await m.admin.grants.list("General");
     expect(before.ok && before.view.grants).toEqual([]);
 
     await m.keys("c");
     expect(m.frame()).toContain("General allowed.");
     expect(m.frame()).not.toContain("Allow these");
+    expect(m.frame()).not.toContain("glob src/**");
+    await m.keys("d");
+    expect(m.frame()).toContain("read/edit files glob src/**");
+    await m.keys("d");
+    expect(m.frame()).not.toContain("glob src/**");
     const after = await m.admin.grants.list("General");
     expect(after.ok && after.view.grants.map((g) => g.source)).toEqual(["starter", "starter"]);
   });
@@ -82,7 +88,8 @@ describe("onboarding starter and permissions", () => {
     expect(m.frame()).toContain("Skip setup");
     await forward(m, 2);
     await until(m, "Allow these (c)");
-    expect(m.frame()).toContain("Show details (d)");
+    await m.keys("c");
+    await until(m, "Show details (d)");
     await m.keys("d");
     expect(m.frame()).toContain("Hide details (d)");
   });
@@ -101,7 +108,7 @@ describe("onboarding starter and permissions", () => {
   });
 
   it("another preset replaces the unallowed starter profile, so the step offers what was chosen last", async () => {
-    const m = await mountOnboarding(freshRoot());
+    const m = await tall();
     await forward(m, 1);
     await m.keys("{ArrowDown}");
     await forward(m, 1);
@@ -160,7 +167,7 @@ describe("onboarding starter and permissions", () => {
       await allowed.promise;
       return confirm(offer);
     };
-    const m = await mountOnboarding(freshRoot(), undefined, admin);
+    const m = await tall(admin);
     await forward(m, 1);
     await m.keys("{ArrowDown}");
     await forward(m, 3);
@@ -199,7 +206,7 @@ describe("onboarding starter and permissions", () => {
   });
 
   it("Customize switches a tool off, and the step then says it never runs", async () => {
-    const m = await mountOnboarding(freshRoot());
+    const m = await tall();
     await forward(m, 1);
     await m.keys("{ArrowDown}");
     await forward(m, 3);
@@ -243,13 +250,13 @@ describe("onboarding starter and permissions", () => {
   });
 
   it("Tab goes round the card's buttons without leaving it, and Escape from a button goes back", async () => {
-    const m = await mountOnboarding(freshRoot());
+    const m = await tall();
     await forward(m, 1);
     await m.keys("{ArrowDown}");
     await forward(m, 3);
-    // From the key field Shift+Tab reaches the last body button, Show details.
+    // From the key field Shift+Tab reaches the last body button, Allow these.
     await m.keys("{Shift+Tab}{Enter}");
-    expect(m.frame()).toContain("Hide details");
+    expect(m.frame()).toContain("General allowed.");
     const n = await mountOnboarding(freshRoot());
     await forward(n, 1);
     await n.keys("{ArrowDown}");
@@ -273,9 +280,9 @@ describe("onboarding starter and permissions", () => {
     await forward(n, 1);
     await n.keys("{ArrowDown}");
     await forward(n, 3);
-    // Up from the key field: Show details, Allow these, the close icon, Next, Skip, Back. The rows
+    // Up from the key field: Allow these, the close icon, Next, Skip, Back. The rows
     // are no stops; the arrows choose them.
-    await n.keys(`${"{Shift>}{Tab}{/Shift}".repeat(6)}{Enter}`);
+    await n.keys(`${"{Shift>}{Tab}{/Shift}".repeat(5)}{Enter}`);
     expect(n.frame()).toContain("Sign in to providers");
     expect(n.frame()).not.toContain("TRANSCRIPT");
   });

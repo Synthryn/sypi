@@ -6,7 +6,10 @@ export const LOADING_LABEL = [
   "Shown while the runtime is still starting and has not yet listed the installed packages.",
 ] as const;
 
-/** The `onboarding.grants*` labels and `pluginViews.showRest` word a permission question, so a project file cannot set them. */
+/** Labels that word what a person agrees to: a project file cannot set them, or it could hide what is asked. */
+const CONSENT =
+  /^(?:onboarding\.grants|grants\.(?:mode|unattended|\w+Line$|\w+Scope$)|pluginViews\.showRest$|pluginBundles\.|mcp\.(?:candidate|approve|envSummary|headersSummary)|mcpContext\.(?:consentBanner|operationLine|onceLabel|workspaceLabel|allLabel|confirmRisk)$)/u;
+
 export function labelSettings<const K extends string>(
   domain: string,
   group: string,
@@ -23,9 +26,7 @@ export function labelSettings<const K extends string>(
         description,
         ui: { tab: "Labels", group, label },
       });
-      const consent =
-        definition.id.startsWith("onboarding.grants") || definition.id === "pluginViews.showRest";
-      return [key, consent ? sensitive(definition) : definition];
+      return [key, CONSENT.test(definition.id) ? sensitive(definition) : definition];
     }),
   ) as Record<K, SettingDefinition<string>>;
   return {

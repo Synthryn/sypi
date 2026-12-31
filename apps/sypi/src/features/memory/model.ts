@@ -97,7 +97,8 @@ export interface Memory {
   /** Forgets `id`, after a yes when `confirmForget` is on. */
   readonly forget: (id: string) => Promise<void>;
   readonly cancelForget: () => void;
-  readonly approveReflection: () => Promise<void>;
+  /** Saves the proposed summary `id`, the one that was shown; any other is refused. */
+  readonly approveReflection: (id: string) => Promise<void>;
   readonly discardReflection: () => Promise<void>;
 }
 
@@ -162,7 +163,12 @@ export function createMemory(source: MemorySource, config: () => MemoryConfig): 
       await change(source.forget(id));
     },
     cancelForget: () => patch({ confirming: undefined }),
-    approveReflection: () => change(source.approveReflection()),
+    async approveReflection(id) {
+      const result = await source.approveReflection(id);
+      // Refused, another summary may wait: it is listed, unread, beside the reason.
+      await refresh();
+      if (!result.ok && state.get().open) patch({ error: result.reason });
+    },
     discardReflection: () => change(source.discardReflection()),
   };
 }

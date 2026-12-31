@@ -100,12 +100,12 @@ export function createMemorySource(io: MemoryPlumbing): MemorySource {
         ({ items }) => items.every((item) => item.id !== id),
         "the memory package did not delete that memory",
       ),
-    approveReflection: () =>
+    approveReflection: (id) =>
       change(
         "memory-reflect-apply",
-        null,
-        ({ pending }) => pending === undefined,
-        "the memory package did not save that summary",
+        { text: id },
+        ({ items }) => items.some((item) => item.id === id),
+        "that summary was not saved; another one may have taken its place since it was shown",
       ),
     discardReflection: () =>
       change(

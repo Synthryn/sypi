@@ -172,10 +172,13 @@ export function planModeFeature(deps: {
           provider: target.providerLabel,
           billing: target.billing,
         };
+        const body = fill(words.executeDestination, named);
         return new Promise<void>((resolve) =>
           question.set({
             title: words.executeDestinationTitle,
-            body: fill(words.executeDestination, named),
+            body,
+            // Yes sends the conversation to another account.
+            grants: body,
             yes: words.executeDestinationYes,
             no: words.executeDestinationNo,
             session,

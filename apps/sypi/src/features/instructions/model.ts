@@ -1,8 +1,10 @@
 import { watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   RULE_FILE_SOURCES,
   SOURCE_OFF,
+  type RuleFiles,
 } from "../../../../../packages/runtime/src/context/rule-files.ts";
 import type { InstructionPreview, InstructionPreviewControl } from "../../runtime/instructions.ts";
 import type { AppStore } from "../../state/app-state.ts";
@@ -16,7 +18,13 @@ export interface InstructionsState {
   readonly scroll: number;
   /** Why the last switch did not happen. */
   readonly problem?: string | undefined;
+  /** The sources a question asks about, with what their files say. */
+  readonly asking?: { readonly names: readonly string[]; readonly files: RuleFiles } | undefined;
 }
+
+export type RulesRead =
+  | { readonly ok: true; readonly files: RuleFiles }
+  | { readonly ok: false; readonly reason: string };
 
 /** The sources with a file in the preview that are turned off. */
 export function unreadSources(
@@ -61,8 +69,12 @@ export interface Instructions {
   /** Starts or stops following the rule files after `reload.auto` changed. */
   rewatch(): void;
   close(): void;
-  /** Turns on every source that has a file here but is off, in the profile in use. */
-  useUnread(): Promise<void>;
+  /** Reads every source that has a file here but is off, and asks with their text whether to turn them on. */
+  askUnread(): Promise<void>;
+  /** Turns on what `askUnread` showed, in the profile in use; files that changed since are shown again instead. */
+  turnOn(): Promise<void>;
+  /** Closes the question; nothing is turned on. */
+  cancel(): void;
   scroll(delta: number, max: number): void;
 }
 
@@ -75,6 +87,8 @@ export function createInstructions(deps: {
   readonly app: AppStore;
   /** Whether a change on disk re-reads an open preview (`reload.auto`). */
   readonly auto: () => boolean;
+  /** Reads the files of `sources` in the workspace, as a message would once they are on. */
+  readonly read: (sources: readonly string[]) => Promise<RulesRead>;
   /** Saves the sources as on in the profile in use; the reason it could not, else `undefined`. */
   readonly enable: (sources: readonly string[]) => Promise<string | undefined>;
 }): Instructions {
@@ -133,7 +147,13 @@ export function createInstructions(deps: {
         return;
       }
       if (!quiet) {
-        state.set((s) => ({ ...s, read: "loading", preview: undefined, scroll: 0 }));
+        state.set((s) => ({
+          ...s,
+          read: "loading",
+          preview: undefined,
+          scroll: 0,
+          asking: undefined,
+        }));
       }
       let result: InstructionPreview | undefined;
       try {
@@ -150,13 +170,34 @@ export function createInstructions(deps: {
             : { ...s, read: "unavailable" },
       );
     },
-    async useUnread() {
+    async askUnread() {
       const names = unreadSources(state.get().preview);
       if (names.length === 0) return;
-      const problem = await deps.enable(names);
+      const { runtime } = deps.app.get();
+      const read = await deps.read(names);
+      if (!state.get().open || deps.app.get().runtime !== runtime) return;
+      state.set((s) =>
+        read.ok
+          ? { ...s, problem: undefined, asking: { names, files: read.files } }
+          : { ...s, problem: read.reason },
+      );
+    },
+    async turnOn() {
+      const { asking } = state.get();
+      if (asking === undefined) return;
+      const read = await deps.read(asking.names);
+      if (state.get().asking !== asking) return;
+      if (read.ok && !isDeepStrictEqual(read.files, asking.files)) {
+        // Changed since it was shown: the new text has to be read.
+        state.set((s) => ({ ...s, asking: { ...asking, files: read.files } }));
+        return;
+      }
+      self.cancel();
+      const problem = read.ok ? await deps.enable(asking.names) : read.reason;
       if (problem === undefined) await self.refresh(true);
       state.set((s) => ({ ...s, problem }));
     },
+    cancel: () => state.set((s) => ({ ...s, asking: undefined })),
     rewatch() {
       if (state.get().open) follow();
     },

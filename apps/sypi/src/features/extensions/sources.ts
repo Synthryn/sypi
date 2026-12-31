@@ -37,7 +37,7 @@ export function resolveSource(
   }
 }
 
-interface SourceListing {
+export interface SourceListing {
   readonly url: string;
   readonly revision: number;
   readonly entries: readonly {

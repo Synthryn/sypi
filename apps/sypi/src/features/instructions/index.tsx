@@ -1,27 +1,62 @@
-import { parseRuleFileSetting } from "../../../../../packages/runtime/src/context/rule-files.ts";
+import {
+  loadConfiguredRuleFiles,
+  parseRuleFileSetting,
+  SOURCE_OFF,
+} from "../../../../../packages/runtime/src/context/rule-files.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
-import { createInstructions } from "./model.ts";
+import { createInstructions, type RulesRead } from "./model.ts";
 import { InstructionsView } from "./view.tsx";
 import { INSTRUCTIONS_PREVIEW, INSTRUCTIONS_RELOAD } from "./ids.ts";
 
+/** The profile in use, its settings as saved; refuses while a person's edits of it are unsaved. */
+async function savedProfile({ editor, grants }: Pick<ProfileAdmin, "editor" | "grants">) {
+  const id = grants.profile();
+  if (id === undefined) return { ok: false as const, reason: "No profile is in use." };
+  const opened = await editor.open(id);
+  if (!opened.ok) return opened;
+  if (opened.draft.dirty)
+    return { ok: false as const, reason: "Save or discard the profile's unsaved edits first." };
+  return { ok: true as const, id, context: opened.draft.context };
+}
+
+/** What the files of `sources` in the workspace say, as a message would carry them. */
+export async function readRuleSources(
+  admin: Pick<ProfileAdmin, "editor" | "grants">,
+  workspace: string,
+  sources: readonly string[],
+): Promise<RulesRead> {
+  const profile = await savedProfile(admin);
+  if (!profile.ok) return profile;
+  const found = await loadConfiguredRuleFiles(workspace, {
+    ...profile.context,
+    ruleFiles: sources.join(", "),
+    extraRuleFiles: "",
+    ruleUserFile: "",
+  });
+  const files = {
+    ...found,
+    sources: found.sources.filter(({ id }) => !id.endsWith(` (${SOURCE_OFF})`)),
+  };
+  return files.sources.length === 0
+    ? { ok: false, reason: "Those rule files cannot be read here, so they stay off." }
+    : { ok: true, files };
+}
+
 /** Adds the sources to the profile in use and saves it; refuses to save other unsaved edits along. */
 export async function enableRuleSources(
-  { editor, grants }: Pick<ProfileAdmin, "editor" | "grants">,
+  admin: Pick<ProfileAdmin, "editor" | "grants">,
   sources: readonly string[],
 ): Promise<string | undefined> {
-  const id = grants.profile();
-  if (id === undefined) return "No profile is in use.";
-  const opened = await editor.open(id);
-  if (!opened.ok) return opened.reason;
-  if (opened.draft.dirty) return "Save or discard the profile's unsaved edits first.";
-  const current = parseRuleFileSetting(opened.draft.context.ruleFiles) ?? [];
+  const profile = await savedProfile(admin);
+  if (!profile.ok) return profile.reason;
+  const current = parseRuleFileSetting(profile.context.ruleFiles) ?? [];
   const ruleFiles = [...new Set([...current, ...sources])].join(", ");
-  const changed = await editor.setContext(id, { updates: { ruleFiles } });
+  const changed = await admin.editor.setContext(profile.id, { updates: { ruleFiles } });
   if (!changed.ok) return changed.reason;
-  const saved = await editor.save(id);
+  const saved = await admin.editor.save(profile.id);
   return saved.ok ? undefined : saved.reason;
 }
 
@@ -40,6 +75,7 @@ export function instructionsFeature(deps: {
         control: () => deps.control.instructionPreview,
         app,
         auto: () => config.get().reload.auto,
+        read: (sources) => readRuleSources(deps.admin, app.get().runtime?.workspace ?? "", sources),
         enable: (sources) => enableRuleSources(deps.admin, sources),
       });
       let auto = config.get().reload.auto;

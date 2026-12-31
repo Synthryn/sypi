@@ -1,9 +1,13 @@
 import type { ReactElement } from "react";
 import type { McpProjectCandidate } from "../../../../../packages/runtime/src/mcp/project-file.ts";
+import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Badge, Button, Card, Loading, Notice, Row, gapY } from "../../ui/index.ts";
+import { GrantButton } from "../../ui/grant-button.tsx";
+import { GrantText, useGrantGate } from "../../ui/grant-text.tsx";
+import { Badge, Card, Loading, Notice, Row, gapY } from "../../ui/index.ts";
+import { launchLine, shownWord } from "./launch.ts";
 import type { ProjectFile } from "./project-file.ts";
 import { SectionHeader } from "../../ui/surfaces.tsx";
 
@@ -24,6 +28,8 @@ function Candidate({
 }): ReactElement {
   const { config } = useEnvironment();
   const labels = config.mcp;
+  const gate = useGrantGate(JSON.stringify(candidate));
+  const asks = candidate.state === "pending" || candidate.state === "changed";
   const stateText = {
     pending: labels.candidatePending,
     approved: labels.candidateApproved,
@@ -38,40 +44,50 @@ function Candidate({
         : "warning";
   return (
     <Card className={gapY(1)}>
-      <Row wrap gap={1}>
-        <span className="text-ink">{candidate.name}</span>
-        <Badge tone={stateTone}>{stateText}</Badge>
-      </Row>
-      {candidate.command !== undefined &&
-        line(
-          fill(labels.candidateRuns, {
-            command: [candidate.command, ...(candidate.argv ?? [])].join(" "),
-          }),
+      <GrantText gate={gate} className={gapY(1)}>
+        <Row wrap gap={1}>
+          <span className="text-ink">{showForApproval(candidate.name)}</span>
+          <Badge tone={stateTone}>{stateText}</Badge>
+        </Row>
+        {candidate.command !== undefined &&
+          line(
+            fill(labels.candidateRuns, {
+              command: launchLine(candidate.command, candidate.argv ?? []),
+            }),
+          )}
+        {candidate.url !== undefined &&
+          line(fill(labels.candidateAddress, { address: showForApproval(candidate.url) }))}
+        {candidate.resolvedCommand !== undefined &&
+          line(fill(labels.candidateResolved, { program: shownWord(candidate.resolvedCommand) }))}
+        {candidate.droppedEnvValues.length > 0 &&
+          line(
+            fill(labels.candidateEnvDropped, {
+              names: candidate.droppedEnvValues.map(shownWord).join(", "),
+            }),
+          )}
+        {candidate.droppedHeaders.length > 0 &&
+          line(
+            fill(labels.candidateHeadersDropped, {
+              names: candidate.droppedHeaders.map(shownWord).join(", "),
+            }),
+          )}
+        {candidate.reason !== undefined && (
+          <Notice tone="warning">{showForApproval(candidate.reason)}</Notice>
         )}
-      {candidate.url !== undefined &&
-        line(fill(labels.candidateAddress, { address: candidate.url }))}
-      {candidate.resolvedCommand !== undefined &&
-        line(fill(labels.candidateResolved, { program: candidate.resolvedCommand }))}
-      {candidate.droppedEnvValues.length > 0 &&
-        line(fill(labels.candidateEnvDropped, { names: candidate.droppedEnvValues.join(", ") }))}
-      {candidate.droppedHeaders.length > 0 &&
-        line(fill(labels.candidateHeadersDropped, { names: candidate.droppedHeaders.join(", ") }))}
-      {candidate.reason !== undefined && <Notice tone="warning">{candidate.reason}</Notice>}
-      {line(fill(labels.candidateDigest, { digest: candidate.digest.slice(0, DIGEST_SHOWN) }))}
-      {(candidate.state === "pending" || candidate.state === "changed") && (
-        <>
-          {line(candidate.url === undefined ? labels.approveNote : labels.approveNoteRemote)}
-          <Row wrap gap={1}>
-            <Button
-              size="compact"
-              variant="primary"
-              disabled={busy}
-              testId={`mcp-approve-${candidate.id}`}
-              label={labels.approveLabel}
-              onPress={onApprove}
-            />
-          </Row>
-        </>
+        {line(fill(labels.candidateDigest, { digest: candidate.digest.slice(0, DIGEST_SHOWN) }))}
+        {asks && line(candidate.url === undefined ? labels.approveNote : labels.approveNoteRemote)}
+      </GrantText>
+      {asks && (
+        <Row wrap gap={1}>
+          <GrantButton
+            size="compact"
+            rest={gate.rest}
+            disabled={busy}
+            testId={`mcp-approve-${candidate.id}`}
+            label={labels.approveLabel}
+            onPress={() => gate.allow(onApprove)}
+          />
+        </Row>
       )}
     </Card>
   );

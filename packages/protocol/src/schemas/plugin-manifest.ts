@@ -126,8 +126,8 @@ export type PluginGuidedSetup = (typeof PLUGIN_GUIDED_SETUPS)[number];
  * - goal-control: the command (`goal`-style: its text argument is an objective, `status`, `resume`
  *   or `stop`) drives the session's durable goal; the package publishes the `goal-progress` panel.
  * - memory-store: the command lists memories page by page; the package also declares the commands
- *   `memory-update`, `memory-delete`, `memory-reflect-apply` and `memory-reflect-discard`, and
- *   publishes the `memory` panel.
+ *   `memory-update`, `memory-delete`, `memory-reflect-apply` (its text argument is the id of the
+ *   proposal the person saw) and `memory-reflect-discard`, and publishes the `memory` panel.
  * - plan-view: the package publishes the `plan-mode` panel the client reads the plan phase from.
  */
 export const PLUGIN_ROLES = ["goal-control", "memory-store", "plan-view"] as const;

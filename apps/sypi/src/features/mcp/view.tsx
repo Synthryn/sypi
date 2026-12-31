@@ -1,10 +1,13 @@
 import { ConfirmDialog } from "../confirm-dialog.tsx";
 import { useEffect, useState, type ReactElement } from "react";
+import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import type { McpConfig } from "../../config/domains/mcp.ts";
 import type { McpServerView } from "../../runtime/mcp.ts";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { GrantButton } from "../../ui/grant-button.tsx";
+import { GrantText, useGrantGate } from "../../ui/grant-text.tsx";
 import {
   Badge,
   Button,
@@ -19,9 +22,10 @@ import {
 } from "../../ui/index.ts";
 import { SheetPage } from "../sheet-page.tsx";
 import type { McpContext } from "./context.ts";
-import { Extras } from "./fields-view.tsx";
+import { Carried, Extras } from "./fields-view.tsx";
 import { McpServerForm } from "./form-view.tsx";
-import { joinArgs, type Mcp } from "./model.ts";
+import { launchLine } from "./launch.ts";
+import type { Mcp } from "./model.ts";
 import { SignInButtons, SignInPanel, SignInStatus } from "./oauth-view.tsx";
 import { ProjectFileList } from "./project-file-view.tsx";
 import { SectionHeader } from "../../ui/surfaces.tsx";
@@ -62,38 +66,54 @@ function Server({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const labels = config.mcp;
-  const { transport } = server;
+  const { transport, enabled } = server;
   const [expanded, setExpanded] = useState(false);
   // A running test answers inside the details, so they stay open for it.
   const open = expanded || testing;
+  // One that is off can be turned on from here, so all that it starts or reaches is on the card.
+  const whole = open || !enabled;
+  const { name, scope, envSet, headersSet, hasSecret } = server;
+  const gate = useGrantGate(
+    JSON.stringify([enabled, name, scope, transport, envSet, headersSet, hasSecret]),
+  );
   const tone = statusTone(server);
   return (
     <Card compact>
+      <GrantText gate={gate}>
+        <Row wrap gap={1}>
+          <StatusDot tone={tone} pulse={enabled && server.status === "connecting"} />
+          <span className={`text-ink break-words ${theme.typography.strong}`}>
+            {showForApproval(name)}
+          </span>
+          <Badge tone={tone}>{statusText(server, labels)}</Badge>
+          <Badge tone="muted">{fill(labels.scopeLabel, { scope })}</Badge>
+          {hasSecret && <Badge tone="muted">{labels.tokenSet}</Badge>}
+          <SignInStatus server={server} />
+          {transport.kind === "stdio" && (transport.env ?? []).length > 0 && (
+            <Badge tone="muted">
+              {fill(labels.envCount, { count: (transport.env ?? []).length })}
+            </Badge>
+          )}
+        </Row>
+        <span className={`text-subtle ${whole ? "break-words" : "truncate"}`}>
+          {transport.kind === "stdio"
+            ? launchLine(transport.command, transport.argv)
+            : showForApproval(transport.url)}
+        </span>
+        {whole && <Carried server={server} />}
+      </GrantText>
       <Row wrap gap={1}>
-        <StatusDot tone={tone} pulse={server.enabled && server.status === "connecting"} />
-        <span className={`text-ink ${theme.typography.strong}`}>{server.name}</span>
-        <Badge tone={tone}>{statusText(server, labels)}</Badge>
-        <Badge tone="muted">{fill(labels.scopeLabel, { scope: server.scope })}</Badge>
-        {server.hasSecret && <Badge tone="muted">{labels.tokenSet}</Badge>}
-        <SignInStatus server={server} />
-        {transport.kind === "stdio" && (transport.env ?? []).length > 0 && (
-          <Badge tone="muted">
-            {fill(labels.envCount, { count: (transport.env ?? []).length })}
-          </Badge>
-        )}
-      </Row>
-      <span className={`text-subtle ${open ? "break-words" : "truncate"}`}>
-        {transport.kind === "stdio"
-          ? `${transport.command} ${joinArgs(transport.argv)}`.trim()
-          : transport.url}
-      </span>
-      <Row wrap gap={1}>
-        <Button
+        <GrantButton
           testId={`mcp-toggle-${server.id}`}
           size="compact"
           variant="secondary"
-          label={server.enabled ? labels.disableLabel : labels.enableLabel}
-          onPress={() => void mcp.setEnabled(server.id, !server.enabled)}
+          rest={!enabled && gate.rest}
+          label={enabled ? labels.disableLabel : labels.enableLabel}
+          onPress={() =>
+            enabled
+              ? void mcp.setEnabled(server.id, false)
+              : gate.allow(() => void mcp.setEnabled(server.id, true))
+          }
         />
         <Button
           testId={`mcp-details-${server.id}`}

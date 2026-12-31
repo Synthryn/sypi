@@ -134,15 +134,27 @@ export class Reflection {
         text,
         sources,
         saved: false,
-        next: "Ask the user to approve with /memory-reflect-apply or discard with /memory-reflect-discard; nothing is saved until they do.",
+        next: `Ask the user to approve with /memory-reflect-apply ${proposal.id} or discard with /memory-reflect-discard; nothing is saved until they do.`,
       }),
     };
   }
 
-  /** The user's approval: saves the pending summary as a memory (sources stay) and clears it. */
-  async apply(occurrenceId: string, scope: PluginHostScope, fits: Fits): Promise<Output> {
+  /**
+   * The user's approval of the summary `id`, the one they were shown: saves it as a memory (sources
+   * stay) and clears it. Any other `id`, or none, saves nothing and shows the summary that waits.
+   */
+  async apply(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    id: string,
+    fits: Fits,
+  ): Promise<Output> {
     const { proposal } = await this.load(occurrenceId);
     if (!proposal) return refused("No proposed summary to approve");
+    if (proposal.id !== id) {
+      await this.show(occurrenceId, scope, proposal);
+      return refused(`Read the proposed summary, then run /memory-reflect-apply ${proposal.id}`);
+    }
     const written = await this.port.write(
       occurrenceId,
       scope,
@@ -196,7 +208,7 @@ export class Reflection {
       "◌ Proposed summary (not saved)",
       proposal.text,
       `From: ${proposal.sources.join(", ")}`,
-      "Approve with /memory-reflect-apply, or discard with /memory-reflect-discard.",
+      `Approve with /memory-reflect-apply ${proposal.id}, or discard with /memory-reflect-discard.`,
     ]);
   }
 }

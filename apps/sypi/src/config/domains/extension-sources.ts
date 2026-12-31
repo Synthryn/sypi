@@ -1,10 +1,4 @@
-import {
-  intSetting,
-  objectSetting,
-  sensitive,
-  textSetting,
-  type ReadSetting,
-} from "../registry.ts";
+import { objectSetting, sensitive, textSetting, type ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const ui = (label: string) => ({ tab: "Plugins", group: "Catalog sources", label });
@@ -38,15 +32,6 @@ const shorthand = textSetting({
   ui: ui("owner/repo address"),
   pattern: /^https:\/\/[^\s]*\{owner\}[^\s]*\{repo\}[^\s]*$/u,
   expect: "an https address with {owner} and {repo}",
-});
-
-const shown = intSetting({
-  id: "extensionSources.shown",
-  default: 12,
-  min: 1,
-  max: 100,
-  description: "Packages of a catalog source listed in its review before 'and N more'.",
-  ui: ui("Packages listed"),
 });
 
 const labels = labelSettings("extensionSources", "Catalog sources", {
@@ -86,11 +71,6 @@ const labels = labelSettings("extensionSources", "Catalog sources", {
     "Archive: {url}",
     "Where a listed package's archive lives; get it yourself and review it as a local package. {url} is the address.",
   ],
-  more: [
-    "More text",
-    "and {count} more",
-    "Shown when a source lists more packages than fit; {count} is the rest.",
-  ],
   added: [
     "Added text",
     "Added source {url}",
@@ -98,18 +78,12 @@ const labels = labelSettings("extensionSources", "Catalog sources", {
   ],
 });
 
-export const EXTENSION_SOURCES_SETTINGS = [
-  extensionSourceList,
-  shorthand,
-  shown,
-  ...labels.list,
-] as const;
+export const EXTENSION_SOURCES_SETTINGS = [extensionSourceList, shorthand, ...labels.list] as const;
 
 export function extensionSourcesConfig(get: ReadSetting) {
   return {
     ...labels.read(get),
     list: get(extensionSourceList),
-    shown: get(shown),
     shorthand: get(shorthand),
   };
 }

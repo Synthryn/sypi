@@ -211,7 +211,10 @@ describe("memory through the memory package", () => {
     runtime.propose(summary);
     const { memory } = await open(runtime);
     expect(await memory.list()).toMatchObject({ ok: true, pending: summary });
-    expect(await memory.approveReflection()).toEqual({ ok: true });
+    // Another proposal took the place of the one that was shown.
+    expect(await memory.approveReflection("summary-coffee")).toMatchObject({ ok: false });
+    expect(await memory.list()).toMatchObject({ items: [{ id: "tea" }], pending: summary });
+    expect(await memory.approveReflection("summary-tea")).toEqual({ ok: true });
     const approved = await memory.list();
     expect(approved).toMatchObject({ ok: true, items: [{ id: "tea" }, { id: "summary-tea" }] });
     expect(approved.ok && approved.pending).toBeUndefined();

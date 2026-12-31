@@ -4,6 +4,7 @@ import { ConfirmDialog } from "../../../../apps/sypi/src/features/confirm-dialog
 import { ModalSheet } from "../../../../apps/sypi/src/features/modal-sheet.tsx";
 import { GrantButton } from "../../../../apps/sypi/src/ui/grant-button.tsx";
 import { GrantText, useGrantGate } from "../../../../apps/sypi/src/ui/grant-text.tsx";
+import { unseenWhenGranted } from "./reading.ts";
 import { mountKit } from "./testing.tsx";
 
 beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
@@ -141,6 +142,52 @@ describe.each(SURFACES)("a button that grants something, %s", (_, Surface) => {
       if (Surface === Page) await t.view.user.keyboard("{Tab}");
       await t.view.user.keyboard("{Enter}");
       expect(grant).not.toHaveBeenCalled();
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
+describe("a question with long button labels on a short window", () => {
+  it.each([
+    [40, 12],
+    [30, 10],
+  ])("can be read to its end and answered, at %i x %i", async (columns, rows) => {
+    const all = words(60);
+    const text = all.join(" ");
+    const grant = vi.fn<() => void>();
+    const t = await mountKit(
+      <ConfirmDialog
+        title="History goes to another account"
+        message={<span className="break-words">{text}</span>}
+        cancel="Keep current model"
+        confirm="Send history there"
+        grants={text}
+        onConfirm={grant}
+        onClose={() => undefined}
+      />,
+      settings,
+      { columns, rows },
+    );
+    try {
+      const whole = (label: string): void => {
+        const line = t.view
+          .frame()
+          .split("\n")
+          .find((row) => row.includes(label));
+        // One row, between the side borders: the lower edge does not cut it.
+        expect(line, t.view.frame()).toMatch(new RegExp(`│.*${label}.*│`, "u"));
+      };
+      await act(async () => Promise.resolve());
+      whole("Keep current model");
+      whole("Show rest");
+      const granted = (): boolean => {
+        if (grant.mock.calls.length > 0) return true;
+        whole("Keep current model");
+        whole(t.view.queryByRole("button", { name: /rest/u }) ? "Show rest" : "Send history there");
+        return false;
+      };
+      expect(await unseenWhenGranted(t, all, granted)).toEqual([]);
     } finally {
       await t.view.unmount();
     }

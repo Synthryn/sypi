@@ -62,6 +62,8 @@ type ButtonNode = {
   readonly selected?: boolean;
   /** The look the package asks for; without it the host picks one from the label's words. */
   readonly emphasis?: "primary" | "danger";
+  /** Pressing it approves what the view says: the client takes the press only once all of that was on screen. */
+  readonly approves?: true;
 };
 type DiffNode = {
   readonly kind: "diff";
@@ -182,18 +184,18 @@ export const node: Schema<PublicNode> = (value) => {
         break;
       }
       case "button": {
-        const base = { kind: literal("button"), nodeId: id, label };
-        const emphasis = union(literal("primary"), literal("danger"));
-        result = union(
-          object(base),
-          object({ ...base, icon }),
-          object({ ...base, selected: boolean }),
-          object({ ...base, icon, selected: boolean }),
-          object({ ...base, emphasis }),
-          object({ ...base, icon, emphasis }),
-          object({ ...base, selected: boolean, emphasis }),
-          object({ ...base, icon, selected: boolean, emphasis }),
-        )(input);
+        // Only the fields that are there are asked for: each of these may be left out.
+        result = object({
+          kind: literal("button"),
+          nodeId: id,
+          label,
+          ...(Object.hasOwn(input, "icon") ? { icon } : {}),
+          ...(Object.hasOwn(input, "selected") ? { selected: boolean } : {}),
+          ...(Object.hasOwn(input, "emphasis")
+            ? { emphasis: union(literal("primary"), literal("danger")) }
+            : {}),
+          ...(Object.hasOwn(input, "approves") ? { approves: literal(true) } : {}),
+        })(input);
         break;
       }
       case "diff": {

@@ -17,6 +17,9 @@ import {
 } from "../page-shell.tsx";
 import { unreadSources, type Instructions, type InstructionsState } from "./model.ts";
 import { fill } from "../../text/template.ts";
+import type { RuleFiles } from "../../../../../packages/runtime/src/context/rule-files.ts";
+import { LongText } from "../../ui/long-text-view.tsx";
+import { ConfirmDialog } from "../confirm-dialog.tsx";
 
 const noteOf = (ui: InstructionsConfig, read: InstructionsState["read"]): string | undefined =>
   ({
@@ -99,7 +102,7 @@ export function InstructionsView({ page }: { readonly page: Instructions }): Rea
     const is = (chord: string): boolean => chord !== "" && matchesChord(event, chord);
     if (event.modifiers.length === 0 && event.key === "Escape") page.close();
     else if (is(ui.keyRefresh)) void page.refresh();
-    else if (is(ui.keyUseUnread)) void page.useUnread();
+    else if (is(ui.keyUseUnread)) void page.askUnread();
     else if (is(ui.keyDown)) page.scroll(1, max);
     else if (is(ui.keyUp)) page.scroll(-1, max);
     else if (is(ui.keyPageDown)) page.scroll(fit, max);
@@ -122,6 +125,36 @@ export function InstructionsView({ page }: { readonly page: Instructions }): Rea
           </span>
         ))}
       </div>
+      {state.asking !== undefined && <TurnOnDialog page={page} files={state.asking.files} />}
     </PageShell>
+  );
+}
+
+/** What the agent would be told from now on, before the files that say it are turned on. */
+function TurnOnDialog({
+  page,
+  files,
+}: {
+  readonly page: Instructions;
+  readonly files: RuleFiles;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const ui = config.instructions;
+  const listed = files.sources.map(({ kind, id }) => `${kind}: ${id}`).join("\n");
+  const text = [ui.askNote, listed, maskForDisplay(files.text, config)]
+    .filter((part) => part !== "")
+    .join("\n\n");
+  return (
+    <ConfirmDialog
+      title={ui.askTitle}
+      message={<LongText className="text-ink break-words" text={text} />}
+      confirm={ui.askYes}
+      cancel={ui.askNo}
+      grants={text}
+      width={90}
+      testId="instructions-turn-on"
+      onConfirm={() => void page.turnOn()}
+      onClose={() => page.cancel()}
+    />
   );
 }

@@ -1,4 +1,5 @@
-import type { ReactElement } from "react";
+import { useRef, type ReactElement } from "react";
+import type { DirectHandle } from "@synthryn/sytui";
 import type { FeatureContext } from "../features/feature.ts";
 import { PageShell, type PageKey } from "../features/page-shell.tsx";
 import { createPluginViews, type PluginViewsModel } from "../features/plugin-views/model.ts";
@@ -8,6 +9,7 @@ import { displayNameOf, pluginNames } from "../features/tool-cards/plugin-names.
 import type { PluginViews } from "../runtime/plugin-views.ts";
 import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
+import { ScrollBox } from "../ui/grant-text.tsx";
 import { useMetrics } from "../ui/metrics.ts";
 import { px } from "../ui/space.ts";
 import { fill } from "../text/template.ts";
@@ -30,6 +32,7 @@ function ViewPageBody({
 }): ReactElement {
   const { config } = useEnvironment();
   const { page } = useMetrics();
+  const box = useRef<DirectHandle>(null);
   const names = useStore(pluginNames, (s) => s);
   const labels = config.pluginViews;
   const deliveries = useStore(model.state, (s) => s.deliveries);
@@ -51,13 +54,18 @@ function ViewPageBody({
       onKey={onKey}
       close={{ label: labels.pageClose, run: close }}
     >
-      <div className={`flex flex-col flex-1 min-h-0 overflow-y-auto gap-1 py-1 ${px(page)}`}>
+      <div
+        ref={box}
+        className={`flex flex-col flex-1 min-h-0 overflow-y-auto gap-1 py-1 ${px(page)}`}
+      >
         {shown === undefined ? (
           <span className="text-subtle">
             {fill(labels.pageEmpty, { package: displayNameOf(names, pkg) })}
           </span>
         ) : (
-          <PortableView model={model} delivery={shown} client={context.client} docked />
+          <ScrollBox.Provider value={box}>
+            <PortableView model={model} delivery={shown} client={context.client} docked />
+          </ScrollBox.Provider>
         )}
       </div>
     </PageShell>

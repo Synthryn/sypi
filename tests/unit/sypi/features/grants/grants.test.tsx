@@ -325,7 +325,10 @@ describe("effective grants", () => {
       value: { mode: "read-only", grantIds: [] },
     });
     expect(m.view.frame()).toContain("Scheduled and heartbeat runs");
-    expect(m.view.frame()).not.toContain("Warning: with pre-approved on");
+    // What the choice puts in force is said before it is made.
+    expect(m.view.frame()).toContain("Warning: with pre-approved on");
+    expect(m.view.frame()).toContain("local:sypi-heartbeat/heartbeat");
+    expect(m.view.frame()).not.toContain("Allow src/note in scheduled runs");
     await press(m, /^Pre-approved$/u, "radio");
     expect(m.view.frame()).toContain("Warning: with pre-approved on");
     expect(m.view.frame()).toContain("Saved. Runs that start from now on follow it.");
@@ -350,7 +353,7 @@ describe("effective grants", () => {
     expect(await source.unattended("main")).toMatchObject({
       value: { mode: "read-only", grantIds: [] },
     });
-    expect(m.view.frame()).not.toContain("Warning: with pre-approved on");
+    expect(m.view.frame()).not.toContain("Allow src/note in scheduled runs");
   });
 
   it("the scheduled-runs wording is a setting", async () => {

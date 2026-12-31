@@ -67,7 +67,7 @@ export const provider = (
   extra: Partial<ProviderEntry> = {},
 ): ProviderEntry => ({ id, flow, label, requires: [], secretOptional: false, accounts, ...extra });
 
-const AGENT_RELEASE = {
+export const AGENT_RELEASE = {
   version: "1.5.2",
   platform: "darwin-aarch64",
   sourceUrl: "https://dl.example/agent-1.5.2.zip",
@@ -88,6 +88,7 @@ const AGENT_RELEASE = {
 export function seededSource(
   refuse: Parameters<typeof inMemoryModels>[0]["refuse"] = {},
   staleUpdate = false,
+  release: typeof AGENT_RELEASE = AGENT_RELEASE,
 ) {
   const agentCalls: string[] = [];
   let installed = false;
@@ -95,7 +96,7 @@ export function seededSource(
     inMemoryModels({
       agent: (_provider, operation, approved) => {
         agentCalls.push(approved === undefined ? operation : `${operation}:${approved.version}`);
-        if (operation === "install" && approved?.sha256 === AGENT_RELEASE.sha256) installed = true;
+        if (operation === "install" && approved?.sha256 === release.sha256) installed = true;
         if (staleUpdate)
           return Promise.resolve(
             operation === "install"
@@ -103,23 +104,23 @@ export function seededSource(
                   ok: true,
                   state: "installed",
                   version: "1.0.0",
-                  disclosure: AGENT_RELEASE,
+                  disclosure: release,
                   reason: "The published release changed since you were shown it; review it again",
                 }
               : {
                   ok: true,
                   state: "installed",
                   version: "1.0.0",
-                  ...(operation === "disclose" ? { disclosure: AGENT_RELEASE } : {}),
+                  ...(operation === "disclose" ? { disclosure: release } : {}),
                 },
           );
         return Promise.resolve(
           installed
-            ? { ok: true, state: "installed", version: AGENT_RELEASE.version }
+            ? { ok: true, state: "installed", version: release.version }
             : {
                 ok: true,
                 state: "missing",
-                ...(operation === "disclose" ? { disclosure: AGENT_RELEASE } : {}),
+                ...(operation === "disclose" ? { disclosure: release } : {}),
               },
         );
       },

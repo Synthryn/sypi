@@ -42,6 +42,10 @@ import type { PluginViewsModel } from "./model.ts";
 import { ImageRoots, RichNode } from "./rich-nodes.tsx";
 import { isHiddenNode, payloadsOf } from "./payloads.ts";
 import { fill } from "../../text/template.ts";
+import { GrantText, useGrantGate } from "../../ui/grant-text.tsx";
+import { LongText } from "../../ui/long-text-view.tsx";
+import { asksApproval, wordsOf } from "./approval.ts";
+import { ApprovedWords, isControl, tableText, WholeNode } from "./whole-node.tsx";
 
 /** `control` draws one live control; `tone` is the look the host chose for a button. */
 export type DrawControl = (node: PublicClientNode, tone: ButtonTone) => ReactNode;
@@ -64,6 +68,8 @@ export function Nodes({
   /** Titles the frame already shows: a group named (nearly) the same leaves its own out. */
   readonly titles?: readonly string[];
 }): ReactElement {
+  const whole = useContext(ApprovedWords) !== undefined;
+  if (whole && node.kind !== "group" && !isControl(node)) return <WholeNode node={node} />;
   switch (node.kind) {
     case "text":
       return isHiddenNode(node) ? <></> : <TextNode text={node.text} />;
@@ -105,61 +111,79 @@ function Group({
   const views = config.pluginViews;
   const primary = useContext(PrimaryButton);
   const marked = useContext(MarkedRun);
-  const shown = node.children.filter((child) => !isHiddenNode(child));
+  const approved = useContext(ApprovedWords);
+  const shown =
+    approved === undefined ? node.children.filter((child) => !isHiddenNode(child)) : node.children;
   const texts = shown.flatMap((child) => (child.kind === "text" ? [child.text] : []));
-  const cells = texts.length === shown.length ? tableOf(texts) : undefined;
-  const body =
-    cells !== undefined ? (
-      <Grid rows={cells} />
-    ) : (
-      runsOf(shown).map((run) =>
-        marked !== undefined && markedRun(run) ? (
-          <Fragment key={run[0]?.nodeId ?? ""}>{marked(run)}</Fragment>
-        ) : run[0]?.kind === "button" ? (
-          <ButtonRun
-            key={run[0].nodeId}
-            sizes={run.map((button) =>
-              button.kind === "button"
-                ? graphemes(button.label).length + (iconOf(button.icon) === undefined ? 0 : 2)
-                : 0,
-            )}
-          >
-            {run.map((button) => (
-              <Fragment key={button.nodeId}>
-                {control?.(button, toneOf(button, primary, views)) ?? <Inert node={button} />}
-              </Fragment>
-            ))}
-          </ButtonRun>
-        ) : (
-          // Keyed by the node, not by its place: a node that gains or loses neighbours keeps its field and focus.
-          <Fragment key={run[0]?.nodeId ?? ""}>
-            {run.map((child) => (
-              <Nodes
-                key={child.nodeId}
-                node={child}
-                control={control}
-                depth={depth + 1}
-                titles={titles}
-              />
-            ))}
+  const cells =
+    approved === undefined && texts.length === shown.length ? tableOf(texts) : undefined;
+  const runs = runsOf(shown);
+  const cellsOf = (button: PublicClientNode): number => {
+    if (button.kind !== "button") return 0;
+    const says = button.approves === true ? [button.label, views.showRest] : [button.label];
+    return (
+      Math.max(...says.map((label) => graphemes(label).length)) +
+      (iconOf(button.icon) === undefined ? 0 : 2)
+    );
+  };
+  const draw = (run: readonly PublicClientNode[]): ReactElement =>
+    marked !== undefined && markedRun(run) ? (
+      <Fragment key={run[0]?.nodeId ?? ""}>{marked(run)}</Fragment>
+    ) : run[0]?.kind === "button" ? (
+      <ButtonRun key={run[0].nodeId} sizes={run.map(cellsOf)}>
+        {run.map((button) => (
+          <Fragment key={button.nodeId}>
+            {control?.(button, toneOf(button, primary, views)) ?? <Inert node={button} />}
           </Fragment>
-        ),
-      )
+        ))}
+      </ButtonRun>
+    ) : (
+      // Keyed by the node, not by its place: a node that gains or loses neighbours keeps its field and focus.
+      <Fragment key={run[0]?.nodeId ?? ""}>
+        {run.map((child) => (
+          <Nodes
+            key={child.nodeId}
+            node={child}
+            control={control}
+            depth={depth + 1}
+            titles={titles}
+          />
+        ))}
+      </Fragment>
     );
   const repeated = titles.some((title) => sameTitle(title, node.label));
-  const stack = <div className={`flex flex-col ${gap}`}>{body}</div>;
+  const heading = repeated ? null : depth === 1 ? (
+    // A long heading wraps in a narrow window instead of being cut off.
+    <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
+      {node.label}
+    </span>
+  ) : (
+    <span className={`${theme.typography.headline} text-ink`}>{node.label}</span>
+  );
+  const stack = (drawn: ReactNode): ReactElement => (
+    <div className={`flex flex-col ${gap}`}>{drawn}</div>
+  );
+  // The controls that end a view say nothing of what is approved: they stay when its words change.
+  const said = runs.findLastIndex((run) => !run.every(isControl)) + 1;
   // The view's frame is the card: a group inside it is a headed section, never a card in a card.
   return (
     <Revealed nodeId={node.nodeId} className={`flex flex-col ${gap} ${depth > 1 ? "pl-2" : ""}`}>
-      {repeated ? null : depth === 1 ? (
-        // A long heading wraps in a narrow window instead of being cut off.
-        <span className={`${theme.typography.body} ${theme.typography.strong} text-ink`}>
-          {node.label}
-        </span>
+      {approved !== undefined && depth === 0 ? (
+        <>
+          {approved(
+            <>
+              {heading}
+              {stack(runs.slice(0, said).map(draw))}
+            </>,
+          )}
+          {stack(runs.slice(said).map(draw))}
+        </>
       ) : (
-        <span className={`${theme.typography.headline} text-ink`}>{node.label}</span>
+        <>
+          {heading}
+          {stack(cells === undefined ? runs.map(draw) : <Grid rows={cells} />)}
+        </>
       )}
-      {stack}
     </Revealed>
   );
 }
@@ -225,6 +249,13 @@ function GuardedView({
   );
   const say = (text: string): void => model.say(deliveryId, text);
   const [folded, setFolded] = useState(false);
+  const root = shown.kind === "notification" ? undefined : shown.view.root;
+  const approving = root !== undefined && asksApproval(root);
+  const words = useMemo(
+    () => (approving && shown.kind !== "notification" ? wordsOf(shown.view) : ""),
+    [approving, shown],
+  );
+  const gate = useGrantGate(words);
   const refocus = useRefocus(model, shown.kind === "notification" ? undefined : shown.view, () => {
     if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
   });
@@ -232,37 +263,33 @@ function GuardedView({
     switch (node.kind) {
       case "button": {
         const intent = labels.intents ? parseIntent(node.nodeId) : undefined;
-        return intent === undefined ? (
+        const approves = node.approves === true;
+        const run = (): void => {
+          if (intent === undefined) {
+            refocus.remember(node.nodeId);
+            void model.press(deliveryId, node.nodeId, approves ? words : undefined);
+          } else
+            void runIntent(intent, {
+              client,
+              actions,
+              copy,
+              labels,
+              packageId,
+              payloads,
+              readText,
+              pending,
+            }).then(say);
+        };
+        return (
           <ViewButton
             label={node.label}
             icon={node.icon}
             tone={tone}
-            disabled={isUsed(node.nodeId)}
+            named={approves}
+            rest={approves && gate.rest}
+            disabled={intent === undefined && isUsed(node.nodeId)}
             handle={refocus.handle(node.nodeId)}
-            onClick={() => {
-              refocus.remember(node.nodeId);
-              void model.press(deliveryId, node.nodeId);
-            }}
-          />
-        ) : (
-          <ViewButton
-            label={node.label}
-            icon={node.icon}
-            tone={tone}
-            handle={refocus.handle(node.nodeId)}
-            disabled={false}
-            onClick={() =>
-              void runIntent(intent, {
-                client,
-                actions,
-                copy,
-                labels,
-                packageId,
-                payloads,
-                readText,
-                pending,
-              }).then(say)
-            }
+            onClick={approves ? () => gate.allow(run) : run}
           />
         );
       }
@@ -314,33 +341,49 @@ function GuardedView({
   );
   const { gap } = theme.spacing[config.density];
   // Who drew the view comes first, so what follows cannot pose as the host; then the view's own title.
-  const title =
-    shown.kind !== "notification" && shown.view.root.kind === "group" ? shown.view.root.label : "";
+  const title = root?.kind === "group" ? root.label : "";
   const maker = fill(labels.frameTitle, {
     package: displayNameOf(names, packageId),
   });
   if (shown.kind === "notification")
     return <NoticeCard severity={shown.severity} maker={maker} text={shown.text} />;
+  const rich = shown.view.rich?.kind === "table" ? shown.view.rich : undefined;
+  const approved = (said: ReactNode): ReactNode => (
+    <GrantText gate={gate} className={gap}>
+      {rich !== undefined && (
+        <LongText className="text-ink break-words" text={tableText(rich.columns, rich.rows)} />
+      )}
+      {said}
+    </GrantText>
+  );
   return (
     <PanelFrame>
       {/* The panel's own row gap, so the title does not touch what it heads. */}
       <div className={`flex flex-col ${gap}`}>
         <PanelHeader
           maker={maker}
-          title={title}
+          // The words a button approves say it themselves.
+          title={approving && !folded ? "" : title}
           collapsed={folded}
           onToggle={docked ? undefined : () => setFolded((now) => !now)}
           onClose={onClose}
         />
         {!folded && (
           <div className={`flex flex-col ${gap}`}>
-            {shown.view.rich?.kind === "table" && (
-              <Grid header={shown.view.rich.columns} rows={shown.view.rich.rows} />
-            )}
             <ImageRoots.Provider value={roots}>
               <FreshView owner={model} view={shown.view}>
                 <MarkedRun.Provider value={marked}>
-                  <Nodes node={shown.view.root} control={control} titles={[maker, title]} />
+                  {approving ? (
+                    <ApprovedWords.Provider value={approved}>
+                      {root?.kind !== "group" && approved(null)}
+                      <Nodes node={shown.view.root} control={control} />
+                    </ApprovedWords.Provider>
+                  ) : (
+                    <>
+                      {rich !== undefined && <Grid header={rich.columns} rows={rich.rows} />}
+                      <Nodes node={shown.view.root} control={control} titles={[maker, title]} />
+                    </>
+                  )}
                 </MarkedRun.Provider>
               </FreshView>
             </ImageRoots.Provider>

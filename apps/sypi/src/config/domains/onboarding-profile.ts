@@ -253,11 +253,6 @@ const labels = labelSettings("onboarding", "Onboarding profile steps", {
     "\u2191\u2193\u2190\u2192 browse  Space pick  Esc skip all",
     "Hint line of the import step.",
   ],
-  importPreviewHints: [
-    "Import preview key hints",
-    "Enter confirm  Esc cancel",
-    "Hint line while an import preview waits for confirmation.",
-  ],
   importProject: [
     "Project folder",
     "This project",

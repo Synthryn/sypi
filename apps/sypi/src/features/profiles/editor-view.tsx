@@ -20,8 +20,9 @@ import { gap, px } from "../../ui/space.ts";
 import { Card, Chip } from "../../ui/surfaces.tsx";
 import { Tabs } from "./tabs.tsx";
 import { SourcesSheet } from "./sources-view.tsx";
-import { PreviewPanel } from "./transfer-view.tsx";
-import { StarterChoices, StarterOfferPanel } from "./starter-view.tsx";
+import { ExportPanel } from "./transfer-view.tsx";
+import { ImportSheet } from "../onboarding/import-sheet.tsx";
+import { StarterChoices, StarterOfferSheet } from "./starter-view.tsx";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 
 interface KeyEvent extends KeyPress {
@@ -256,10 +257,8 @@ export function RuntimeProfilesView({
         </div>
         {state.preview?.kind === "sources" ? (
           <SourcesSheet page={page} sheet={state.preview} />
-        ) : state.preview?.kind === "starter" ? (
-          <StarterOfferPanel page={page} offer={state.preview.offer} />
-        ) : state.preview !== undefined ? (
-          <PreviewPanel page={page} preview={state.preview} />
+        ) : state.preview?.kind === "export" ? (
+          <ExportPanel page={page} preview={state.preview} />
         ) : (
           <div className={`flex flex-col flex-1 min-h-0 ${pad}`}>
             {/* A listed profile whose draft is opening or refused is not "no profiles": the notice explains. */}
@@ -284,6 +283,29 @@ export function RuntimeProfilesView({
               </div>
             </Frame>
           </div>
+        )}
+        {state.preview?.kind === "starter" && (
+          <StarterOfferSheet page={page} offer={state.preview.offer} notice={state.notice} />
+        )}
+        {state.preview?.kind === "import" && (
+          <ImportSheet
+            view={state.preview.view}
+            text={{
+              title: text.importTitle,
+              nothing: text.nothingCommitted,
+              taken: text.mappedHeading,
+              left: text.unsupportedHeading,
+              secrets: text.secretsHeading,
+              servers: text.serversHeading,
+              confirm: text.confirmImport,
+              cancel: text.cancelImport,
+            }}
+            testId="profile-transfer"
+            notice={state.notice}
+            busy={state.creating}
+            onConfirm={() => page.confirmImport()}
+            onCancel={() => page.closePreview()}
+          />
         )}
         {state.notice !== undefined && state.notice !== "" && (
           <span className={`${pad} text-warning break-words`}>{state.notice}</span>

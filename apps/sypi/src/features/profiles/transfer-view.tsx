@@ -17,7 +17,7 @@ const WARNING_TEXT: Readonly<Record<ProfileTransferWarning, keyof ProfileEditorC
 };
 
 /** The words for one transfer warning, from the settings. */
-const warningText = (warning: ProfileTransferWarning, labels: ProfileEditorConfig): string =>
+export const warningText = (warning: ProfileTransferWarning, labels: ProfileEditorConfig): string =>
   String(labels[WARNING_TEXT[warning]]);
 
 export function List({
@@ -48,54 +48,31 @@ export function List({
   );
 }
 
-/** What a portable copy or an outside file would create: the warnings first, the document only after review. */
-export function PreviewPanel({
+/** What a portable copy leaves out: the warnings first, the document only after review. */
+export function ExportPanel({
   page,
   preview,
 }: {
   readonly page: EditorPage;
-  readonly preview: Exclude<Preview, { kind: "sources" | "starter" }>;
+  readonly preview: Extract<Preview, { kind: "export" }>;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.profileEditor;
   const warnings = preview.view.warnings.map((warning) => warningText(warning, text));
   return (
     <div className="flex flex-col flex-1 min-h-0 px-2 overflow-y-auto">
-      <span className={`${theme.typography.strong} text-primary`}>
-        {preview.kind === "export" ? text.exportTitle : text.importTitle}
-      </span>
-      {preview.kind === "import" && <span className="text-success">{text.nothingCommitted}</span>}
+      <span className={`${theme.typography.strong} text-primary`}>{text.exportTitle}</span>
       <span className="text-subtle">
         {preview.view.omittedPrivateFields.length > 0 ? text.omittedLayout : text.noOmission}
       </span>
       <List heading="" items={warnings} tone="text-warning" />
-      {preview.kind === "import" && (
-        <>
-          <List heading={text.mappedHeading} items={preview.view.mapped} tone="text-ink" />
-          <List
-            heading={text.unsupportedHeading}
-            items={preview.view.unsupported}
-            tone="text-subtle"
-          />
-          <List
-            heading={text.secretsHeading}
-            items={preview.view.secretReferences}
-            tone="text-warning"
-          />
-          <List
-            heading={text.serversHeading}
-            items={preview.view.servers.map((server) => server.id)}
-            tone="text-ink"
-          />
-        </>
-      )}
-      {preview.kind === "export" && preview.reviewed && (
+      {preview.reviewed && (
         <span className="text-ink break-words">
           {JSON.stringify(preview.view.document, null, 2)}
         </span>
       )}
       <div className="flex flex-row gap-2">
-        {preview.kind === "export" && !preview.reviewed && (
+        {!preview.reviewed && (
           <Button
             testId="profile-transfer-review"
             variant="primary"
@@ -103,18 +80,10 @@ export function PreviewPanel({
             onPress={() => page.reviewExport()}
           />
         )}
-        {preview.kind === "import" && (
-          <Button
-            testId="profile-transfer-confirm"
-            variant="primary"
-            label={text.confirmImport}
-            onPress={() => void page.confirmImport()}
-          />
-        )}
         <Button
           testId="profile-transfer-close"
           variant="cancel"
-          label={preview.kind === "import" ? text.cancelImport : text.closePreview}
+          label={text.closePreview}
           onPress={() => page.closePreview()}
         />
       </div>

@@ -48,6 +48,7 @@ export function ViewButton({
   disabled,
   icon,
   named = false,
+  rest = false,
   handle,
   onClick,
 }: {
@@ -57,6 +58,8 @@ export function ViewButton({
   readonly icon?: string | undefined;
   /** Say the words even on a phone: the arrow of a text field would otherwise be a bare icon. */
   readonly named?: boolean;
+  /** It approves something of which a part is still unread: it says that it shows that. */
+  readonly rest?: boolean;
   readonly handle?: RefCallback<DirectHandle>;
   readonly onClick: () => void;
 }): ReactElement {
@@ -77,9 +80,11 @@ export function ViewButton({
       : undefined;
   return (
     <Button
-      label={armed ? config.pluginViews.confirmText || label : label}
+      label={
+        rest ? config.pluginViews.showRest : armed ? config.pluginViews.confirmText || label : label
+      }
       // An icon-only button shows the question in words, or nothing would say it is waiting.
-      {...(armed ? { iconOnly: false } : words === undefined ? {} : { iconOnly: !words })}
+      {...(armed || rest ? { iconOnly: false } : words === undefined ? {} : { iconOnly: !words })}
       variant={VARIANT[tone]}
       disabled={disabled}
       {...(glyph === undefined ? {} : { icon: glyph })}
@@ -88,7 +93,7 @@ export function ViewButton({
       onFocus={(event) => reveal(event.target)}
       onBlur={() => setArmed(false)}
       onPress={() => {
-        if (asks && !armed) return setArmed(true);
+        if (asks && !armed && !rest) return setArmed(true);
         setArmed(false);
         onClick();
       }}

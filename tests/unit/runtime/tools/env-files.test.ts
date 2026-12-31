@@ -105,6 +105,38 @@ describe("the gate", () => {
     expect(cards).toHaveLength(2);
   });
 
+  it.each([
+    ["inside the workspace, from there", "/w/deploy/prod/.env", "deploy/prod/.env"],
+    ["outside it, whole", "/w-other/.env", "/w-other/.env"],
+    ["with a hidden character, written out", "/w/a\u202Eb/.env", "a\u27E8U+202E\u27E9b/.env"],
+  ])("names the file %s", async (_, path, shown) => {
+    const asked = person("Yes");
+    const gate = createEnvFileGate({ ...asked, workspace: "/w", mode: () => "ask" });
+    await gate.check(path);
+    expect(asked.cards[0]?.message).toBe(
+      `The agent wants to open ${shown}, which may hold secrets.`,
+    );
+  });
+
+  it("shows all of a path too long for one card before it can be opened", async () => {
+    const path = `/other/${"long-folder-name/".repeat(120)}.env`;
+    const cards: PluginHostDialogAsk[] = [];
+    const gate = createEnvFileGate({
+      workspace: "/w",
+      mode: () => "ask",
+      ask: async (spec) => {
+        cards.push(spec);
+        const more = spec.dialog === "confirm";
+        const selected = [more ? "Show the rest" : "Yes"];
+        return { outcome: "answered", selected, text: null, confirmed: more };
+      },
+    });
+    expect(await gate.check(path)).toBeUndefined();
+    const text = cards.map((card) => card.title.replace(/\n\(part .*\)$/u, "")).join("");
+    expect(text).toContain(path);
+    expect(cards.filter((card) => card.dialog === "select")).toEqual(cards.slice(-1));
+  });
+
   it("offers exactly Yes, No, Always and Never", async () => {
     const { gate, cards } = gateFor(["Yes"]);
     await gate.check("/w/.env");

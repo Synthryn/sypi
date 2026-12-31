@@ -216,26 +216,6 @@ const MODELS_TEXT = textTable(
       "Refusal text",
       "Shown for a provider the runtime cannot add.",
     ],
-    destinationTitle: [
-      "History goes to another account",
-      "Destination heading",
-      "Heading of the question asked before history is sent to a different account.",
-    ],
-    destinationNotice: [
-      "This conversation's history will be sent to {to} instead of {from}.",
-      "Destination notice",
-      "Says where the history goes after the switch; {from} and {to} name the destinations.",
-    ],
-    destinationName: [
-      "{provider} / {account} / {model}",
-      "Destination name",
-      "How a destination is named; {provider}, {account} and {model}.",
-    ],
-    destinationConfirm: [
-      "Send history there",
-      "Destination confirm button",
-      "Accepts the change of destination and switches.",
-    ],
     destinationCancel: [
       "Keep current model",
       "Destination cancel button",

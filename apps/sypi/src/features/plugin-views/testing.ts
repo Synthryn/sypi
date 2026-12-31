@@ -3,7 +3,10 @@ import type {
   ContributionRecord,
 } from "../../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import type { PluginSlotSelection } from "../../../../../packages/protocol/src/plugin-customization-contract.ts";
-import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
+import {
+  nodes,
+  type PublicClientNode,
+} from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import type {
   PublicParams,
   PublicView,
@@ -213,7 +216,7 @@ export function delivery(options: {
       viewId: options.viewId ?? "view",
       viewRevision: options.revision ?? "1",
     },
-    requiredInteractions: ["group", "text", "input", "choice", "button"],
+    requiredInteractions: [...new Set(nodes(options.root).map(({ kind }) => kind))],
     fallback: { kind: "text", text: "fallback" },
     ...(options.rich === undefined ? {} : { rich: options.rich }),
     root: options.root,
@@ -221,7 +224,7 @@ export function delivery(options: {
   const controls: string[] = [];
   const walk = (node: PublicClientNode): void => {
     if (node.kind === "group") node.children.forEach(walk);
-    else if (node.kind !== "text") controls.push(node.nodeId);
+    else if (["button", "input", "choice"].includes(node.kind)) controls.push(node.nodeId);
   };
   walk(options.root);
   const binding: PublicViewBinding = {

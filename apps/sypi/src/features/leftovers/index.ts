@@ -2,12 +2,12 @@ import { createElement } from "react";
 import type { LeftoverSource } from "../../runtime/leftovers.ts";
 import type { Feature } from "../feature.ts";
 import { createLeftoverControl, LEFTOVER_ACTIONS, type LeftoverControl } from "./model.ts";
-import { LeftoverCard } from "./view.tsx";
+import { ApplyAllDialog, LeftoverCard } from "./view.tsx";
 
 /**
  * Isolated child worktrees a crashed runtime left with unsettled changes: a card above the
- * composer with Apply or Discard for each, and slash actions that settle every one. Built per
- * client because it needs the runtime's source.
+ * composer with Apply or Discard for each, and slash actions that settle every one, applying only
+ * after a question that lists the changes. Built per client because it needs the runtime's source.
  */
 export function leftoversFeature(deps: { readonly source: LeftoverSource }): {
   readonly feature: Feature;
@@ -23,12 +23,18 @@ export function leftoversFeature(deps: { readonly source: LeftoverSource }): {
         op: { kind: "add", placement: "before" },
         render: () => createElement(LeftoverCard, { source: deps.source, control }),
       });
+      const dialog = slots.register({
+        slot: "palette",
+        owner: "leftovers",
+        op: { kind: "add" },
+        render: () => createElement(ApplyAllDialog, { control }),
+      });
       const undo = [
         actions.provide({
           id: LEFTOVER_ACTIONS.apply,
           title: "Apply interrupted isolated work",
           slash: ["apply-leftovers"],
-          run: () => control.settle("apply"),
+          run: () => control.askApply(),
         }),
         actions.provide({
           id: LEFTOVER_ACTIONS.discard,
@@ -39,7 +45,7 @@ export function leftoversFeature(deps: { readonly source: LeftoverSource }): {
       ];
       return () => {
         for (const step of undo.toReversed()) step();
-        if (card.ok) card.registration.dispose();
+        for (const slot of [card, dialog]) if (slot.ok) slot.registration.dispose();
       };
     },
   };

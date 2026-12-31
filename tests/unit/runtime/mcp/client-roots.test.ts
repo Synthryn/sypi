@@ -1,6 +1,7 @@
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { MAX_ACTIVITY_TEXT } from "../../../../packages/protocol/src/event-contract.ts";
 import {
   encodeRpcRequest,
   encodeRpcResponse,
@@ -35,11 +36,16 @@ const no: Answer = {
 };
 const late: Answer = { outcome: "timed-out", selected: [], text: null, confirmed: false };
 
-function services(over: Partial<McpClientPolicy>, answers: Answer[], delayMs = 0) {
+function services(
+  over: Partial<McpClientPolicy>,
+  answers: Answer[],
+  delayMs = 0,
+  folders: readonly string[] = ["/work/app", "/work/lib"],
+) {
   const asked: string[] = [];
   const value: McpClientServices = {
     policy: () => ({ ...DEFAULT_MCP_CLIENT_POLICY, ...over }),
-    folders: () => Promise.resolve(["/work/app", "/work/lib"]),
+    folders: () => Promise.resolve(folders),
     dialog: async (serverId, spec) => {
       asked.push(`${serverId}: ${spec.title}\n${spec.message ?? ""}`);
       if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
@@ -99,6 +105,34 @@ it("shares nothing when the question times out, and asks again next time", async
     result: { roots: [{ name: "app" }, { name: "lib" }] },
   });
   expect(run.asked).toHaveLength(2);
+});
+
+describe("many long folder paths", () => {
+  const folders = Array.from(
+    { length: 60 },
+    (_, at) => `/work/${"nested-folder/".repeat(6)}project-${String(at).padStart(2, "0")}`,
+  );
+
+  it("are all shown, on cards a client can show, before the server is told", async () => {
+    const answers = Array.from({ length: 20 }, () => yes);
+    const run = services({ roots: "ask" }, answers, 0, folders);
+    const client = createMcpClientHandlers("p", server, run.value);
+    const told = await client.handle("roots/list", undefined, signal);
+    expect(told).toMatchObject({ result: { roots: { length: folders.length } } });
+    const cards = run.asked.map((card) => card.slice("srv: ".length));
+    expect(cards.length).toBeGreaterThan(1);
+    for (const card of cards) expect(card.length).toBeLessThanOrEqual(MAX_ACTIVITY_TEXT);
+    const lines = cards.flatMap((card) => card.split("\n"));
+    for (const folder of folders) expect(lines).toContain(folder);
+  });
+
+  it("tell the server nothing when a later card is refused", async () => {
+    const run = services({ roots: "ask" }, [yes, no], 0, folders);
+    const client = createMcpClientHandlers("p", server, run.value);
+    expect(await client.handle("roots/list", undefined, signal)).toEqual({ result: { roots: [] } });
+    expect(run.asked).toHaveLength(2);
+    expect(client.sharesRoots()).toBe(false);
+  });
 });
 
 it("on answers without asking; off advertises nothing and answers nothing", async () => {

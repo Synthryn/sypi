@@ -230,11 +230,11 @@ export function fakeRuntime(packages: {
         );
         break;
       case "memory/memory-reflect-apply":
-        if (pending !== undefined)
-          memories = [
-            ...memories,
-            { id: pending.id, text: pending.text, source: "reflection", writtenAt: 2000 },
-          ];
+        if (pending === undefined || pending.id !== args?.text) break;
+        memories = [
+          ...memories,
+          { id: pending.id, text: pending.text, source: "reflection", writtenAt: 2000 },
+        ];
         pending = undefined;
         break;
       case "memory/memory-reflect-discard":

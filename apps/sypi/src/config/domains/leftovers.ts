@@ -1,4 +1,10 @@
-import { boolSetting, textSetting, type SettingDefinition, type ReadSetting } from "../registry.ts";
+import {
+  boolSetting,
+  sensitive,
+  textSetting,
+  type SettingDefinition,
+  type ReadSetting,
+} from "../registry.ts";
 
 const text = (key: string, value: string, description: string, label: string) =>
   textSetting({
@@ -16,23 +22,37 @@ const leftoversEnabled = boolSetting({
     "Show a card for isolated child worktrees an interrupted runtime left with unsettled changes.",
   ui: { tab: "Appearance", group: "Interrupted work", label: "Show interrupted work" },
 });
-const leftoversTitle = text(
-  "title",
-  "An interrupted run left isolated work with unsettled changes:",
-  "Heading of the card listing the leftover isolated worktrees.",
-  "Card heading",
+const leftoversTitle = sensitive(
+  text(
+    "title",
+    "An interrupted run left isolated work with unsettled changes:",
+    "Heading of the card listing the leftover isolated worktrees.",
+    "Card heading",
+  ),
 );
-const leftoversRow = text(
-  "row",
-  "{branch} \u00b7 {count} files",
-  "One leftover; {branch}, {count} (changed files) and {files} (their names) are filled in.",
-  "Row text",
+const leftoversRow = sensitive(
+  text(
+    "row",
+    "{branch} \u00b7 {count} files",
+    "One leftover; {branch}, {count} (changed files) and {files} (their names) are filled in.",
+    "Row text",
+  ),
 );
-const leftoversApplyLabel = text(
-  "applyLabel",
-  "Apply",
-  "Button that merges a leftover's changes into the workspace.",
-  "Apply button",
+const leftoversApplyLabel = sensitive(
+  text(
+    "applyLabel",
+    "Apply",
+    "Button that merges a leftover's changes into the workspace.",
+    "Apply button",
+  ),
+);
+const leftoversApplyAllTitle = sensitive(
+  text(
+    "applyAllTitle",
+    "Apply all interrupted isolated work?",
+    "Title of the question /apply-leftovers asks; it lists each leftover with every changed file.",
+    "Apply all title",
+  ),
 );
 const leftoversDiscardLabel = text(
   "discardLabel",
@@ -53,6 +73,7 @@ export const LEFTOVERS_SETTINGS: readonly SettingDefinition[] = [
   leftoversRow,
   leftoversApplyLabel,
   leftoversDiscardLabel,
+  leftoversApplyAllTitle,
   leftoversFailed,
 ];
 
@@ -62,6 +83,7 @@ export interface LeftoversConfig {
   readonly row: string;
   readonly applyLabel: string;
   readonly discardLabel: string;
+  readonly applyAllTitle: string;
   readonly failed: string;
 }
 
@@ -72,6 +94,7 @@ export function leftoversConfig(get: ReadSetting): LeftoversConfig {
     row: get(leftoversRow),
     applyLabel: get(leftoversApplyLabel),
     discardLabel: get(leftoversDiscardLabel),
+    applyAllTitle: get(leftoversApplyAllTitle),
     failed: get(leftoversFailed),
   };
 }

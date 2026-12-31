@@ -408,7 +408,8 @@ The mechanism lets core drive the goal, memory and plan packages without naming 
 `goal-control`: the command takes `{text}` (an objective, or `status`, `resume`, `stop`) and the
 package publishes its progress as the `goal-progress` panel. `memory-store`: the command lists memories
 (argument `{after}` for the next page) and the package also declares `memory-update`,
-`memory-delete`, `memory-reflect-apply` and `memory-reflect-discard` and publishes the `memory` panel.
+`memory-delete`, `memory-reflect-apply` (argument `{text}`, the id of the proposed summary the person
+saw; any other id saves nothing) and `memory-reflect-discard` and publishes the `memory` panel.
 `plan-view`: the package publishes the `plan-mode` panel the client reads the plan phase from.
 Without a provider, the feature that needs the role has no state and refuses its commands.
 
@@ -626,6 +627,16 @@ short labels (24 characters) make the control; a longer run, or longer labels, a
 arrives as the usual button press of that node. Use it instead of `●`/`○` in labels (still drawn as a pick
 list). The field is additive: a button without it is an ordinary button, and a client older than this field
 refuses a tree that uses it.
+
+#### Buttons that approve (`approves` on buttons)
+
+A `button` node whose press approves what the view says (a plan, a staged change) carries `approves: true`. The
+client then takes the press only once everything above the view's last controls was on screen: while a part is
+unread the button reads **Show rest** and a press shows the next part. Such a view is drawn as plain text, with
+nothing folded, shortened or hidden (`payload:` and `wake:` texts are shown too), and above the composer even when
+its package is docked in a sidebar. A view published again with other words starts unread, and a press meant for the
+earlier one is not sent. In a sidebar module such a button is inert. The only value is `true`; the field is
+additive, and a client older than this field refuses a tree that uses it.
 
 #### Multi-line text fields
 

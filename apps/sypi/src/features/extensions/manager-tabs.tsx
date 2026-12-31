@@ -3,7 +3,7 @@ import { useRenderContext, type DirectLayoutEvent } from "@synthryn/sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { TabStrip } from "../../ui/tabs.tsx";
-import { BundleActions, BundleOutcomeNote, BundleReviewBody } from "./bundle-views.tsx";
+import { BundleActions, BundleOutcomeNote, BundleReviewSheet } from "./bundle-views.tsx";
 import { BundleWorkspace } from "./bundle-preview.tsx";
 import type { Bundles } from "./bundles.ts";
 
@@ -62,20 +62,13 @@ export function BundlesPanel({
   const { columns } = useRenderContext().viewport;
   // The sheet or page is narrower than the window: the cards are laid out in the box they get.
   const [room, setRoom] = useState<number>();
-  const { review, outcome } = useStore(bundles.state, (s) => s);
-  const actions = inline && <BundleActions bundles={bundles} />;
-  if (review !== undefined)
-    return (
-      <>
-        <BundleReviewBody bundles={bundles} />
-        {actions}
-      </>
-    );
+  const outcome = useStore(bundles.state, (s) => s.outcome);
   return (
     <>
       <span className="text-subtle break-words">{text["bundlesBody"]}</span>
       {outcome !== undefined && <BundleOutcomeNote outcome={outcome} />}
-      {actions}
+      {inline && <BundleActions bundles={bundles} />}
+      <BundleReviewSheet bundles={bundles} />
       <div
         className="flex flex-col w-full min-w-0"
         onLayoutChange={(event: DirectLayoutEvent) => setRoom(event.contentRect.width)}

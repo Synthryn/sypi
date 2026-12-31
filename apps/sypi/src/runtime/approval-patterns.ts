@@ -13,10 +13,12 @@ const place = (cwd: unknown): string => {
   return path === "." ? "the workspace folder" : `the folder ${path}`;
 };
 
-/** One argument of a positions grant: a fixed word, or the glob that may vary. */
-function position(argument: unknown): string {
+/** One argument of a positions grant: a fixed word, the few it may be, or the glob that may vary. */
+export function position(argument: unknown): string {
   if (typeof argument !== "object" || argument === null) return shellWord(String(argument));
   if ("value" in argument) return shellWord(String(argument.value));
+  if ("values" in argument && Array.isArray(argument.values))
+    return `<${argument.values.map((value) => shellWord(String(value))).join("|")}>`;
   const pattern = "pattern" in argument ? argument.pattern : undefined;
   return typeof pattern === "object" && pattern !== null && "path" in pattern
     ? `<${String(pattern.path)}>`

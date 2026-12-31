@@ -137,7 +137,7 @@ const commandDescriptions: Readonly<Record<string, string>> = {
   delete: "Delete a profile memory by id",
   update: "Replace the text of a profile memory ({ id, text }); provenance stays",
   reflect: "Ask the reflection model to propose one summary of related memories (optional topic)",
-  "reflect-apply": "Approve the proposed memory summary and save it",
+  "reflect-apply": "Save the proposed memory summary with this id ({ text: id })",
   "reflect-discard": "Discard the proposed memory summary",
   review: "List memories mined automatically that wait for your review",
   accept: "Save a waiting mined memory by id, or all of them ({ text: id|all })",

@@ -105,4 +105,5 @@ A front-matter `paths:` (Claude Code) or `applyTo:` (Copilot) list limits a rule
 
 With `AGENTS.md` on and `CLAUDE.md` off, a folder that has no `AGENTS.md` has its `CLAUDE.md` read
 instead. `/instructions` says so, and lists files of the sources that are off; press `u` there to
-turn them on for the profile in use.
+see what they say and, once all of it was shown, turn them on for the profile in use. Files that
+change while you read are shown again first.

@@ -68,6 +68,12 @@ export const defaultPackages = (config: GrantsConfig): readonly string[] =>
     .map((key) => key.trim())
     .filter((key) => key !== "");
 
+/** The packages whose wakes run pre-approved once that is chosen: those listed, else the defaults. */
+export const preApprovedPackages = (
+  { packages = [] }: UnattendedRuns,
+  config: GrantsConfig,
+): readonly string[] => (packages.length === 0 ? defaultPackages(config) : packages);
+
 export function createGrants(source: GrantsSource, config: () => GrantsConfig): Grants {
   const state = createStore<GrantsState>(START);
   const patch = (next: Partial<GrantsState>): void => state.set((s) => ({ ...s, ...next }));
@@ -165,9 +171,7 @@ export function createGrants(source: GrantsSource, config: () => GrantsConfig): 
       const { unattended } = state.get();
       // Choosing pre-approved with no package listed yet preselects the defaults; the list stays editable.
       const packages =
-        mode === "pre-approved" && (unattended.packages ?? []).length === 0
-          ? defaultPackages(config())
-          : unattended.packages;
+        mode === "pre-approved" ? preApprovedPackages(unattended, config()) : unattended.packages;
       return saveUnattended({
         ...unattended,
         mode,

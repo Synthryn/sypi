@@ -77,6 +77,21 @@ const labels = labelSettings("pluginBundles", "Plugin bundles", {
     "{skills} skills, {commands} commands, {rules} rules, {hooks} hooks, {servers} MCP servers",
     "What a bundle holds; the counts are filled in.",
   ],
+  skillsLine: [
+    "Skills line",
+    "Skills: {names}",
+    "Names of the skills a bundle would offer; {names} lists them.",
+  ],
+  commandsLine: [
+    "Commands line",
+    "Commands: {names}",
+    "Names of the saved prompts a bundle's commands would become; {names} lists them.",
+  ],
+  rulesLine: [
+    "Rules line",
+    "Rules: {names}",
+    "Names of the saved prompts a bundle's rules would become; {names} lists them.",
+  ],
   hookLine: [
     "Hook line",
     "Runs on {event}: {command}",
@@ -86,6 +101,16 @@ const labels = labelSettings("pluginBundles", "Plugin bundles", {
     "MCP server line",
     "Starts MCP server {name}: {command}",
     "An MCP server the bundle would start or reach; {name} and {command} are filled in.",
+  ],
+  variableLine: [
+    "Server variable line",
+    "Sets {name} for {server}: {value}",
+    "A variable the bundle would start an MCP server with; {name}, {server} and {value} are filled in.",
+  ],
+  hiddenVariableLine: [
+    "Hidden server variable line",
+    "Sets {name} for {server}: {value}, hidden because it looks secret",
+    "The same for a value that looks like a password or key; {value} is a mask with the length.",
   ],
   problemLine: [
     "Problem line",

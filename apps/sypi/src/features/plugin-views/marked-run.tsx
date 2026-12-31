@@ -11,9 +11,9 @@ export const MarkedRun = createContext<
   ((run: readonly PublicClientNode[]) => ReactNode) | undefined
 >(undefined);
 
-/** A button that says whether it is the picked one of its run. */
+/** A button that says whether it is the picked one of its run. One that approves is always a button. */
 const isPick = (node: PublicClientNode): boolean =>
-  node.kind === "button" && node.selected !== undefined;
+  node.kind === "button" && node.selected !== undefined && node.approves !== true;
 
 /** Up to this many short options sit in one segmented control; more, or longer ones, are listed. */
 const TAB_OPTIONS = 6;
@@ -21,7 +21,7 @@ const TAB_WIDTH = 24;
 
 /** Whether a button's label starts with a selection mark (the older way to draw a pick list). */
 const isMarked = (node: PublicClientNode): boolean =>
-  node.kind === "button" && /^[●○◉◯]/u.test(node.label.trim());
+  node.kind === "button" && node.approves !== true && /^[●○◉◯]/u.test(node.label.trim());
 
 /** A run of two or more picking buttons is a selection list. */
 export const markedRun = (run: readonly PublicClientNode[]): boolean =>

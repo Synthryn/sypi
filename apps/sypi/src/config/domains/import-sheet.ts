@@ -14,7 +14,7 @@ const labels = labelSettings("importSheet", "Import sheet", {
   ],
   keys: [
     "Sheet key hints",
-    "\u2191\u2193\u2190\u2192 browse  Space check  Enter import checked  Esc cancel",
+    "\u2191\u2193\u2190\u2192 browse  Space check  Enter preview import  Esc cancel",
     "Hint line of the sheet.",
   ],
   checkedMark: ["Checked mark", "☑", "Marks an item that will be imported."],
@@ -62,7 +62,31 @@ const labels = labelSettings("importSheet", "Import sheet", {
     "\u2026 {count} more lines",
     "Says how many preview lines are cut.",
   ],
-  importLabel: ["Import button", "Import checked", "Creates a profile from the checked items."],
+  importLabel: [
+    "Import button",
+    "Preview import",
+    "Shows what a profile made from the checked items would hold; creates nothing.",
+  ],
+  instructionsHeading: [
+    "Instructions heading",
+    "Instructions",
+    "Heading of an import preview over the whole instruction text the profile would get.",
+  ],
+  serverPasses: [
+    "Server values text",
+    "passes {names}",
+    "Under an MCP server of an import preview; {names} are the environment variables or headers it is sent.",
+  ],
+  skillsHeading: [
+    "Skills heading",
+    "Skills",
+    "Heading of an import preview over the name and description of each skill.",
+  ],
+  skillsNote: [
+    "Skills note",
+    "The full texts of these skills are not shown here. They come from {folders}; the model sees names and descriptions at once and a full text when $name is typed.",
+    "Under the skills of an import preview; {folders} are the folders they were found in.",
+  ],
   cancelLabel: ["Cancel button", "Cancel", "Closes the sheet and imports nothing."],
 });
 

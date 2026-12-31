@@ -1,8 +1,7 @@
 import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
+import { showForApproval } from "../redaction/hidden-text.ts";
 import type { McpClientContext, McpClientFeature } from "./client-requests.ts";
-
-const MAX_LISTED_FOLDERS = 8;
 
 /** One server's remembered answer to "may it learn the folders", kept for as long as the runtime runs. */
 export interface RootsConsent {
@@ -32,17 +31,14 @@ export function rootsFeature(
     if (mode === "off") return false;
     const known = consent.get();
     if (known !== undefined) return known;
-    const shown = list.slice(0, MAX_LISTED_FOLDERS);
-    const more = list.length - shown.length;
     const answer = await context.dialog(
       {
         kind: "dialog.ask",
         dialog: "confirm",
-        title: `${context.server.name} asks for your workspace folders`,
+        title: `${showForApproval(context.server.name)} asks for your workspace folders`,
         message: [
           "It will be told:",
-          ...shown,
-          ...(more > 0 ? [`and ${more} more`] : []),
+          ...list.map((folder) => showForApproval(folder)),
           "",
           "It learns only these paths; it cannot read them through this.",
         ].join("\n"),
