@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { useRenderContext, type DirectLayoutEvent, type DirectScrollEvent } from "@synthryn/sytui";
-import { inSight, mainArea } from "../../shell/main-area.ts";
+import { boxesOver, inSight, mainArea } from "../../shell/main-area.ts";
 import { useStore } from "../../state/store.ts";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { useGuard } from "../ask/permission.tsx";
@@ -65,6 +65,7 @@ export function useReadToEnd(
   const { below, track: more } = useMoreBelow();
   const { columns, rows } = useRenderContext().viewport;
   const area = useStore(mainArea, (rect) => rect);
+  const boxes = useStore(boxesOver, (all) => all);
   const [reach, setReach] = useState<{
     readonly subject: string;
     readonly extent: number;
@@ -98,7 +99,7 @@ export function useReadToEnd(
   const last = useRef<Measure>(undefined);
   useEffect(() => {
     if (last.current !== undefined) measure(last.current);
-  }, [measure, area]);
+  }, [measure, area, boxes]);
   return (subject, whole) => {
     if (subject === undefined)
       return {

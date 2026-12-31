@@ -3,6 +3,7 @@ import {
   requestKey,
   selectApprovalQueue,
 } from "../../../../apps/sypi/src/features/approvals/model.ts";
+import { showToast } from "../../../../apps/sypi/src/features/toasts/hub.ts";
 import { modelsFeature } from "../../../../apps/sypi/src/features/models/index.tsx";
 import { useVeil } from "../../../../apps/sypi/src/ui/modals-open.ts";
 import { splitFeature } from "../../../../apps/sypi/src/client-modules/split/index.tsx";
@@ -164,6 +165,34 @@ it("does not count what a veil over the page hides as read", async () => {
   expect(t.approvals.armed.current).toBe("");
   if (held.ok) held.registration.dispose();
   await settled(t);
+  expect(t.read()).toBe(true);
+});
+
+it("does not count what a toast lies over as read, until the toast is gone", async () => {
+  const lines = "path: a.ts\none: 1\ntwo: 2\nthree: 3";
+  const t = await asked({ columns: 80, rows: 20 }, lines, GUARD);
+  for (let second = 0; second < 5; second++) await settled(t);
+  expect(t.approvals.armed.current).not.toBe("");
+  showToast(t.store, { text: "TOAST", durationMs: 0 });
+  await settled(t);
+  expect(t.view.frame()).toContain("TOAST");
+  expect(t.approvals.armed.current).toBe("");
+  await t.say(lines.replace("a.ts", "b.ts"));
+  for (let second = 0; second < 5; second++) await settled(t);
+  expect(t.read()).toBe(false);
+  expect(t.approvals.armed.current).toBe("");
+  await t.view.user.press(t.view.getByRole("button", { name: "Dismiss" }));
+  await settled(t);
+  expect(t.view.frame()).toContain("path: b.ts");
+  expect(t.read()).toBe(true);
+  expect(t.approvals.armed.current).toBe("");
+});
+
+it("reads a request that a toast lies clear of", async () => {
+  const t = await asked({ columns: 110, rows: 44 }, "path: a.ts");
+  showToast(t.store, { text: "TOAST", durationMs: 0 });
+  await t.say("path: b.ts");
+  expect(t.view.frame()).toContain("TOAST");
   expect(t.read()).toBe(true);
 });
 

@@ -17,6 +17,7 @@ import { FloatingSurface } from "../../ui/menu.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { modalsOpen } from "../../ui/modals-open.ts";
 import { TONE_TEXT } from "../../ui/tone.ts";
+import { useBoxOver } from "../../shell/main-area.ts";
 import { useStore } from "../../state/store.ts";
 import { useCountdown } from "./countdown.ts";
 import { useToastFocus } from "./focus.ts";
@@ -30,6 +31,7 @@ function ToastCard({
   readonly toast: ToastProps<ToastRequest>["toast"];
 }): ReactElement {
   const focus = useToastFocus(hub, toast.key);
+  const place = useBoxOver();
   const { theme, config, actions } = useEnvironment();
   const state = useContext(ToastStateContext);
   const metrics = useMetrics();
@@ -102,7 +104,7 @@ function ToastCard({
         `relative flex flex-row items-start ${apart} rounded-card ${theme.typography.body}`
       }
     >
-      <FloatingSurface className="w-full">
+      <FloatingSurface className="w-full" onLayoutChange={place}>
         <Appear size="micro" rise={1} className="w-full">
           <div
             // A touch window's close button is three rows: the words sit beside its glyph.

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { DirectHandle, DirectLayoutEvent, DirectRect } from "@synthryn/sytui";
 import { createStore } from "../state/create-store.ts";
 
@@ -36,13 +36,40 @@ export function useMainArea(hidden: boolean, fitted = false): typeof FILLED {
   return fitted ? FITTED : FILLED;
 }
 
+/** Where the boxes that come and go over everything (toasts) lie: nothing under one can be seen. */
+export const boxesOver = createStore<ReadonlyMap<symbol, DirectRect>>(new Map());
+
+/** Counts the calling box in {@link boxesOver} while it is mounted; the result goes on its outermost element. */
+export function useBoxOver(): (event: DirectLayoutEvent) => void {
+  const [box] = useState(() => Symbol("box"));
+  useEffect(
+    () => () => boxesOver.set((boxes) => new Map([...boxes].filter(([at]) => at !== box))),
+    [box],
+  );
+  return useCallback(({ rect }) => boxesOver.set((boxes) => new Map(boxes).set(box, rect)), [box]);
+}
+
+/** Rows a card has above its scrolling part to say what it asks for: its title, and the scope or a line. */
+const HEAD_ROWS = 2;
+
+/** Whether a box lies over any of `rect`, a card's scrolling part, or over the rows that name the request above it. */
+const boxed = (rect: DirectRect): boolean =>
+  [...boxesOver.get().values()].some(
+    (box) =>
+      box.width > 0 &&
+      box.row < rect.row + rect.height &&
+      box.row + box.height > rect.row - HEAD_ROWS &&
+      box.column < rect.column + rect.width &&
+      box.column + box.width > rect.column,
+  );
+
 const within = (inner: DirectRect, outer: DirectRect): boolean =>
   inner.row >= outer.row &&
   inner.column >= outer.column &&
   inner.row + inner.height <= outer.row + outer.height &&
   inner.column + inner.width <= outer.column + outer.width;
 
-/** Whether all of `rect` can be seen: in the `window`, and in the main area unless it is `floating` over the page. */
+/** Whether all of `rect` can be seen: in the `window`, under no box, and in the main area unless it is `floating` over the page. */
 export function inSight(
   rect: DirectRect,
   window: { readonly columns: number; readonly rows: number },
@@ -51,6 +78,7 @@ export function inSight(
   if (rect.width <= 0 || rect.height <= 0) return false;
   if (!within(rect, { row: 0, column: 0, width: window.columns, height: window.rows }))
     return false;
+  if (boxed(rect)) return false;
   const known = mainArea.get();
   if (floating || known === undefined) return true;
   const area = known && main.handle?.getRect();
