@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { changePreview } from "../../../../../packages/runtime/src/service/approval-preview.ts";
 import type { ApprovalDetail } from "../../../../../apps/sypi/src/state/entities.ts";
 import { EDIT, mount } from "./harness.tsx";
@@ -135,7 +135,15 @@ describe("reviewing an edit change by change", () => {
       await t.view.findByText(/Allow once/u);
       await t.view.user.press(t.view.getByRole("button", { name: "More answers" }));
       expect(t.view.frame()).toContain("Review change by change");
-      await t.view.user.keyboard("{Escape}");
+      // An Escape in the instant the menu opens is lost, and a press beside an open menu only closes it:
+      // press Escape again, no faster than a person does.
+      await vi.waitFor(
+        async () => {
+          await t.view.user.keyboard("{Escape}");
+          expect(t.view.frame()).not.toContain("Review change by change");
+        },
+        { interval: 200, timeout: 5000 },
+      );
       await t.view.user.press(t.view.getByRole("button", { name: /Allow once/u }));
       expect(t.control.answers).toEqual([["a1", "once"]]);
       expect(t.control.reviews).toEqual([undefined]);
