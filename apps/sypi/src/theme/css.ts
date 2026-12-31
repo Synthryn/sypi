@@ -61,6 +61,7 @@ function fittedTokens({ colors }: Theme): Record<string, string> {
     input: ensureContrast(flat("borderSolid"), grounds, GRAPHIC_CONTRAST),
     ring,
     "ring-foreground": textOn(ring),
+    "focus-foreground": textOn(flat("focus")),
     "destructive-foreground": textOn(flat("danger")),
     "sidebar-ring": ring,
     "code-keyword": ensureContrast(flat("accent"), grounds, MINIMUM_TEXT_CONTRAST),

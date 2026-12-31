@@ -138,6 +138,7 @@ describe("theme token derivation", () => {
         ["sidebar-primary", "sidebar-primary-foreground"],
         ["sidebar-accent", "sidebar-accent-foreground"],
         ["ring", "ring-foreground"],
+        ["focus", "focus-foreground"],
       ] as const) {
         const ground = flat(fill);
         expect(contrast(flat(ink, ground), ground), `${ink} on ${fill}`).toBeGreaterThanOrEqual(AA);
