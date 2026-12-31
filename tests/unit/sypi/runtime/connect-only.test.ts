@@ -222,10 +222,12 @@ describe("a window on someone else's runtime (--connect)", () => {
     expect(await owner.control.send("their task")).toMatchObject({ ok: true });
     const id = owner.sessionId ?? "";
     await eventually(() => expect(textsOf(theirs, id)).toContain("answer 1"));
-    // Its runtime masks what is read by its owner's rules alone.
-    expect(await owner.control.readAddress?.(`@session/${id}`)).toMatchObject({
-      text: expect.stringContaining("answer 1"),
-    });
+    // Its runtime masks what is read by its owner's rules alone. The reply is on screen before it is saved.
+    await eventually(async () =>
+      expect(await owner.control.readAddress?.(`@session/${id}`)).toMatchObject({
+        text: expect.stringContaining("answer 1"),
+      }),
+    );
   });
 
   it("says in the transcript what /restart and quitting do, and starts again with --connect", async () => {
