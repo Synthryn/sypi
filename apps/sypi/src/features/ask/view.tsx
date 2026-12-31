@@ -69,6 +69,9 @@ export function AskDock({
   );
 }
 
+/** Rows the wrapped question and options of a narrow window take from the rest of the card. */
+const WRAPPED_ROWS = 4;
+
 /** A question the app itself asked for a package is a permission card, whatever its words say. */
 function PermissionOrAsk(props: {
   readonly ask: AskEntity;
@@ -119,12 +122,14 @@ function AskCard({
     settings.showCountdown;
   useTicker(counting, 1000);
   const now = Date.now();
+  // A narrow card cuts the words, never the time.
+  const beforeTime = settings.countdown.replace(/\s*\{time\}.*$/su, "");
   // The card never takes more than its share of the screen: the options scroll inside it.
   const screenRows = useCardRows();
   const limit = cardLimit(settings, screenRows);
-  const short = cardIsShort(screenRows);
-  const list = useRef<DirectHandle>(null);
   const narrow = useNarrow();
+  const short = cardIsShort(screenRows - (narrow ? WRAPPED_ROWS : 1));
+  const list = useRef<DirectHandle>(null);
   const more = useMoreBelow(true);
   const options = useRef<(DirectHandle | null)[]>([]);
   // The option under the cursor stays on screen while the list scrolls.
@@ -250,12 +255,16 @@ function AskCard({
     );
   return (
     <DockCard maxRows={limit}>
-      <DockHeader icon="info" tone="info" title={settings.title}>
+      {/* A phone's header holds the time left whole; the question under it says what the card is. */}
+      <DockHeader icon="info" tone="info" title={narrow && counting ? "" : settings.title}>
         {queued > 0 && <Chip text={fill(settings.queue, { count: queued })} />}
         {counting && ask.deadline !== null && (
           <Chip
             tone="warning"
-            text={fill(settings.countdown, { time: timeLeft(ask.deadline, now) })}
+            text={beforeTime}
+            tail={fill(settings.countdown.slice(beforeTime.length), {
+              time: timeLeft(ask.deadline, now),
+            })}
           />
         )}
         {ui.held && <Chip text={settings.countdownStopped} />}
@@ -270,9 +279,16 @@ function AskCard({
           <span className="text-subtle break-words shrink-0">{settings.asksAgain}</span>
         )}
         {ask.origin !== undefined && (
-          <div className="flex flex-col shrink-0" data-testid="ask-origin">
-            <span className="text-subtle break-words">{ask.origin.id}</span>
-            <span className="text-subtle break-words">{ask.origin.origin}</span>
+          <div
+            className={`flex shrink-0 ${short ? "flex-row gap-1" : "flex-col"}`}
+            data-testid="ask-origin"
+          >
+            <span className={`text-subtle ${short ? "shrink-0" : "break-words"}`}>
+              {ask.origin.id}
+            </span>
+            <span className={`text-subtle ${short ? "min-w-0 truncate" : "break-words"}`}>
+              {ask.origin.origin}
+            </span>
           </div>
         )}
         <span className={`${theme.typography.strong} text-ink break-words shrink-0`}>
@@ -280,10 +296,13 @@ function AskCard({
         </span>
       </div>
       {!text && (
-        <div className={`flex flex-col ${short ? "min-h-[2rem]" : "min-h-[3rem]"} shrink ${apart}`}>
+        // The choices scroll before the question does.
+        <div
+          className={`flex flex-col ${short ? "min-h-[2rem]" : "min-h-[3rem]"} shrink-[100] ${apart}`}
+        >
           <div
             ref={list}
-            className={`flex flex-col ${short ? "min-h-[2rem]" : "min-h-[3rem]"} shrink overflow-y-auto`}
+            className={`flex flex-col ${short ? "min-h-[1rem]" : "min-h-[2rem]"} shrink overflow-y-auto`}
             onScroll={more.track.onScroll}
             // The first layout is when the card learns its size, so the highlighted option is brought into view then too.
             onLayoutChange={(event) => {

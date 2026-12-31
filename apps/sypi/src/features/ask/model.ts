@@ -263,6 +263,9 @@ export function timeLeft(deadline: number, now: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+/** Whether a card of `limit` rows has none for its title: a phone stacks its answers with a row between them. */
+export const isBare = (limit: number, fingers: boolean): boolean => fingers && limit < 10;
+
 /** The tallest a card may grow, in rows: its share of the window between the configured floor and ceiling. */
 export const cardLimit = (settings: SypiConfig["ask"], screenRows: number): number =>
   Math.min(

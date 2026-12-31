@@ -233,7 +233,7 @@ export function Chip({
       ) : (
         <div className="flex flex-row min-w-0">
           <span className="min-w-0 truncate">{text}</span>
-          <span className="shrink-0">{tail}</span>
+          <span className="shrink-0 whitespace-pre">{tail}</span>
         </div>
       )}
     </Tag>

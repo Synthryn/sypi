@@ -6,8 +6,9 @@ import { Button } from "../../ui/button.tsx";
 import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
-import { cardLimit, type Asks } from "./model.ts";
+import { cardLimit, isBare, type Asks } from "./model.ts";
 import { useCardRows } from "../../ui/card-rows.ts";
+import { useMetrics } from "../../ui/metrics.ts";
 
 /**
  * Calls `done` once `millis` have passed without such a key; each one meanwhile starts the wait
@@ -65,17 +66,21 @@ export function PermissionCard({
   const more = useMoreBelow();
   const ready = useGuard(config.ask.permissionGuardMillis);
   const roomy = useRoomy();
+  const { tight, fingers } = useMetrics();
+  const bare = isBare(limit, fingers);
   return (
-    <DockCard maxRows={limit}>
-      <DockHeader icon="warning" tone="warning" title={config.ask.permissionTitle} />
+    <DockCard maxRows={limit} crowded={tight}>
+      {!bare && <DockHeader icon="warning" tone="warning" title={config.ask.permissionTitle} />}
       {/* Air between the title, who asks and the question where the window has the rows for it. */}
       <div
-        className={`flex flex-col min-h-[3rem] shrink overflow-y-auto ${roomy ? "mt-row-1 gap-y-row-1" : ""}`}
+        className={`flex flex-col ${bare ? "min-h-[2rem]" : "min-h-[3rem]"} shrink overflow-y-auto ${roomy ? "mt-row-1 gap-y-row-1" : ""}`}
         {...more.track}
       >
-        <div className="flex flex-col shrink-0">
+        <div className={`flex shrink-0 ${bare ? "flex-row gap-1" : "flex-col"}`}>
           <span className={`${theme.typography.strong} text-ink break-words`}>{origin.id}</span>
-          <span className="text-subtle break-words">{origin.origin}</span>
+          <span className={`text-subtle ${bare ? "min-w-0 truncate" : "break-words"}`}>
+            {origin.origin}
+          </span>
         </div>
         <span className="text-ink break-words shrink-0">{ask.question}</span>
       </div>
@@ -90,6 +95,7 @@ export function PermissionCard({
             label={option.label}
             variant={index === ask.options.length - 1 ? "primary" : "secondary"}
             iconOnly={false}
+            className="max-w-full"
             onPress={() => {
               if (ready) void asks.choose(option.label);
             }}
