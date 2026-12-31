@@ -204,8 +204,8 @@ describe("onboarding starter and permissions", () => {
     await m.keys("{ArrowDown}");
     await forward(m, 3);
     expect(m.frame()).toContain("Never runs: nothing");
-    // Presets General, Review, Planning; then the sandbox switch, Customize, then the tools from read down.
-    await m.keys("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown} ");
+    // Presets General, Review, Planning; then the sandbox and folder switches, Customize, then the tools from read down.
+    await m.keys(`${"{ArrowDown}".repeat(5)} `);
     expect(m.frame()).toContain("Switch single tools on or off");
     await m.keys("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown} ");
     expect(flat(m.frame())).toContain("Never runs: write");
@@ -225,6 +225,21 @@ describe("onboarding starter and permissions", () => {
     expect(m.written()).toContain('sandbox = "auto"');
     await m.keys(" ");
     expect(flat(m.frame())).toContain("○ Run commands in a sandbox");
+  });
+
+  it("the folder row turns the question about new folders on, and off again", async () => {
+    const m = await mountOnboarding(freshRoot());
+    await forward(m, 1);
+    await m.keys("{ArrowDown}");
+    await forward(m, 3);
+    expect(flat(m.frame())).toContain("○ Ask before opening a folder for the first time");
+    expect(m.written()).not.toContain("requireTrust");
+    await m.keys("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown} ");
+    expect(flat(m.frame())).toContain("● Ask before opening a folder for the first time");
+    expect(m.written()).toContain("requireTrust = true");
+    await m.keys(" ");
+    expect(flat(m.frame())).toContain("○ Ask before opening a folder for the first time");
+    expect(m.written()).not.toContain("requireTrust = true");
   });
 
   it("Tab goes round the card's buttons without leaving it, and Escape from a button goes back", async () => {

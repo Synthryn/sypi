@@ -70,7 +70,8 @@ Five layers combine, lowest precedence first:
 ## Folder trust
 
 `workspace.requireTrust` (Settings, Behaviour, off by default; global or profile only) asks before
-SyPi opens a folder for the first time: `Do you trust the folder "/path"?`. Until you answer yes,
+SyPi opens a folder for the first time: `Do you trust the folder "/path"?`. The first run's
+permissions step has a switch for it. Until you answer yes,
 SyPi does not start there, so it runs no git command, reads no rule file and enables no plugin for
 the folder. `--print`, `--mode` and ACP runs cannot ask and stop with a message; so does switching
 folders from inside the terminal. Start `sypi` in the folder once to answer. `--add-dir` folders are

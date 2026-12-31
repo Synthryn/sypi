@@ -16,7 +16,7 @@ import { profileFlow, startersOf, START_FLOW, type Flow } from "./flow.ts";
 import { fill } from "../../text/template.ts";
 import { createToolSwitches, type ToolSwitches } from "../grants/tool-switches.ts";
 import { themePosition } from "./theme-position.ts";
-import { sandboxOn, toggleSandbox } from "./sandbox-switch.ts";
+import { flipSwitch, permSwitches, type PermSwitches } from "./perm-switches.ts";
 import { permRows, type PermRow } from "./permission-lines.ts";
 import { modelSources, modelsSources } from "../../config/domains/models-catalogs.ts";
 import {
@@ -47,8 +47,7 @@ interface PageState {
   readonly flow: Flow;
   /** A runtime call the flow waits on is out: its button shows it, and a second press does nothing. */
   readonly busy: boolean;
-  /** The command sandbox is on, as the permissions step's switch shows it. */
-  readonly sandbox: boolean;
+  readonly switches: PermSwitches;
 }
 
 export interface OnboardingPage {
@@ -123,7 +122,7 @@ export function createOnboardingPage(deps: {
     firstRun: false,
     flow: START_FLOW,
     busy: false,
-    sandbox: false,
+    switches: { sandbox: false, trust: false },
   });
   const patch = (changes: Partial<PageState>): void => state.set((s) => ({ ...s, ...changes }));
   let inFlight = 0;
@@ -282,7 +281,7 @@ export function createOnboardingPage(deps: {
         firstRun: !deps.config().onboarding.done,
         flow: START_FLOW,
         busy: false,
-        sandbox: sandboxOn(settings),
+        switches: permSwitches(settings),
       });
       bundles.clear(true);
       if (steps[0] === "import") void flow.scan();
@@ -367,10 +366,8 @@ export function createOnboardingPage(deps: {
       if (row === undefined) return;
       flow.movePerm(at - state.get().flow.permCursor, rowsOfPerms().length);
       if (row.kind === "customize") return flow.toggleCustomize(at);
-      if (row.kind === "sandbox") {
-        toggleSandbox(settings);
-        return patch({ sandbox: sandboxOn(settings) });
-      }
+      if (row.kind === "sandbox" || row.kind === "trust")
+        return patch({ switches: flipSwitch(settings, row.kind) });
       if (row.kind === "tool") return tools.toggle(row.tool);
       const used = await track(flow.useStarter(row.starter));
       if (used.ok) await flow.readGrants();

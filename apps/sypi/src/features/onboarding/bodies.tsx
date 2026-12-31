@@ -29,7 +29,7 @@ export function GrantsBody({
   const text = config.onboarding.text;
   const { on } = useStore(page.tools.state, (s) => s);
   const busy = useStore(page.state, (s) => s.busy);
-  const sandbox = useStore(page.state, (s) => s.sandbox);
+  const switches = useStore(page.state, (s) => s.switches);
   const rows = page.permRows();
   const reveal = useContext(Reveal);
   const refocus = useContext(Refocus);
@@ -91,13 +91,11 @@ export function GrantsBody({
               ),
             ];
           }
-          if (r.kind === "sandbox")
-            return [
-              row(
-                at,
-                `${(sandbox ? text["optionOn"] : text["optionOff"]) ?? ""} ${text["grantsSandbox"] ?? ""}`,
-              ),
-            ];
+          if (r.kind === "sandbox" || r.kind === "trust") {
+            const words = text[r.kind === "sandbox" ? "grantsSandbox" : "grantsTrust"] ?? "";
+            const mark = switches[r.kind] ? text["optionOn"] : text["optionOff"];
+            return [row(at, `${mark ?? ""} ${words}`)];
+          }
           return r.kind === "customize"
             ? [row(at, `${flow.customize ? "▾" : "▸"} ${text["grantsCustomize"] ?? ""}`)]
             : [];

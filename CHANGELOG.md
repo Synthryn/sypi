@@ -37,6 +37,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   one.
 - A key sequence waits `keys.chordTimeoutMs` for its next key.
 - Rules files in a subfolder are used once files there are.
+- The first run's permissions step has a switch for the question about folders SyPi has not opened
+  before (`workspace.requireTrust`). It stays off until you choose it.
 
 ### Changed
 

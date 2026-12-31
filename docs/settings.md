@@ -5121,6 +5121,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `onboarding.grantsHints` (default `"↑↓ move  Space choose  Esc skip all"`; not in project files): Permissions hints
 - `onboarding.grantsCustomize` (default `"Customize"`; not in project files): Customize choice
 - `onboarding.grantsSandbox` (default `"Run commands in a sandbox (can't write outside your project)"`; not in project files): Sandbox choice
+- `onboarding.grantsTrust` (default `"Ask before opening a folder for the first time"`; not in project files): Folder question choice
 - `onboarding.grantsCustomizeText` (default `"Switch single tools on or off; a tool that is off never runs."`; not in project files): Customize text
 - `onboarding.grantsFree` (default `"Runs without asking: {list}"`; not in project files): Runs without asking line
 - `onboarding.grantsAsks` (default `"Asks first: {list}"`; not in project files): Asks first line

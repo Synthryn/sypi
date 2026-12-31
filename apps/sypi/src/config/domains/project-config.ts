@@ -14,7 +14,7 @@ const projectWalkUp = sensitive(
 );
 
 // Trusted layers only: a repository must not switch off the question about itself.
-const requireTrust = sensitive(
+export const requireTrust = sensitive(
   boolSetting({
     id: "workspace.requireTrust",
     default: false,

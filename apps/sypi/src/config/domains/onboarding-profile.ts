@@ -127,6 +127,11 @@ const labels = labelSettings("onboarding", "Onboarding profile steps", {
     "Run commands in a sandbox (can't write outside your project)",
     "Switch on the permissions step that turns the command sandbox on (runtime.sandbox auto) or off. Off until chosen.",
   ],
+  grantsTrust: [
+    "Folder question choice",
+    "Ask before opening a folder for the first time",
+    "Switch on the permissions step that turns the question about new folders (workspace.requireTrust) on or off. Off until chosen.",
+  ],
   grantsCustomizeText: [
     "Customize text",
     "Switch single tools on or off; a tool that is off never runs.",

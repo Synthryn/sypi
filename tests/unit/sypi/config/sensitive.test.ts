@@ -72,6 +72,7 @@ const MUST_EXCLUDE_PROJECT = [
   "approvals.scopeLabel",
   "studio.exportDirectory",
   "onboarding.grantsSandbox",
+  "onboarding.grantsTrust",
   "onboarding.grantsConfirm",
   "usage.savedResets",
   "savedResets.autoSpendAfterMinutes",
