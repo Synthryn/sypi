@@ -1,10 +1,5 @@
 import { useCallback, useMemo } from "react";
-import {
-  useRenderContext,
-  type CodeBlockProps,
-  type MarkdownProps,
-  type RenderContext,
-} from "@synthryn/sytui";
+import { useRenderContext, type CodeBlockProps, type MarkdownProps } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { ADDRESS_VIEW } from "../addresses/model.ts";
 import { useAddressKinds } from "../addresses/use-kinds.ts";
@@ -64,7 +59,7 @@ export function useProseSource(): (prose: string) => string {
 
 /** Reads replies as they are drawn here; `undefined` where Markdown cannot be parsed. */
 export function useReplyView(): View | undefined {
-  const { markup } = useRenderContext<RenderContext>();
+  const { markup } = useRenderContext();
   const source = useProseSource();
   return useMemo(() => (markup === undefined ? undefined : { markup, source }), [markup, source]);
 }
