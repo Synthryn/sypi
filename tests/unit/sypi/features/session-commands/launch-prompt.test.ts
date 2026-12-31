@@ -41,7 +41,7 @@ function launch(extra: Partial<LaunchArguments>) {
     },
     send: async (text: string) => {
       log.push(`send:${text}`);
-      return { ok: true };
+      return text === "refused" ? { ok: false, reason: "not now" } : { ok: true };
     },
   };
   const run = () =>
@@ -73,11 +73,25 @@ describe("launch prompt", () => {
     expect(log).toEqual(["resume:old", "send:go on"]);
   });
 
-  it("sends the prompt of a --continue that found none in the session the runtime opened, after saying so", async () => {
-    const { log, run, client } = launch({ resume: { kind: "last" }, prompt: "go on" });
+  it.each([
+    { line: "--continue that found none", extra: { resume: { kind: "last" } } },
+    { line: "--continue of one that is gone", extra: { resume: { kind: "id", id: "gone" } } },
+    { line: "--fork of one that is gone", extra: { fork: "gone" } },
+    { line: "--resume, whose picker is open", extra: { resume: { kind: "pick" } } },
+  ] as const)("leaves the prompt of a $line in the message box", async ({ extra }) => {
+    const { log, run, client } = launch({ ...extra, prompt: "go on" });
     await run();
-    expect(log).toEqual(["send:go on"]);
+    expect(log).toEqual([]);
     expect(client.get().activeSessionId).toBe("first");
+    expect(client.get().ui["first"]?.draft).toBe("go on");
+  });
+
+  it("puts a prompt the runtime refused in the message box, before what was typed", async () => {
+    const { log, run, client } = launch({ prompt: "refused" });
+    client.setDraft("fresh", "typed");
+    await run();
+    expect(log).toEqual(["new", "send:refused"]);
+    expect(client.get().ui["fresh"]?.draft).toBe("refused\n\ntyped");
   });
 
   it("sends nothing without a prompt", async () => {

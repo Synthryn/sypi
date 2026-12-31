@@ -371,7 +371,7 @@ export async function connectRuntime(
       },
       memory: plugins?.memory ?? unavailableMemory(),
       ...profilePeers(
-        adoptingSelection(exclusiveSelection(peer, exclusive), adopt, client),
+        adoptingSelection(exclusiveSelection(peer, exclusive), adopt, client, named),
         () => session.snapshot?.profile.id,
         plugins?.views,
       ),

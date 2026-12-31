@@ -14,7 +14,7 @@ import { postNotice } from "../state/notice.ts";
 export interface NamedSession {
   /** Absent for a private window that opens none by name: it gets a new one. */
   readonly id?: string | undefined;
-  /** Whether the window is private, and so may only start private sessions. */
+  /** Whether the window is private now, and so may only start private sessions. */
   readonly private: boolean;
   /** Told the id of a session started for the window, before anything is sent to it. */
   readonly started: (id: string) => void;

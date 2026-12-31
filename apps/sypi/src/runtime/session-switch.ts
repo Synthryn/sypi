@@ -10,6 +10,7 @@ import type { HandoffControl } from "./handoff-control.ts";
 import { failure, type LibrarySession, type SessionSwitch } from "./control.ts";
 import { sideOutcome } from "./side-control.ts";
 import { loadRecordedSession } from "./recorded.ts";
+import type { NamedSession } from "./named-session.ts";
 import { reread } from "./reread.ts";
 import { StaleProfileReply } from "../../../../packages/client/src/remote-profile-peer/peer-state.ts";
 
@@ -111,9 +112,8 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
             title: name,
             ...(messageId === undefined ? {} : { messageId }),
           });
-          const arrival = await arrived(
-            await deps.peer.openSession(forked.sessionId, { whileIdle: true }),
-          );
+          // Made already, it is opened while other windows work: one left behind would stay saved.
+          const arrival = await arrived(await deps.peer.openSession(forked.sessionId));
           return arrival.ok ? { ...arrival, excerpt: forked.excerpt } : arrival;
         } catch (error) {
           return failure(error);
@@ -134,7 +134,7 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
         if ("refusal" in left) return left.refusal;
         try {
           const linked = await deps.peer.linkHandoff({ excerpt });
-          return await arrived(await deps.peer.openSession(linked.sessionId, { whileIdle: true }));
+          return await arrived(await deps.peer.openSession(linked.sessionId));
         } catch (error) {
           return failure(error);
         }
@@ -147,26 +147,32 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
  * The peer for profile admin (a starter, an import, the editor's Activate), which selects profiles
  * too: the session shown and the one the runtime serves must not drift apart, so the screen
  * follows to the session the selected profile serves, as it does after a resume or a new session.
+ * A private window gets a new session under another profile, never the one saved there.
  */
 export function adoptingSelection<P extends RemoteProfilePeer>(
   peer: P,
   adopt: (opened: RemoteWorkspaceSnapshot) => Promise<void>,
   client: ClientStore,
+  named?: Pick<NamedSession, "private" | "started">,
 ): P {
   return Object.assign(Object.create(peer) as P, {
     async selectProfile(id: string, options?: { whileIdle?: boolean }) {
+      const before = named?.private === true ? (await peer.openWorkspace()).runtime : undefined;
+      const fresh = before !== undefined && before.profile.id !== id;
       let arrival: RemoteWorkspaceSnapshot;
       let stale: StaleProfileReply | undefined;
       try {
-        arrival = await peer.selectProfile(id, options);
+        arrival = await (fresh ? peer.createSession(id, options) : peer.selectProfile(id, options));
       } catch (error) {
         if (!(error instanceof StaleProfileReply)) throw error;
         // A selection is never sent twice: the screen follows what the runtime holds now instead.
         stale = error;
         arrival = await reread(() => peer.openWorkspace());
       }
+      const { sessionId } = arrival.runtime.projection.identity;
+      if (fresh && sessionId !== before.projection.identity.sessionId) named?.started(sessionId);
       await adopt(arrival);
-      client.switchSession(arrival.runtime.projection.identity.sessionId);
+      client.switchSession(sessionId);
       if (stale !== undefined && arrival.runtime.profile.id !== id) throw stale;
       return arrival;
     },

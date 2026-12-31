@@ -101,6 +101,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   show the private session of the first. When a private run cannot start a session of its own it ends
   instead of going on in a saved one, and beside a running SyPi of an older version, which may still
   pick a private session, a window starts a new one.
+- The words after `sypi` go to the session you asked for or to none: when another window is at work or the
+  session cannot be opened they wait in the message box. They used to be sent in whatever session was
+  open. While another window works, `sypi fix it` now starts its new session.
+- A private run erases its sessions while another window works, the fork of `--private --fork` too, and
+  under another profile it gets a private session of its own instead of the last one saved there.
+- `sypi --profile` works with a profile that was never used.
 - What you type while a private run is still connecting goes to its private session. It went to the last
   saved session of the folder, which was not erased. A private run that moves to another folder has a
   private session there too, and erases both when it closes.

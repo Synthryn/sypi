@@ -5,8 +5,8 @@ import { createStore, type Store } from "../../state/create-store.ts";
 
 /**
  * Private sessions: the ones this run starts while `session.private` is on are erased when it ends.
- * A session the run only opened (one it continued, picked in the library, or came to by
- * selecting another profile) is never tracked, so nothing saved earlier is lost.
+ * A session the run only opened (one it continued or picked in the library) is never tracked, so
+ * nothing saved earlier is lost.
  */
 export interface PrivateSessions {
   /**
@@ -18,7 +18,7 @@ export interface PrivateSessions {
     served: { readonly sessionId: string | undefined },
   ): RuntimeControl;
   /** `id` as a session to open, or a new one for a private window without an id; one started is remembered. */
-  named(id: string | undefined): NamedSession | undefined;
+  named(id: string | undefined): NamedSession;
   /** The sessions `erase` would erase while private. */
   readonly started: Pick<Store<readonly string[]>, "get" | "subscribe">;
   /** Whether `erase` would erase this session. */
@@ -45,6 +45,8 @@ export function privateSessions(isPrivate: () => boolean): PrivateSessions {
   const started = createStore<readonly string[]>([]);
   /** Sessions that stay and hold something this run sent. */
   const others = new Set<string>();
+  /** Whether something was sent in a session that `erase` erases, or that was deleted before it. */
+  let used = false;
   const note = <R extends { readonly ok: boolean; readonly sessionId?: string }>(result: R): R => {
     const { ok, sessionId } = result;
     if (ok && sessionId !== undefined && isPrivate() && !started.get().includes(sessionId))
@@ -58,12 +60,13 @@ export function privateSessions(isPrivate: () => boolean): PrivateSessions {
     const ids = started.get(); // the new session below saves nothing and is not one of them
     const remove = control.library?.remove;
     if (remove === undefined) return kept("this runtime cannot delete sessions");
-    // The runtime refuses to delete the session it serves: move to a new one first.
-    const away = await control.newSession?.();
+    // The runtime refuses to delete the session it serves: move to a new one first. Work in it, or in
+    // another window, does not hold that up; the runtime refuses to delete one that is at work.
+    const away = await control.newSession?.({ leaveRunning: true });
     if (away?.ok !== true)
       return kept(away === undefined ? "this runtime cannot start sessions" : away.reason);
     let refused: string | undefined;
-    let saved = false;
+    let saved = used;
     for (const id of ids) {
       const result = await remove({ id });
       if (!result.ok) refused ??= kept(result.reason);
@@ -96,7 +99,9 @@ export function privateSessions(isPrivate: () => boolean): PrivateSessions {
             return async (...args: unknown[]) => {
               const before = served.sessionId;
               try {
-                return (await Reflect.apply(value, target, args)) as ControlResult;
+                const result = (await Reflect.apply(value, target, args)) as ControlResult;
+                used ||= result.ok && started.get().includes(before ?? served.sessionId ?? "");
+                return result;
               } finally {
                 // Refused too: a message whose reply was lost may have been taken. While the runtime
                 // still starts no session is served, and the message waits for the one that will be.
@@ -107,14 +112,13 @@ export function privateSessions(isPrivate: () => boolean): PrivateSessions {
         },
       });
     },
-    named: (id) =>
-      id === undefined && !isPrivate()
-        ? undefined
-        : {
-            id,
-            private: isPrivate(),
-            started: (sessionId) => void note({ ok: true, sessionId }),
-          },
+    named: (id) => ({
+      id,
+      get private() {
+        return isPrivate();
+      },
+      started: (sessionId) => void note({ ok: true, sessionId }),
+    }),
     started,
     erases: (id) => isPrivate() && started.get().includes(id),
     async erase(control) {

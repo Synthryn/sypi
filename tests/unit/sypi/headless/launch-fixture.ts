@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { expect } from "vitest";
 import { openLaunchSession } from "../../../../apps/sypi/src/features/session-commands/launch.ts";
 import { runHeadless } from "../../../../apps/sypi/src/headless/index.ts";
-import { parseArguments } from "../../../../apps/sypi/src/runtime/launch-args.ts";
+import { namedSession, parseArguments } from "../../../../apps/sypi/src/runtime/launch-args.ts";
 import { connectRuntimeFor } from "../../../../apps/sypi/src/runtime/open.ts";
 import { runtimePolicy } from "../../../../apps/sypi/src/runtime/policy.ts";
 import { privateSessions } from "../../../../apps/sypi/src/features/private/session.ts";
@@ -34,7 +34,10 @@ export async function print(runtime: Runtime, ...flags: string[]) {
   return { exit: code, err: streams.err, sessionId: answer.sessionId ?? "", error: answer.error };
 }
 
-/** A window on the runtime, not launched yet; `--private` makes it a private one. */
+/**
+ * A window on the runtime, not launched yet; `--private` makes it a private one, and a command line
+ * that names a session opens in it, as the app does.
+ */
 export async function open(runtime: Runtime, ...flags: string[]) {
   const client = createClientStore();
   const isPrivate = flags.includes("--private");
@@ -49,7 +52,7 @@ export async function open(runtime: Runtime, ...flags: string[]) {
     { files: "", fileWrites: "", commands: [], commandApproval: "ask" },
     { policy: () => ({ enableScope: "profile", settleMode: "drain", purgeOnRemove: false }) },
     () => "",
-    privates.named(undefined),
+    privates.named(namedSession(parseArguments(flags, {}))),
     () => undefined,
   );
   await session.setPolicy(runtimePolicy(config({ resumeLast: false })));
