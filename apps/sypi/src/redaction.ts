@@ -22,6 +22,11 @@ export function maskFileForDisplay(text: string, path: string, config: SypiConfi
   return redactorFor(config).file("display", path, text);
 }
 
+/** The diff of the file at `path` a person approves, masked like {@link maskForApproval}. */
+export function maskPatchForApproval(patch: string, path: string, config: SypiConfig): string {
+  return redactorFor(config).approvalPatch(path, patch);
+}
+
 /** A diff of the file at `path` for display; neighbouring context lines are masked like the changed ones. */
 export function maskPatchForDisplay(patch: string, path: string, config: SypiConfig): string {
   return redactorFor(config).patch("display", path, patch);

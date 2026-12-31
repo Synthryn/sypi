@@ -1,3 +1,5 @@
+import type { Mask } from "./structured.ts";
+
 /** Files whose every value is a secret, however the value looks: environment and login files. */
 export const DEFAULT_SECRET_FILES: readonly string[] = [
   ".env*",
@@ -34,12 +36,12 @@ export function isSecretFile(path: string, globs: readonly string[]): boolean {
 const HEADER = /^(--- |\+\+\+ |@@ |diff --git |index )/u;
 const ASSIGNMENT = /^(\s*(?:export\s+)?["']?[A-Za-z_][\w.-]*["']?\s*[=:]\s*)(.*)$/u;
 
-function maskLine(line: string, mask: string): string {
+function maskLine(line: string, mask: Mask): string {
   if (!/[\p{L}\p{N}]/u.test(line)) return line;
   const assignment = ASSIGNMENT.exec(line);
-  if (assignment === null) return line.trimStart().startsWith("#") ? line : mask;
+  if (assignment === null) return line.trimStart().startsWith("#") ? line : mask(line);
   const [, key = "", value = ""] = assignment;
-  return value === "" ? line : `${key}${mask}`;
+  return value === "" ? line : `${key}${mask(value)}`;
 }
 
 /**
@@ -47,7 +49,7 @@ function maskLine(line: string, mask: string): string {
  * neighbouring line of a change never shows a value. A line that is no assignment (a certificate
  * body, a continued value) is masked whole. `patch` text keeps its `+`/`-`/space markers and headers.
  */
-export function maskSecretLines(text: string, mask: string, patch: boolean): string {
+export function maskSecretLines(text: string, mask: Mask, patch: boolean): string {
   return text
     .split("\n")
     .map((line) => {

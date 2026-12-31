@@ -3,7 +3,7 @@ import {
   type ShownHunk,
 } from "../../../../../packages/runtime/src/service/approval-hunks.ts";
 import type { SypiConfig } from "../../config/schema.ts";
-import { maskPatchForDisplay } from "../../redaction.ts";
+import { maskPatchForApproval } from "../../redaction.ts";
 import type { ApprovalReview } from "../../runtime/control.ts";
 import type { ApprovalDetail } from "../../state/entities.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
@@ -33,7 +33,7 @@ export function planReview(
   )
     return undefined;
   const file = change.patch.split("\n", 1)[0]?.replace(/^--- /u, "") ?? "";
-  const hunks = readHunks(maskPatchForDisplay(change.patch, file, config));
+  const hunks = readHunks(maskPatchForApproval(change.patch, file, config));
   if (hunks.length < settings.reviewMinHunks) return undefined;
   const sent = readHunks(change.patch);
   const masked = hunks.flatMap((hunk, at) =>

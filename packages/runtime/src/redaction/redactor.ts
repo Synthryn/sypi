@@ -76,6 +76,24 @@ export function approvalMask(secret: string, mask = DEFAULT_MASK): string {
     : `${maskedLength(key, mask)}${rest}`;
 }
 
+/**
+ * `approvalMask` for a diff: only a private key may hide more than one of its lines. The key is read
+ * without the lines' `+`, `-` and space.
+ */
+function patchMask(secret: string, mask: string): string {
+  const lines = secret.split("\n");
+  if (lines.length === 1) return approvalMask(secret, mask);
+  const shown = approvalMask(
+    lines.map((line, at) => (at === 0 ? line : line.slice(1))).join("\n"),
+    mask,
+  );
+  if (!KEY_TEXT.test(secret))
+    return [approvalMask(lines[0] ?? "", mask), ...lines.slice(1)].join("\n");
+  // What follows the key stays in view, as the diff has it.
+  const after = shown.split("\n").length - 1;
+  return after === 0 ? shown : [shown.split("\n")[0], ...lines.slice(-after)].join("\n");
+}
+
 export class Redactor {
   #surfaces: Record<RedactionSurface, boolean> = { transcript: true, log: true, display: true };
   #mask = DEFAULT_MASK;
@@ -183,6 +201,14 @@ export class Redactor {
     return this.#maskStored(this.run(value, (secret) => approvalMask(secret, this.#mask)));
   }
 
+  /** The same for the unified diff of a file at `path` that a person approves; in a secret file every value is masked. */
+  approvalPatch(path: string, value: string): string {
+    if (!this.#surfaces.display) return value;
+    const mask: Mask = (secret) => patchMask(secret, this.#mask);
+    const secret = isSecretFile(path, this.#secretFiles);
+    return this.#maskStored(this.run(secret ? maskSecretLines(value, mask, true) : value, mask));
+  }
+
   /**
    * `value` masked whatever the surface switches say, for text that leaves the runtime in a file
    * (a session pack): secret files (by `path`) mask every value, stored secrets are masked too.
@@ -191,7 +217,7 @@ export class Redactor {
     const secret = path !== undefined && isSecretFile(path, this.#secretFiles);
     return this.#maskStored(
       this.#held.maskHeld(
-        this.run(secret ? maskSecretLines(value, this.#mask, false) : value, this.maskText),
+        this.run(secret ? maskSecretLines(value, () => this.#mask, false) : value, this.maskText),
         this.#mask,
       ),
       true,
@@ -215,7 +241,7 @@ export class Redactor {
     if (!this.#surfaces[surface]) return value;
     const secret = isSecretFile(path, this.#secretFiles);
     return this.#maskStored(
-      this.run(secret ? maskSecretLines(value, this.#mask, patch) : value, this.maskText),
+      this.run(secret ? maskSecretLines(value, () => this.#mask, patch) : value, this.maskText),
     );
   }
 

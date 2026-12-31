@@ -140,7 +140,7 @@ function compute(target: PreviewTarget, redactor: Redactor): ApprovalPreview | u
   if (before === undefined) return undefined;
   const preview = changePreview(target.path, before, target.replacement);
   if (preview === undefined) return undefined;
-  const patch = redactor.patch("display", target.path, preview.patch);
+  const patch = redactor.approvalPatch(target.path, preview.patch);
   const masked = maskedHunks(preview.patch, patch);
   const from = lineCount(before);
   const to = lineCount(target.replacement);

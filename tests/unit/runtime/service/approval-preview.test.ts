@@ -79,7 +79,12 @@ describe("the preview an approval carries", () => {
       replacement: "A=plainone\nB=changed\nC=plainthree\n",
     };
     const shown = approvalPreview({}, "edit", target, new Redactor({ mask: "<m>" }));
-    expect(shown?.patch.split("\n").slice(3)).toEqual([" A=<m>", "-B=<m>", "+B=<m>", " C=<m>"]);
+    expect(shown?.patch.split("\n").slice(3)).toEqual([
+      " A=<m>(8-chars)",
+      "-B=<m>(8-chars)",
+      "+B=<m>(7-chars)",
+      " C=<m>(10-chars)",
+    ]);
     expect(JSON.stringify(shown)).not.toMatch(/plain|changed/u);
   });
 

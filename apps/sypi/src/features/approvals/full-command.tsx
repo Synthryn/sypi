@@ -1,6 +1,6 @@
 import { hintKey } from "../../actions/hint-keys.ts";
 import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
-import { maskForApproval, maskPatchForDisplay } from "../../redaction.ts";
+import { maskForApproval, maskPatchForApproval } from "../../redaction.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { useMemo, type ReactElement, type ReactNode } from "react";
 import { formatChord } from "../../actions/chord-text.ts";
@@ -370,7 +370,7 @@ function maskedPatch(
   if (patch === undefined) return { lines: [], masked: false };
   // A plugin names the cell or action after the path (`path · cell 3`).
   const path = (patch.split("\n", 1)[0]?.replace(/^--- /u, "") ?? "").split(" · ")[0] ?? "";
-  const shown = maskPatchForDisplay(patch, path, config);
+  const shown = maskPatchForApproval(patch, path, config);
   return {
     lines: shown.split("\n").map((line) => showForApproval(line, "\t")),
     masked: shown !== patch,

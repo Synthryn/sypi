@@ -2,7 +2,7 @@ import { APPROVAL_ACTIONS, CHOICES, requestKey, selectApprovalQueue } from "../a
 import { defaultCatalog } from "../../actions/defaults.ts";
 import { hintKey } from "../../actions/hint-keys.ts";
 import type { SypiConfig } from "../../config/schema.ts";
-import { maskForApproval, maskPatchForDisplay } from "../../redaction.ts";
+import { maskForApproval, maskPatchForApproval } from "../../redaction.ts";
 import { spokenChange } from "../../runtime/approval-details.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import type { ApprovalEntity, AskEntity } from "../../state/entities.ts";
@@ -46,7 +46,7 @@ function approvalLines(approval: ApprovalEntity, config: SypiConfig): Spoken {
   // The patch's first line is `--- path`, which the secret-file rules go by.
   const path = diff?.patch.split("\n", 1)[0]?.replace(/^--- /u, "") ?? "";
   const [first, ...rest] =
-    diff === undefined ? [] : spokenChange(diff, maskPatchForDisplay(diff.patch, path, config));
+    diff === undefined ? [] : spokenChange(diff, maskPatchForApproval(diff.patch, path, config));
   const unshown = detail?.unshown === undefined ? "" : ` ${detail.unshown}`;
   const change = first === undefined ? unshown : `${unshown}\n${first}\n`;
   const further =

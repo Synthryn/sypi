@@ -120,7 +120,8 @@ Secrets are masked in three places, each with its own switch (all on by default)
 
 Built-in shapes cover keys, tokens and passwords; `redaction.patterns` adds your own regular
 expressions, whose matches are masked too. In an approval, the value of a secret-looking argument
-shows as `approvals.redactMask` (`[redacted]`).
+or changed line shows as `approvals.redactMask` (`[redacted]`) with its length; a value that runs a
+command (`$(...)`, backquotes) is shown as it is.
 
 Secret-named keys (`password`, `secret`, `apiKey`, `credential`, `token`, `authorization`, also as
 a suffix like `db_password` or `GITHUB_TOKEN`) are strict: whatever follows is masked. `Bearer
