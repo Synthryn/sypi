@@ -199,9 +199,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Rewind, undo and redo the agent's file edits per turn, never overwriting files you changed since",
-      "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/checkpoints",
+      "source": "https://github.com/Synthryn/sypi/tree/89b6aae29c081990b8b27d6b2d9f7f83df6fdf05/plugins/checkpoints",
       "manifestSha256": "sha256:4423a321f59699bf6ed09fba0e23795310fd3e29eb3a8881b304b264e2af06ac",
-      "artifactSha256": "sha256:c72a870c685b92d129eeff66089f4c711295257f809a934c5280527605cc05a6"
+      "artifactSha256": "sha256:66dfe0361cdd7596b4c079aae60c1d78cf21891a79e7eaf61cdd2b0969e36ef0"
     },
     {
       "id": "shell-hooks",
@@ -279,7 +279,7 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Run the project's tests (vitest, jest, node:test, pytest, cargo, go) with a result tree, /tests panel and reruns",
-      "source": "https://github.com/Synthryn/sypi/tree/bb6d307414b811a465dfa75111d2b02d5f987361/plugins/test-runner",
+      "source": "https://github.com/Synthryn/sypi/tree/89b6aae29c081990b8b27d6b2d9f7f83df6fdf05/plugins/test-runner",
       "manifestSha256": "sha256:1951f1ef878634740731ba156964edaac309010b5d61c39b29c723857c408cb8",
       "artifactSha256": "sha256:c233278f9e6a34579e8686959396022277cf6566b05590d83c7ca1b15811c499"
     },
@@ -651,7 +651,7 @@
       "description": "Keep the computer awake while SyPi works on a run; off until you turn it on",
       "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/keep-awake",
       "manifestSha256": "sha256:11b2e5b6eba471b3379a0b4f22fc75ebbbdd9bc2c49c0508b8b01dcdc496730a",
-      "artifactSha256": "sha256:db23f91d83d24c588ad8b437cd5a1f10015224d02e73756b2a075e2551117c27"
+      "artifactSha256": "sha256:5ba0b6d5fc970116f1255ef69e1181a60c878a1132a2d45bb2276563105b9cc1"
     },
     {
       "id": "prompt-suggest",
@@ -741,7 +741,7 @@
       "description": "Drop-in tools: define a command and a small argument schema in .sypi/tools/*.tool.json and the model can list and run it, approved like any command",
       "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/custom-tools",
       "manifestSha256": "sha256:339f34ef67bbac9fba4fac326d2703b311ca76ce3015eb749fdd20be57cc928a",
-      "artifactSha256": "sha256:bba19f3878f60e2ffb3b31a516301066d2fc27e37aa129f65105d56c4e29cfd0"
+      "artifactSha256": "sha256:639b8fbe980b69a3a005a108a300a910dc4c0edb3f6527f0d0b10916372619ac"
     }
   ]
 }
