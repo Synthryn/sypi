@@ -47,11 +47,8 @@ describe("settings page scrolling", () => {
   it("scrolls with the wheel over the list", async () => {
     const m = await mountSettings();
     await m.open(firstTab[0]?.id);
-    const rows = m.view.getByText(/The active theme/u);
-    for (let at = 0; at < 60 && !m.frame().includes(lastText); at += 1) {
-      await m.view.user.scroll(rows, 50);
-      await m.settle();
-    }
+    expect(m.frame()).not.toContain(lastText);
+    for (let at = 0; at < 60 && !m.frame().includes(lastText); at += 1) await wheel(m, 50);
     expect(m.frame()).toContain(lastText);
   });
 
