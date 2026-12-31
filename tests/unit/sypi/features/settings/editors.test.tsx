@@ -132,7 +132,7 @@ describe("status line editor", () => {
     await m.keys(CTRL_S);
     expect(m.saved()).toMatch(/priority = "[a-z,]*model[a-z,]*"/u);
     expect(m.config.get().statusline.priority.indexOf("model")).toBeLessThan(
-      m.config.get().statusline.priority.indexOf("context"),
+      m.config.get().statusline.priority.indexOf("notifications"),
     );
   });
 
