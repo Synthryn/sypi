@@ -8,7 +8,7 @@
 // The young-generation cap must be on the command line (the heap exists before any code runs):
 // without it the start-up allocation burst leaves 32 MB of new space committed for the session.
 // At 2 MB a streamed answer costs about 2% more CPU than at 4 MB and the client holds some 15 MB
-// less at idle and 50 MB less while streaming; 1 MB costs about 10% more CPU for no further memory.
+// less at idle and 50 MB less while streaming. At 1 MB the same answer cost about 10% more CPU.
 import { join } from "node:path";
 import { setFlagsFromString } from "node:v8";
 import { sypiHome } from "./config/home.ts";
