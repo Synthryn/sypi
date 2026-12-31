@@ -5,7 +5,7 @@ import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 import { useStore } from "../../state/store.ts";
-import { askOptionId, optionName, type Asks, type KeyEvent } from "./model.ts";
+import { askOptionId, describes, optionName, type Asks, type KeyEvent } from "./model.ts";
 import { KeyCatcher } from "../key-catcher.tsx";
 import { AskOrigin, AskWords, type AskGate } from "./words.tsx";
 
@@ -22,6 +22,7 @@ export function CliAsk({
   onChoiceKey,
   onFieldKey,
   onNumber,
+  row,
   completion,
   activeCompletion,
 }: {
@@ -39,6 +40,8 @@ export function CliAsk({
   readonly onFieldKey: (event: KeyEvent) => void;
   /** A number key chose (or ticked) this option. */
   readonly onNumber: (index: number) => void;
+  /** Takes each option's row, to keep the one under the cursor in view. */
+  readonly row: (index: number, node: DirectHandle | null) => void;
   /** The `@` file rows for the field, drawn above it. */
   readonly completion: ReactNode;
   readonly activeCompletion: string | undefined;
@@ -64,28 +67,29 @@ export function CliAsk({
           <span className="text-info font-bold">?</span>
           <span className="font-bold text-ink break-words">{ask.question}</span>
         </div>
+        {ask.options.map((option, index) => (
+          <div
+            key={option.label}
+            ref={(node) => row(index, node)}
+            id={askOptionId(ask.id, index)}
+            role="option"
+            aria-label={optionName(option, "", describes(ask, settings))}
+            aria-posinset={index + 1}
+            aria-setsize={ask.options.length}
+            aria-selected={ui.chosen.includes(index)}
+            className="flex flex-row gap-1 shrink-0"
+          >
+            <span className={"text-primary"}>
+              {fill(settings.cliChord, { n: String(index + 1) })}
+            </span>
+            <span className="text-ink break-words">
+              {describes(ask, settings) && option.description !== null
+                ? `${option.label} \u00b7 ${option.description}`
+                : option.label}
+            </span>
+          </div>
+        ))}
       </AskWords>
-      {ask.options.map((option, index) => (
-        <div
-          key={option.label}
-          id={askOptionId(ask.id, index)}
-          role="option"
-          aria-label={optionName(option, "", settings.showDescriptions)}
-          aria-posinset={index + 1}
-          aria-setsize={ask.options.length}
-          aria-selected={ui.chosen.includes(index)}
-          className="flex flex-row gap-1 shrink-0"
-        >
-          <span className={"text-primary"}>
-            {fill(settings.cliChord, { n: String(index + 1) })}
-          </span>
-          <span className="text-ink break-words">
-            {settings.showDescriptions && option.description !== null
-              ? `${option.label} \u00b7 ${option.description}`
-              : option.label}
-          </span>
-        </div>
-      ))}
       {typing && completion}
       {typing && (
         <FieldFrame

@@ -3026,7 +3026,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `approvals.removesMost` (default `"Removes most of the file: {from} lines become {to}."`; not in project files): Large removal warning
 - `approvals.runsTool` (default `"This lets the plugin run the tool; anything it changes still asks you separately."`): Plugin tool note
 - `approvals.moreLabel` (default `"More answers"`; not in project files): More answers label
-- `approvals.detailsOff` (default `"Your settings hide what is asked for. Show all shows it."`): Details off note
+- `approvals.detailsOff` (default `"Your settings hide what is asked for. Show all shows it."`; not in project files): Details off note
 
 ### Approval and permission text: Change-by-change approval
 
@@ -4236,7 +4236,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `pluginViews.cellPictures` (default `"{n} picture(s) below"`): Cell pictures line
 - `pluginViews.emptyResult` (default `"No details"`): Empty result text
 - `pluginViews.moreBelow` (default `"More below"`): More below cue
-- `pluginViews.showRest` (default `"Show rest"`): Show rest button
+- `pluginViews.showRest` (default `"Show rest"`; not in project files): Show rest button
 - `pluginViews.historyShow` (default `"{package}: panel from an earlier session (show)"`): Earlier panel line
 - `pluginViews.historyHide` (default `"{package}: panel from an earlier session (hide)"`): Earlier panel hide line
 - `pluginViews.progressFill` (default `"█"`): Progress fill glyph

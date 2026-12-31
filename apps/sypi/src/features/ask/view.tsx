@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, type ReactElement } from "react";
 import { TextArea, type DirectHandle } from "@synthryn/sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AskEntity } from "../../state/entities.ts";
@@ -22,6 +22,8 @@ import { useNarrow } from "../../shell/responsive.ts";
 import { cardIsShort } from "../../shell/shell-classes.ts";
 import {
   isDialog,
+  describes,
+  grants,
   cardLimit,
   askOptionId,
   sameQueue,
@@ -133,18 +135,29 @@ function AskCard({
   const narrow = useNarrow();
   const short = cardIsShort(screenRows - (narrow ? WRAPPED_ROWS : 1));
   const list = useRef<DirectHandle>(null);
+  const gate = useAskGate(ask, asks, [short, narrow]);
+  const minimal = useUiMode() === "minimal" && !text;
+  // What an option allows is read with the question; those of the agent's own scroll beside it.
+  const together = minimal || grants(ask);
   const more = useMoreBelow(true);
   const options = useRef<(DirectHandle | null)[]>([]);
   // The option under the cursor stays on screen while the list scrolls.
-  const reveal = (): void => {
-    const row = options.current[ui.cursor];
-    if (row) revealIn(list.current, row);
-  };
-  useEffect(reveal, [ui.cursor]);
+  const { cursor } = ui;
+  const scroller = together ? gate.words.scroller : list;
+  const reveal = useCallback((): void => {
+    const row = options.current[cursor];
+    if (row) revealIn(scroller.current, row);
+  }, [cursor, scroller]);
+  const revealed = useRef(cursor);
+  useEffect(() => {
+    // Read together they start at the top.
+    if (together && revealed.current === cursor) return;
+    revealed.current = cursor;
+    reveal();
+  }, [reveal, together, cursor]);
 
   // Until the guard passes the message box keeps the keys, and nothing here picks, sends or skips.
   const ready = useGuard(config.ask.permissionGuardMillis);
-  const gate = useAskGate(ask, asks);
   // The card then takes the keys, and hands them back to the composer when it goes.
   useEffect(() => {
     if (ready) (text ? field : keys).current?.focus();
@@ -218,7 +231,6 @@ function AskCard({
   };
 
   const roomy = useRoomy();
-  const minimal = useUiMode() === "minimal" && !text;
   const hints = text
     ? settings.hintsText
     : multiple
@@ -239,7 +251,7 @@ function AskCard({
   const apart = roomy ? "mb-row-1" : "";
   // Options of one height: one without a description must not read as a smaller kind of choice.
   const tall =
-    !short && settings.showDescriptions && ask.options.some((o) => o.description !== null);
+    !short && describes(ask, settings) && ask.options.some((o) => o.description !== null);
   if (minimal)
     return (
       <CliAsk
@@ -253,11 +265,26 @@ function AskCard({
         multiple={multiple}
         onChoiceKey={onChoiceKey}
         onNumber={pickByNumber}
+        row={(index, node) => void (options.current[index] = node)}
         onFieldKey={onFieldKey}
         completion={mentions.list}
         activeCompletion={mentions.active}
       />
     );
+  const rows = ask.options.map((option, index) => (
+    <AskOption
+      key={option.label}
+      ask={ask}
+      index={index}
+      chosen={ui.chosen.includes(index)}
+      highlighted={index === ui.cursor}
+      tall={tall}
+      handle={(node) => {
+        options.current[index] = node;
+      }}
+      onPress={press(() => asks.pick(index))}
+    />
+  ));
   return (
     <DockCard maxRows={limit}>
       {/* A phone's header holds the time left whole; the question under it says what the card is. */}
@@ -289,8 +316,9 @@ function AskCard({
           {ask.question}
         </span>
         {short && <AskOrigin ask={ask} />}
+        {together && !text && <div className="flex flex-col shrink-0">{rows}</div>}
       </AskWords>
-      {!text && (
+      {!text && !together && (
         // The choices scroll before the question does.
         <div
           className={`flex flex-col ${short ? "min-h-[2rem]" : "min-h-[3rem]"} shrink-[100] ${apart}`}
@@ -305,20 +333,7 @@ function AskCard({
               reveal();
             }}
           >
-            {ask.options.map((option, index) => (
-              <AskOption
-                key={option.label}
-                ask={ask}
-                index={index}
-                chosen={ui.chosen.includes(index)}
-                highlighted={index === ui.cursor}
-                tall={tall}
-                handle={(node) => {
-                  options.current[index] = node;
-                }}
-                onPress={press(() => asks.pick(index))}
-              />
-            ))}
+            {rows}
           </div>
           <MoreBelow below={more.below} scroller={list} />
         </div>

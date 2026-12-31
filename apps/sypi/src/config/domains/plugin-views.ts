@@ -140,7 +140,7 @@ const labels = labelSettings("pluginViews", "Plugin surfaces", {
   showRest: [
     "Show rest button",
     "Show rest",
-    "Stands in for the button that grants something while part of what it grants is still below; it shows the next part.",
+    "Stands in for the button that allows something while part of what it allows is still below; it shows the next part.",
   ],
   historyShow: [
     "Earlier panel line",
