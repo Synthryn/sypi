@@ -7,6 +7,8 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { chipText, lastLines, stateOf } from "../jobs/model.ts";
 import { formatElapsed } from "../subagents/model.ts";
 import { Button } from "../../ui/button.tsx";
+import { ControlHeight } from "../../ui/control-size.ts";
+import { useBarHeight } from "../../ui/metrics.ts";
 import { Chip, type Tone } from "../../ui/surfaces.tsx";
 import { jobOfCall, parseAnswer, parseWait, type Answer } from "./call-model.ts";
 import { str, type Call } from "./model.ts";
@@ -38,6 +40,7 @@ export function JobLink({
   readonly output: string;
 }): ReactElement | null {
   const { config, theme, actions } = useEnvironment();
+  const height = useBarHeight();
   const job = useStore(client, (state) =>
     jobOfCall(Object.values(state.entities.jobs), toolCallId, output),
   );
@@ -51,10 +54,12 @@ export function JobLink({
         {job.id}
       </span>
       {open && (
-        <Button
-          label={config.tools.jobButton}
-          onPress={() => void actions.run("jobs.open", job.id)}
-        />
+        <ControlHeight value={height}>
+          <Button
+            label={config.tools.jobButton}
+            onPress={() => void actions.run("jobs.open", job.id)}
+          />
+        </ControlHeight>
       )}
     </div>
   );
