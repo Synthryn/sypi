@@ -5,7 +5,8 @@ import { mountFeature } from "../testing.tsx";
 import { eventually } from "../../../../helpers/eventually.ts";
 
 const S = "s1";
-const REPLY = `${"alpha ".repeat(40)}OMEGA`;
+/** Many lines: the pace is by line, and each step shows a part of what is left. */
+const REPLY = `${"alpha\n".repeat(200)}OMEGA\n`;
 
 async function stream(settings: Record<string, Record<string, unknown>>, finish = false) {
   const m = await mountFeature(transcriptFeature, ["transcript"], {
