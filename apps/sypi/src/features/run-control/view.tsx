@@ -43,8 +43,9 @@ export function StopLine({
     // "Stopped" itself is the reply's footnote; this line only offers the way on.
     stopped: view.continueOffered ? fill(labels.continue, { key: sendKey }) : "",
   }[view.phase];
-  // The working line carries the hint while it is shown: one row for both.
-  if (view.phase === "idle" || text === "" || (view.phase === "running" && intentRow)) return null;
+  // The working line carries the hint while it is shown: one row for both. It does not ask for a second press.
+  const hinted = view.phase === "running" && intentRow && !view.confirming;
+  if (view.phase === "idle" || text === "" || hinted) return null;
   const tone =
     view.phase === "stopFailed"
       ? "text-danger"

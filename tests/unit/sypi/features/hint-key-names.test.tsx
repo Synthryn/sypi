@@ -137,6 +137,8 @@ describe("a hint follows the key set for it", () => {
         run = made.run;
         for (const id of ["run.stop", "session.send"] as const)
           context.actions.provide({ id, run: made.run.handlers[id] });
+        // The working line is there too: it must not take the place of the question.
+        context.slots.declare("intent", () => <span>working</span>);
         return made.feature.install(context);
       },
     };
