@@ -32,6 +32,11 @@ describe("launch arguments", () => {
         "--plugin-dir cannot be combined with --connect",
       );
       expect(parseArguments(["--plugin-dir", folder]).pluginFolders).toEqual([folder]);
+      // A folder with a plugin bundle in it is refused the same way.
+      rmSync(join(folder, "sypi-plugin.json"));
+      expect(() => parseArguments(["--connect", "/s", "--plugin-dir", folder])).toThrowError(
+        "--plugin-dir cannot be combined with --connect",
+      );
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }

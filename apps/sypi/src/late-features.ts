@@ -130,7 +130,12 @@ export function lateFeatures(deps: {
   readonly connected?: Promise<unknown>;
 }): Feature[] {
   const { settings, catalog, home, session, control, config } = deps;
-  const bundles = createAppBundleHost(settings, session.mcp, deps.stateDirectory);
+  const bundles = createAppBundleHost(
+    settings,
+    session.mcp,
+    deps.stateDirectory,
+    deps.args?.connectOnly,
+  );
   const attached =
     session.onAttach === undefined ? {} : { onAttach: session.onAttach.bind(session) };
   /** A write the settings file refuses still applies to this session. */
@@ -241,7 +246,7 @@ export function lateFeatures(deps: {
         ? {}
         : { profile: { source: session.pluginProfile, views: session.pluginViews } }),
     }),
-    bundlesFeature({ host: bundles, settings, guest: deps.args?.connectOnly === true }),
+    bundlesFeature({ host: bundles, settings }),
     mcpFeature({
       source: session.mcp,
       ...(session.mcpContext === undefined ? {} : { context: session.mcpContext }),

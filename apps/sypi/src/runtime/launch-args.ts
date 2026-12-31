@@ -96,9 +96,9 @@ export function parseArguments(
       if (override !== undefined) overrides.push(override);
     }
   }
-  if (pluginFolders.length > 0 && has(parsed, "--connect"))
+  if (pluginFolders.length + bundleFolders.length > 0 && has(parsed, "--connect"))
     throw new UsageError(
-      "--plugin-dir cannot be combined with --connect for a SyPi plugin: it would be installed in the other runtime",
+      "--plugin-dir cannot be combined with --connect: what is in the folder would be added to the other runtime",
     );
   // shortcut: replaces the saved folder list for this run, so --plugin-dir shows only these; merge when asked.
   if (bundleFolders.length > 0)

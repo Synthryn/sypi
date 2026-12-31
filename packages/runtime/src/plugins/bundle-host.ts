@@ -116,7 +116,11 @@ export function createBundleHost(deps: {
         return { ok: false, reason: `${id} changed since it was reviewed; review it again` };
       const sink = deps.mcp;
       if (bundle.mcpServers.length > 0 && sink === undefined)
-        return { ok: false, reason: "This runtime cannot add MCP servers" };
+        return {
+          ok: false,
+          reason:
+            "This bundle has MCP servers, which would be added to the other runtime's list; start SyPi without --connect to use it",
+        };
       const search = deps.path?.() ?? process.env["PATH"] ?? "";
       for (const server of bundle.mcpServers) {
         if (sink === undefined) break;

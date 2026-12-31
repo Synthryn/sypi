@@ -56,6 +56,8 @@ export function createAppBundleHost(
   settings: Settings,
   mcp: McpSource,
   stateDirectory?: string,
+  /** The runtime is someone else's (`--connect`): the servers saved there are its owner's alone. */
+  guest = false,
 ): BundleHost {
   // Hooks run in this process, so it needs the sandbox the runtime has: network, hidden folders, deny list.
   // Read now, applied when hooks run, which is what loads the sandbox.
@@ -82,7 +84,7 @@ export function createAppBundleHost(
   let sandboxed: Promise<void> | undefined;
   const host = createBundleHost({
     directories: () => settings.get(pluginBundleDirectories),
-    mcp: mcpSink(mcp),
+    ...(guest ? {} : { mcp: mcpSink(mcp) }),
     consent: {
       read: () => settings.get(pluginBundleConsent),
       write: (next) => {

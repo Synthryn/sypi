@@ -141,8 +141,6 @@ function BundlesPanel({
 export function bundlesFeature(deps: {
   readonly host: BundleHost;
   readonly settings: Settings;
-  /** The runtime is someone else's (`--connect`): the bundle servers saved there are not this client's to tidy. */
-  readonly guest?: boolean;
 }): Feature {
   return {
     id: "plugin-bundles",
@@ -170,7 +168,7 @@ export function bundlesFeature(deps: {
               ),
           );
       };
-      if (deps.guest !== true) void deps.host.reconcile();
+      void deps.host.reconcile();
       fire("SessionStart", client.get().activeSessionId);
       const seen = new Map(Object.values(client.get().entities.runs).map((r) => [r.id, r.status]));
       const stop = client.subscribe(() => {
