@@ -42,14 +42,18 @@ describe.each([
       await t.ask("q1", SECRET);
       await vi.advanceTimersByTimeAsync(1000);
       await t.settle();
+      const seen = new Set<string>();
+      const look = (): void => {
+        const frame = t.view.frame();
+        for (const word of [...MEANS, "This once"]) if (frame.includes(word)) seen.add(word);
+      };
+      look();
       // The arrows bring "Never", the last one, into view: that reads nothing in between.
       await t.keys("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}");
-      const seen = new Set<string>();
       for (let press = 0; press < 60 && t.control.answers.length === 0; press++) {
         await vi.advanceTimersByTimeAsync(1000);
         await t.settle();
-        const frame = t.view.frame();
-        for (const word of [...MEANS, "This once"]) if (frame.includes(word)) seen.add(word);
+        look();
         await t.keys("{Enter}");
       }
       expect(t.control.answers).toEqual([["q1", { selected: ["Always"], text: "" }]]);
