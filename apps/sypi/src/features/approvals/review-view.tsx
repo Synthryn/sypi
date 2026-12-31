@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactElement } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, type ReactElement } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import { FieldFrame } from "../../ui/text-box.tsx";
 import type { ShownHunk } from "../../../../../packages/runtime/src/service/approval-hunks.ts";
@@ -9,7 +9,9 @@ import { KeyHints } from "../key-hints.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import { Button } from "../../ui/button.tsx";
+import { ControlHeight } from "../../ui/control-size.ts";
 import { DockActions } from "../../ui/dock-card.tsx";
+import { useMetrics } from "../../ui/metrics.ts";
 import { Chip, ROW_SURFACE } from "../../ui/surfaces.tsx";
 import { escapeTaken, modalsOpen, sheetRefocus } from "../../ui/modals-open.ts";
 import { cardFocus } from "./above-sheets.tsx";
@@ -200,7 +202,10 @@ export function ReviewKeys({
   const { review } = approvals;
   const state = useStore(review.state, (value) => value);
   const keys = useRef<DirectHandle>(null);
-  const short = cardIsShort(useRenderContext().viewport.rows);
+  // Where fingers answer, the key hints give their rows to a change that does not fit.
+  const crowded = useContext(ControlHeight) === "row";
+  const { fingers } = useMetrics();
+  const short = cardIsShort(useRenderContext().viewport.rows) || (fingers && crowded);
   // The card takes the keys as it appears: until then, what was typed for the composer changes nothing.
   const ready = useGuard(config.ask.permissionGuardMillis);
 

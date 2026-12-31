@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { changePreview } from "../../../../packages/runtime/src/service/approval-preview.ts";
 import { useMetrics } from "../../../../apps/sypi/src/ui/metrics.ts";
 import { installLiveClock } from "./live-client.tsx";
 import { asked, COMMAND, drawn, LONG, lostParts } from "./long-card.ts";
@@ -21,6 +22,21 @@ it.each(LONG)(
     ).toEqual([]);
   },
 );
+
+it("shows lines of an edit in a short narrow window, not its key hints", async () => {
+  const before = Array.from({ length: 30 }, (_, at) => `line ${at}\n`).join("");
+  const after = before.replace("line 2\n", "TWO\n").replace("line 14\n", "FOURTEEN\n");
+  const diff = changePreview("src/app.ts", before, after);
+  const t = await asked(40, 20, {
+    tool: "edit",
+    scope: "edits to src/app.ts",
+    arguments: "",
+    diff,
+  });
+  const frame = await drawn(t);
+  expect(frame).toMatch(/│.*Deny.*Apply 2 of 2.*│/u);
+  expect(frame.match(/│.*(?:line \d+|TWO)\s*│/gu)?.length).toBeGreaterThanOrEqual(3);
+});
 
 it("keeps every answer of a command inside the card", async () => {
   for (const columns of [100, 124]) {
