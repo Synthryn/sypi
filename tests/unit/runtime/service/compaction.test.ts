@@ -3,7 +3,7 @@ import { configurePromptAdditions } from "../../../../packages/runtime/src/conte
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eventFrame } from "../../../helpers/aws-event-stream.ts";
 import { parseContributorReadback } from "../../../../packages/runtime/src/usage/contributors.ts";
 import { object, result, notification } from "../../../helpers/service-provider-rpc.ts";
@@ -1963,26 +1963,35 @@ for (const compaction of ["ask", "auto"] as const) {
   });
 }
 
-// 70 whole turns: each ends with a session snapshot of up to 140 KB, which a slow machine takes about
-// a second for. Its size falls back every 80 turns or so, so a longer session costs no more a turn.
-it("goes on for 70 short turns after Compact", async () => {
-  const f = await fixture({
-    limits: UNKNOWN_MODEL_LIMITS,
-    seedHistory: 100,
-    shortFirst: true,
-    settings: { compaction: "auto", keepRecentTokens: 20_000, warningThreshold: 90 },
+// The session is short of its record limit after Compact and reaches it again within these turns.
+describe("a session after Compact", () => {
+  let f: Awaited<ReturnType<typeof fixture>>;
+  beforeAll(async () => {
+    f = await fixture({
+      limits: UNKNOWN_MODEL_LIMITS,
+      seedHistory: 100,
+      shortFirst: true,
+      settings: { compaction: "auto", keepRecentTokens: 20_000, warningThreshold: 90 },
+    });
   });
-  try {
+  afterAll(() => f.close());
+
+  it("compacts when asked", async () => {
     expect(
       await f.rpc(f.control, "client.context.compact.request", { sessionId: f.sessionId }),
     ).not.toHaveProperty("error");
-    for (let turn = 1; turn <= 70; turn++)
+  });
+
+  it.each([
+    [1, 24],
+    [25, 48],
+    [49, 70],
+  ])("goes on for short turns %i to %i", async (first, last) => {
+    for (let turn = first; turn <= last; turn++)
       expect((await f.submit(`Short turn ${turn}.`)).params).toMatchObject({ status: "completed" });
-    expect(JSON.stringify(f.requests.at(-1))).toContain("Short turn 70.");
-  } finally {
-    await f.close();
-  }
-}, 180_000);
+    expect(JSON.stringify(f.requests.at(-1))).toContain(`Short turn ${last}.`);
+  });
+});
 
 it("a 16,000-token window compacts with the default kept span", async () => {
   const f = await fixture({
