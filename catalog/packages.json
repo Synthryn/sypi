@@ -91,7 +91,7 @@
       "description": "Page open, read, screenshot and HAR capture through a locally installed Chromium-family browser; never downloads one",
       "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/browser",
       "manifestSha256": "sha256:6a5868cb3160adbb84797a82a3498f4cac51f36e64085575c0c7b04996d9c8f9",
-      "artifactSha256": "sha256:401f3686a45a8720c553476136b81f3a16e450ba86ac5e9970ffca6b0db401d1"
+      "artifactSha256": "sha256:8d6f9af826a07875efbe0849970693074b55dafc4a4ff5823e2a97059b5cb3a9"
     },
     {
       "id": "export",
@@ -101,7 +101,7 @@
       "description": "Export a session to a styled HTML or Markdown file",
       "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/export",
       "manifestSha256": "sha256:374f5b2fac0da3c06840b732a47e203b738e81b17592f977846a9dbddead542c",
-      "artifactSha256": "sha256:285276a259e4e31a369a5e07332ea54b7eaf3dfdc10d6fc43e9050c9678cf160"
+      "artifactSha256": "sha256:a6e3195b65941856800ad8dbae26b529209eb4e1ac5b5dabe175bbcde00fd751"
     },
     {
       "id": "git",
@@ -211,7 +211,7 @@
       "description": "Run granted shell commands on agent events: before and after tool calls, on prompts and at turn end",
       "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/shell-hooks",
       "manifestSha256": "sha256:e6e325b4a32c0bd12eaeb055f89c10876dfc2d8766506f491c2d72df46559ea1",
-      "artifactSha256": "sha256:4a7d5d9e93a0e08b89a5cf3526e42dba3875f8292f148ba4c29bb280e514eb7f"
+      "artifactSha256": "sha256:cf2edbaf1cc76a51f6ac832bd1793999c7a491a4f0b2e75ae470e855ef780381"
     },
     {
       "id": "auto-format",
@@ -421,7 +421,7 @@
       "description": "Read-only aws, gcloud and az tools with pinned accounts, allowlisted approved changes and a production guard, /cloud",
       "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/cloud",
       "manifestSha256": "sha256:f1bcad12f97e2bb385be25b5f0b78008c4725dd64ae58b4be0c6c98530e6161f",
-      "artifactSha256": "sha256:1f7401efdee179d03923f310f1de629f16ca3e3b6ab23cbb62df37a6e2189244"
+      "artifactSha256": "sha256:c0164a63bb17de85497d3836531e004c326828bc52fd2fbe6178bb4302562f35"
     },
     {
       "id": "coverage",
@@ -651,7 +651,7 @@
       "description": "Keep the computer awake while SyPi works on a run; off until you turn it on",
       "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/keep-awake",
       "manifestSha256": "sha256:11b2e5b6eba471b3379a0b4f22fc75ebbbdd9bc2c49c0508b8b01dcdc496730a",
-      "artifactSha256": "sha256:5ba0b6d5fc970116f1255ef69e1181a60c878a1132a2d45bb2276563105b9cc1"
+      "artifactSha256": "sha256:9a80c63cbccb3ce75a45bb9903154b0d61e27e0a51777424cb25f3be16e5ca93"
     },
     {
       "id": "prompt-suggest",
@@ -661,7 +661,7 @@
       "description": "Suggest your next message as dimmed text in the empty box; Tab accepts it; off until you turn it on",
       "source": "https://github.com/Synthryn/sypi/tree/5170d5e8968e3807c42aabc28def5196d22ce484/plugins/prompt-suggest",
       "manifestSha256": "sha256:bc4a34032ad72b00dfbeaabad5cf17cab798a3940b221e9c5db622eecb0ba6e7",
-      "artifactSha256": "sha256:e71b2d75c50af07695f5b0e36e92f0c08df062cf808fe63467c7ab79c73bcc03"
+      "artifactSha256": "sha256:15c5ece151f049469aa81083c9a0ec557767e572a7b69e95bc4afbfa76c6f769"
     },
     {
       "id": "otel",
@@ -741,7 +741,7 @@
       "description": "Drop-in tools: define a command and a small argument schema in .sypi/tools/*.tool.json and the model can list and run it, approved like any command",
       "source": "https://github.com/Synthryn/sypi/tree/356d3fb9c71caf45ddf73da19cab61eb7bb80b2b/plugins/custom-tools",
       "manifestSha256": "sha256:339f34ef67bbac9fba4fac326d2703b311ca76ce3015eb749fdd20be57cc928a",
-      "artifactSha256": "sha256:639b8fbe980b69a3a005a108a300a910dc4c0edb3f6527f0d0b10916372619ac"
+      "artifactSha256": "sha256:1cad188189054e62aa0237fcec0945f6523351c7633b4a98e6d3c44625be66ec"
     }
   ]
 }
