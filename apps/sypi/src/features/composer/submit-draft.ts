@@ -15,6 +15,7 @@ import type { ComposerSources } from "./sources.ts";
 import { enterVimStart } from "./preset-keys.ts";
 import { shownSession } from "./use-submit.ts";
 import { CONNECTING_SESSION, holdMessage } from "../../runtime/pending.ts";
+import { holdUnsent, type Unanswered } from "../../runtime/unsent.ts";
 
 /** Action id the composer sends a message with; the runtime adapter registers the real handler. */
 export const COMPOSER_SEND = "session.send";
@@ -37,6 +38,21 @@ export interface SubmitDeps {
   readonly setDraft: (value: string, target?: string) => void;
   readonly setNotice: (notice: string | undefined, fix?: string) => void;
   readonly runShell: (line: ShellLine) => Promise<ActionResult>;
+}
+
+/** Keeps a message that waits behind the one being sent; a command that waits is not one. */
+export function holdWaiting(
+  draft: string,
+  deps: Pick<SubmitDeps, "client" | "remembered" | "app">,
+): Unanswered | undefined {
+  const { client, remembered, app } = deps;
+  const { slashEnabled, slashPrefix } = app.composer;
+  const isCommand =
+    shellCommand(draft, app.composer) !== undefined ||
+    (slashEnabled && parseSlash(draft, slashPrefix) !== undefined);
+  return isCommand
+    ? undefined
+    : holdUnsent(client, expandPastes(draft, remembered.pastes), { shown: draft });
 }
 
 /**
@@ -105,8 +121,16 @@ export async function submitDraft(deps: SubmitDeps, taken?: string): Promise<boo
     id === CONNECTING_SESSION;
   // A taken message stays in the stand-in: the screen leaves it for the session that has it.
   const withdraw = held ? holdMessage(client, text) : undefined;
+  const unanswered =
+    command === undefined && shell === undefined
+      ? holdUnsent(client, typed, {
+          shown: sent,
+          pictures: (intake?.drafts.get()[id]?.length ?? 0) > 0,
+        })
+      : undefined;
   const refuse = (reason: string | undefined, fix?: string): boolean => {
     withdraw?.();
+    unanswered?.back();
     setNotice(reason, fix);
     // Words typed since keep the composer to themselves; the refused message waits in the history.
     if (
@@ -121,16 +145,16 @@ export async function submitDraft(deps: SubmitDeps, taken?: string): Promise<boo
   };
   let said: string | undefined;
   try {
-    const result =
-      shell !== undefined
-        ? await runShell(shell)
-        : command === undefined
-          ? await actions.run(
-              editing === undefined ? COMPOSER_SEND : MESSAGE_RESEND,
-              invoked?.text ?? text,
-            )
-          : await actions.run(command.id, slash?.argument === "" ? undefined : slash?.argument);
+    const run = () => {
+      if (shell !== undefined) return runShell(shell);
+      if (command !== undefined)
+        return actions.run(command.id, slash?.argument === "" ? undefined : slash?.argument);
+      const send = editing === undefined ? COMPOSER_SEND : MESSAGE_RESEND;
+      return actions.run(send, invoked?.text ?? text);
+    };
+    const result = await (unanswered === undefined ? run() : unanswered.send(run));
     if (!result.ok) return refuse(result.noted === true ? undefined : result.reason, result.fix);
+    unanswered?.done();
     said = result.message;
     if (invoked?.ok === true) {
       sources.skillsUsed?.(deps.appStore.get().runtime?.profile ?? "Default", invoked.used);

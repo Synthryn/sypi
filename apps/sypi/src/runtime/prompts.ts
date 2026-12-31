@@ -11,6 +11,7 @@ import { failure, type ControlResult, type RuntimeControl } from "./control.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { LiveTurn } from "./adapter-live.ts";
 import { record } from "./connect-shared.ts";
+import { travelling, type Unanswered } from "./unsent.ts";
 
 /** What sending a prompt and running the user's own shell command need from the connection. */
 export interface PromptDeps {
@@ -29,7 +30,14 @@ export interface PromptDeps {
 }
 
 /** A message whose send failed: sent again, it keeps its ID, so the runtime admits it once. */
-let unanswered: { readonly message: string; readonly id: string } | undefined;
+let unanswered:
+  | {
+      readonly message: string;
+      readonly id: string;
+      readonly sessionId: string;
+      readonly held: Unanswered | undefined;
+    }
+  | undefined;
 
 /** Sends to whichever session the runtime serves at the moment of the call. */
 export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "shell"> {
@@ -77,8 +85,31 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
     await deps.reread();
     return true;
   };
+  /**
+   * On a new connection: a message that went back to the message box when the old one broke, but had
+   * arrived, leaves it again. Answers with that message.
+   */
+  const lookUp = async (sent: NonNullable<typeof unanswered>): Promise<typeof unanswered> => {
+    // One that cannot be looked up now is asked for again when it is sent again.
+    if (!(await taken(sent.id).catch(() => false))) return undefined;
+    sent.held?.arrived(sent.sessionId);
+    return sent;
+  };
+  // Only while it is looked up: the same words sent later are a new message.
+  let looking =
+    unanswered?.held !== undefined && unanswered.sessionId === deps.sessionId()
+      ? lookUp(unanswered).finally(() => (looking = undefined))
+      : undefined;
   return {
     async send(text, attachments, images, role): Promise<ControlResult> {
+      const message = (): string =>
+        JSON.stringify([deps.sessionId(), role, text, attachments, images]);
+      if (looking !== undefined) {
+        const arrived = await looking;
+        // Sent again before the message box was emptied.
+        if (arrived?.message === message()) return { ok: true, submissionId: arrived.id };
+      }
+      const held = travelling();
       const tooLong = promptTooLong(text);
       if (tooLong !== undefined) return { ok: false, reason: tooLong };
       // The peer holds the freshest token: opening the profile draft re-issues it.
@@ -109,10 +140,6 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
           "no model is selected for this session; choose one with /model, or --model for a headless run",
         );
       }
-      // The bubble paints on the frame of the key press, not after the runtime's round trip; a
-      // message the runtime then does not take is withdrawn again.
-      const message = (): string =>
-        JSON.stringify([deps.sessionId(), role, text, attachments, images]);
       const prior = unanswered?.message === message() ? unanswered.id : undefined;
       try {
         if (prior !== undefined && (await taken(prior))) return { ok: true, submissionId: prior };
@@ -120,6 +147,9 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
         return failure(error);
       }
       let shown = prior ?? randomUUID();
+      held?.goesAs(deps.sessionId(), shown);
+      // The bubble paints on the frame of the key press, not after the runtime's round trip; a
+      // message the runtime then does not take is withdrawn again.
       let unsend = sending(shown, text);
       try {
         let status = await submit(text, attachments, images, selectionRevision, role, shown);
@@ -154,6 +184,7 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
             unsend();
             unsend = sending(retry, text);
             shown = retry;
+            held?.goesAs(deps.sessionId(), shown);
             status = await submit(text, attachments, images, fresh, role, shown);
           }
         }
@@ -165,7 +196,7 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
         return { ok: true, submissionId: shown };
       } catch (error) {
         // The runtime may have taken it before the connection dropped.
-        unanswered = { message: message(), id: shown };
+        unanswered = { message: message(), id: shown, sessionId: deps.sessionId(), held };
         unsend();
         return failure(error);
       }

@@ -105,7 +105,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   lost the runtime, or failed to move to another folder, landed in the folder's newest session. It now
   goes on in its own. When its session was deleted it starts a new one and says so; when it cannot get
   back a session that is still saved, nothing is sent and your draft stays.
-- A message on its way when the connection breaks can be sent again without the agent getting it twice.
+- A message on its way when the connection breaks can be sent again without the agent getting it twice,
+  and it leaves the message box by itself when it did arrive.
+- A message on its way when SyPi ends is no longer lost: the next start in the folder puts it in the
+  message box, unless it reached its session. It is never sent by itself. A private session keeps no such
+  copy, so there it is lost.
 - `/restart` returns to the session while another window's run goes on, and `/restart` in a private
   session, which is erased, starts a new one instead of reporting that the old one is missing. After
   `/cd` it starts in the folder the session works in now, and the printed resume command names it.

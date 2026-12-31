@@ -4,6 +4,7 @@ import type { RuntimeSession } from "../../runtime/connect.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import { namedSession, type LaunchArguments } from "../../runtime/launch-args.ts";
 import { adoptSession } from "../../runtime/pending.ts";
+import { holdUnsent } from "../../runtime/unsent.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
 import { keepAsDraft } from "../../state/keep-draft.ts";
@@ -93,12 +94,15 @@ export async function openLaunchSession(deps: {
   const named = args.fork === undefined ? namedSession(args) : undefined;
   const plainPrivate = isPrivate && (args.profile ?? args.fork ?? args.resume) === undefined;
   const refused = named === undefined ? asked === undefined && !plainPrivate : asked !== named;
+  const { prompt } = args;
+  const held = holdUnsent(client, prompt);
   const sent = refused
     ? { ok: false as const, reason: "it is for a session that was not opened" }
-    : await deps.control.send(args.prompt);
-  if (sent.ok) return;
+    : await held.send(() => deps.control.send(prompt));
+  if (sent.ok) return held.done();
   const shown = opened ?? client.get().activeSessionId;
-  if (shown !== undefined) keepAsDraft(client, shown, args.prompt);
+  if (shown !== undefined) keepAsDraft(client, shown, prompt);
+  held.back();
   postNotice(client, `the launch prompt was not sent, it is in the message box: ${sent.reason}`);
 }
 
