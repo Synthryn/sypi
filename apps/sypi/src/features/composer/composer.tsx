@@ -199,7 +199,7 @@ export function Composer(props: ComposerProps): ReactElement {
     const dropped =
       intake?.paste(pastedInto, workspace, inserted, receive) ??
       hars?.paste(pastedInto, workspace, inserted);
-    pasteMenu.edit(value, inserted, wholePaste.cut(value, inserted));
+    pasteMenu.edit(value, inserted);
     if (dropped !== undefined) void dropped.then(attachDropped);
   };
   const wholePaste = useWholePaste({ client, sessionId, place, field: input });
@@ -380,7 +380,7 @@ export function Composer(props: ComposerProps): ReactElement {
               cursor.current = event.cursor;
               wholePaste.selected(event);
             }}
-            {...wholePaste.fieldProps}
+            onPaste={wholePaste.onPaste}
             onKeyDown={onKeyDown}
           />
           <ArgumentHint hint={argumentHint} after={draft.length} />

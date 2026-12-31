@@ -7,7 +7,7 @@ import type { MenuEntry, MenuServices } from "./registry.ts";
 
 /**
  * The message box's items. Paste goes to the caret; cut and copy take the selection, or else the
- * whole draft. "Select all" is offered only by a SyTUI whose field can select its text.
+ * whole draft.
  */
 export function composerEntries(
   client: ClientStore,
@@ -58,18 +58,16 @@ export function composerEntries(
         replaceDraft(client, actions, pastedInto(client, draft(), pasted));
       },
     ),
-    {
-      ...entry(
-        "selectAll",
-        3,
-        (text) => text.selectAll,
-        () => {
-          selectAllIn(client)?.();
-          if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
-        },
-      ),
-      when: () => draft() !== "" && selectAllIn(client) !== undefined,
-    },
+    entry(
+      "selectAll",
+      3,
+      (text) => text.selectAll,
+      () => {
+        selectAllIn(client);
+        if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
+      },
+      true,
+    ),
     entry(
       "clear",
       4,

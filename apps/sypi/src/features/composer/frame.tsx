@@ -29,8 +29,6 @@ export interface FrameProps {
   readonly pastes: readonly {
     readonly token: string;
     readonly label: string;
-    /** Its end is missing. */
-    readonly cut: boolean;
     readonly expand: () => void;
   }[];
   readonly notice: string | undefined;
@@ -197,11 +195,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
               )}
               {showInlineHint && (
                 <span className="min-w-0 truncate text-subtle text-sm">
-                  {props.pastes.length === 0
-                    ? hint
-                    : props.pastes.some((paste) => paste.cut)
-                      ? "a cut paste is not sent in full"
-                      : "chips are sent in full"}
+                  {props.pastes.length === 0 ? hint : "chips are sent in full"}
                 </span>
               )}
               {props.running ? (

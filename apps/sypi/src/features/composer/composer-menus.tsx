@@ -77,16 +77,16 @@ export function ComposerMenus({
       triggerRef={input}
       placement="top start"
       offset={0}
-      // A function replaces the popover's own classes on every SyTUI: the menu draws its frame.
+      // A function replaces the popover's own classes: the menu draws its frame.
       className={() => "flex flex-col max-w-full overflow-y-auto"}
       onOpenChange={(next) => {
         if (!next) attach.close();
       }}
     >
-      {/* The newer SyTUI moves the focus into a popover once it is placed: hand it straight back. */}
+      {/* SyTUI moves the focus into a popover once it is placed: hand it straight back. */}
       <div
         className="flex flex-col min-w-0 max-w-full"
-        {...{ onFocusWithin: () => input.current?.focus() }}
+        onFocusWithin={() => input.current?.focus()}
       >
         <AttachMenu
           options={attach.options}

@@ -27,7 +27,7 @@ async function selectAll(handle: object) {
 }
 
 describe("select all in the message box's menu", () => {
-  it("is offered over a draft where the field can select, and selects through it", async () => {
+  it("is offered over a draft, and selects through the field", async () => {
     const select = vi.fn<() => void>();
     const { client, entry } = await selectAll({ select });
     const services = { config: configWith({}), copy: () => undefined };
@@ -37,16 +37,5 @@ describe("select all in the message box's menu", () => {
     expect(entry?.when?.(target, services)).toBe(true);
     await entry?.run(target, services);
     expect(select).toHaveBeenCalledTimes(1);
-  });
-
-  it("is not offered where the field cannot select its text", async () => {
-    const { client, entry } = await selectAll({});
-    client.setDraft(client.get().activeSessionId ?? "", "some words");
-    expect(
-      entry?.when?.(
-        { kind: "composer", payload: undefined as never },
-        { config: configWith({}), copy: () => undefined },
-      ),
-    ).toBe(false);
   });
 });

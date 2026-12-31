@@ -1,6 +1,3 @@
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { mount, type Mounted } from "./harness.tsx";
 
@@ -9,11 +6,6 @@ const paste = (text: string): string => `\u001b[200~${text}\u001b[201~`;
 const lines = (count: number): string =>
   Array.from({ length: count }, (_, i) => `line ${i} of a long log`).join("\n");
 const long = lines(5_000);
-
-// A SyTUI with this module offers the app the whole paste; the published alpha cuts it first.
-const offersWhole = existsSync(
-  join(dirname(fileURLToPath(import.meta.resolve("@synthryn/sytui"))), "paste-text.d.ts"),
-);
 
 const noMenu = { composer: { pasteMenuLines: 0 } };
 
@@ -36,14 +28,13 @@ const send = async (m: Mounted): Promise<string> => {
   return m.sent[0] ?? "";
 };
 
-describe.runIf(offersWhole)("a paste longer than the field, offered whole", () => {
+describe("a paste longer than the field", () => {
   it("is sent in full, where the caret was", async () => {
     await withComposer(noMenu, async (m) => {
       await m.view.user.keyboard("ab{ArrowLeft}");
       await m.view.user.keyboard(paste(long));
       await m.settle();
       expect(m.view.frame()).toContain("Pasted 5000 lines");
-      expect(m.view.frame()).not.toContain("cut at 16 KB");
       expect(await send(m)).toBe(`a${long}b`);
     });
   });
@@ -56,26 +47,6 @@ describe.runIf(offersWhole)("a paste longer than the field, offered whole", () =
       await m.view.user.keyboard("{Enter}");
       await m.settle();
       expect(await send(m)).toBe(long);
-    });
-  });
-});
-
-describe.runIf(!offersWhole)("a paste longer than the field, cut on the way in", () => {
-  it("says so in the box and on the chip", async () => {
-    await withComposer(noMenu, async (m) => {
-      await m.view.user.keyboard(paste(long));
-      await m.settle();
-      expect(m.view.frame()).toContain("(cut at 16 KB)");
-      expect(m.view.frame()).toContain("Only the first 16 KB of this paste arrived");
-      expect(m.view.frame()).not.toContain("chips are sent in full");
-    });
-  });
-
-  it("says so when the cut falls inside a wide character", async () => {
-    await withComposer(noMenu, async (m) => {
-      await m.view.user.keyboard(paste(`a${"漢".repeat(9_000)}`));
-      await m.settle();
-      expect(m.view.frame()).toContain("(cut at 16 KB)");
     });
   });
 });
@@ -103,13 +74,11 @@ describe("text the field cannot hold", () => {
     });
   });
 
-  it("leaves an ordinary paste unmarked and whole", async () => {
+  it("sends an ordinary paste whole", async () => {
     await withComposer(noMenu, async (m) => {
       const text = lines(300);
       await m.view.user.keyboard(paste(text));
       await m.settle();
-      expect(m.view.frame()).not.toContain("cut at 16 KB");
-      expect(m.view.frame()).not.toContain("Only the first 16 KB");
       expect(await send(m)).toBe(text);
     });
   });

@@ -21,8 +21,6 @@ export interface Paste {
   readonly token: string;
   readonly text: string;
   readonly label: string;
-  /** The field kept only the beginning of what was pasted. */
-  readonly cut?: boolean;
 }
 
 /** What stands in the input line for a chip; the chip above it carries the words. */
@@ -114,25 +112,18 @@ export function bigPaste(before: string, after: string, config: ComposerConfig):
   return big ? edit : undefined;
 }
 
-/** The chip's words for a paste of `text`; a `cut` one says that its end is missing. */
-export const pasteLabel = (text: string, config: ComposerConfig, cut = false): string =>
+/** The chip's words for a paste of `text`. */
+export const pasteLabel = (text: string, config: ComposerConfig): string =>
   config.pasteLabel
     .replaceAll("{lines}", String(countLines(text)))
-    .replaceAll("{chars}", formatCount(text.length, config.locale)) +
-  (cut ? " (cut at 16 KB)" : "");
+    .replaceAll("{chars}", formatCount(text.length, config.locale));
 
 /** Remembers `text` as a chip and returns the mark that stands for it in `draft`. */
-export function addChip(
-  draft: string,
-  pastes: Paste[],
-  text: string,
-  label: string,
-  cut = false,
-): string {
+export function addChip(draft: string, pastes: Paste[], text: string, label: string): string {
   let n = 1;
   while (draft.includes(pasteMark(n)) || pastes.some((p) => p.token === pasteMark(n))) n += 1;
   const token = pasteMark(n);
-  pastes.push({ token, text, label, cut });
+  pastes.push({ token, text, label });
   return token;
 }
 
@@ -145,12 +136,11 @@ export function collapsePaste(
   after: string,
   pastes: Paste[],
   config: ComposerConfig,
-  cut = false,
 ): string {
   const edit =
     bigPaste(before, after, config) ?? (fitsField(after) ? undefined : diffEdit(before, after));
   if (edit === undefined) return after;
-  const token = addChip(before, pastes, edit.inserted, pasteLabel(edit.inserted, config, cut), cut);
+  const token = addChip(before, pastes, edit.inserted, pasteLabel(edit.inserted, config));
   return before.slice(0, edit.start) + token + after.slice(edit.start + edit.inserted.length);
 }
 

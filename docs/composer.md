@@ -112,8 +112,8 @@ to yourself.
 
 A paste of at least `composer.pasteLines` lines (10) or `composer.pasteChars` characters (2000)
 collapses into a chip above the input worded by `composer.pasteLabel` (`Pasted {lines} lines`); the input line holds only a short `[▣1]` mark for it. The chip is sent in
-full. The message box itself holds 16 KB of text, so a longer paste always stays a chip. A SyTUI that
-hands SyPi only the beginning of such a paste makes the chip say `(cut at 16 KB)`. Slash-looking lines inside a paste never run as commands.
+full. The message box itself holds 16 KB of text, so a longer paste always stays a chip. A
+paste of more than 4 MiB is dropped with a notice. Slash-looking lines inside a paste never run as commands.
 
 In Kitty 0.32.2 the question that asks you to confirm a paste can be answered by your next paste.
 
