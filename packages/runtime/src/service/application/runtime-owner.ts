@@ -63,7 +63,6 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   ctx.historyPages = historyPages;
   ctx.historySelectionGeneration = 0;
   ctx.rememberSession(ctx.seed);
-  await ctx.refreshAssistantWindow(ctx.seed);
   ctx.skillSettingsGeneration = 0;
   ctx.fileOwnerFor = (folder) => fileOwnerIn(ctx, folder);
   const runtime = ctx.fileOwnerFor({
@@ -85,6 +84,8 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
       mcp: ctx.mcpConnections,
     }),
   );
+  // Reads saved calls back with the folder's owners, so it follows them.
+  await ctx.refreshAssistantWindow(ctx.seed);
   const providerPermits = new ProviderPermits(2);
   ctx.providerPermits = providerPermits;
   ctx.providerRetry = DEFAULT_TRANSIENT_RETRY;
