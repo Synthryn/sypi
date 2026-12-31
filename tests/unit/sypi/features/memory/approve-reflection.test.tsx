@@ -39,8 +39,11 @@ it.each(SMALL)(
     const memory = inMemoryMemory(SAVED, { id: "summary-long", text: text.join(" "), sources });
     const approve = vi.spyOn(memory, "approveReflection");
     const t = await mount(memory, columns, rows);
+    // The first Tab scrolls down to the button: what was in sight before it counts as shown.
+    const first = t.view.frame();
     await t.view.user.keyboard("{Tab}");
-    const all = [...text, ...sources];
+    const all = [...text, ...sources].filter((word) => !first.includes(word));
+    expect(all.length).toBeGreaterThan(0);
     expect(await unseenWhenGranted(t, all, () => approve.mock.calls.length > 0, " ")).toEqual([]);
     expect(approve).toHaveBeenCalledWith("summary-long");
   },
