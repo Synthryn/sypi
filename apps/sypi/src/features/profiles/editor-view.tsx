@@ -15,6 +15,7 @@ import { Button, IconButton } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { ControlHeight } from "../../ui/control-size.ts";
+import type { KeyPress } from "../../ui/field-keys.ts";
 import { gap, px } from "../../ui/space.ts";
 import { Card, Chip } from "../../ui/surfaces.tsx";
 import { Tabs } from "./tabs.tsx";
@@ -23,12 +24,9 @@ import { PreviewPanel } from "./transfer-view.tsx";
 import { StarterChoices, StarterOfferPanel } from "./starter-view.tsx";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 
-interface KeyEvent {
-  readonly key: string;
-  readonly shortcutKey?: string;
+interface KeyEvent extends KeyPress {
   readonly text?: string | null;
   readonly target?: unknown;
-  readonly modifiers: readonly string[];
   preventDefault(): void;
   stopPropagation(): void;
 }
@@ -103,9 +101,9 @@ export function RuntimeProfilesView({
         confirmDelete: undefined,
         notice: undefined,
       }));
-    } else if (actions[event.shortcutKey ?? event.key] !== undefined) {
+    } else if (actions[event.shortcutKey] !== undefined) {
       consume();
-      void actions[event.shortcutKey ?? event.key]?.();
+      void actions[event.shortcutKey]?.();
     }
   };
 

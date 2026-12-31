@@ -15,10 +15,9 @@ import { ModalSheet } from "../modal-sheet.tsx";
 import { filterTemplates, type Edit, type Library } from "./library.ts";
 import { argumentHint, type PromptTemplate } from "./templates.ts";
 import { fill } from "../../text/template.ts";
+import type { KeyPress } from "../../ui/field-keys.ts";
 
-interface Keys {
-  readonly key: string;
-  readonly modifiers: readonly string[];
+interface Keys extends KeyPress {
   preventDefault(): void;
 }
 

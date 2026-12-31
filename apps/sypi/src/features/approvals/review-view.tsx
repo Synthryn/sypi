@@ -10,6 +10,7 @@ import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import { Button } from "../../ui/button.tsx";
 import { ControlHeight } from "../../ui/control-size.ts";
+import type { KeyPress } from "../../ui/field-keys.ts";
 import { DockActions } from "../../ui/dock-card.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Chip, ROW_SURFACE } from "../../ui/surfaces.tsx";
@@ -20,10 +21,7 @@ import { fill } from "../../text/template.ts";
 import { useGuard } from "../ask/permission.tsx";
 import { KeyCatcher } from "../key-catcher.tsx";
 
-interface KeyEvent {
-  readonly key: string;
-  readonly shortcutKey?: string;
-  readonly modifiers: readonly string[];
+interface KeyEvent extends KeyPress {
   readonly repeat?: boolean;
   preventDefault(): void;
   stopPropagation(): void;
@@ -36,7 +34,7 @@ const patchOf = (hunk: ShownHunk): string =>
   ].join("\n");
 
 const keyName = (event: KeyEvent): string =>
-  event.key === " " ? "space" : (event.shortcutKey ?? event.key).toLowerCase();
+  event.key === " " ? "space" : event.shortcutKey.toLowerCase();
 
 const handled = (event: KeyEvent, run: () => void): void => {
   event.preventDefault();

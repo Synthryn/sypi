@@ -10,15 +10,10 @@ import { COMPOSER_PASTE_IMAGE } from "./use-paste-image.ts";
 import { chordOf } from "../settings/panels/chords.ts";
 import { APP_SUSPEND, undoHint } from "../../suspend-key.tsx";
 import { postNotice } from "../../state/notice.ts";
+import type { KeyPress } from "../../ui/field-keys.ts";
 import { matchesChord } from "./model.ts";
 
-interface KeyEvent {
-  readonly key: string;
-  readonly shortcutKey?: string;
-  readonly modifiers: readonly string[];
-}
-
-export interface ComposerKeyEvent extends KeyEvent {
+export interface ComposerKeyEvent extends KeyPress {
   preventDefault(): void;
   stopPropagation(): void;
 }
@@ -27,9 +22,9 @@ export interface ComposerKeyEvent extends KeyEvent {
  * The vim edit command a typed key spells. Commands are US letters, also where the layout types
  * another script, and `D` is not `d`: the typed letter's case is kept.
  */
-export function vimLetter(event: KeyEvent): string | undefined {
+export function vimLetter(event: KeyPress): string | undefined {
   if (event.key.length !== 1 || !event.modifiers.every((mod) => mod === "shift")) return undefined;
-  const letter = event.shortcutKey ?? event.key;
+  const letter = event.shortcutKey;
   return event.key === event.key.toLowerCase() ? letter : letter.toUpperCase();
 }
 
@@ -54,9 +49,9 @@ const CHORD_IDS: ReadonlySet<string> = new Set([
 ]);
 
 /** The chord a vim normal-mode key spells: `g`, `shift+g`, `/`, `ctrl+d`. */
-function typed(event: KeyEvent): string {
+function typed(event: KeyPress): string {
   const mods = event.modifiers.map((mod) => (mod === "control" ? "ctrl" : mod));
-  const key = event.shortcutKey ?? event.key;
+  const key = event.shortcutKey;
   const letter = /^\p{L}$/u.test(key);
   if (letter && key !== key.toLowerCase() && !mods.includes("shift")) mods.push("shift");
   return normalizeChord(
@@ -82,7 +77,7 @@ let undoHinted = false;
  * the suspend chord on an empty composer and, with the vim preset, the normal-mode key on an empty composer.
  */
 export function composerKey(
-  event: KeyEvent,
+  event: KeyPress,
   view: {
     readonly context: FeatureContext;
     readonly sessionId: string;

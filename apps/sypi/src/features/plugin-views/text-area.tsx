@@ -4,6 +4,7 @@ import { testIdKey } from "../../ui/test-id.ts";
 import { useContext, useRef, type ReactElement, type RefCallback } from "react";
 import { TextArea, type DirectHandle } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
+import type { KeyPress } from "../../ui/field-keys.ts";
 import { Reveal } from "../../ui/page-focus.ts";
 import { ViewButton } from "./controls.tsx";
 
@@ -12,17 +13,10 @@ const sendKeys = (submitKey: string): readonly string[] =>
   submitKey === "ctrl+enter" ? [submitKey, "alt+enter"] : [submitKey];
 
 /** Whether this key press sends the field: the key the setting names, with exactly its modifier. */
-const sendsText = (
-  submitKey: string,
-  event: {
-    readonly key: string;
-    readonly shortcutKey?: string;
-    readonly modifiers: readonly string[];
-  },
-): boolean => {
+const sendsText = (submitKey: string, event: KeyPress): boolean => {
   const [modifier, key] = submitKey.split("+");
   return (
-    (event.shortcutKey ?? event.key).toLowerCase() === key &&
+    event.shortcutKey.toLowerCase() === key &&
     event.modifiers.length === 1 &&
     event.modifiers[0] === modifier
   );

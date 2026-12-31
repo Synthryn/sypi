@@ -6,6 +6,7 @@ import { COMMAND, mount } from "./harness.tsx";
 
 const press = (key: string, modifiers: string[]) => ({
   key,
+  shortcutKey: key,
   modifiers,
   preventDefault: vi.fn<() => void>(),
   stopPropagation: vi.fn<() => void>(),

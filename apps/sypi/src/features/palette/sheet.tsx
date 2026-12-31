@@ -38,6 +38,7 @@ import {
 import { splitScopeQuery, toggleScopeQuery } from "./scopes.ts";
 import { hintRows, PaletteHints } from "./hints.tsx";
 import { useCutGroup } from "./cut-heading.ts";
+import type { KeyPress } from "../../ui/field-keys.ts";
 
 /** Columns of the search box a placeholder cannot use: the sheet padding, borders and the search icon. */
 const SEARCH_CHROME = 9;
@@ -103,10 +104,7 @@ export function PaletteSheet({
   /** Rows the footer takes; the list gives them up so the footer never scrolls out of the sheet. */
   readonly footerRows?: number;
   /** Sees every key pressed in the sheet; true: it took the key. */
-  readonly onKey?: (event: {
-    readonly key: string;
-    readonly modifiers: readonly string[];
-  }) => boolean;
+  readonly onKey?: (event: KeyPress) => boolean;
   readonly width: number;
   /** Set: an airy card of this many rows (`palette.rowsNarrow` on a narrow window), never fullscreen. */
   readonly rows?: number;

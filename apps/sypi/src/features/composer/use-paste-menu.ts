@@ -13,15 +13,10 @@ import {
   type Edit,
   type SessionMemory,
 } from "./model.ts";
+import type { KeyPress } from "../../ui/field-keys.ts";
 import { fitsField } from "./field-limit.ts";
 import { PASTE_OPTIONS, pasteReplacement, type PasteChoice } from "./paste-menu.ts";
 import { CONNECTING_SESSION, liveSessionId } from "../../runtime/pending.ts";
-
-interface KeyEvent {
-  readonly key: string;
-  readonly shortcutKey?: string;
-  readonly modifiers: readonly string[];
-}
 
 /** A large paste the person has not answered yet: the draft does not hold it until they do. */
 interface Pending {
@@ -88,7 +83,7 @@ export function usePasteMenu(view: {
   };
 
   /** Arrows then Enter, Alt chords and Esc drive the open menu; Enter picks the highlighted row. */
-  const key = (event: KeyEvent): boolean => {
+  const key = (event: KeyPress): boolean => {
     if (config.rawPasteKey !== "" && matchesChord(event, config.rawPasteKey)) {
       rawNext.current = true;
       setNotice("The next paste is inserted as plain text");
@@ -116,7 +111,7 @@ export function usePasteMenu(view: {
       (option) =>
         event.modifiers.length === 1 &&
         event.modifiers[0] === "alt" &&
-        (event.shortcutKey ?? event.key).toLowerCase() === option.key,
+        event.shortcutKey.toLowerCase() === option.key,
     );
     if (chord === undefined) return false;
     void pick(chord.id);

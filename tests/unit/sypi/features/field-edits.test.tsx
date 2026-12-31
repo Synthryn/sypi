@@ -6,7 +6,8 @@ import { CTRL, FakeLibrary, fixture, mountLibrary, unmountLibraries } from "./li
 
 afterEach(unmountLibraries);
 
-const key = (k: string, ...modifiers: string[]): boolean => fieldEdit({ key: k, modifiers });
+const key = (k: string, ...modifiers: string[]): boolean =>
+  fieldEdit({ key: k, shortcutKey: k, modifiers });
 
 // A terminal sends Cmd+Left, Cmd+Right and Cmd+Backspace as Ctrl+A, Ctrl+E and Ctrl+U: in a search
 // field those are text edits, never a page's keys.

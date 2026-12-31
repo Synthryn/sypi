@@ -226,7 +226,7 @@ export function BoardView({
       return false;
     }
     if (event.modifiers.length > 0) return false;
-    const letter = event.shortcutKey ?? event.key;
+    const letter = event.shortcutKey;
     const move = MOVES[letter];
     if (move !== undefined) {
       page.set((s) => ({

@@ -5,6 +5,7 @@ import { APPROVAL_ACTIONS, type Approvals } from "./model.ts";
 import { useEffect, type ReactElement, type ReactNode } from "react";
 import { useStore } from "../../state/store.ts";
 import { modalsOpen, paletteOpen, sheetRefocus, sheetsAlone } from "../../ui/modals-open.ts";
+import type { KeyPress } from "../../ui/field-keys.ts";
 
 /** The chords that scroll the card; the page's key bindings do not reach it above a sheet. */
 const SCROLL_ACTIONS = [
@@ -16,7 +17,7 @@ const SCROLL_ACTIONS = [
 
 /** Runs the answer or scroll the pressed key is bound to; false when it is bound to neither. */
 export function answerChord(
-  event: { readonly key: string; readonly modifiers: readonly string[] },
+  event: KeyPress,
   chords: ReadonlyMap<string, readonly string[]>,
   approvals: Approvals,
   actions: ActionRegistry,
@@ -52,10 +53,7 @@ export function AboveSheets({
   children,
 }: {
   readonly label: string;
-  readonly onChord: (event: {
-    readonly key: string;
-    readonly modifiers: readonly string[];
-  }) => boolean;
+  readonly onChord: (event: KeyPress) => boolean;
   readonly children: ReactNode;
 }): ReactElement {
   useEffect(() => {

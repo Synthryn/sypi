@@ -6,6 +6,7 @@ import { Icon } from "../ui/icon.tsx";
 import { useMetrics } from "../ui/metrics.ts";
 import { gap, px } from "../ui/space.ts";
 import { fieldInk } from "../ui/text-box.tsx";
+import type { KeyPress } from "../ui/field-keys.ts";
 
 /**
  * The key field of a page, drawn as the kit's search field: a surface with an icon before a
@@ -32,12 +33,9 @@ export function PageField({
   readonly fieldKey: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
-  readonly onKeyDown: (event: {
-    readonly key: string;
-    readonly modifiers: readonly string[];
-    preventDefault(): void;
-    stopPropagation(): void;
-  }) => void;
+  readonly onKeyDown: (
+    event: KeyPress & { preventDefault(): void; stopPropagation(): void },
+  ) => void;
   readonly placeholder: string;
   readonly icon?: IconId;
   readonly rows?: number | undefined;

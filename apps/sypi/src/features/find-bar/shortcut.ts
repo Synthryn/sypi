@@ -1,5 +1,6 @@
 import type { SypiConfig } from "../../config/schema.ts";
 import { matchesChord } from "../composer/model.ts";
+import type { KeyPress } from "../../ui/field-keys.ts";
 
 export const FIND_OPEN = "find.open";
 
@@ -9,7 +10,7 @@ export const FIND_OPEN = "find.open";
  * move).
  */
 export function composerShortcut(
-  event: { readonly key: string; readonly modifiers: readonly string[] },
+  event: KeyPress,
   config: SypiConfig,
   findKeys: readonly string[] = [config.keys.find],
 ): string | undefined {

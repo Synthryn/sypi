@@ -1,10 +1,8 @@
 import type { RefObject } from "react";
 import type { DirectHandle } from "@synthryn/sytui";
+import type { KeyPress } from "../../ui/field-keys.ts";
 
-export interface KeyEvent {
-  readonly key: string;
-  readonly shortcutKey?: string;
-  readonly modifiers: readonly string[];
+export interface KeyEvent extends KeyPress {
   readonly target?: DirectHandle;
   preventDefault(): void;
   stopPropagation(): void;
@@ -37,7 +35,7 @@ export function cardKeys(field: RefObject<DirectHandle | null>, onKey: (event: K
     // the scrolling body under the button can read an arrow as a scroll (the host runs capture
     // handlers; the JSX types omit them).
     onKeyDownCapture: (event: KeyEvent): void => {
-      if (event.modifiers.length > 0 || !STEP_KEYS.has(event.shortcutKey ?? event.key)) return;
+      if (event.modifiers.length > 0 || !STEP_KEYS.has(event.shortcutKey)) return;
       if (event.target === undefined || event.target.kind === "input") return;
       field.current?.focus();
       onKey(event);

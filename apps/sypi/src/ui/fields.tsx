@@ -12,6 +12,7 @@ import { graphemes } from "../text/graphemes.ts";
 import { useMetrics } from "./metrics.ts";
 import { Leave } from "./page-focus.ts";
 import { FieldFrame, fieldInk } from "./text-box.tsx";
+import type { KeyPress } from "./field-keys.ts";
 
 export { SearchField } from "./list.tsx";
 
@@ -111,12 +112,9 @@ export function Field({
   const width = placed === undefined ? columns - reserve - FIELD_CHROME - 1 : placed - FIELD_CHROME;
   // The box wraps a long value and shows only its last line: grow it so the whole value shows.
   const lines = fieldLines(value, width, config.extensions.fieldMaxLines);
-  const onKeyDown = (event: {
-    key: string;
-    modifiers: readonly string[];
-    preventDefault(): void;
-    stopPropagation(): void;
-  }): void => {
+  const onKeyDown = (
+    event: KeyPress & { preventDefault(): void; stopPropagation(): void },
+  ): void => {
     if (event.modifiers.length > 0) {
       // The field reads chords as cursor moves; the palette's must still open it.
       const keys = actions.get(PALETTE_OPEN)?.keys ?? [];

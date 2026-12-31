@@ -1,3 +1,13 @@
+import type { DirectKeyEvent } from "@synthryn/sytui";
+
+/**
+ * What a key press says to a shortcut. SyTUI names Ctrl `ctrl` on the key events of elements and
+ * `control` on the raw ones.
+ */
+export type KeyPress = Pick<DirectKeyEvent, "key" | "shortcutKey"> & {
+  readonly modifiers: readonly string[];
+};
+
 /** Line moves and deletes a text field makes with Ctrl: readline's start, end and kills. */
 const LINE_EDITS: readonly string[] = ["a", "e", "k", "u", "w"];
 
@@ -8,17 +18,12 @@ const LINE_EDITS: readonly string[] = ["a", "e", "k", "u", "w"];
  * would act on a plain edit (dropping staged settings on a word delete). Character moves
  * (Ctrl+B/F/D/H) stay free for pages: the arrows, Backspace and Delete make those edits.
  */
-export function fieldEdit(event: {
-  readonly key: string;
-  readonly shortcutKey?: string;
-  readonly modifiers: readonly string[];
-}): boolean {
+export function fieldEdit(event: KeyPress): boolean {
   const { modifiers } = event;
   if (modifiers.includes("meta") || modifiers.includes("super")) return false;
-  // SyTUI names Ctrl `ctrl` on key events and `control` on semantic ones.
   const control = modifiers.includes("ctrl") || modifiers.includes("control");
   const alt = modifiers.includes("alt");
-  const typed = event.shortcutKey ?? event.key;
+  const typed = event.shortcutKey;
   const key = typed.toLowerCase();
   // A capital letter is a Shift chord: terminals send Alt+Shift+B as Alt with a capital B.
   const shift = modifiers.includes("shift") || (typed.length === 1 && typed !== key);

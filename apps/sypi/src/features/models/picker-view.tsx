@@ -25,6 +25,7 @@ import type { ModelRole } from "../../../../../packages/protocol/src/model-contr
 import type { Picker } from "./picker.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import { fill } from "../../text/template.ts";
+import type { KeyPress } from "../../ui/field-keys.ts";
 
 export function PickerView({
   picker,
@@ -187,10 +188,7 @@ export function PickerView({
           ? lines(fill(text.defaultOnlyHint, { providers: onlyDefault.join(", ") }))
           : 0) +
         (catalogs ? lines(text.catalogHint) + 1 : 0);
-  const onKey = (event: {
-    readonly key: string;
-    readonly modifiers: readonly string[];
-  }): boolean => {
+  const onKey = (event: KeyPress): boolean => {
     if (!catalogs) return false;
     const [turnOn, hide] = parseHints(text.catalogHintKeys).map(([key]) => key);
     if (turnOn !== undefined && matchesChord(event, turnOn))

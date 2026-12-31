@@ -24,11 +24,10 @@ import {
 } from "../ui/modals-open.ts";
 import { SheetCard } from "./sheet-card.tsx";
 import { useStore } from "../state/store.ts";
+import type { KeyPress } from "../ui/field-keys.ts";
 
 /** The part of a key press a sheet's handler reads. */
-export interface SheetKeyEvent {
-  readonly key: string;
-  readonly modifiers: readonly string[];
+export interface SheetKeyEvent extends KeyPress {
   readonly defaultPrevented: boolean;
   preventDefault(): void;
 }

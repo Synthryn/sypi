@@ -40,6 +40,17 @@ describe("Ctrl+C and Ctrl+D in the composer", () => {
     }
   });
 
+  it("Ctrl+D quits on a layout that types another letter there", async () => {
+    const { view, quits } = await mountWithQuit();
+    try {
+      // The Kitty protocol's report of Ctrl+в, whose key is D on a US keyboard.
+      await view.user.keyboard("\u001b[1074::100;5u");
+      expect(quits).toEqual([1]);
+    } finally {
+      await view.unmount();
+    }
+  });
+
   it("Ctrl+C quits only once the draft is empty", async () => {
     const { view, quits, actions } = await mountWithQuit();
     try {

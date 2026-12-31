@@ -6,6 +6,7 @@ import type { AppStore } from "../../../state/app-state.ts";
 import type { ClientStore } from "../../../state/client-store.ts";
 import type { Store } from "../../../state/create-store.ts";
 import type { ThemeCatalog } from "../../../theme/registry.ts";
+import type { KeyPress } from "../../../ui/field-keys.ts";
 import type { SettingsPage } from "../state.ts";
 
 export interface PanelContext {
@@ -18,12 +19,7 @@ export interface PanelContext {
   readonly catalog: ThemeCatalog;
 }
 
-export interface PanelKey {
-  readonly key: string;
-  /** The US key when the typed character cannot name a shortcut; newer SyTUI only. */
-  readonly shortcutKey?: string;
-  readonly modifiers: readonly string[];
-}
+export type PanelKey = KeyPress;
 
 /**
  * A focused editor in front of the settings list. It stages through the page (so the page's Save

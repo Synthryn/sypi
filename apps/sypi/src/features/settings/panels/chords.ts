@@ -21,7 +21,7 @@ const MODIFIER_NAMES: Readonly<Record<string, string>> = { control: "ctrl", meta
 
 /** The chord a key event spells (`ctrl+shift+p`), or `undefined` for a bare modifier. */
 export function chordOf(event: PanelKey): string | undefined {
-  const typed = event.shortcutKey ?? event.key;
+  const typed = event.shortcutKey;
   const name = typed.toLowerCase();
   if (MODIFIER_KEYS.includes(name)) return undefined;
   const mods = event.modifiers.map((mod) => MODIFIER_NAMES[mod] ?? mod);

@@ -10,15 +10,13 @@ import { Button, IconButton } from "../../ui/button.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Refocus } from "../../ui/page-focus.ts";
+import type { KeyPress } from "../../ui/field-keys.ts";
 import { gap, gapY, px } from "../../ui/space.ts";
 import { Tabs } from "./tabs.tsx";
 import { fill } from "../../text/template.ts";
 import { fieldInk } from "../../ui/text-box.tsx";
 
-interface KeyEvent {
-  readonly key: string;
-  readonly shortcutKey?: string;
-  readonly modifiers: readonly string[];
+interface KeyEvent extends KeyPress {
   preventDefault(): void;
   stopPropagation(): void;
 }
@@ -51,8 +49,7 @@ export function ProfilesView({
 
   const onKeyDown = (event: KeyEvent): void => {
     const plain = event.modifiers.length === 0;
-    // The US letter of the pressed key where the layout types another script.
-    const letter = event.shortcutKey ?? event.key;
+    const letter = event.shortcutKey;
     const consume = (): void => {
       event.preventDefault();
       event.stopPropagation();

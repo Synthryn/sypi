@@ -31,10 +31,9 @@ import { SavedList, previewRows } from "./saved-view.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 import { LibraryToolbar } from "./toolbar-view.tsx";
 import type { Library } from "./types.ts";
+import type { KeyPress } from "../../ui/field-keys.ts";
 
-interface KeyEvent {
-  readonly key: string;
-  readonly modifiers: readonly string[];
+interface KeyEvent extends KeyPress {
   preventDefault(): void;
   stopPropagation(): void;
 }

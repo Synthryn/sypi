@@ -15,6 +15,7 @@ afterEach(async () => {
 
 const press = (key: string, text?: string, modifiers: string[] = []): TypeAheadKey => ({
   key,
+  shortcutKey: key,
   text: text ?? null,
   modifiers,
   preventDefault: () => undefined,

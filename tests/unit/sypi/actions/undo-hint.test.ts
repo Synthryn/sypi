@@ -17,7 +17,7 @@ describe("Ctrl+Z over a draft", () => {
       catalog: shippedCatalog(config, config.actions),
       config,
     };
-    const ctrlZ = { key: "z", modifiers: ["ctrl"] };
+    const ctrlZ = { key: "z", shortcutKey: "z", modifiers: ["ctrl"] };
     expect(composerKey(ctrlZ, view)).toBeUndefined();
     expect(composerKey(ctrlZ, view)).toBeUndefined();
     expect(posted.mock.calls.map(([, text]) => text)).toEqual([

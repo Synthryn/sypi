@@ -2,17 +2,14 @@ import { useCallback, useEffect, useRef, type ReactElement, type ReactNode } fro
 import { TextArea, type DirectHandle } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "../ui/button.tsx";
+import type { KeyPress } from "../ui/field-keys.ts";
 import { useMetrics } from "../ui/metrics.ts";
 import { px } from "../ui/space.ts";
 import { HintLine } from "./hint-line.tsx";
 import { Refocus } from "../ui/page-focus.ts";
 import { KeyCatcher, type CaughtKey } from "./key-catcher.tsx";
 
-export interface PageKey {
-  readonly key: string;
-  readonly shortcutKey?: string;
-  readonly modifiers: readonly string[];
-}
+export type PageKey = KeyPress;
 
 /**
  * Breaks `text` into rows of at most `width` characters, keeping its own line breaks. Rows break

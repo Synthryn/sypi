@@ -6,7 +6,7 @@ import { buildKeymap } from "../../../../apps/sypi/src/actions/keymap.ts";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { mountKit } from "../ui/testing.tsx";
 
-// The published SyTUI reports no waiting sequence, so the app is given one that does.
+// The test renderer has no keymap to wait on, so the app is given a sequence that does.
 const waitingApp = vi.hoisted(() => ({ waiting: false }));
 vi.mock("@synthryn/sytui", async (original) => {
   const real = await original<typeof Sytui>();

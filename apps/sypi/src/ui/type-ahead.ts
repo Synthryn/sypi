@@ -1,3 +1,5 @@
+import type { KeyPress } from "./field-keys.ts";
+
 /** A sheet whose search field is mounted but cannot be trusted with keys yet. */
 interface Sink {
   readonly edit: (apply: (query: string) => string) => void;
@@ -5,10 +7,8 @@ interface Sink {
   readonly cancel: () => void;
 }
 
-export interface TypeAheadKey {
-  readonly key: string;
+export interface TypeAheadKey extends KeyPress {
   readonly text?: string | null | undefined;
-  readonly modifiers: readonly string[];
   preventDefault(): void;
   stopPropagation(): void;
 }

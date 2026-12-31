@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { useApp, type SytuiInputKeyEvent } from "@synthryn/sytui";
+import { useApp, type AppServices, type SytuiInputKeyEvent } from "@synthryn/sytui";
 import { chordOf } from "../features/settings/panels/chords.ts";
 import { formatChord } from "./chord-text.ts";
 import { useEnvironment } from "../theme/context.tsx";
@@ -9,7 +9,7 @@ const listeners = new Set<(chord: string) => void>();
 /** Every key the app reads, before the keymap routes it; never takes it. */
 export function noteKey(event: Pick<SytuiInputKeyEvent, "key" | "modifiers" | "eventType">): false {
   if (event.eventType === "release") return false;
-  const chord = chordOf(event);
+  const chord = chordOf({ ...event, shortcutKey: event.key });
   if (chord !== undefined) for (const listener of listeners) listener(chord);
   return false;
 }
@@ -20,15 +20,15 @@ export function hearKeys(listener: (chord: string) => void): () => void {
   return () => void listeners.delete(listener);
 }
 
-/** The keys of a sequence that waits for its next one. SyTUI says whether one waits (newer SyTUI only). */
+/** The keys of a sequence that waits for its next one. SyTUI says whether one waits. */
 export function ChordHint({ pending }: { readonly pending?: () => boolean }): ReactElement | null {
-  const app = useApp();
+  // On the running app only: a tree drawn without one (tests) has no keymap to wait on.
+  const app: ReturnType<typeof useApp> & Pick<AppServices, "chordPending"> = useApp();
   const { config } = useEnvironment();
   const [strokes, setStrokes] = useState<readonly string[]>([]);
   const waiting = strokes.length > 0;
   useEffect(() => {
-    const query: unknown = Reflect.get(app, "chordPending");
-    const isPending = pending ?? (typeof query === "function" ? () => query() === true : undefined);
+    const isPending = pending ?? app.chordPending;
     if (isPending === undefined) return;
     // The keymap has routed the key by the next turn of the event loop.
     const heard = (chord: string): void => {

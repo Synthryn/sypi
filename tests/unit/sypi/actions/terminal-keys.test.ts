@@ -36,7 +36,7 @@ const kept = (chord: string): boolean => {
   return normal.split("+").includes("super") || TERMINAL_KEEPS.includes(normal);
 };
 
-const key = (name: string, ...modifiers: string[]) => ({ key: name, modifiers });
+const key = (name: string, ...modifiers: string[]) => ({ key: name, shortcutKey: name, modifiers });
 
 describe("default keys and the terminal", () => {
   it("no shipped action in any key preset binds a chord the terminal keeps", () => {

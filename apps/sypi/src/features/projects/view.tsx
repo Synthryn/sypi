@@ -11,6 +11,7 @@ import { matchesChord } from "../composer/model.ts";
 import type { Projects } from "./controller.ts";
 import { rowsOf } from "./model.ts";
 import { detailOf, ProjectItem } from "./row.tsx";
+import type { KeyPress } from "../../ui/field-keys.ts";
 
 /** The searchable project switcher: arrows move, Enter opens, `alt+t` a new tab, `alt+p` pins, `alt+x` removes. */
 export function ProjectsSheet({
@@ -46,11 +47,7 @@ function OpenSheet({
   const all = rowsOf(state.list, { current, ...state }, query, ui.listSize);
   const selected = Math.min(at, Math.max(0, all.length - 1));
   const target = all[selected];
-  const onKeyDown = (event: {
-    key: string;
-    modifiers: readonly string[];
-    preventDefault(): void;
-  }) => {
+  const onKeyDown = (event: KeyPress & { preventDefault(): void }) => {
     const plain = event.modifiers.length === 0;
     const act = (run: () => void): void => {
       event.preventDefault();

@@ -20,6 +20,7 @@ const { onKeyDownCapture } = shellKeys(shippedActionRegistry(), false);
 const goesOn = (): boolean => {
   const event = {
     key: "Escape",
+    shortcutKey: "Escape",
     modifiers: [],
     preventDefault: vi.fn<() => void>(),
     stopPropagation: vi.fn<() => void>(),
