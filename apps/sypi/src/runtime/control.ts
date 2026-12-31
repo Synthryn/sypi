@@ -369,11 +369,12 @@ export interface LibrarySession {
   /** Admission order as a decimal string; a larger number is more recent. */
   readonly sequence: string;
   readonly revision: string; // the metadata revision an update is checked against
-  /** When it last changed (epoch ms), where its last turn stands, its message count and the folder it was recorded in; each if known. */
+  /** When it last changed (epoch ms), where its last turn stands, its message count and the folder it was recorded in, each if known; `private` when a private run started it. */
   readonly updatedAt?: number;
   readonly recovery?: RecoveryName;
   readonly messages?: number;
   readonly workspace?: string;
+  readonly private?: true;
 }
 
 export interface LibraryChange {

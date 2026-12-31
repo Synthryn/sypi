@@ -87,7 +87,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - After a restart the newest turns show their tool calls with name, file and changes again, as the
   older ones do, instead of as a closed card called "tool".
 - `sypi --continue` and `launch.resumeLast` find a session that `sypi --print` started in the folder,
-  instead of saying there is none.
+  instead of saying there is none. `--continue` without an id never opens a private session, in
+  `sypi --print` too.
 - A dialog opened over another one survives a window that becomes narrow or wide.
 - On a short window a dialog keeps rows for its text: its buttons become one row tall.
 - On a small window a question, a permission and a settings change keep every answer inside their card,

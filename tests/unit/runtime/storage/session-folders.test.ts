@@ -95,3 +95,18 @@ it("the catalogue pages a folder's chats and those that recorded none, and a cur
     ).rejects.toMatchObject({ name: "TypeError" });
   });
 });
+
+it("the catalogue marks the chats a private run started, and only those", async () => {
+  await withJournal(async (journal) => {
+    await chat(journal, "ordinary", A.directory);
+    await chat(journal, "hidden", A.directory);
+    const identity = { runtimeId: "runtime", historyId: "history", sessionId: "hidden" };
+    const state = { version: 1, cwd: A.directory, private: true };
+    await journal.writeSessionState(identity, "p", JSON.stringify(state));
+    const page = await journal.pageSessionCatalog(collection, DEFAULT_SESSION_CATALOG_QUERY);
+    expect(page.sessions.map((row) => [row.identity.sessionId, row.private])).toEqual([
+      ["hidden", true],
+      ["ordinary", undefined],
+    ]);
+  });
+});

@@ -133,11 +133,10 @@ describe("resume last session", () => {
     expect(lastSessionIn(listed, book, "/nowhere")).toBeUndefined();
   });
 
-  it("goes by the folder the runtime recorded, whatever this client remembers", () => {
+  it("takes every session with a recorded folder, as the runtime lists only this folder's, but no private one", () => {
     const listed = [
-      { ...entry("printed", "50"), workspace: "/w" },
-      { ...entry("b", "60"), workspace: "/other" },
-      { ...entry("elsewhere", "70"), workspace: "/other" },
+      { ...entry("printed", "50"), workspace: "/link/to/w" },
+      { ...entry("b", "60"), workspace: "/w", private: true as const },
       entry("unrecorded", "80"),
     ];
     expect(lastSessionIn(listed, book, "/w")?.id).toBe("printed");

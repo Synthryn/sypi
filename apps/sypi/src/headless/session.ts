@@ -5,6 +5,7 @@ import type { ModelControls } from "../../../../packages/protocol/src/model-cont
 import { forkConfig } from "../config/domains/fork.ts";
 import { applyLaunchModel, withheld } from "../features/models/resolve.ts";
 import { addLaunchDirectories } from "../features/session-commands/launch-extras.ts";
+import { leftOut, newestToContinue } from "../features/session-commands/resume-last.ts";
 import { fill } from "../text/template.ts";
 import type { HeadlessOptions } from "./args.ts";
 
@@ -48,14 +49,12 @@ export async function prepareSession(
     const sessions = (await control.library?.list()) ?? [];
     const found =
       options.continue === "last"
-        ? sessions
-            .filter((entry) => !entry.archived)
-            .toSorted((a, b) => (BigInt(b.sequence) > BigInt(a.sequence) ? 1 : -1))[0]
+        ? newestToContinue(sessions)
         : sessions.find((entry) => entry.id === options.continue);
     if (found === undefined) {
       throw new Error(
         options.continue === "last"
-          ? "no earlier session to continue"
+          ? ["no earlier session to continue", ...leftOut(sessions)].join("; ")
           : `no session "${options.continue}" to continue`,
       );
     }
