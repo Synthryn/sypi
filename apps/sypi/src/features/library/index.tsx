@@ -1,6 +1,8 @@
 import type { ActionResult } from "../../actions/registry.ts";
 import type { ControlResult, LibrarySession, RuntimeControl } from "../../runtime/control.ts";
 import { listingOpen } from "./open-session.ts";
+import { LIBRARY_OPEN } from "./ids.ts";
+import { resumeSession } from "./resume.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { recordedEvents } from "../../runtime/recorded.ts";
 import { postNotice } from "../../state/notice.ts";
@@ -14,32 +16,11 @@ import { createLibrary } from "./state.ts";
 import { LibraryView } from "./view.tsx";
 import { fill } from "../../text/template.ts";
 
-export const LIBRARY_OPEN = "session.switch";
 export const SESSION_NEW = "session.new";
 
 export const SESSION_RENAME = "session.rename";
 /** Continues the session named by its argument (a session id); the palette's session entries run it. */
 export const SESSION_RESUME = "session.resume";
-
-/**
- * Makes `target` the session the composer continues. A runtime that cannot switch sessions only
- * shows its stored transcript.
- */
-export async function resumeSession(
-  control: RuntimeControl,
-  client: ClientStore,
-  target: Pick<LibrarySession, "id" | "title">,
-): Promise<ActionResult> {
-  const resume = control.library?.resume;
-  if (resume === undefined) {
-    client.switchSession(target.id);
-    return { ok: true };
-  }
-  const result = await resume(target);
-  if (!result.ok) return result;
-  client.switchSession(result.sessionId);
-  return { ok: true };
-}
 
 /** The stored view of one admission is a client session of its own: `<session>#<admission>`. */
 const admissionViewId = (item: Pick<SavedItem, "sessionId" | "submissionId">): string =>

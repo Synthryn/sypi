@@ -4,7 +4,8 @@ import type { EventHistoryIdentity } from "../../../../packages/protocol/src/eve
 import type { RecordedMessagePage } from "../../../../packages/runtime/src/sessions/recorded-messages.ts";
 import type { ConversationTextPart } from "../../../../packages/runtime/src/storage/conversation-text.ts";
 import type { Feature } from "../../../../apps/sypi/src/features/feature.ts";
-import { LIBRARY_OPEN, libraryFeature } from "../../../../apps/sypi/src/features/library/index.tsx";
+import { LIBRARY_OPEN } from "../../../../apps/sypi/src/features/library/ids.ts";
+import { libraryFeature } from "../../../../apps/sypi/src/features/library/index.tsx";
 import { mountFeature } from "../features/testing.tsx";
 import { transcriptFeature } from "../../../../apps/sypi/src/features/transcript/index.ts";
 import type {

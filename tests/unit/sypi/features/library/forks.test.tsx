@@ -6,10 +6,8 @@ import type {
 import type { SessionForkLink } from "../../../../../apps/sypi/src/runtime/fork-control.ts";
 import { mountFeature } from "../testing.tsx";
 import { FakeLibrary, fixture } from "./harness.tsx";
-import {
-  LIBRARY_OPEN,
-  libraryFeature,
-} from "../../../../../apps/sypi/src/features/library/index.tsx";
+import { LIBRARY_OPEN } from "../../../../../apps/sypi/src/features/library/ids.ts";
+import { libraryFeature } from "../../../../../apps/sypi/src/features/library/index.tsx";
 
 const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {

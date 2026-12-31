@@ -7,7 +7,7 @@ import { adoptSession } from "../../runtime/pending.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
 import { postNotice } from "../../state/notice.ts";
-import { LIBRARY_OPEN } from "../library/index.tsx";
+import { LIBRARY_OPEN } from "../library/ids.ts";
 import { applyLaunchModel } from "../models/resolve.ts";
 import { addLaunchDirectories, forkRequested } from "./launch-extras.ts";
 import { watchMaxCost } from "./max-cost.ts";

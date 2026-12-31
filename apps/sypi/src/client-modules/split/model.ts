@@ -5,7 +5,7 @@ import type { LibrarySession, RuntimeControl } from "../../runtime/control.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
-import { resumeSession } from "../../features/library/index.tsx";
+import { resumeSession } from "../../features/library/resume.ts";
 import { showToast } from "../../features/toasts/hub.ts";
 import { fill } from "../../text/template.ts";
 

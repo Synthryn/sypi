@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
-import { SESSION_TREE } from "../fork/index.tsx";
+import { SESSION_TREE } from "../fork/ids.ts";
 
 /**
  * Two Escape presses within `composer.doubleEscapeMs` while `idle` (an empty composer, nothing

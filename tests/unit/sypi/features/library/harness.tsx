@@ -13,10 +13,8 @@ import type {
   StoredMessage,
 } from "../../../../../apps/sypi/src/runtime/control.ts";
 import { mountFeature } from "../testing.tsx";
-import {
-  LIBRARY_OPEN,
-  libraryFeature,
-} from "../../../../../apps/sypi/src/features/library/index.tsx";
+import { LIBRARY_OPEN } from "../../../../../apps/sypi/src/features/library/ids.ts";
+import { libraryFeature } from "../../../../../apps/sypi/src/features/library/index.tsx";
 
 export const CTRL = (key: string): string => `{Control>}${key}{/Control}`;
 export const ALT = (key: string): string => `{Alt>}${key}{/Alt}`;

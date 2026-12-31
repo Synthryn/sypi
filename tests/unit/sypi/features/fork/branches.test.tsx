@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { SessionForkLink } from "../../../../../apps/sypi/src/runtime/fork-control.ts";
 import { FakeForks, mount, unmounts } from "./harness.tsx";
+import { SESSION_TREE } from "../../../../../apps/sypi/src/features/fork/ids.ts";
 import {
   SESSION_BRANCH_NEXT,
   SESSION_BRANCH_PREVIOUS,
-  SESSION_TREE,
 } from "../../../../../apps/sypi/src/features/fork/index.tsx";
 
 const branches = (): SessionForkLink[] => [

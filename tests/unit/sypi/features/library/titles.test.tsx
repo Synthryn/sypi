@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { deriveTitle } from "../../../../../apps/sypi/src/features/library/auto-title.ts";
-import { LIBRARY_OPEN } from "../../../../../apps/sypi/src/features/library/index.tsx";
+import { LIBRARY_OPEN } from "../../../../../apps/sypi/src/features/library/ids.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import {
   ALT,

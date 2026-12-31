@@ -8,7 +8,8 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { PaletteSheet } from "../palette/sheet.tsx";
 import { createStore, type Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
-import { resumeSession } from "../library/index.tsx";
+import { resumeSession } from "../library/resume.ts";
+import { SESSION_TREE } from "./ids.ts";
 import { BranchSwitch, type BranchProps } from "./branch-switch.tsx";
 import {
   branchGroups,
@@ -27,7 +28,6 @@ import { fill } from "../../text/template.ts";
 /** The declared actions behind `/fork`, the palette's "fork from a message" and `/tree`. */
 export const SESSION_FORK = "session.fork";
 export const SESSION_FORK_PICK = "session.fork.pick";
-export const SESSION_TREE = "session.tree";
 export const SESSION_FORK_SUMMARY = "session.fork.summary";
 export const SESSION_BRANCH_PREVIOUS = "session.branch.previous";
 export const SESSION_BRANCH_NEXT = "session.branch.next";

@@ -3,11 +3,11 @@ import type { SessionForkLink } from "../../../../../apps/sypi/src/runtime/fork-
 import { mountFeature } from "../testing.tsx";
 import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
 import { FakeForks, mount, unmounts } from "./harness.tsx";
+import { SESSION_TREE } from "../../../../../apps/sypi/src/features/fork/ids.ts";
 import {
   SESSION_FORK,
   SESSION_FORK_PICK,
   SESSION_FORK_SUMMARY,
-  SESSION_TREE,
   forkFeature,
 } from "../../../../../apps/sypi/src/features/fork/index.tsx";
 

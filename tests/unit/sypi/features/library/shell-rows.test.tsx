@@ -2,10 +2,8 @@ import { expect, it } from "vitest";
 import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
 import { mountFeature } from "../testing.tsx";
 import { FakeLibrary, fixture } from "./harness.tsx";
-import {
-  LIBRARY_OPEN,
-  libraryFeature,
-} from "../../../../../apps/sypi/src/features/library/index.tsx";
+import { LIBRARY_OPEN } from "../../../../../apps/sypi/src/features/library/ids.ts";
+import { libraryFeature } from "../../../../../apps/sypi/src/features/library/index.tsx";
 
 it("keeps the selected row and the hints on screen between the shell header and status line", async () => {
   const control = { library: new FakeLibrary(fixture(60)) } as unknown as RuntimeControl;

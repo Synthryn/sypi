@@ -9,8 +9,8 @@ import { choose } from "../../../../../apps/sypi/src/features/palette/choose.ts"
 import { paletteSources } from "../../../../../apps/sypi/src/features/palette/index.tsx";
 import { mountFeature } from "../testing.tsx";
 import { FakeLibrary, fixture } from "./harness.tsx";
+import { LIBRARY_OPEN } from "../../../../../apps/sypi/src/features/library/ids.ts";
 import {
-  LIBRARY_OPEN,
   SESSION_NEW,
   libraryFeature,
 } from "../../../../../apps/sypi/src/features/library/index.tsx";
