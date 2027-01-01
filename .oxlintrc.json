@@ -134,6 +134,29 @@
       }
     },
     {
+      // A notification needs a rule for who may hear it, which its name's type asks for.
+      "files": ["**/packages/runtime/src/service/application/**"],
+      "excludeFiles": ["**/packages/runtime/src/service/application/rpc-frames.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "(^|/)(?:apps/sypi|@?sytui)(?:/|$)",
+                "message": "The headless runtime must not import the TUI or SyTUI packages."
+              },
+              {
+                "regex": "/rpc-envelope\\.ts$",
+                "importNames": ["encodeRpcNotification"],
+                "message": "Send notifications with notify or noticeFrame of rpc-frames.ts."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       // Wire and client packages validate inbound data with guards instead of asserting it.
       "files": [
         "**/packages/protocol/**",

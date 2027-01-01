@@ -205,21 +205,25 @@ it("a wake connection never receives the call's arguments in a queue snapshot, a
   // A snapshot notice with no profile still loses its approval and its queue's arguments.
   const origin = object(result(await window.call("client.runtime.open", {})));
   const notice = {
-    snapshot: { pendingApproval: origin["pendingApproval"], queue: origin["queue"] },
+    snapshot: {
+      session: origin["session"],
+      pendingApproval: origin["pendingApproval"],
+      queue: origin["queue"],
+    },
   };
   const controllerSeen = notification(window.connection, "runtime.session.stop.state");
   run.ctx?.fanout(encodeRpcNotification("runtime.session.stop.state", notice));
   expect(JSON.stringify((await controllerSeen).params)).toContain(MARKER);
   await eventually(() => expect(wakeFrames.join("")).toContain("runtime.session.stop.state"));
   // Nor does one with neither a profile nor a queue.
-  const bare = notification(window.connection, "runtime.session.cancel.state");
+  const bare = notification(window.connection, "runtime.session.usage");
   run.ctx?.fanout(
-    encodeRpcNotification("runtime.session.cancel.state", {
-      snapshot: { pendingApproval: origin["pendingApproval"] },
+    encodeRpcNotification("runtime.session.usage", {
+      snapshot: { session: origin["session"], pendingApproval: origin["pendingApproval"] },
     }),
   );
   expect(JSON.stringify((await bare).params)).toContain(MARKER);
-  await eventually(() => expect(wakeFrames.join("")).toContain("runtime.session.cancel.state"));
+  await eventually(() => expect(wakeFrames.join("")).toContain("runtime.session.usage"));
 
   // The offers reply names the call's selectors, so a non-controller is refused it.
   const offers = encodeRpcRequest("client.approval.offers.get", "offers", {

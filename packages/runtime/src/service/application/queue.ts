@@ -1,10 +1,6 @@
 import { INTERFACE_CLIENT_PREFIX } from "../../../../protocol/src/private-stream.ts";
-import { encodeRpcNotification, parseRpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
-import {
-  parseControlFrame,
-  type ControlObject,
-  type ControlValue,
-} from "../../../../protocol/src/session-contract.ts";
+import { parseRpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
+import { parseControlFrame, type ControlValue } from "../../../../protocol/src/session-contract.ts";
 import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import type {
   JournalQueueReceipt,
@@ -20,7 +16,7 @@ import {
   providerBindingIdentity,
   providerBindingFor,
 } from "./provider-binding.ts";
-import { controlValue, digest, asJsonFrame, notify } from "./rpc-frames.ts";
+import { digest, asJsonFrame, noticeFrame, notify } from "./rpc-frames.ts";
 import { admitForSession, initialSession, pauseKey, appendEvent } from "./session-state.ts";
 import { taskLine } from "../../../../protocol/src/child-work-contract.ts";
 import { childProgress } from "./child-progress.ts";
@@ -29,7 +25,8 @@ import { folderPart, sessionFolder, type WholeQueue } from "./queue-folders.ts";
 import { admittedFolder } from "./folder-owners.ts";
 import type { RuntimeContext } from "./context.ts";
 import { leftForGood } from "./left-private.ts";
-import { knownTo, privateSubject } from "./private-work.ts";
+import { isRuntimeEvent } from "./private-rules.ts";
+import { audience, knownTo } from "./private-work.ts";
 import { isDiskFull, onWaitingForSpace, onceSpaceReturns } from "../../storage/full-disk.ts";
 
 type QueueSnapshot = NonNullable<PrivateRuntimeSnapshot["queue"]>;
@@ -136,10 +133,7 @@ export function installQueue(ctx: RuntimeContext): void {
     };
   }
   function queueFrame(snapshot: WholeQueue, connectionId: string): Uint8Array {
-    return encodeRpcNotification(
-      "runtime.queue.changed",
-      controlValue(queueFor(snapshot, connectionId)) as ControlObject,
-    );
+    return noticeFrame("runtime.queue.changed", queueFor(snapshot, connectionId));
   }
   function wholeQueue(): WholeQueue {
     const receipts = [...ctx.visibleQueue.values(), ...ctx.recentTerminal.values()].toSorted(
@@ -226,14 +220,19 @@ export function installQueue(ctx: RuntimeContext): void {
     let sent = false;
     const notice = parseRpcEnvelope(frame);
     const about = noticeSession(notice);
-    const subject =
-      of ??
-      about ??
-      (notice.kind === "notification" ? privateSubject(ctx, notice.params) : undefined);
-    const controllerOnly = notice.kind === "notification" && CONTROLLER_ONLY.test(notice.method);
+    if (notice.kind !== "notification") return false;
+    const event = notice.method;
+    const mayHear = isRuntimeEvent(event) && audience(ctx, event, notice.params, of ?? about);
+    if (!mayHear) {
+      ctx.reportFailure(
+        "a notification was sent to no window",
+        new Error(`who may hear ${event}?`),
+      );
+      return false;
+    }
+    const controllerOnly = CONTROLLER_ONLY.test(event);
     // A session snapshot carries the queue its origin window sees; each window gets its own folder's.
     const whole =
-      notice.kind === "notification" &&
       isRecord(notice.params) &&
       isRecord(notice.params["snapshot"]) &&
       isRecord(notice.params["snapshot"]["queue"])
@@ -245,14 +244,10 @@ export function installQueue(ctx: RuntimeContext): void {
       // A session's own stream goes only to windows showing it; connections without a window see all.
       const shows = ctx.windows.get(connectionId)?.session.identity.sessionId;
       if (about !== undefined && shows !== undefined && shows !== about) continue;
-      if (!knownTo(ctx, connectionId)(subject)) continue;
+      if (!mayHear(connectionId)) continue;
       try {
         let outgoing = frame;
-        if (
-          notice.kind === "notification" &&
-          isRecord(notice.params) &&
-          isRecord(notice.params["snapshot"])
-        ) {
+        if (isRecord(notice.params) && isRecord(notice.params["snapshot"])) {
           const { pendingApproval: held, ...unheld } = notice.params["snapshot"];
           // The prompt's arguments reach only a controlling window, whatever else the snapshot holds.
           const snapshot =
@@ -266,20 +261,17 @@ export function installQueue(ctx: RuntimeContext): void {
             (held !== undefined && !controller)
           ) {
             const { selectionRevision: _originSelection, ...retained } = snapshot;
-            outgoing = encodeRpcNotification(
-              notice.method,
-              controlValue({
-                ...notice.params,
-                snapshot: {
-                  ...(profileId === undefined ? snapshot : retained),
-                  ...(whole === undefined ? {} : { queue: queueFor(whole, connectionId) }),
-                  ...(profileId !== undefined &&
-                  ctx.profileCatalog.loadProfile(profileId)?.status === "available"
-                    ? { selectionRevision: selectionToken(profileId, connectionId) }
-                    : {}),
-                },
-              }) as ControlObject,
-            );
+            outgoing = noticeFrame(event, {
+              ...notice.params,
+              snapshot: {
+                ...(profileId === undefined ? snapshot : retained),
+                ...(whole === undefined ? {} : { queue: queueFor(whole, connectionId) }),
+                ...(profileId !== undefined &&
+                ctx.profileCatalog.loadProfile(profileId)?.status === "available"
+                  ? { selectionRevision: selectionToken(profileId, connectionId) }
+                  : {}),
+              },
+            });
           }
         }
         sent = send(outgoing) || sent;

@@ -15,7 +15,6 @@ import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { workspaceContext } from "./workspace-context.ts";
 import { join, resolve } from "node:path";
-import { encodeRpcNotification } from "../../../../protocol/src/rpc-envelope.ts";
 import { openPrivateProfileCatalog } from "../../profiles/private-store.ts";
 import { REMOVE } from "../../profiles/resolve.ts";
 import { openJournal } from "../../storage/journal.ts";
@@ -32,7 +31,7 @@ import {
   defaultBindings,
   builtIn,
 } from "./provider-binding.ts";
-import { notify } from "./rpc-frames.ts";
+import { noticeFrame, notify } from "./rpc-frames.ts";
 import { schemas, defaultSections } from "./profile-view.ts";
 import type { PrivateRuntimeApplicationOptions } from "./types.ts";
 import type { RuntimeContext } from "./context.ts";
@@ -205,7 +204,7 @@ export async function installBootstrap(
     ctx.portable?.changed();
     let frame: Uint8Array;
     try {
-      frame = encodeRpcNotification("runtime.profile.saved.changed", {
+      frame = noticeFrame("runtime.profile.saved.changed", {
         producer: { epoch: savedEpoch, sequence: ctx.savedSequence },
       });
     } catch {

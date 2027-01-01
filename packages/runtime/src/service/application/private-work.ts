@@ -4,6 +4,12 @@ import type {
   SessionCatalogRow,
 } from "../../../../protocol/src/session-catalog.ts";
 import type { RuntimeContext } from "./context.ts";
+import {
+  EVENT_RULES,
+  METHOD_RULES,
+  type RuntimeEvent,
+  type RuntimeMethod,
+} from "./private-rules.ts";
 import { historyScope } from "./session-state.ts";
 
 // What goes on in a private session is known only to the windows that are, or were, in it. For
@@ -34,15 +40,18 @@ export function knownTo(
   };
 }
 
+const showsOrOpened = (ctx: RuntimeContext, connectionId: string, owner: string): boolean =>
+  ctx.windows.get(connectionId)?.session.identity.sessionId === owner ||
+  ctx.openedSessions.get(connectionId)?.has(owner) === true;
+
 function wasIn(ctx: RuntimeContext, connectionId: string, owner: string): boolean {
-  if (
-    ctx.windows.get(connectionId)?.session.identity.sessionId === owner ||
-    ctx.openedSessions.get(connectionId)?.has(owner) === true
-  )
-    return true;
-  // One that came back after losing its connection knows what it sent before.
+  if (showsOrOpened(ctx, connectionId, owner)) return true;
+  // One that came back after losing its connection knows what it sent before, and is the window
+  // behind the lost connection even while the runtime has not seen that one end.
   const client = ctx.clientInstances.get(connectionId);
   if (client === undefined) return false;
+  for (const [id, other] of ctx.clientInstances)
+    if (other === client && showsOrOpened(ctx, id, owner)) return true;
   for (const receipts of [ctx.visibleQueue, ctx.recentTerminal])
     for (const { scope } of receipts.values())
       if (scope.clientId === client && ctx.privateWork.get(scope.identity.sessionId) === owner)
@@ -107,17 +116,51 @@ const NAMES = [
   ["scope", "identity", "sessionId"],
   ["execution", "runId"],
   ["target", "runId"],
+  ["target", "execution", "runId"],
   ["approval", "execution", "runId"],
   ["activeStop", "identity", "sessionId"],
+  ["activeStop"], // null when nothing runs
+  ["snapshot", "session", "id"],
 ];
 
-/** The session or run a notification's parameters name when it belongs to a private session. */
-export function privateSubject(ctx: RuntimeContext, params: unknown): string | undefined {
-  if (ctx.privateWork.size === 0) return undefined;
-  for (const path of NAMES) {
+/** The sessions and runs the parameters of a request or a notification name; null where they say none. */
+function subjects(params: unknown): (string | null)[] {
+  return NAMES.flatMap((path) => {
     let value = params;
     for (const key of path) value = isRecord(value) ? value[key] : undefined;
-    if (typeof value === "string" && ctx.privateWork.has(value)) return value;
-  }
-  return undefined;
+    return typeof value === "string" || value === null ? [value] : [];
+  });
+}
+
+/** Whether a request names a session, or a run in one, that its window must not learn of. */
+export function refusedFor(
+  ctx: RuntimeContext,
+  connectionId: string,
+  method: RuntimeMethod,
+  params: unknown,
+): boolean {
+  return (
+    ctx.privateWork.size > 0 &&
+    METHOD_RULES.get(method) !== "filtered" &&
+    subjects(params).some((id) => id !== null && hiddenFrom(ctx, connectionId, id))
+  );
+}
+
+/**
+ * Tells which windows a notification sent to all of them may reach; `of` is the session it is about
+ * when the sender knows. Undefined when it should name one and does not: then none may have it.
+ */
+export function audience(
+  ctx: RuntimeContext,
+  event: RuntimeEvent,
+  params: unknown,
+  of: string | undefined,
+): ((connectionId: string) => boolean) | undefined {
+  if (EVENT_RULES.get(event) === "none") return () => true;
+  const named = of === undefined ? subjects(params) : [of];
+  if (named.length === 0) return undefined;
+  return (connectionId) => {
+    const known = knownTo(ctx, connectionId);
+    return named.every((id) => id === null || known(id));
+  };
 }

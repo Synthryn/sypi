@@ -31,6 +31,8 @@ export interface Window {
   rpc: (method: string, params?: ControlObject) => Promise<ControlObject>;
   /** Every notification this window was sent, as JSON, in order. */
   notices: string[];
+  /** The method of each, in the same order. */
+  heard: string[];
   /**
    * Sends `text`, with any files attached, and resolves with the run's terminal status. A send
    * the runtime does not admit rejects with its reply, since no terminal status will follow.
@@ -284,9 +286,13 @@ export async function withFolders(
       // Each window hears every run's end in a shared session; a run waits for its own.
       const finished = new Map<unknown, (status: unknown) => void>();
       const notices: string[] = [];
+      const heardHere: string[] = [];
       connection.onFrame((frame) => {
         const envelope = parseRpcEnvelope(frame);
-        if (envelope.kind === "notification") notices.push(JSON.stringify(envelope.params));
+        if (envelope.kind === "notification") {
+          notices.push(JSON.stringify(envelope.params));
+          heardHere.push(envelope.method);
+        }
         if (envelope.kind === "notification" && envelope.method === "runtime.approval.pending") {
           const approval = envelope.params as unknown as PrivateRuntimeApproval;
           // Every window hears each approval; the first to hear it answers.
@@ -335,6 +341,7 @@ export async function withFolders(
         opened,
         rpc,
         notices,
+        heard: heardHere,
         submit: async (text) => {
           await send(`${clientInstanceId}-${++serial}`, { text });
         },
