@@ -95,6 +95,8 @@ export async function open(runtime: Runtime, ...flags: string[]) {
       await eventually(async () => expect((await session.exit.state()).active).toBe(false));
     },
     listed: async () => (await control.library?.list()) ?? [],
+    /** Whether `/quit` would erase the session. */
+    erases: (id: string) => privates.erases(id),
     /** What `/quit` does in a private run. */
     erase: () => privates.erase(control),
     async close() {

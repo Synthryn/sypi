@@ -167,7 +167,7 @@ describe("a window whose connection is cut", () => {
     expect(a.session.sessionId).toBe(now);
     expect([a.id, b.id]).not.toContain(now);
     expect(a.texts(now)).toContain(GONE);
-    expect(a.texts()).toContain("The text above is not part of the new session");
+    expect(a.texts()).toContain("The text above is not part of the session");
     expect(a.client.get().ui[now]?.draft).toBe("not sent yet");
     await a.ask("after the loss");
     expect(runtime.requests.at(-1)).not.toContain("first of");

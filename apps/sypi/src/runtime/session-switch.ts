@@ -10,7 +10,7 @@ import type { HandoffControl } from "./handoff-control.ts";
 import { failure, type LibrarySession, type SessionSwitch } from "./control.ts";
 import { sideOutcome } from "./side-control.ts";
 import { loadRecordedSession } from "./recorded.ts";
-import type { NamedSession } from "./named-session.ts";
+import { showReplacement, type NamedSession } from "./named-session.ts";
 import { reread } from "./reread.ts";
 import { StaleProfileReply } from "../../../../packages/client/src/remote-profile-peer/peer-state.ts";
 
@@ -176,8 +176,27 @@ export function adoptingSelection<P extends RemoteProfilePeer>(
       if (stale !== undefined && arrival.runtime.profile.id !== id) throw stale;
       return arrival;
     },
+    async deleteProfile(id: string) {
+      const before = await reread(() => peer.openWorkspace());
+      const arrival = await peer.deleteProfile(id);
+      await adopt(arrival);
+      const { sessionId } = arrival.runtime.projection.identity;
+      if (sessionId !== before.runtime.projection.identity.sessionId)
+        showReplacement(client, client.get().activeSessionId, sessionId, PROFILE_GONE);
+      return arrival;
+    },
   });
 }
+
+const PROFILE_GONE = "is under a profile that was deleted";
+
+/** Reads what the runtime holds; `moved` says it put the window in another session, where the screen goes too. */
+export const followingMoves =
+  (client: ClientStore, served: () => string | undefined, resync: () => Promise<void>) =>
+  async (moved: boolean): Promise<void> => {
+    await resync();
+    if (moved) showReplacement(client, client.get().activeSessionId, served(), PROFILE_GONE);
+  };
 
 /** The session now served, as the switch sees it; `running` says a run is active in it. */
 export function activeSessionOf(
@@ -208,6 +227,7 @@ export function exclusiveSelection<P extends RemoteProfilePeer>(
       exclusive(() => peer.createSession(profileId, options)),
     openSession: (sessionId: string, options?: { whileIdle?: boolean }) =>
       exclusive(() => peer.openSession(sessionId, options)),
+    deleteProfile: (profileId: string) => exclusive(() => peer.deleteProfile(profileId)),
     saveDraftAsCopy: (profileId: string, name: string) =>
       exclusive(() => peer.saveDraftAsCopy(profileId, name)),
   });

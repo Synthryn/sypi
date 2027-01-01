@@ -145,11 +145,12 @@ export function showReplacement(
   client: ClientStore,
   from: string | undefined,
   to: string | undefined,
+  why = "no longer exists",
 ): void {
   if (from === undefined || to === undefined || from === to) return;
   postNotice(
     client,
-    "[SyPi warning] This session no longer exists. The text above is not part of the new session that follows.",
+    `[SyPi warning] This session ${why}. The text above is not part of the session that follows.`,
   );
   client.setDraft(to, client.get().ui[from]?.draft ?? "");
   client.setDraft(from, "");
@@ -157,6 +158,6 @@ export function showReplacement(
   client.switchSession(to);
   postNotice(
     client,
-    "[SyPi warning] The session this window was in no longer exists, so this is a new one. The agent knows nothing of what came before.",
+    `[SyPi warning] The session this window was in ${why}, so this is another one. The agent knows nothing of what came before.`,
   );
 }
