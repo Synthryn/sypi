@@ -35,7 +35,9 @@ export function rowLine(
 }
 
 export function titleLine(config: QueueConfig, view: SessionQueueView): string {
-  const title = fill(view.paused ? config.pausedTitle : config.title, {
+  const waits = view.elsewhere && view.rows.some((row) => row.state === "queued");
+  const running = waits ? config.elsewhereTitle : config.title;
+  const title = fill(view.paused ? config.pausedTitle : running, {
     count: String(view.rows.length),
   });
   return view.rows.length === 1 ? title.replace(/\bitems\b/u, "item") : title;
@@ -115,6 +117,8 @@ export interface SessionQueueView {
   readonly paused: boolean;
   /** A message is being served somewhere (maybe another session): a queued message here waits for it. */
   readonly busy: boolean;
+  /** What is served is in another window or folder, so none of this window's rows shows it. */
+  readonly elsewhere: boolean;
   /** Undefined before a real session is chosen; then everything shows and Resume releases all. */
   readonly session: string | undefined;
 }
@@ -135,7 +139,8 @@ export function sessionQueue(
         session === undefined
           ? whole.pausedSessions.length > 0
           : whole.pausedSessions.includes(session),
-      busy: whole.rows.some((row) => row.state === "running"),
+      busy: whole.busyElsewhere === true || whole.rows.some((row) => row.state === "running"),
+      elsewhere: whole.busyElsewhere === true,
       session,
     };
   };
@@ -146,6 +151,7 @@ export function sessionQueue(
     if (
       next.paused === now.paused &&
       next.busy === now.busy &&
+      next.elsewhere === now.elsewhere &&
       next.session === now.session &&
       next.rows.length === now.rows.length &&
       next.rows.every((row, index) => Object.is(row, now.rows[index]))

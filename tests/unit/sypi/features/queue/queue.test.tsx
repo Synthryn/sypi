@@ -125,6 +125,12 @@ describe("the message queue", () => {
     expect(behind.view.frame()).toContain("Queue");
   });
 
+  it("says that a lone message waits for a run this window does not see", async () => {
+    const t = await mount({ ...queueOf([queuedRow(0)]), busyElsewhere: true });
+    expect(t.view.frame()).toContain("waiting for another window or folder");
+    expect(rowOf(t.view.frame(), "Draft 1")).toContain("queued");
+  });
+
   it("shows no pause after a stop with nothing queued, and the pause once a message waits", async () => {
     const t = await mount(queueOf([], 1, ["work"]));
     expect(t.view.frame()).not.toContain("Queue paused");

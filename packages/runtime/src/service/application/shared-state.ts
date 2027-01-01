@@ -18,6 +18,7 @@ import { sessionIdentity, pauseKey } from "./session-state.ts";
 import type { Admitted } from "./queued-execution.ts";
 import { digest } from "./rpc-frames.ts";
 import type { RuntimeContext } from "./context.ts";
+import { leavePrivate } from "./left-private.ts";
 import { joinPrivate, markPrivate } from "./private-work.ts";
 
 export function installSharedState(ctx: RuntimeContext): void {
@@ -131,6 +132,7 @@ export function installSharedState(ctx: RuntimeContext): void {
         }
         afterSequence = page.nextSequence;
       } while (afterSequence !== undefined);
+      leavePrivate(ctx, ctx.privateWork.keys()); // their windows may return to this runtime
     } catch (error) {
       throw new Error("could not enumerate durable queue admissions", { cause: error });
     }

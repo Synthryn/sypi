@@ -33,7 +33,8 @@ import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 import { ownersOf } from "../folder-owners.ts";
 import { chatElsewhere, folderElsewhere, inTurn, renewSeed } from "../session-home.ts";
-import { hiddenFrom, listedRows, markPrivate } from "../private-work.ts";
+import { dropWaiting, stillOwned } from "../left-private.ts";
+import { hiddenFrom, knownTo, listedRows, markPrivate } from "../private-work.ts";
 
 export async function handleSessionCatalogRequest(
   ctx: RuntimeContext,
@@ -76,6 +77,13 @@ export async function handleSessionCatalogRequest(
         status: "refused",
         reason: "this session is open in another window; close it there first",
       });
+    const unknown = !knownTo(ctx, connectionId)(target);
+    if (unknown && stillOwned(ctx, target))
+      return response(call, {
+        status: "refused",
+        reason: "its window may still come back to it; try again in a few minutes",
+      });
+    if (unknown) await dropWaiting(ctx, target);
     const { runtimeId } = sessionIdentity(stateDirectory, own().profile.id);
     const { helpers = [], ...result } = await ctx.journal.deleteSession({
       runtimeId,

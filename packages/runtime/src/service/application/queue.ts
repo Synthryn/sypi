@@ -28,6 +28,7 @@ import { childInWindow } from "./child-scope.ts";
 import { folderPart, sessionFolder, type WholeQueue } from "./queue-folders.ts";
 import { admittedFolder } from "./folder-owners.ts";
 import type { RuntimeContext } from "./context.ts";
+import { leftForGood } from "./left-private.ts";
 import { knownTo, privateSubject } from "./private-work.ts";
 import { isDiskFull, onWaitingForSpace, onceSpaceReturns } from "../../storage/full-disk.ts";
 
@@ -48,6 +49,13 @@ export function queueRow(receipt: JournalQueueReceipt) {
         : "",
   };
 }
+
+const runs = (row: { readonly state: string }) => row.state === "running";
+/** Whether a message of this part would start, were it not for a run the part does not show. */
+const waitsForOthers = (whole: WholeQueue, part: QueueSnapshot): boolean =>
+  part.rows.some((row) => row.state === "queued" && row.held !== true) &&
+  !part.rows.some(runs) &&
+  whole.snapshot.rows.some(runs);
 
 export function installQueue(ctx: RuntimeContext): void {
   ctx.serializeQueue = serializeQueue;
@@ -105,7 +113,8 @@ export function installQueue(ctx: RuntimeContext): void {
   }
   function queueFor(whole: WholeQueue, connectionId: string): QueueSnapshot {
     const known = knownTo(ctx, connectionId);
-    const folder = folderPart(whole, ctx.workspaceOf(connectionId).identity, known);
+    const part = folderPart(whole, ctx.workspaceOf(connectionId).identity, known);
+    const folder = waitsForOthers(whole, part) ? { ...part, busyElsewhere: true as const } : part;
     // A waiting approval's target shows the call's arguments; only a controlling window sees it.
     const snapshot = ctx.controllingUsers.has(connectionId)
       ? folder
@@ -379,6 +388,7 @@ export function installQueue(ctx: RuntimeContext): void {
             entry.receipt.state === "queued" &&
             !heldByPause(entry) &&
             !waitingForSpace.has(entry.receipt.scope.identity.sessionId) &&
+            !leftForGood(ctx, entry.receipt.scope.identity.sessionId) &&
             !unwatched(entry.receipt.scope.clientId),
         )
         .toSorted((a, b) =>

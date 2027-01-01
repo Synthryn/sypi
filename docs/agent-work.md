@@ -278,6 +278,10 @@ queue resumes with `/continue-queue`. Quit SyPi with messages still queued and t
 wait until a window is opened again; a running turn goes on. Messages sent by a script
 (`--print`, `--mode ndjson`) do not wait.
 
+One message is answered at a time, across all windows. While yours waits for a run that this window
+does not show, in another folder or in a private session, the queue is headed "waiting for another
+window or folder" (`queue.elsewhereTitle`).
+
 ## Forking a session
 
 `/fork` copies the conversation up to the last finished reply into a new session (same profile and

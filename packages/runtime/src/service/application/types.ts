@@ -148,6 +148,8 @@ export interface PrivateRuntimeApplicationOptions {
    * client is attached (default 60 minutes; 0 waits for ever). The user's policy replaces it.
    */
   readonly approvalUnattendedMs?: number;
+  /** How long the work of a private session waits for its window to come back (10 minutes); for tests. */
+  readonly privateReturnMs?: number;
   /** Lets channel packages open `ws:` links to this machine; development builds and tests only, never production. */
   readonly channelLoopbackDevelopment?: boolean;
   /** How long a plugin change waits its turn before it is refused as busy; tests only. */
@@ -235,6 +237,8 @@ export interface PrivateRuntimeSnapshot {
       /** Queued, and will not start until the person continues the session's queue. */
       readonly held?: true;
     }[];
+    /** A message here waits for a run that is not among `rows`: another folder's or a private one's. */
+    readonly busyElsewhere?: true;
   };
   readonly frame: string;
   /** The conversation's current todo list, so a client attaching mid-run starts from it. */

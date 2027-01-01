@@ -52,6 +52,12 @@ const queueTitle = text(
   "Title",
   "Heading of the queue; {count} is the number of waiting messages.",
 );
+const queueElsewhereTitle = text(
+  "elsewhereTitle",
+  "Queue \u00b7 waiting for another window or folder",
+  "Title while another one runs",
+  "Heading while the messages here wait for a run in another window or folder; {count} is the number of waiting messages.",
+);
 const queuePausedTitle = text(
   "pausedTitle",
   "Queue paused",
@@ -138,6 +144,7 @@ export const QUEUE_SETTINGS: readonly SettingDefinition[] = [
   queueTextMax,
   queueSendMode,
   queueTitle,
+  queueElsewhereTitle,
   queuePausedTitle,
   queueRow,
   queueStateQueued,
@@ -160,6 +167,7 @@ export interface QueueConfig {
   readonly textMaxChars: number;
   readonly sendMode: "queue" | "interrupt" | "steer";
   readonly title: string;
+  readonly elsewhereTitle: string;
   readonly pausedTitle: string;
   readonly row: string;
   readonly states: {
@@ -185,6 +193,7 @@ export function queueConfig(get: ReadSetting): QueueConfig {
     textMaxChars: get(queueTextMax),
     sendMode: get(queueSendMode),
     title: get(queueTitle),
+    elsewhereTitle: get(queueElsewhereTitle),
     pausedTitle: get(queuePausedTitle),
     row: get(queueRow),
     states: {
