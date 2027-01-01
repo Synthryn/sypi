@@ -98,9 +98,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A paste longer than the message box holds is sent whole; its end was lost.
 - Ctrl and Alt shortcuts work while the keyboard types Cyrillic, Greek or another script, in terminals
   that report the key as well as the letter (the Kitty keyboard protocol).
-- A window that loses the runtime, or fails to move to another folder, goes on in its own session. It
-  used to land in the folder's newest one, so a message, a private one too, could go to the session of
-  another window. When its session was deleted it starts a new one and says so; when it cannot get
 - After a reconnect, messages could go to another window's conversation, private ones too: a window that
   lost the runtime, or failed to move to another folder, landed in the folder's newest session. It now
   goes on in its own. When its session was deleted it starts a new one and says so; when it cannot get
