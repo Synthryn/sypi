@@ -5,7 +5,8 @@ import {
   prepareSessionFilter,
   type SessionFilter,
 } from "../session-filter-pages.ts";
-import { MAX_SEQUENCE_DIGITS, SUBMISSION_RECOVERY_SQL, sequenceValue } from "./events.ts";
+import { MAX_SEQUENCE_DIGITS, sequenceValue } from "./events.ts";
+import { SUBMISSION_RECOVERY_SQL } from "./recovery-sql.ts";
 import {
   MAX_JOURNAL_DISCOVERY_RESULTS,
   type Database,
