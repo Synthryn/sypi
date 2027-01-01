@@ -126,6 +126,32 @@ describe("session delete and approvals", () => {
   });
 });
 
+describe("session delete and `!` commands", () => {
+  it("waits for one that runs, but not for one that was cut off by a crash", async () => {
+    const scope = {
+      identity: { ...identity("command"), historyId: "user-shell:chat" },
+      clientId: "user-shell",
+      submissionId: "run",
+    };
+    await journal.admit({ scope, payload: { text: "a secret command" } });
+    await journal.conversation.appendRecord({
+      ...scope,
+      profileId: "profile",
+      recordId: "shell",
+      kind: "user-message",
+      content: { text: "a secret command" },
+    });
+    await journal.recordIntent(scope, "effect", { argv: ["a secret command"] });
+    expect(await journal.deleteSession(identity("chat"))).toMatchObject({ status: "refused" });
+
+    await journal.close();
+    journal = await openJournal(path());
+
+    expect(await journal.deleteSession(identity("chat"))).toMatchObject({ status: "deleted" });
+    expect(tablesHolding("a secret command")).toEqual([]);
+  });
+});
+
 describe("session delete and helper agents", () => {
   it("erases what its helper agents said", async () => {
     await chat("parent");

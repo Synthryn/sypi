@@ -8,6 +8,7 @@ import {
   newestConversationSequence,
 } from "./journal/purge-markers.ts";
 import { clearedKey, droppedKey, requestedAtKey, summaryOffKey } from "./session-context.ts";
+import { shellHistoryId } from "./shell-history.ts";
 import type { SessionDeleteResult } from "../../../protocol/src/session-catalog.ts";
 
 const SESSION_ADMISSIONS = `SELECT sequence FROM journal_events
@@ -20,9 +21,6 @@ const SESSION_APPROVALS = `SELECT approval_id FROM journal_approvals_v3
   WHERE admission_sequence IN (${SESSION_ADMISSIONS})`;
 
 type SessionKey = [string, string, string];
-
-/** A `!` command is journaled apart from the chat; its history id is what ties it to the chat. */
-export const shellHistoryId = (sessionId: string): string => `user-shell:${sessionId}`;
 
 /** The session and, after it, the helper agents it or its helpers started. */
 function ownedSessions(database: DatabaseSync, key: SessionKey): SessionKey[] {

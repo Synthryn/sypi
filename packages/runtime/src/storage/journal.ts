@@ -272,7 +272,7 @@ export interface PrivateJournal extends QueueJournal {
     profileId: string,
     folder?: SessionFolder,
   ): Promise<string | undefined>;
-  /** The private sessions in `folder` that hold messages, of every profile. */
+  /** The private sessions in `folder` that hold messages or `!` commands, of every profile. */
   privateSessionsIn(
     scope: { readonly runtimeId: string; readonly historyId: string },
     folder: SessionFolder,

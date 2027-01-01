@@ -28,6 +28,7 @@ import { type Database, type JournalBuild } from "./types.ts";
 import { readSnapshot, transaction } from "./events.ts";
 import { backUpBeforeRepair, expireRepairBackup } from "./repair-backup.ts";
 import { closeInterruptedTurns, hasInterruptedTurns, suspendQueuedAdmissions } from "./queue.ts";
+import { CLOSE_CUT_OFF_COMMANDS } from "../shell-history.ts";
 import { validSequenceCut } from "./validators.ts";
 import { finishRecovery, recoverJournal } from "./recovery.ts";
 import { isDamaged } from "./salvage.ts";
@@ -297,6 +298,7 @@ async function openDatabaseOnce(
     const repair = hasInterruptedTurns(database) && backUpBeforeRepair(database, databasePath);
     suspendQueuedAdmissions(database);
     if (repair) closeInterruptedTurns(database);
+    database.exec(CLOSE_CUT_OFF_COMMANDS);
     transaction(database, () => recoverChildren(database));
 
     return {
