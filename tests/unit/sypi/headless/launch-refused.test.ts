@@ -58,6 +58,20 @@ describe("a launch prompt while another window's run goes on", () => {
     },
   );
 
+  it("a run without the screen starts under a profile never used before", async () => {
+    const runtime = await start();
+    const window = await open(runtime);
+    const { editor } = window.session.admin;
+    const listing = await editor.list();
+    const first = listing.ok ? (listing.profiles[0]?.id ?? "") : "";
+    expect(await editor.copy(first, "Second")).toMatchObject({ ok: true });
+    await window.close();
+    expect(await print(runtime, "--profile", "Second")).toMatchObject({ exit: 0, error: null });
+    await expect(print(runtime, "--profile", "Third")).resolves.toMatchObject({
+      error: expect.stringContaining('no profile "Third"') as string,
+    });
+  });
+
   it.each([{ flags: [] }, { flags: ["--private"] }])(
     "waits in the message box when the fork it is for is refused ($flags)",
     async ({ flags }) => {

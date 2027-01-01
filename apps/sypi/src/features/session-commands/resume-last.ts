@@ -144,19 +144,27 @@ export async function resumeRequested(
   }
 }
 
-/** A new session under the runtime profile `profile`, by name or id, as a headless run starts one. */
+/** Makes the runtime profile `profile`, by name or id, the one new sessions start under. */
+export async function chooseProfile(
+  { admin }: Pick<RuntimeSession, "admin">,
+  profile: string,
+): Promise<void> {
+  const listing = await admin.editor.list();
+  if (!listing.ok) throw new Error(listing.reason);
+  const found = listing.profiles.find((entry) => entry.id === profile || entry.name === profile);
+  if (found === undefined) throw new Error(`no profile "${profile}"`);
+  const chosen = await admin.editor.activate(found.id);
+  if (!chosen.ok) throw new Error(chosen.reason);
+}
+
+/** A new session under `profile`, as a headless run starts one. */
 export async function startUnderProfile(
   opened: Pick<RuntimeSession, "control" | "admin" | "sessionId">,
   profile: string,
   report: (problem: string) => void,
 ): Promise<string | undefined> {
   try {
-    const listing = await opened.admin.editor.list();
-    if (!listing.ok) throw new Error(listing.reason);
-    const found = listing.profiles.find((entry) => entry.id === profile || entry.name === profile);
-    if (found === undefined) throw new Error(`no profile "${profile}"`);
-    const chosen = await opened.admin.editor.activate(found.id);
-    if (!chosen.ok) throw new Error(chosen.reason);
+    await chooseProfile(opened, profile);
     const fresh = await opened.control.newSession?.({ leaveRunning: true });
     if (fresh === undefined) throw new Error("this runtime cannot start sessions");
     if (!fresh.ok) throw new Error(fresh.reason);
