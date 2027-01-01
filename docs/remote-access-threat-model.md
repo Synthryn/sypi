@@ -15,8 +15,9 @@ The Slack and Discord plugins connect out to the chat service. No port is opened
 channel works only when its package is enabled and granted `channel`, and it routes only the people
 listed in its `Senders` setting.
 
-- A listed person's message becomes a turn of the open session, under the profile's usual tool and
-  approval policy, as if typed at the computer. The reply is sent back to the chat.
+- A listed person's message becomes a turn of the open session that is not private, under the
+  profile's usual tool and approval policy, as if typed at the computer. The reply is sent back to
+  the chat.
 - A person also listed in `Approvers` can **allow once or deny** a file or command approval of a run
   their message started. They can never allow for the session or save a grant. Plugin consent and
   MCP approvals stay at the computer.
@@ -28,9 +29,9 @@ listed in its `Senders` setting.
 What it does not give: **whoever holds a listed chat account is that person** to SyPi. A stolen
 account of an approver can ask for a command and then approve it. The chat service and whoever runs
 it see the messages, replies and approval summaries, and could act as a listed person. Private
-sessions are not excluded: a channel message can start a turn in one, and erasing it at close does
-not erase what the chat service holds. To cut a person off, remove their id from the lists or
-disable the plugin. Details: [remote approvals](plugin-reference.md#remote-approvals).
+sessions are left out: no channel message starts a turn in one, and neither its replies nor its
+approvals go to a channel. To cut a person off, remove their id from the lists or disable the
+plugin. Details: [remote approvals](plugin-reference.md#remote-approvals).
 
 ## What is protected
 

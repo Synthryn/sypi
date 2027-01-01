@@ -1682,12 +1682,14 @@ closes at once keeps backing off. While a link is open or no sender is listed th
 ### Routing
 
 A message is routed to the profile the package runs in when its `sender` is in that profile's `<id>Senders`. It becomes a
-turn of the open session (only when that session is the profile's): the text is marked
+turn of the open session (only when that session is the profile's): of several open ones, the one a window entered last.
+A [private session](configuration.md#private-and-offline-runs) never takes one. The text is marked
 `[via <label> from <sender>]` and the turn runs under the profile's ordinary tool and approval policy, exactly as if the
 person had typed it. Nothing else runs on its own. The assistant's final text goes back through `plugin.channel.reply`.
 
 - A sender who is not listed is **dropped without any answer** (the channel must not confirm who is listening) and the
   drop is recorded with the sender id, never the text.
+- A message that no open session takes is recorded as dropped, and its sender is told "Could not complete that."
 - At most 4 routed messages are in progress per package; more are dropped with a "busy" reply to the (listed) sender.
 - A package that is not enabled, lacks the grant, or names a channel it did not declare is ignored and recorded.
 
@@ -1738,8 +1740,8 @@ listed), so channel members cannot fill the tray; every refusal is still recorde
 
 Known limits: a sender allow-list entry is trusted as the service reports it (the service authenticates the link and the
 member); a person who controls a listed account controls the agent as that person would. A message is delivered into the
-open session only: with no session of the routed profile open it gets "Could not complete that." Remote approvals cover
-file and command approvals, not plugin consent or MCP approvals.
+open session only: with no session of the routed profile open, or only private ones, it gets "Could not complete that."
+Remote approvals cover file and command approvals, not plugin consent or MCP approvals.
 
 ## Drawing pictures: `@synthryn/sypi/sdk/draw`
 

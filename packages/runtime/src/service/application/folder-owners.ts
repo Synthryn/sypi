@@ -167,9 +167,14 @@ export function folderShowing(ctx: RuntimeContext, session: SessionContext): Wor
 /**
  * The chat a window shows in `profileId`, in whichever folder it works; when several windows do,
  * the one that entered its chat last. `seed` stays in the launch folder, so it serves only when no
- * window shows the profile.
+ * window shows the profile. A private chat is never the answer: only its own window works in it.
  */
-export function shownSessionOf<Session extends { readonly profile: { readonly id: string } }>(
+export function shownSessionOf<
+  Session extends {
+    readonly profile: { readonly id: string };
+    readonly state: { readonly private?: true };
+  },
+>(
   ctx: {
     readonly windows: ReadonlyMap<
       string,
@@ -179,11 +184,12 @@ export function shownSessionOf<Session extends { readonly profile: { readonly id
   },
   profileId: string,
 ): Session | undefined {
+  const serves = ({ profile, state }: Session) =>
+    profile.id === profileId && state.private !== true;
   let newest: { readonly session: Session; readonly generation: number } | undefined;
   for (const window of ctx.windows.values())
-    if (window.session.profile.id === profileId && window.generation > (newest?.generation ?? -1))
-      newest = window;
-  return newest?.session ?? (ctx.seed.profile.id === profileId ? ctx.seed : undefined);
+    if (serves(window.session) && window.generation > (newest?.generation ?? -1)) newest = window;
+  return newest?.session ?? (serves(ctx.seed) ? ctx.seed : undefined);
 }
 
 /** Where a folder's configured command sources are recorded. */

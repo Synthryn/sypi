@@ -165,7 +165,6 @@ export class ChannelHub {
       return;
     }
     this.inflight.set(instance.instanceId, busy + 1);
-    this.note(instance, channel, "routed", "message delivered to the profile", sender);
     const label = declaration(this.ports, instance, channel)?.label ?? channel;
     let started: string | undefined;
     try {
@@ -173,9 +172,12 @@ export class ChannelHub {
         { instance, channel, sender, text: `[via ${label} from ${sender}]\n${text}` },
         (submissionId) => {
           started = submissionId;
+          this.note(instance, channel, "routed", "message delivered to the profile", sender);
           this.approvals.started(submissionId, { instance, channel, sender, conversation });
         },
       );
+      if (started === undefined)
+        this.note(instance, channel, "dropped", "no open session takes messages", sender);
       replyTo(
         this.ports,
         instance,

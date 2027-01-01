@@ -379,7 +379,10 @@ export interface RuntimeContext {
   /** Reads a session's unfinished submissions once, so its snapshot can say what a restart interrupted. */
   loadSessionRecovery: (identity: EventHistoryIdentity) => Promise<void>;
   rememberSession: (current: SessionContext) => void;
-  /** A session homed on `profileId`: one a window shows when there is one, else the latest remembered. */
+  /**
+   * A session homed on `profileId` that is not private: one a window shows when there is one, else the
+   * latest remembered.
+   */
   sessionOfProfile: (profileId: string) => SessionContext | undefined;
   /** Each connection's own session; a connection without one starts on `seed`. */
   windows: Map<string, WindowContext>;
