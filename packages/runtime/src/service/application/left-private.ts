@@ -66,7 +66,7 @@ function endWork(ctx: RuntimeContext, sessionId: string): Promise<void> {
       if (entry.receipt === undefined && ours(entry.scope.identity.sessionId))
         await ctx.commitApproval(approvalId, entry.target, "denied");
     for (const pending of ctx.pendingPluginApprovals.values())
-      if (ours(pending.target.execution.runId ?? "")) pending.settle(false);
+      if (ours(pending.target.approvalId)) pending.settle(false);
     const shell = ctx.userShellRun;
     if (shell !== undefined && ours(shell.sessionId)) shell.controller.abort();
     for (const turn of ctx.activeTurns.values())

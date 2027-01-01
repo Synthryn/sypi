@@ -242,7 +242,11 @@ const METHODS = {
 
 /** The notifications a client may be sent, by how each keeps a private session to its own windows. */
 const EVENTS = {
-  /** Names its session or run, and goes only to the windows that may know of it. */
+  /**
+   * Names its session or run, and goes only to the windows that may know of it. A plugin's question
+   * goes by the session it came from. One that came from none, as when the plugin starts or a channel
+   * wakes it, tells of no session and goes to every window, since any of them may answer it.
+   */
   names: [
     "runtime.session.event",
     "runtime.session.progress",

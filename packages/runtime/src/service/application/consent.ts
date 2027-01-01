@@ -116,9 +116,10 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
     context: EffectBackendContext,
   ): Promise<boolean> {
     if (ctx.closing || context.signal.aborted) return false;
-    // A plugin's command has a run of its own, which the question names instead of the session.
+    // What is asked names a run only: a command's own, or none when an event of the session led to it.
     const { runId, identity } = context.occurrence;
-    if (runId !== null && identity) joinPrivate(ctx, runId, identity.sessionId);
+    const from = identity?.sessionId ?? runId;
+    if (from) joinPrivate(ctx, target.approvalId, from);
     return await new Promise<boolean>((resolveConsent) => {
       const settle = (approved: boolean, byPerson = false) => {
         if (byPerson && !approved) markDeniedByPerson(context);

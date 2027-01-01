@@ -7,6 +7,7 @@ const ctx = {
   privateWork: new Map([
     ["secret", "secret"],
     ["run", "secret"],
+    ["question", "secret"],
   ]),
   windows: new Map([
     ["inside", { session: { identity: { sessionId: "secret" } } }],
@@ -29,6 +30,7 @@ it("a notification reaches only the windows that may know what it names", () => 
   expect(hear({}, "secret")).toEqual(["inside"]);
   expect(hear({ execution: { runId: "another" } })).toEqual(["inside", "beside"]);
   expect(hear({ execution: { runId: null } })).toEqual(["inside", "beside"]);
+  expect(hear({ approvalId: "question", execution: { runId: null } })).toEqual(["inside"]);
 });
 
 it("one that should name its session and does not reaches none, nor does an unknown one", () => {
