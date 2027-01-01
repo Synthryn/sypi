@@ -91,10 +91,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Starting SyPi while 0.1.0-alpha.1 still runs in the background replaces that one when nothing uses it.
   While a window or a run does, the start ends and says to close it first; nothing you typed is sent.
 - A message on its way when the connection breaks can be sent again without the agent getting it twice,
-  and it leaves the message box by itself when it did arrive.
+  and it leaves the message box by itself when it did arrive; what you typed behind it stays there.
 - A message on its way when SyPi ends is no longer lost: the next start in the folder puts it in the
-  message box, unless it reached its session. It is never sent by itself. A private session keeps no such
-  copy, so there it is lost.
+  message box of one window, unless it reached its session. It is never sent by itself. A private run
+  (`--private` or `session.private`) keeps no such copy, so there it is lost.
 - `/restart` returns to the session while another window's run goes on, and `/restart` in a private
   session, which is erased, starts a new one instead of reporting that the old one is missing. After
   `/cd` it starts in the folder the session works in now, and the printed resume command names it.
@@ -112,7 +112,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
   open. While another window works, `sypi fix it` now starts its new session.
 - A private run erases its sessions while another window works, the fork of `--private --fork` too, and
   under another profile it gets a private session of its own instead of the last one saved there.
-- `sypi --profile` works with a profile that was never used.
+- `sypi --profile` works with a profile that was never used, in `sypi --print` too.
 - What you type while a private run is still connecting goes to its private session. It went to the last
   saved session of the folder, which was not erased. A private run that moves to another folder has a
   private session there too, and erases both when it closes.
