@@ -1,4 +1,4 @@
-import { writeSync } from "node:fs";
+import { closeSync, constants, openSync, writeSync } from "node:fs";
 import { exitFatal } from "./describe-fatal.ts";
 
 const CLOSING_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const;
@@ -17,12 +17,39 @@ const FORCED_EXIT_MS = 1_000;
 const RESTORE =
   "\x1b[?2026l\x1b[<u\x1b[?2004l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[0m\x1b[?1049l\x1b[?25h";
 
+/** Longest the restore waits for room in a terminal that reads slowly. */
+const RESTORE_WAIT_MS = 250;
+
+/**
+ * Writes to the terminal through a handle of its own that never blocks: on a terminal that has stopped
+ * reading, a write to stdout would hold the process for good, out of reach of any further signal.
+ */
+function writeWithoutBlocking(text: string): void {
+  // Windows has no such device.
+  if (process.platform === "win32") return void writeSync(1, text);
+  const tty = openSync("/dev/tty", constants.O_WRONLY | constants.O_NONBLOCK | constants.O_NOCTTY);
+  try {
+    const deadline = Date.now() + RESTORE_WAIT_MS;
+    let rest = Buffer.from(text);
+    while (rest.length > 0 && Date.now() < deadline) {
+      try {
+        rest = rest.subarray(writeSync(tty, rest));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EAGAIN") throw error;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+      }
+    }
+  } finally {
+    closeSync(tty);
+  }
+}
+
 /** Restores a terminal the app did not get to restore itself. */
 function restoreNow(): void {
   if (!ownsTerminal || !process.stdout.isTTY) return;
   ownsTerminal = false;
   try {
-    writeSync(1, RESTORE);
+    writeWithoutBlocking(RESTORE);
   } catch {
     // The terminal is gone.
   }
