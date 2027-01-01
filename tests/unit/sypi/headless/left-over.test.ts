@@ -51,6 +51,15 @@ it("counts none while an open private window may still erase it", async () => {
   expect((await said(runtime)).line).toBeUndefined();
 });
 
+it("counts one whose window has just closed only when it stays away", async () => {
+  const runtime = await start();
+  await (await privateWindow(runtime, "a secret")).close();
+  await (await open(runtime)).close(); // the runtime has seen it go
+  expect((await said(runtime)).line).toBeUndefined();
+  await longAfter(runtime);
+  expect((await said(runtime)).line).toContain(`${LEFT}1.`);
+});
+
 it("counts none that a window shows", async () => {
   const runtime = await start();
   const left = await privateWindow(runtime, "a secret");
