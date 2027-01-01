@@ -192,6 +192,8 @@ export function withWorkspaceSwitch(options: {
     unsubscribeLost?.();
     current = next;
     down = false;
+    // An older try that ended late may have shown the loss since this one connected.
+    options.notices?.setLost(false);
     runtimes++;
     mirror(next);
     unsubscribe = next.control.onContextChanged?.(fire);
@@ -292,9 +294,16 @@ export function withWorkspaceSwitch(options: {
         try {
           await current.exit.quit(behavior);
         } catch (error) {
-          quitting = false;
-          if (down) lost();
-          throw error;
+          if (!down) {
+            quitting = false;
+            throw error;
+          }
+          // Nobody is left to ask, so the person leaves. A window that stays, having given up
+          // waiting for this answer, comes back.
+          setImmediate(() => {
+            quitting = false;
+            lost();
+          });
         }
       },
     }),

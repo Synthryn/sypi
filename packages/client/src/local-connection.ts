@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { createConnection, type Socket } from "node:net";
@@ -15,6 +15,7 @@ import {
 import { encodeRpcRequest, parseRpcEnvelope, type RpcId } from "../../protocol/src/rpc-envelope.ts";
 import { progressDecoder } from "../../protocol/src/progress-delta.ts";
 import {
+  CREDENTIAL_REFUSED,
   createPrivateStreamReader,
   NAMES_SESSION,
   PRIVATE_PROTOCOL_VERSION,
@@ -235,6 +236,11 @@ export async function connectPrivateLocalService(input: {
       if (!authenticate()) throw disconnected();
       return;
     }
+    if (envelope.kind === "notification" && envelope.method === "runtime.connection.closing") {
+      const reason = isRecord(envelope.params) ? envelope.params["reason"] : undefined;
+      closingReason = typeof reason === "string" ? reason : undefined;
+      return;
+    }
     if (!authenticated) {
       answered = true;
       if (!exactAuthResponse(frame)) throw new Error("private runtime authentication failed");
@@ -253,11 +259,6 @@ export async function connectPrivateLocalService(input: {
     }
     if (envelope.kind !== "notification")
       throw new Error("private runtime sent an unsupported RPC message");
-    if (envelope.method === "runtime.connection.closing") {
-      const reason = isRecord(envelope.params) ? envelope.params["reason"] : undefined;
-      closingReason = typeof reason === "string" ? reason : undefined;
-      return;
-    }
     const whole = progress.decode(frame);
     if (whole === undefined) return;
     for (const listener of listeners) {
@@ -303,7 +304,12 @@ export async function connectPrivateLocalService(input: {
     if (mismatch) throw mismatch;
     if (awaitedProof !== undefined)
       throw new Error("private runtime endpoint did not prove it is your runtime");
-    throw answered ? new Error("private runtime authentication failed") : new SignInRefused();
+    if (answered) throw new Error("private runtime authentication failed");
+    throw new SignInRefused(
+      closingReason === CREDENTIAL_REFUSED
+        ? createHash("sha256").update(credential).digest("base64url")
+        : undefined,
+    );
   }
   if (closed) throw disconnected();
 

@@ -15,6 +15,8 @@ export const NAMES_SESSION = "namesSession";
 
 /** The runtime will not work in the folder a window named; the error's message is for the person. */
 export const FOLDER_REFUSED = -32013;
+/** Why a runtime closes the connection of a client whose credential it does not accept. */
+export const CREDENTIAL_REFUSED = "credential";
 /** Starts the instance id of a window a person looks at; its queue waits while none is attached. */
 export const INTERFACE_CLIENT_PREFIX = "ui:";
 

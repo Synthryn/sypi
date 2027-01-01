@@ -366,10 +366,14 @@ that, for about ten minutes. After the machine wakes it tries at once and starts
 conversation says when the connection was lost and when it is back, and the status line counts down to
 the next try.
 
-- Alt+Shift+R, `/reconnect` or **Reconnect now** in the palette tries now, also after SyPi gave up.
+- F8, `/reconnect` or **Reconnect now** in the palette tries now, also after SyPi gave up.
 - The window comes back in its own session, a private one in its private session. Nothing is sent
   until then, and what you typed or attached stays. A turn that was running may have been cut off.
 - Your own runtime is started again when it is gone. With `--connect` SyPi only waits for it.
+- A connection that is lost again within a minute counts as one more failed try, so a runtime that keeps
+  dying is started after growing pauses and not for ever.
+- After the runtime has refused the same credential three times SyPi stops and says so. A changed
+  credential file is tried again.
 - SyPi stops at once, and says why, when trying again is no use: the session cannot be opened
   here, the folder is gone or not trusted, an older SyPi is in use, or file permissions are in the way.
 - You cannot change the folder with `/cd` while the runtime is not connected.
