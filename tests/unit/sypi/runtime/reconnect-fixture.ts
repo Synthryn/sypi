@@ -196,8 +196,12 @@ export async function scene() {
           expect(textsOf(client, client.get().activeSessionId ?? "").join("\n")).toContain(answer),
         );
         await eventually(() => {
-          const runs = Object.values(client.get().entities.runs);
-          expect(runs.map((run) => run.status)).not.toContain("running");
+          const { activeSessionId, entities } = client.get();
+          // A run seen in a session the window has left is never told to have ended.
+          const own = Object.values(entities.runs).filter(
+            (run) => run.sessionId === activeSessionId,
+          );
+          expect(own.map((run) => run.status)).not.toContain("running");
         });
       },
       reconnected: (times = 1) => eventually(() => expect(opened).toBe(times)),
