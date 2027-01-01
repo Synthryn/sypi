@@ -1689,7 +1689,8 @@ person had typed it. Nothing else runs on its own. The assistant's final text go
 
 - A sender who is not listed is **dropped without any answer** (the channel must not confirm who is listening) and the
   drop is recorded with the sender id, never the text.
-- A message that no open session takes is recorded as dropped, and its sender is told "Could not complete that."
+- A message that no open session takes is recorded as dropped, and its sender is told to open one in SyPi and send it
+  again.
 - At most 4 routed messages are in progress per package; more are dropped with a "busy" reply to the (listed) sender.
 - A package that is not enabled, lacks the grant, or names a channel it did not declare is ignored and recorded.
 
@@ -1715,7 +1716,7 @@ An approval can be answered from a channel only when **all** of these hold, each
    arrives.
 
 A remote answer is **allow-once or deny** through the same consent path as the screen: it never creates a saved grant,
-never "allow for the session", and it only covers file and command approvals of that run. Every offer, answer and refusal is
+never "allow for the session", and it only covers command approvals of that run. Every offer, answer and refusal is
 recorded (event `approval-offered`, `approval-answered`, `approval-refused`; the reason, the sender, never a message text or
 code) and shown in the session's Jobs tray as a finished line (for example `slack: approved once (U123)`), and sent to
 clients as the `runtime.plugin.channel.record` notification. A sender who is not listed hears nothing about a refusal. Only the
@@ -1741,8 +1742,8 @@ listed), so channel members cannot fill the tray; every refusal is still recorde
 Known limits: a sender allow-list entry is trusted as the service reports it (the service authenticates the link and the
 member); a person who controls a listed account controls the agent as that person would. A message goes to an ordinary
 session of the routed profile that the runtime has open: one a window shows, otherwise the one opened last, even if no
-window shows it. It never goes to a private session. With no ordinary one open it gets "Could not complete that."
-Remote approvals cover file and command approvals, not plugin consent or MCP approvals.
+window shows it. It never goes to a private session. With no ordinary one open the sender is told to open one.
+Remote approvals cover commands only, not file changes, plugin consent or MCP approvals.
 
 ## Drawing pictures: `@synthryn/sypi/sdk/draw`
 

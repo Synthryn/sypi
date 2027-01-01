@@ -151,7 +151,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
   note, is asked in that window only. Every window used to show the question and could answer it.
 - A message from a messaging channel no longer starts a turn in a private session. It goes to an
   ordinary session of the profile that the runtime has open, whether or not a window shows it; with
-  none the sender is told "Could not complete that."
+  none the sender is told to open one in SyPi and send the message again.
 - An MCP server that needs your permission asks in the window that wants it. With a private window open
   it could ask there, where no other window saw it and the server never started.
 - What a private window leaves waiting for an answer no longer keeps every other window waiting. When the

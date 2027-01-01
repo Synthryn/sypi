@@ -97,7 +97,9 @@ it("a channel message is refused when only a private session of its profile is o
     const hidden = await privateWindow(j);
     await j.peer.selectProfile("launch");
     j.server.push(inbound("hello"));
-    expect(await j.server.next(said)).toMatchObject({ text: "Could not complete that." });
+    expect(await j.server.next(said)).toMatchObject({
+      text: "SyPi has no open session that takes messages. Open one in SyPi, then send this again.",
+    });
     expect(j.calls()).toBe(0);
     expect(await listed(hidden.client)).toEqual([]);
     expect(await j.record((entry) => entry["event"] === "dropped")).toMatchObject({

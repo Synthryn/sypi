@@ -26,6 +26,8 @@ const MAX_HISTORY = 64;
 const REFUSAL_WINDOW_MS = 60_000;
 const MAX_REFUSALS = 5;
 const MAX_DELIVERIES_IN_FLIGHT = 4;
+const NO_SESSION =
+  "SyPi has no open session that takes messages. Open one in SyPi, then send this again.";
 
 /**
  * The host side of channel packages: the outbound connections it opens for them, who may talk to
@@ -178,13 +180,8 @@ export class ChannelHub {
       );
       if (started === undefined)
         this.note(instance, channel, "dropped", "no open session takes messages", sender);
-      replyTo(
-        this.ports,
-        instance,
-        channel,
-        conversation,
-        answer?.trim() || "Could not complete that.",
-      );
+      const failure = started === undefined ? NO_SESSION : "Could not complete that.";
+      replyTo(this.ports, instance, channel, conversation, answer?.trim() || failure);
     } catch {
       replyTo(this.ports, instance, channel, conversation, "Could not complete that.");
     } finally {
