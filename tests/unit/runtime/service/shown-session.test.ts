@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { shownSessionOf } from "../../../../packages/runtime/src/service/application/folder-owners.ts";
 
-const chat = (id: string, profile: string) => ({ id, profile: { id: profile } });
+const chat = (id: string, profile: string) => ({ id, profile: { id: profile }, state: {} });
 const seed = chat("launch", "p");
 
 it("the window that entered its chat last wins, whichever window opened first", () => {

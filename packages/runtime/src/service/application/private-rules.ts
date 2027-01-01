@@ -282,7 +282,7 @@ const EVENTS = {
     "runtime.session.repair",
     "runtime.connection.closing",
   ],
-  /** Says nothing about any session; a channel's record holds no more of one than an approval's id. */
+  /** Says nothing about any session. */
   none: [
     "runtime.jobs.changed",
     "runtime.shell.updated",

@@ -310,7 +310,9 @@ export function installPluginSessions(ctx: RuntimeContext): void {
   function sessionOfProfile(profileId: string): SessionContext | undefined {
     return (
       shownSessionOf(ctx, profileId) ??
-      [...ctx.sessions.values()].findLast((current) => current.profile.id === profileId)
+      [...ctx.sessions.values()].findLast(
+        ({ profile, state }) => profile.id === profileId && state.private !== true,
+      )
     );
   }
   function rememberSession(current: SessionContext): void {

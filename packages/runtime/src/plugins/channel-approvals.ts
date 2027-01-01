@@ -133,7 +133,7 @@ export class ChannelApprovals {
         remainingMs: OCCURRENCE_MS,
       },
     });
-    this.note(instance, channel, "approval-offered", `offered ${approval.approvalId}`, sender);
+    this.note(instance, channel, "approval-offered", "offered in the conversation", sender);
     return true;
   }
 
