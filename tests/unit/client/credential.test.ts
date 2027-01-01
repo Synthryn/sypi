@@ -7,9 +7,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import type * as FilePromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { connectPrivateLocalService } from "../../../packages/client/src/local-connection.ts";
 import {
   encodeRpcRequest,
@@ -17,6 +18,24 @@ import {
   parseRpcEnvelope,
 } from "../../../packages/protocol/src/rpc-envelope.ts";
 import { startPrivateLocalService } from "../../../packages/runtime/src/service/local-service.ts";
+
+// Runs once, right after the first look at `path`.
+const afterLook = vi.hoisted(() => ({
+  path: "",
+  run: undefined as (() => void) | undefined,
+}));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof FilePromises>();
+  const lstat = async (path: string) => {
+    const info = await actual.lstat(path);
+    if (path === afterLook.path) {
+      afterLook.run?.();
+      afterLook.run = undefined;
+    }
+    return info;
+  };
+  return { ...actual, lstat };
+});
 
 let root: string;
 let service: Awaited<ReturnType<typeof startPrivateLocalService>>;
@@ -54,6 +73,14 @@ it("waits for a runtime that is still writing its credential", async () => {
   const reply = await connection.sendFrame(encodeRpcRequest("test.any", "one", {}));
   expect(reply).toEqual(encodeRpcResponse("one", { result: {} }));
   await connection.close();
+});
+
+it("waits for a runtime that listens but has not made its socket owner-only yet", async () => {
+  chmodSync(service.socketPath, 0o755);
+  afterLook.path = service.socketPath;
+  afterLook.run = () => chmodSync(service.socketPath, 0o600);
+  await (await connect()).close();
+  expect(afterLook.run).toBeUndefined();
 });
 
 it("names the check that refused the credential", async () => {

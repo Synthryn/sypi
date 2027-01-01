@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { createConnection, type Socket } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import { isRecord } from "../../protocol/src/value-guards.ts";
 import { MAX_CONTROL_FRAME_BYTES } from "../../protocol/src/session-contract.ts";
 import { accessProblem, requireAccessChecks } from "../../protocol/src/private-access.ts";
@@ -29,6 +30,9 @@ const AUTH_ID = "private-auth";
 const CHALLENGE_ID = "private-challenge";
 const MAX_WRITABLE_BYTES = MAX_CONTROL_FRAME_BYTES;
 const MAX_PENDING_REQUESTS = 64;
+/** A starting runtime listens a moment before it makes its socket owner-only. */
+const OWNER_ONLY_WAIT_MS = 2_000;
+const OWNER_ONLY_POLL_MS = 50;
 
 function disconnected(reason?: string): Error {
   return new Error(`private runtime connection closed${reason ? ` (${reason})` : ""}`);
@@ -129,6 +133,17 @@ function settlePending(
   return true;
 }
 
+/** The endpoint and what is wrong with its access, once its runtime has had the time to make it owner-only. */
+async function lookAtEndpoint(socketPath: string, signal?: AbortSignal) {
+  const deadline = performance.now() + OWNER_ONLY_WAIT_MS;
+  for (;;) {
+    const endpoint = await lstat(socketPath).catch(() => undefined);
+    const problem = endpoint && accessProblem(socketPath, endpoint);
+    if (problem !== "open-to-others" || performance.now() >= deadline) return { endpoint, problem };
+    await sleep(OWNER_ONLY_POLL_MS, undefined, { signal });
+  }
+}
+
 export async function connectPrivateLocalService(input: {
   readonly socketPath: string;
   readonly credentialPath: string;
@@ -147,8 +162,7 @@ export async function connectPrivateLocalService(input: {
   if (resolve(dirname(input.socketPath)) !== resolve(dirname(input.credentialPath))) {
     throw new Error("private runtime socket and credential must share the trusted state directory");
   }
-  const endpoint = await lstat(input.socketPath).catch(() => undefined);
-  const problem = endpoint && accessProblem(input.socketPath, endpoint);
+  const { endpoint, problem } = await lookAtEndpoint(input.socketPath, signal);
   if (problem === "another-user")
     throw new LastingFailure("private runtime endpoint belongs to another user");
   const address =
