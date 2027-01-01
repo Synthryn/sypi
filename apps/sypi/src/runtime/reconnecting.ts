@@ -1,4 +1,4 @@
-import { isLasting } from "./lasting.ts";
+import { isLasting, refusedCredential } from "./lasting.ts";
 
 /** What tells the time and wakes the tries; a test's own moves only when the test says so. */
 export interface RetryClock {
@@ -38,17 +38,25 @@ const PAUSES = [1, 2, 4, 8, 15, 30];
 const GIVE_UP_MS = 10 * 60 * SECOND;
 /** A line that takes the connection and then says nothing is given up after this. */
 const ANSWER_MS = 30 * SECOND;
+/** A connection lost sooner than this after the return has not held: the series goes on. */
+const HOLD_MS = 60 * SECOND;
+/** How often the same credential is refused before the tries end. */
+const REFUSALS = 3;
 /** A try younger than this is not started over for the key. */
 const FRESH_MS = 5 * SECOND;
 /** Two changes of the screen are at least a second apart, less what a timer may be early. */
 const REDRAW_MS = 900;
+
+const BACK =
+  "[SyPi] Reconnected. A turn that was running may have been cut off; check it before you send it again.";
 
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
  * Brings a window back to its runtime. One timer a second drives the series, so the countdown is
  * right and a wall clock that jumped further than the pause shows that the machine slept: the line
- * may be back then, whatever the old pause says, so the series starts anew.
+ * may be back then, whatever the old pause says, so the series starts anew. It ends only when the
+ * connection has held for a while: a runtime that dies after each return is not started without pause.
  */
 export function reconnecting(deps: {
   /** One try; resolves once the window has its session again. */
@@ -68,6 +76,10 @@ export function reconnecting(deps: {
   let left = 0;
   let seen = 0;
   let drawn = 0;
+  /** When the window last came back in this series, and whether it was lost again soon after. */
+  let returned = Number.NEGATIVE_INFINITY;
+  let unsteady = false;
+  let refused: { readonly credential: string; times: number } | undefined;
   let cancel: (() => void) | undefined;
 
   const draw = (state: ReconnectState | undefined): void => {
@@ -103,10 +115,14 @@ export function reconnecting(deps: {
       () => {
         if (trying !== mine) return undefined;
         trying = undefined; // before the end, which gives up a try under way
+        returned = clock.now();
         end(undefined);
-        say(
-          "[SyPi] Reconnected. A turn that was running may have been cut off; check it before you send it again.",
-        );
+        if (!unsteady) say(BACK);
+        else
+          cancel = clock.after(HOLD_MS, () => {
+            unsteady = false;
+            say(BACK);
+          });
         return undefined;
       },
       (error: unknown) => {
@@ -120,6 +136,7 @@ export function reconnecting(deps: {
     trying?.controller.abort();
     failures = 0;
     spent = 0;
+    refused = undefined;
     attempt();
     soon();
     schedule();
@@ -140,7 +157,18 @@ export function reconnecting(deps: {
     const jumped = slept(0);
     trying = undefined;
     if (isLasting(error)) return giveUp(error);
+    const credential = refusedCredential(error);
+    if (credential === undefined) refused = undefined;
+    else if (refused?.credential === credential) refused.times++;
+    else refused = { credential, times: 1 };
+    if (refused !== undefined && refused.times >= REFUSALS)
+      return giveUp(
+        new Error(`${reason(error)}: the runtime refused the same credential ${REFUSALS} times`),
+      );
     if (jumped) return anew();
+    pauseAfter(error);
+  };
+  const pauseAfter = (error: unknown): void => {
     if (spent >= GIVE_UP_MS) return giveUp(error);
     failures++;
     left = pause();
@@ -163,16 +191,31 @@ export function reconnecting(deps: {
     else countdown();
     schedule();
   }
+  /** The connection was lost again before it had held: one more failed try, not a new series. */
+  const goOn = (held: number): void => {
+    active = true;
+    if (!unsteady)
+      say("[SyPi warning] The connection was lost again right after it was back; reconnecting.");
+    unsteady = true;
+    spent += Math.max(held, 0);
+    refused = undefined;
+    drawn = Number.NEGATIVE_INFINITY;
+    pauseAfter(new Error("the connection was lost each time soon after it was back"));
+  };
   const start = (text: string): void => {
     active = true;
+    unsteady = false;
     draw({ state: "trying" });
     say(text);
     anew();
   };
   return {
     begin() {
-      if (!active && !stopped)
-        start("[SyPi warning] Lost the connection to the runtime; reconnecting.");
+      if (active || stopped) return;
+      const held = clock.now() - returned;
+      returned = Number.NEGATIVE_INFINITY;
+      if (held < HOLD_MS) goOn(held);
+      else start("[SyPi warning] Lost the connection to the runtime; reconnecting.");
     },
     tryNow() {
       if (stopped) return;

@@ -38,7 +38,10 @@ export async function relay(path: string, target: string) {
           ),
           "latin1",
         );
+  let away = false;
   const server = createServer((near) => {
+    near.on("error", () => undefined);
+    if (away) return void near.resume().once("data", () => near.destroy());
     const far = connect(target);
     const pair = [near, far] as const;
     pairs.add(pair);
@@ -73,6 +76,8 @@ export async function relay(path: string, target: string) {
     up,
     /** The connections it holds now. */
     connections: () => pairs.size,
+    /** Whether the far end is away: the relay then takes each connection and closes it again. */
+    away: (is: boolean) => void (away = is),
     /** Loses what is sent in one direction from now on, until the cut; undefined ends it sooner. */
     lose: (what: "requests" | "replies" | undefined) => void (swallow = what),
     /** Makes the runtime one that does not know these requests or features. */

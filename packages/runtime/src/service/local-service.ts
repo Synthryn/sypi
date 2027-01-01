@@ -30,6 +30,7 @@ import {
   NAMES_SESSION,
   PICKS_ORDINARY,
   PRIVATE_PROTOCOL_VERSION,
+  CREDENTIAL_REFUSED,
 } from "../../../protocol/src/private-stream.ts";
 import {
   acquirePrivateFileLock,
@@ -587,7 +588,14 @@ export async function startPrivateLocalService(input: {
           const authenticated = credentials.find((credential) =>
             sameToken(offered, credential.token),
           );
-          if (!authenticated) throw new Error("private runtime authentication failed");
+          if (!authenticated) {
+            // Told apart from a relay whose runtime is away, which closes without a word.
+            closeWith(
+              socket,
+              encodeRpcNotification("runtime.connection.closing", { reason: CREDENTIAL_REFUSED }),
+            );
+            throw new Error("private runtime authentication failed");
+          }
           principal = authenticated.principal;
           identified();
           if (Reflect.get(call.params as object, "progressDeltas") === true)

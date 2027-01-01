@@ -343,7 +343,8 @@ export const UNREACHED: Partial<Record<RuntimeMethod, string>> = {
 
 /** Notifications nothing in the walk raises, and where one is raised instead. */
 export const UNHEARD: Partial<Record<RuntimeEvent, string>> = {
-  "runtime.connection.closing": "sent to a window that reads too slowly",
+  "runtime.connection.closing":
+    "sent to a window that reads too slowly or signs in with a wrong credential",
   "runtime.context.consent.pending": "needs a profile that asks before it compacts",
   "runtime.context.consent.resolved": "needs a profile that asks before it compacts",
   "runtime.context.pruned": "needs a tool result large enough to be dropped",

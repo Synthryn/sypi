@@ -117,6 +117,7 @@ export async function connectRuntime(
     let pendingCommand: PrivateRuntimeCommandApproval | undefined;
     let root = workspace;
     const approvals = approvalDescriber(() => resync());
+    connection.onClose?.(() => approvals.stop());
     const commandPatternCache = new Map<string, CommandOffered>();
     // Masks as the approval dock does: the built-in patterns and the person's own.
     const secrets = new Redactor();
@@ -360,7 +361,6 @@ export async function connectRuntime(
         guest,
         async release() {
           stopListening();
-          approvals.stop();
           consent.dispose();
           loss.stop();
           await plugins?.close();
