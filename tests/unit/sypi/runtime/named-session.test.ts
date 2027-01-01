@@ -116,7 +116,10 @@ describe("a window that names its session", () => {
     expect(a.client.get().activeSessionId).toBe(a.id);
     expect(a.client.get().ui[a.id]?.draft).toBe("not sent yet");
     expect(a.texts()).not.toContain("first of B");
-    expect(await saved(b.control)).toEqual({ [a.id]: "2", [b.id]: "2" });
+    // An answer is shown before its entry is saved.
+    await eventually(async () =>
+      expect(await saved(b.control)).toEqual({ [a.id]: "2", [b.id]: "2" }),
+    );
   });
 
   it("returns to it when a move to another folder fails", async () => {
@@ -137,7 +140,9 @@ describe("a window that names its session", () => {
     expect(await switched.control.send("second of A")).toMatchObject({ ok: true });
     await eventually(() => expect(shown(client)).toContain("answer 3"));
     expect(runtime.requests.at(-1)).toContain("first of A");
-    expect(await saved(b.window.control)).toEqual({ [a.id]: "4", [b.id]: "2" });
+    await eventually(async () =>
+      expect(await saved(b.window.control)).toEqual({ [a.id]: "4", [b.id]: "2" }),
+    );
   });
 
   it("is given back to each of several guests of one runtime (--connect)", async () => {
