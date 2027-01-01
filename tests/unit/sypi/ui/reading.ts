@@ -1,4 +1,3 @@
-import { act } from "react";
 import type { mountFeature } from "../features/testing.tsx";
 import { vi } from "vitest";
 
@@ -15,11 +14,14 @@ export const SMALL = [
 export const words = (count: number): string[] =>
   Array.from({ length: count }, (_, at) => `word${String(at + 1).padStart(3, "0")}`);
 
+/** One turn of the real event loop, in which React does what it has scheduled. */
+const turn = (): Promise<void> => new Promise((resolve) => void setImmediate(resolve));
+
 /** Lets the guard's time pass and what waits be drawn. */
 export async function pause(): Promise<void> {
-  await act(async () => Promise.resolve());
+  await turn();
   await vi.advanceTimersByTimeAsync(1100);
-  await act(async () => Promise.resolve());
+  await turn();
 }
 
 /** Walks the focus to the button `name` with Tab, as a person without a pointer does. */
