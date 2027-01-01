@@ -511,12 +511,14 @@ jobs:
           set -euo pipefail
           git --version
           test "$WANTED" = newest || test "$(git --version)" = "git version $WANTED"
-          timeout --signal=TERM --kill-after=10s 420s pnpm exec vitest run --config vitest.base.ts \
+          # Most of the service tests never run git; the unit suite runs them all.
+          service=$(grep -rlE --include='*.test.ts' 'git|worktree|isolated-child' tests/unit/runtime/service)
+          timeout --signal=TERM --kill-after=10s 420s pnpm exec vitest run --config vitest.base.ts $service \
             tests/unit/runtime/safe-git.test.ts tests/unit/runtime/addresses \
             tests/unit/runtime/commands/command-safety.test.ts \
             tests/unit/runtime/plugins/command-folder.test.ts \
             tests/unit/runtime/provisioning/provision.test.ts \
-            tests/unit/runtime/service tests/unit/runtime/sessions/child-worktree.test.ts \
+            tests/unit/runtime/sessions/child-worktree.test.ts \
             tests/unit/runtime/sessions/attachments.test.ts \
             tests/unit/runtime/tools/core-tools.test.ts \
             plugins/auto-format/test plugins/autoresearch/test plugins/checkpoints/test \
