@@ -34,7 +34,9 @@ it("says how many private sessions were left behind, until they are deleted", as
   expect(line).toContain(`${LEFT}2.`);
   expect((await said(runtime, "--private")).line).toContain(`${LEFT}2.`);
   await closing.pop()?.close();
-  for (const row of await window.listed()) {
+  const rows = await window.listed();
+  expect(rows).toHaveLength(2);
+  for (const row of rows) {
     expect(row.private).toBe(true);
     expect(await window.control.library?.remove?.(row)).toMatchObject({ ok: true });
   }

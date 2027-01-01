@@ -147,6 +147,7 @@ describe("a window that names its session", () => {
     copyFileSync(join(state, "runtime-user.token"), join(near, "runtime-user.token"));
     const line = await relay(join(near, "runtime.sock"), join(state, "runtime.sock"));
     const guests: {
+      name: string;
       client: ClientStore;
       id: string;
       switched: ReturnType<typeof withWorkspaceSwitch>;
@@ -162,16 +163,19 @@ describe("a window that names its session", () => {
         notices: client,
       });
       cleanup.push(() => switched.close());
-      guests.push({ client, id, switched });
+      guests.push({ name, client, id, switched });
     }
     line.cut();
+    expect(guests).toHaveLength(3);
     for (const { client } of guests)
       await eventually(() => expect(shown(client)).toContain("Reconnected"));
-    for (const [index, { client, id, switched }] of guests.entries()) {
+    let answers = guests.length;
+    for (const { name, client, id, switched } of guests) {
       expect(switched.sessionId).toBe(id);
       expect(await switched.control.send("again")).toMatchObject({ ok: true });
-      await eventually(() => expect(shown(client)).toContain(`answer ${index + 4}`));
-      expect(runtime.requests.at(-1)).toContain(`first of ${"ABC"[index]}`);
+      const answer = `answer ${++answers}`;
+      await eventually(() => expect(shown(client)).toContain(answer));
+      expect(runtime.requests.at(-1)).toContain(`first of ${name}`);
     }
   });
 
