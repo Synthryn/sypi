@@ -3,6 +3,7 @@ import type {
   RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { PrivateLocalConnection } from "../../../../packages/client/src/local-connection.ts";
+import { LastingFailure } from "../../../../packages/client/src/lasting-failure.ts";
 import { StaleProfileReply } from "../../../../packages/client/src/remote-profile-peer/peer-state.ts";
 import { PrivateRuntimeRpcError } from "../../../../packages/client/src/remote-profile-peer/wire.ts";
 import { PICKS_ORDINARY } from "../../../../packages/protocol/src/private-stream.ts";
@@ -22,6 +23,15 @@ export interface NamedSession {
 
 /** The runtime's code for a session it does not have, or whose folder or profile it cannot open. */
 const UNAVAILABLE = -32004;
+/** Its code for a folder that is not there; the message is lost on the way. */
+const NO_FOLDER = -32602;
+/** Its code while it waits for admitted work before it leaves. */
+const DRAINING = -32011;
+const UNKNOWN_METHOD = -32601;
+
+/** The code of a refusal of the request itself; undefined when the line broke or the runtime is leaving. */
+const refusalCode = (error: unknown): number | undefined =>
+  error instanceof PrivateRuntimeRpcError && error.code !== DRAINING ? error.code : undefined;
 
 interface Runtime<Read> {
   readonly peer: Pick<
@@ -77,19 +87,31 @@ export async function openIn<Read extends Reading>(
 
 /**
  * Why the session `id` was not opened, or undefined when the refusal means that it no longer exists.
- * The runtime refuses one it still has saved in the same way.
+ * The runtime refuses one it still has saved in the same way. A broken line says nothing about the
+ * session, so it is thrown as it is.
  */
 async function whyNotOpened(
   peer: Pick<RemoteProfilePeer, "getSessionMetadata">,
   id: string,
   refusal: unknown,
-): Promise<string | undefined> {
-  if (!(refusal instanceof PrivateRuntimeRpcError && refusal.code === UNAVAILABLE))
-    return refusal instanceof Error ? refusal.message : String(refusal);
-  const saved = await peer.getSessionMetadata?.(id).catch(() => undefined);
+): Promise<Error | undefined> {
+  const code = refusalCode(refusal);
+  if (code === undefined) throw refusal;
+  const because = `session ${id} was not opened: `;
+  if (code !== UNAVAILABLE) {
+    const Kind = code === UNKNOWN_METHOD ? LastingFailure : Error;
+    return new Kind(`${because}${(refusal as Error).message}`, { cause: refusal });
+  }
+  const saved = await peer.getSessionMetadata?.(id).catch((error: unknown) => {
+    if (refusalCode(error) === undefined) throw error;
+    return undefined;
+  });
   return saved === null
     ? undefined
-    : "it is still saved, but it is open in a private window, works in another folder, or its profile was deleted";
+    : new LastingFailure(
+        `${because}it is still saved, but it is open in a private window, works in another folder, or its profile was deleted`,
+        { cause: refusal },
+      );
 }
 
 /**
@@ -102,7 +124,10 @@ export async function openNamed<Read extends Reading>(
   named: NamedSession & { readonly id: string },
 ): Promise<Read> {
   const { peer, read } = runtime;
-  const picked = await peer.openWorkspace(workspace);
+  const picked = await peer.openWorkspace(workspace).catch((error: unknown) => {
+    if (refusalCode(error) !== NO_FOLDER) throw error;
+    throw new LastingFailure(`there is no folder at ${workspace}`, { cause: error });
+  });
   // Before anything can be sent: a session is marked private with its first message.
   const marks = !named.private || (await markPrivate(runtime));
   let expected = named.id;
@@ -112,9 +137,9 @@ export async function openNamed<Read extends Reading>(
   } catch (error) {
     if (!(error instanceof StaleProfileReply)) {
       const why = await whyNotOpened(peer, named.id, error);
-      if (why !== undefined)
-        throw new Error(`session ${named.id} was not opened: ${why}`, { cause: error });
-      if (!marks) throw new Error("this runtime cannot start a private session", { cause: error });
+      if (why !== undefined) throw why;
+      if (!marks)
+        throw new LastingFailure("this runtime cannot start a private session", { cause: error });
       const fresh = await peer.createSession(picked.runtime.profile.id);
       expected = fresh.runtime.projection.identity.sessionId;
       named.started(expected);

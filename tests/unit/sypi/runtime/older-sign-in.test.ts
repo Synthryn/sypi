@@ -36,6 +36,7 @@ import {
 } from "../../../../apps/sypi/src/runtime/attach.ts";
 import { connectRuntimeFor } from "../../../../apps/sypi/src/runtime/open.ts";
 import { openPastOlder } from "../../../../apps/sypi/src/runtime/upgrade.ts";
+import { isLasting } from "../../../../apps/sypi/src/runtime/lasting.ts";
 import { eventually } from "../../../helpers/eventually.ts";
 import { ACCESS, connectTo, EXTENSIONS, newClient } from "./connect-only-fixture.ts";
 
@@ -175,9 +176,11 @@ describe("a start while 0.1.0-alpha.1 is still running", () => {
     "ends and leaves it alone when %s",
     async (busy) => {
       const asked = await alpha({ busy });
-      await expect(start()).rejects.toThrowError(
+      const refusal = await start().catch((error: unknown) => error);
+      expect(String(refusal)).toContain(
         "An older version of SyPi is still running. Close its windows, or wait for its run to end",
       );
+      expect(isLasting(refusal)).toBe(true);
       expect(asked).toEqual([SIGN_IN, SIGN_IN, LEAVE]);
       expect(fork).not.toHaveBeenCalled();
       expect(existsSync(join(state, "runtime.sock"))).toBe(true);

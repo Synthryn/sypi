@@ -4,6 +4,7 @@ import {
   runtimeNetwork,
 } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import { resolve } from "node:path";
+import { LastingFailure } from "../../../../packages/client/src/lasting-failure.ts";
 import { SignInRefused } from "../../../../packages/client/src/sign-in-refused.ts";
 import { retireIdle, waitForRuntimeExit } from "./attach.ts";
 import type { ControlResult } from "./control.ts";
@@ -49,7 +50,7 @@ export async function openPastOlder<S>(
     if (!(error instanceof SignInRefused) || !ofAnotherBuild(stateDirectory, entry())) throw error;
   }
   if ((await retireOlder(stateDirectory, "start SyPi again")) !== undefined)
-    throw new Error(
+    throw new LastingFailure(
       "An older version of SyPi is still running. Close its windows, or wait for its run to end, then start SyPi again. Nothing was sent.",
     );
   await waitForRuntimeExit(stateDirectory);

@@ -1,15 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { lstat, readFile } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { createConnection, type Socket } from "node:net";
 import { isRecord } from "../../protocol/src/value-guards.ts";
 import { MAX_CONTROL_FRAME_BYTES } from "../../protocol/src/session-contract.ts";
-import {
-  accessProblem,
-  accessRule,
-  requireAccessChecks,
-} from "../../protocol/src/private-access.ts";
+import { accessProblem, requireAccessChecks } from "../../protocol/src/private-access.ts";
 import {
   CHALLENGE_METHOD,
   endpointAddress,
@@ -24,6 +19,8 @@ import {
   NAMES_SESSION,
   PRIVATE_PROTOCOL_VERSION,
 } from "../../protocol/src/private-stream.ts";
+import { LastingFailure } from "./lasting-failure.ts";
+import { readCredential } from "./private-credential.ts";
 import { SignInRefused } from "./sign-in-refused.ts";
 
 const AUTH_METHOD = "runtime.private.authenticate";
@@ -50,52 +47,6 @@ export interface PrivateLocalConnection {
 interface PendingResponse {
   resolve(frame: Uint8Array): void;
   reject(error: Error): void;
-}
-
-const CREDENTIAL_BYTES = 44;
-/** A starting runtime may not have finished writing its credential. */
-const CREDENTIAL_WAIT_MS = 2_000;
-const CREDENTIAL_POLL_MS = 50;
-
-const refused = (problem: string): Error => new Error(`private runtime credential ${problem}`);
-
-/** The token, or why it is not there yet; anything that waiting cannot cure throws. */
-async function readCredentialOnce(
-  path: string,
-): Promise<{ readonly token: string } | { readonly missing: string }> {
-  try {
-    const directory = await lstat(dirname(path));
-    if (!directory.isDirectory()) throw refused("directory is not a directory");
-    const folder = accessProblem(dirname(path), directory, 0o700);
-    if (folder === "another-user") throw refused("directory belongs to another user");
-    if (folder !== undefined) throw refused(`directory is not owner-only (${accessRule("0700")})`);
-    const info = await lstat(path);
-    if (!info.isFile()) throw refused("is not a regular file");
-    const file = accessProblem(path, info, 0o400);
-    if (file === "another-user") throw refused("belongs to another user");
-    if (file === "open-to-others") throw refused("is open to other users");
-    if (file === "owner-lacks-access") throw refused("is not readable by its owner");
-    if (info.size < CREDENTIAL_BYTES) return { missing: "is incomplete" };
-    const contents = await readFile(path, "utf8");
-    if (!/^[A-Za-z0-9_-]{43}\n$/u.test(contents)) throw refused("is malformed");
-    return { token: contents.slice(0, -1) };
-  } catch (error) {
-    if (error instanceof Error && "code" in error) {
-      if (error.code === "ENOENT") return { missing: "is missing" };
-      throw refused(`could not be read (${String(error.code)})`);
-    }
-    throw error;
-  }
-}
-
-async function readCredential(path: string): Promise<string> {
-  const deadline = performance.now() + CREDENTIAL_WAIT_MS;
-  for (;;) {
-    const read = await readCredentialOnce(path);
-    if ("token" in read) return read.token;
-    if (performance.now() >= deadline) throw refused(read.missing);
-    await sleep(CREDENTIAL_POLL_MS);
-  }
 }
 
 function writeBounded(socket: Socket, frame: Uint8Array): boolean {
@@ -158,7 +109,7 @@ function versionMismatch(frame: Uint8Array): Error | undefined {
   const theirs = result["protocol"] ?? 1;
   return theirs === PRIVATE_PROTOCOL_VERSION
     ? undefined
-    : new Error(
+    : new LastingFailure(
         `the running SyPi runtime speaks protocol ${shown(theirs)} (build ${shown(result["build"])}) and this SyPi speaks protocol ${PRIVATE_PROTOCOL_VERSION}; quit every SyPi window and start it again`,
       );
 }
@@ -184,16 +135,23 @@ export async function connectPrivateLocalService(input: {
   readonly clientInstanceId?: string;
   /** Signs in as 0.1.0-alpha.1 does, which refuses any field it does not know. */
   readonly plainSignIn?: boolean;
+  /** Gives the connection up, as `close` does, also once it stands. */
+  readonly signal?: AbortSignal | undefined;
 }): Promise<PrivateLocalConnection> {
+  const { signal } = input;
+  signal?.throwIfAborted();
   // Refuses at once where nothing can be checked, instead of waiting for a credential.
   requireAccessChecks();
-  const credential = await readCredential(input.credentialPath);
+  const credential = await readCredential(input.credentialPath, signal);
   if (resolve(dirname(input.socketPath)) !== resolve(dirname(input.credentialPath))) {
     throw new Error("private runtime socket and credential must share the trusted state directory");
   }
   const endpoint = await lstat(input.socketPath).catch(() => undefined);
+  const problem = endpoint && accessProblem(input.socketPath, endpoint);
+  if (problem === "another-user")
+    throw new LastingFailure("private runtime endpoint belongs to another user");
   const address =
-    endpoint && isEndpointEntry(endpoint) && accessProblem(input.socketPath, endpoint) === undefined
+    endpoint && isEndpointEntry(endpoint) && problem === undefined
       ? await endpointAddress(input.socketPath)
       : undefined;
   if (address === undefined) {
@@ -245,6 +203,7 @@ export async function connectPrivateLocalService(input: {
   const terminate = (error: Error, notifyDisconnect: boolean) => {
     if (closed) return;
     closed = true;
+    signal?.removeEventListener("abort", giveUp);
     if (notifyDisconnect) disconnectError = error;
     authReject(error);
     for (const request of pending.values()) request.reject(error);
@@ -262,6 +221,11 @@ export async function connectPrivateLocalService(input: {
       }
     }
   };
+
+  // Meant, so nobody is told that the connection was lost.
+  const giveUp = (): void => terminate(disconnected("given up"), false);
+  signal?.addEventListener("abort", giveUp);
+  if (signal?.aborted === true) giveUp();
 
   const reader = createPrivateStreamReader((frame) => {
     const envelope = parseRpcEnvelope(frame);
@@ -335,6 +299,7 @@ export async function connectPrivateLocalService(input: {
     await authReady;
   } catch {
     socket.destroy();
+    signal?.throwIfAborted();
     if (mismatch) throw mismatch;
     if (awaitedProof !== undefined)
       throw new Error("private runtime endpoint did not prove it is your runtime");
