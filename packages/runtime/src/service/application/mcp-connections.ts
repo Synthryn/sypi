@@ -13,6 +13,8 @@ import { initialSession, appendEvent } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
 import { joinPrivate } from "./private-work.ts";
 import { approveCommandsIn, type FolderOwners } from "./folder-owners.ts";
+import { sessionFolder } from "./queue-folders.ts";
+import type { SessionContext } from "./runtime-state.ts";
 
 export function installMcpConnections(ctx: RuntimeContext): void {
   const mcpAdmission = new RuntimeSubmissionAdmission({
@@ -58,15 +60,22 @@ function mcpConnectionsIn(
       (window) =>
         workspace === ctx.launchWorkspace || window.workspace?.identity === workspace.identity,
     );
+  /** The private session at work in the folder: a server's question may come from what it does. */
+  const privateRun = () =>
+    [...ctx.activeTurns.values()].find(
+      ({ identity }) =>
+        ctx.privateWork.has(identity.sessionId) &&
+        sessionFolder(ctx, identity.sessionId) === workspace.identity,
+    )?.session;
   const clientServices: McpClientServices = {
     policy: () => ctx.mcpClient,
     folders: async () => [workspace.directory, ...(await folder.addedRoots())],
-    // A question appears in the session entered last.
+    // A question appears in the session entered last, a private one only when it is at work or alone.
     dialog: (serverId, spec, signal) => {
-      const asked = windows().reduce(
-        (latest, window) => (window.generation > latest.generation ? window : latest),
-        { session: ctx.seed, generation: -1 },
-      ).session;
+      const latest = windows()
+        .toSorted((a, b) => b.generation - a.generation)
+        .map((window) => window.session);
+      const asked = privateRun() ?? ordinaryFirst(ctx, latest)[0] ?? ctx.seed;
       return askDialog({
         broker: ctx.runTools.asks,
         sink: (event) => appendEvent(asked, event, ctx.fanout),
@@ -99,37 +108,44 @@ function mcpConnectionsIn(
         profileId,
       );
     },
-    launch: mcpLauncher(
-      ctx,
-      folder,
-      (profileId) =>
-        (
-          (workspace === ctx.launchWorkspace
-            ? [...ctx.shownSessions()]
-            : windows().map((window) => window.session)
-          ).find((shown) => shown.profile.id === profileId) ?? ctx.seed
-        ).identity.sessionId,
-    ),
+    launch: mcpLauncher(ctx, folder, (profileId, askedIn) => {
+      const shown =
+        workspace === ctx.launchWorkspace
+          ? [...ctx.shownSessions()]
+          : windows().map((window) => window.session);
+      return (
+        shown.find((session) => session.identity.sessionId === askedIn) ??
+        ordinaryFirst(ctx, shown).find((session) => session.profile.id === profileId) ??
+        ctx.seed
+      ).identity.sessionId;
+    }),
   });
   ctx.folderMcp.set(workspace.identity, mcpConnections);
   return mcpConnections;
 }
 
+const ordinaryFirst = (ctx: RuntimeContext, sessions: readonly SessionContext[]) =>
+  sessions.toSorted(
+    (a, b) =>
+      Number(ctx.privateWork.has(a.identity.sessionId)) -
+      Number(ctx.privateWork.has(b.identity.sessionId)),
+  );
+
 type McpLaunch = ConstructorParameters<typeof McpConnectionRuntime>[0]["launch"];
 
 /**
  * Starts an MCP server's command in `folder` under its grants and approvals. `approvalSession`
- * names the session a launch of that profile asks its command approval in. `approvedByPerson`
+ * names the session a launch of that profile, wanted by the session `askedIn`, asks its command approval in. `approvedByPerson`
  * takes a yes someone already gave about a server's command line.
  */
 export function mcpLauncher(
   ctx: RuntimeContext,
   folder: Pick<FolderOwners, "workspace" | "grants" | "commands" | "addedRoots">,
-  approvalSession: (profileId: string) => string,
+  approvalSession: (profileId: string, askedIn: string | undefined) => string,
   approvedByPerson?: (serverId: string) => boolean,
 ): McpLaunch {
   const { mcpAdmission, mcpCredentials } = ctx;
-  return async ({ profileId, server, signal, isCurrent, onStdout }) => {
+  return async ({ profileId, server, signal, isCurrent, onStdout, askedIn: wantedBy }) => {
     const loaded = ctx.profileCatalog.loadProfile(profileId);
     if (loaded?.status !== "available") throw new Error("profile is unavailable");
     const identity = {
@@ -170,7 +186,7 @@ export function mcpLauncher(
       disposition: "started",
       execution,
     });
-    const askedIn = approvalSession(profileId);
+    const askedIn = approvalSession(profileId, wantedBy);
     joinPrivate(ctx, identity.sessionId, askedIn);
     joinPrivate(ctx, execution.runId, askedIn);
     ctx.mcpCommandOperations.set(execution.runId, {

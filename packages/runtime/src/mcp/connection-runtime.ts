@@ -4,6 +4,7 @@ import type {
   Connection,
   ContextSnapshot,
   McpConnectionRuntimeOptions,
+  McpConnectionStatus,
 } from "./connection-types.ts";
 import { configureMcpDiscovery } from "./discovery.ts";
 import { foldLargeMcpServer } from "./fold.ts";
@@ -27,11 +28,7 @@ import { digest, mcpContextDeclarationBinding } from "./context-consent.ts";
 import type { SelectedMcpContext } from "./context-operation.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
 import type { ManagedFileExecution } from "../tools/managed-files/types.ts";
-import {
-  filterMcpTools,
-  type McpServerSetting,
-  type McpServerProtocolVersion,
-} from "./settings.ts";
+import { filterMcpTools, type McpServerSetting } from "./settings.ts";
 import {
   CurrentMcpCatalogue,
   type CurrentMcpCatalogueEntry,
@@ -44,21 +41,6 @@ import { launchStdioServer } from "./stdio-launch.ts";
 import { preparePinnedMcpFetch } from "./pinned-http.ts";
 
 const key = (profileId: string, serverId: string): string => JSON.stringify([profileId, serverId]);
-
-export interface McpConnectionStatus {
-  readonly serverId: string;
-  readonly profileId: string;
-  readonly status: "connecting" | "connected" | "disconnected" | "unavailable";
-  readonly tools: number;
-  /** Names of the tools the server offers, as the server calls them; empty until connected. */
-  readonly toolNames: readonly string[];
-  /** Tools the server offers that the include/exclude setting keeps from the model. */
-  readonly hiddenTools: readonly string[];
-  readonly commandOutcome: "not-applicable" | "not-started" | "running" | "completed" | "unknown";
-  readonly protocolVersion: McpServerProtocolVersion;
-  readonly excludedTools: readonly string[];
-  readonly stalePinnedTools: readonly string[] | null;
-}
 
 const CONTEXT_FAMILIES = ["resources", "prompts"] as const;
 
@@ -241,7 +223,7 @@ export class McpConnectionRuntime {
   }
 
   /** Reconnects the profile's parked servers and counts the new message as use of the rest. */
-  async wake(profileId: string): Promise<void> {
+  async wake(profileId: string, askedIn?: string): Promise<void> {
     const woken: Promise<void>[] = [];
     for (const item of this.#connections.values())
       if (item.profileId === profileId && item.status === "connected") this.#touch(item);
@@ -250,13 +232,21 @@ export class McpConnectionRuntime {
       if (!connection || connection.profileId !== profileId) continue;
       this.#parked.delete(id);
       woken.push(
-        this.connect(profileId, connection.serverId, new AbortController().signal).catch(() => {}),
+        this.connect(profileId, connection.serverId, new AbortController().signal, askedIn).catch(
+          () => {},
+        ),
       );
     }
     await Promise.all(woken);
   }
 
-  async connect(profileId: string, serverId: string, requestSignal: AbortSignal): Promise<void> {
+  /** `askedIn`: the session that wants the server, so the approval of its start is asked there. */
+  async connect(
+    profileId: string,
+    serverId: string,
+    requestSignal: AbortSignal,
+    askedIn?: string,
+  ): Promise<void> {
     if (requestSignal.aborted) throw new Error("MCP connection requester closed");
     const previous = this.#connections.get(key(profileId, serverId));
     if (
@@ -343,7 +333,7 @@ export class McpConnectionRuntime {
         // must outlive the catalogue that asked.
         const launch = () =>
           launchStdioServer(
-            (request) => this.#input.launch(request),
+            (request) => this.#input.launch({ ...request, askedIn }),
             connection,
             definition,
             current,

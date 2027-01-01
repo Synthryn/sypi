@@ -1,7 +1,7 @@
 import type { McpClientHandlers } from "./client-requests.ts";
 import type { McpCredential } from "./credentials.ts";
 import type { McpContextEntry } from "../../../protocol/src/mcp-context.ts";
-import type { McpBudget, McpConnectionStatus } from "./connection-runtime.ts";
+import type { McpBudget } from "./connection-runtime.ts";
 import type { ModernHttpGeneration } from "./modern-http-generation.ts";
 import type { SharedMcpStdio } from "./modern-stdio.ts";
 import type { ModernContextCatalogue } from "./modern-context-catalogue.ts";
@@ -18,6 +18,21 @@ import type {
   CurrentMcpCatalogueEntry,
   CurrentMcpContextFamily,
 } from "./tool-catalogue.ts";
+
+export interface McpConnectionStatus {
+  readonly serverId: string;
+  readonly profileId: string;
+  readonly status: "connecting" | "connected" | "disconnected" | "unavailable";
+  readonly tools: number;
+  /** Names of the tools the server offers, as the server calls them; empty until connected. */
+  readonly toolNames: readonly string[];
+  /** Tools the server offers that the include/exclude setting keeps from the model. */
+  readonly hiddenTools: readonly string[];
+  readonly commandOutcome: "not-applicable" | "not-started" | "running" | "completed" | "unknown";
+  readonly protocolVersion: McpServerProtocolVersion;
+  readonly excludedTools: readonly string[];
+  readonly stalePinnedTools: readonly string[] | null;
+}
 
 export interface CachedContextEntry {
   readonly view: McpContextEntry;
@@ -92,6 +107,8 @@ export interface McpConnectionRuntimeOptions {
     readonly signal: AbortSignal;
     readonly isCurrent: () => boolean;
     readonly onStdout: (chunk: Buffer) => void;
+    /** The session that wants the server, when one does. */
+    readonly askedIn?: string | undefined;
   }) => Promise<{
     readonly session: OwnedSession;
     readonly env?: Readonly<Record<string, string>>;

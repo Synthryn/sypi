@@ -12,7 +12,7 @@ import type {
 } from "../../protocol/src/session-catalog.ts";
 import type { SessionForkLink, SessionForkResult } from "../../protocol/src/session-fork.ts";
 import type { SessionPackResult, SessionUnpackResult } from "../../protocol/src/session-pack.ts";
-import type { McpConnectionStatus } from "../../runtime/src/mcp/connection-runtime.ts";
+import type { McpConnectionStatus } from "../../runtime/src/mcp/connection-types.ts";
 import type { McpOAuthChallenge, McpOAuthView } from "../../runtime/src/mcp/oauth.ts";
 import type { McpProjectFileView } from "../../runtime/src/mcp/project-file.ts";
 import type { ModelControls } from "../../protocol/src/model-controls.ts";

@@ -68,6 +68,7 @@ export async function handleMcpRequest(
               profileId,
               params["serverId"] as string,
               controller.signal,
+              ctx.windowOf(connectionId).session.identity.sessionId,
             );
           } finally {
             owned.delete(controller);

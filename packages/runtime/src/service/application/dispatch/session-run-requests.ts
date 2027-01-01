@@ -146,7 +146,7 @@ export async function handleSessionRunRequest(
       // takes the queue. A folder that cannot be opened is refused below.
       if (!delegation)
         await ownersOf(ctx, ctx.windowOf(connectionId).workspace || ctx.launchWorkspace).then(
-          (owners) => owners.mcp.wake(current.profile.id),
+          (owners) => owners.mcp.wake(current.profile.id, current.identity.sessionId),
           () => {},
         );
       return serializeQueue(async () => {

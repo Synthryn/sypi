@@ -139,6 +139,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   SyPi says "nothing from it was recorded" only of a private session that was never used.
 - Other windows no longer see what waits or runs in a private session: not its messages, their number or
   its permission questions, and it is not in their session list while a window has it open.
+- An MCP server that needs your permission asks in the window that wants it. With a private window open
+  it could ask there, where no other window saw it and the server never started.
 - A private session stays private when its import fails half-way, and when a profile is opened in the
   profile editor after SyPi's background process restarted.
 - The last session of a folder can be deleted from a private window.
