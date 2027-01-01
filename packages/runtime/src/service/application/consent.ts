@@ -52,7 +52,7 @@ import {
 import { sameExecution } from "../../sessions/command-result.ts";
 import { appendEvent, sessionIdentity } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
-import { knownTo } from "./private-work.ts";
+import { joinPrivate, knownTo } from "./private-work.ts";
 import {
   addedRootsIn,
   commandOwnerIn,
@@ -116,6 +116,9 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
     context: EffectBackendContext,
   ): Promise<boolean> {
     if (ctx.closing || context.signal.aborted) return false;
+    // A plugin's command has a run of its own, which the question names instead of the session.
+    const { runId, identity } = context.occurrence;
+    if (runId !== null && identity) joinPrivate(ctx, runId, identity.sessionId);
     return await new Promise<boolean>((resolveConsent) => {
       const settle = (approved: boolean, byPerson = false) => {
         if (byPerson && !approved) markDeniedByPerson(context);

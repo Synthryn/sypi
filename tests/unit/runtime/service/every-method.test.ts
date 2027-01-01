@@ -8,6 +8,13 @@ import {
 } from "../../../../packages/runtime/src/service/application/private-rules.ts";
 import { PARAMS, plain, UNHEARD, UNREACHED, type Names } from "./every-method.fixture.ts";
 import { profileOf } from "./folder-mcp.fixture.ts";
+import {
+  attach,
+  helperAtWork,
+  installPlugin,
+  permitPlugin,
+  pluginAtWork,
+} from "./plugin-at-work.fixture.ts";
 import { withFolders, type Window } from "./folder-runs.fixture.ts";
 import { atWork, follow, makeProfile, saveServers } from "./private-at-work.fixture.ts";
 import { privateWindow } from "./private-session.fixture.ts";
@@ -51,7 +58,9 @@ it("nothing another window asks for or hears tells it of a private session", asy
   const [asking, remote] = servers as [(typeof servers)[0], (typeof servers)[0]];
   try {
     await withFolders(async (f) => {
+      await installPlugin(f);
       const other = await f.window("other", f.folders.a);
+      await permitPlugin(other);
       await saveServers(other, remote.endpoint);
       const profile = profileOf(other);
       const starter = await makeProfile(other, { displayName: "Started", starter: "General" });
@@ -63,25 +72,39 @@ it("nothing another window asks for or hears tells it of a private session", asy
       await third.rpc("client.profile.select", { profileId: spare });
       await follow(third);
       const queue = await follow(other);
+      const helper = await helperAtWork(hidden);
       const secrets = await atWork(f, hidden, asking);
+      const press = await pluginAtWork(hidden);
+      const { invoke, identity } = await attach(other, "other-plugins");
       const names: Names = {
         ...secrets,
+        helper: helper.run,
         folder: f.folders.a,
         profile,
         starter,
         spare,
         queue,
+        invoke,
+        own: identity,
         document: exported["document"] as ControlObject,
         offer: await other.rpc("client.profile.starter.offer", { profileId: starter }),
         origin: new URL(remote.endpoint).origin,
         selection: other.opened["selectionRevision"] as string,
       };
       const { secret, session, copy, submission, job, approval, question } = secrets;
-      const ids = [secret, session, copy, submission, job, approval, question];
+      const own = [secret, session, copy, submission, job, approval, question];
+      const ids = [...own, helper.run, helper.session];
       for (const id of ids) expect(hidden.notices.join() + JSON.stringify(names)).toContain(id);
       const tells = (text: string) => ids.filter((id) => text.includes(id));
 
       await expect(other.rpc("client.invented")).rejects.toThrow("method not found");
+      for (const attachmentId of ["hidden-plugins", "other-plugins"])
+        await expect(other.rpc("client.view.action", { ...press, attachmentId })).rejects.toThrow(
+          "private runtime request failed",
+        );
+      await expect(hidden.rpc("client.view.action", press)).resolves.toMatchObject({
+        status: "accepted",
+      });
       const told: Record<string, unknown> = {};
       const unreached: string[] = [];
       for (const [method, rule] of methods) {

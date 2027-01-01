@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { PLUGIN } from "./plugin-at-work.fixture.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import type {
   RuntimeEvent,
@@ -21,12 +22,17 @@ export interface Names {
   readonly selection: string;
   /** The queue it last followed. */
   readonly queue: ControlObject;
+  /** What calls the plugin's command from it, and the identity of its session. */
+  readonly invoke: ControlObject;
+  readonly own: ControlObject;
   /** The private session: a word it is full of, its identity, and the run, message, command and questions in it. */
   readonly identity: ControlObject;
   readonly secret: string;
   readonly session: string;
   readonly execution: ControlObject;
   readonly submission: string;
+  /** The run of its helper agent. */
+  readonly helper: string;
   readonly job: string;
   readonly approval: string;
   readonly target: ControlObject;
@@ -55,6 +61,7 @@ const running: Params = (n) => ({
   submissionId: n.submission,
   execution: n.execution,
 });
+const secret = { ...PLUGIN, secretId: "token", name: "app" };
 const plugin = { origin: "https://plugins.example", packageId: "example" };
 const OPERATION = "0f8b6c1e-3d52-4a7b-9c55-2f1f8f0d9a11";
 const binding = { credentialReference: "folder-credential", modelReference: "folder-model" };
@@ -82,10 +89,10 @@ export const PARAMS: Partial<Record<RuntimeMethod, Params>> = {
   "client.approval.review": (n) => ({ approval: n.target, selection: [] }),
   "client.ask.answer": () => ({ askId: "ask", answer: null }),
   "client.ask.hold": () => ({ askId: "ask" }),
-  "client.child.entries": (n) => ({ childRunId: n.session }),
-  "client.child.revive": (n) => ({ childRunId: n.session }),
-  "client.child.steer": (n) => ({ childRunId: n.session, text: "go on" }),
-  "client.child.stop": (n) => ({ childRunId: n.session }),
+  "client.child.entries": (n) => ({ childRunId: n.helper }),
+  "client.child.revive": (n) => ({ childRunId: n.helper }),
+  "client.child.steer": (n) => ({ childRunId: n.helper, text: "go on" }),
+  "client.child.stop": (n) => ({ childRunId: n.helper }),
   "client.command.approval.decide": decision,
   "client.command.approval.mode.set": () => ({ mode: "always-ask" }),
   "client.command.approval.offers.get": offers,
@@ -100,6 +107,8 @@ export const PARAMS: Partial<Record<RuntimeMethod, Params>> = {
     highRiskConfirmed: false,
   }),
   "client.command.grant.revoke": () => ({ grantId: "grant" }),
+  "client.command.invoke": (n) => ({ ...n.invoke, submissionId: "walk-command", arguments: {} }),
+  "client.contributions.snapshot": () => ({ attachmentId: "walk" }),
   "client.context.compact.request": session,
   "client.context.consent.decide": (n) => ({
     target: { runId: n.execution["runId"] },
@@ -191,6 +200,10 @@ export const PARAMS: Partial<Record<RuntimeMethod, Params>> = {
   "client.originals.settings.set": () => ({ expectedRevision: 0, retentionDays: 7 }),
   "client.plugin.approval.decide": decision,
   "client.plugin.approval.offers.get": offers,
+  "client.plugin.secret.clear": () => secret,
+  "client.plugin.secret.set": () => ({ ...secret, value: "value" }),
+  "client.plugin.secret.status": () => secret,
+  "client.plugins.restart": () => PLUGIN,
   "client.plugins.approve": () => ({ reviewId: "review" }),
   "client.plugins.enabled.set": () => ({ ...plugin, scope: "global", enabled: false }),
   "client.plugins.permission": () => ({ ...plugin, choice: "deny" }),
@@ -290,6 +303,7 @@ export const PARAMS: Partial<Record<RuntimeMethod, Params>> = {
   "client.session.steer": (n) => ({ sessionId: n.session, text: "go on" }),
   "client.session.stop": running,
   "client.session.stopAndContinue": running,
+  "client.session.subscribe": (n) => ({ attachmentId: "late", identity: n.own, afterCursor: "0" }),
   "client.session.submit": (n) => ({
     sequenceId: "walk",
     payload: { text: "attach: mine" },
@@ -320,42 +334,24 @@ export const PARAMS: Partial<Record<RuntimeMethod, Params>> = {
   "client.workspace.directories": () => ({ action: "list" }),
 };
 
-const PLUGIN = "needs an installed plugin";
-
 /** Methods that answer nothing here, whatever their parameters, and why that is so. */
 export const UNREACHED: Partial<Record<RuntimeMethod, string>> = {
-  "client.command.invoke": PLUGIN,
-  "client.contributions.snapshot": PLUGIN,
-  "client.plugin.secret.clear": PLUGIN,
-  "client.plugin.secret.set": PLUGIN,
-  "client.plugin.secret.status": PLUGIN,
-  "client.plugins.restart": PLUGIN,
-  "client.session.subscribe": PLUGIN,
-  "client.view.action": PLUGIN,
+  "client.view.action": "takes only a button of a panel its window shows; pressed apart",
   "client.worktrees.settle":
     "takes only what client.worktrees.leftovers listed, and nothing is left",
 };
 
 /** Notifications nothing in the walk raises, and where one is raised instead. */
 export const UNHEARD: Partial<Record<RuntimeEvent, string>> = {
-  "runtime.command.outcome": PLUGIN,
   "runtime.connection.closing": "sent to a window that reads too slowly",
   "runtime.context.consent.pending": "needs a profile that asks before it compacts",
   "runtime.context.consent.resolved": "needs a profile that asks before it compacts",
   "runtime.context.pruned": "needs a tool result large enough to be dropped",
-  "runtime.contributions.changed": PLUGIN,
-  "runtime.contributions.stale": PLUGIN,
+  "runtime.contributions.stale": "needs more than one frame of plugins; names a subscription",
   "runtime.hosttools.call": "needs a program that offers tools; goes to that program alone",
   "runtime.hosttools.cancel": "needs a program that offers tools; goes to that program alone",
   "runtime.mcp.context.approval.pending": "needs a server with prompts; goes to who asked for one",
-  "runtime.plugin.approval.pending": PLUGIN,
-  "runtime.plugin.approval.resolved": PLUGIN,
-  "runtime.plugin.channel.record": PLUGIN,
-  "runtime.plugin.permission.answered": PLUGIN,
-  "runtime.plugin.session.handoff": PLUGIN,
-  "runtime.plugin.url.open": PLUGIN,
-  "runtime.plugin.workspace.open": PLUGIN,
-  "runtime.session.repair": PLUGIN,
+  "runtime.session.repair": "needs a panel that fits no frame; names the window's own session",
   "runtime.subscription.pause": "needs an account that ran out; names the account",
 };
 
