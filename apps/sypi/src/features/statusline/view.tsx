@@ -28,6 +28,7 @@ import {
   type SegmentRender,
   type TonedText,
 } from "./segments.ts";
+import { useConnection } from "./connection.ts";
 import { useMinuteTick } from "./minute.ts";
 import { useSecondTick } from "./second.ts";
 import { useNow } from "../subscription/clock.ts";
@@ -178,7 +179,12 @@ export function StatusLine({
     : [];
   const pressPad = (touch ? TOUCH_PRESS_PAD : PRESS_PAD) + (noColor ? BRACKET_CELLS : 0);
 
-  const leftItems = group(sc.unlisted === "left" ? [...left, ...extra] : left);
+  const connection: readonly Placed[] = useConnection(
+    client,
+    side || columns < sc.narrowBelow,
+    settings !== undefined,
+  ).map((item) => ({ ...item, ...drawnCells(item.id) }));
+  const leftItems = [...connection, ...group(sc.unlisted === "left" ? [...left, ...extra] : left)];
   const centerItems = group(center);
   const rightItems = group(sc.unlisted === "right" ? [...right, ...extra] : right);
 
@@ -296,6 +302,7 @@ export function StatusLine({
   if (side) {
     const cut = sc.sideWidth - 2 * pad - (chips ? 4 : 0);
     const rows = [
+      ...connection,
       ...group(sc.unlisted === "left" ? [...sc.left, ...extra] : sc.left),
       ...group(sc.center),
       ...group(sc.unlisted === "right" ? [...sc.right, ...extra] : sc.right),

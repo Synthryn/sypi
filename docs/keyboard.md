@@ -43,6 +43,7 @@ its own meaning for the key.
 - Alt+M: Next model (`model.cycle`)
 - Alt+Shift+M: Previous model (`model.cycleBack`)
 - Ctrl+L: Redraw screen (`app.redraw`)
+- Alt+Shift+R: Reconnect now (`app.reconnect`)
 - Ctrl+Z: Suspend (`app.suspend`)
 - Alt+R: Retry last request (`message.retryLast`)
 - Ctrl+R: Search prompt history (`prompt.history.search`)

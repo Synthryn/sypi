@@ -39,6 +39,9 @@ A segment that has nothing to say (no host facts, no pause, no changes) takes no
 waiting on its first read (the runtime, git, cost, load, battery, tool versions) holds its place
 with the ellipsis, so the bar paints at once and fills in as the reads come back.
 
+While the window has lost its runtime, the row begins with `reconnecting, next try in 8 s` and the key
+that tries now, whatever segments you chose; see [Losing the runtime](cli.md#losing-the-runtime).
+
 Segments are buttons: a press (or Tab to it, then Enter) runs an action. `runtime` and `context`
 open Status, `profile` the profile picker, `workspace` the projects picker (else the file tree), `model` the model
 picker, `agents` the agent list, `jobs` the job list and `notifications` the notification center.

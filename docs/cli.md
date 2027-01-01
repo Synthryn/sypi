@@ -358,6 +358,22 @@ It refuses, deleting nothing, when the home is a filesystem root, holds your hom
 SyPi program or a project, or lacks SyPi's layout. A relative `SYPI_HOME` is an error. Other
 homes are not recorded: run it again with each `SYPI_HOME` or `--state-directory` you used.
 
+## Losing the runtime
+
+A window that loses its runtime, for example while the laptop slept or the line of `--connect` broke,
+comes back by itself. It tries at once, then after 1, 2, 4, 8 and 15 seconds and every 30 seconds after
+that, for about ten minutes. After the machine wakes it tries at once and starts over. The
+conversation says when the connection was lost and when it is back, and the status line counts down to
+the next try.
+
+- Alt+Shift+R, `/reconnect` or **Reconnect now** in the palette tries now, also after SyPi gave up.
+- The window comes back in its own session, a private one in its private session. Nothing is sent
+  until then, and what you typed or attached stays. A turn that was running may have been cut off.
+- Your own runtime is started again when it is gone. With `--connect` SyPi only waits for it.
+- SyPi stops at once, and says why, when trying again is no use: the session cannot be opened
+  here, the folder is gone or not trusted, an older SyPi is in use, or file permissions are in the way.
+- You cannot change the folder with `/cd` while the runtime is not connected.
+
 ## Resuming after you quit
 
 When you leave a session you wrote in, SyPi prints the command that continues it, with

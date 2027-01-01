@@ -18,6 +18,8 @@ export interface ActionContext {
   readonly overlayOpen?: boolean;
   readonly running?: boolean;
   readonly approvalPending?: boolean;
+  /** The window has lost its runtime. */
+  readonly disconnected?: boolean;
 }
 
 export interface ActionSpec extends ActionMeta {

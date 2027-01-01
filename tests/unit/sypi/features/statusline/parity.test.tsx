@@ -229,3 +229,24 @@ describe("context and host read alike in every interface", () => {
     });
   }
 });
+
+describe("a lost connection", () => {
+  it.each(["full", "zen", "minimal"])(
+    "is said in %s whatever segments are chosen",
+    async (mode) => {
+      mounted = await mountShell(
+        [createStatusline({ sources })],
+        { ui: { mode }, statusline: { left: "clock", center: "", right: "" } },
+        { columns: 100, rows: 34 },
+      );
+      const says = "reconnecting, next try in 8 s, Alt+Shift+R tries now";
+      expect(mounted.view.frame()).not.toContain("reconnecting");
+      mounted.client.set((state) => ({ ...state, reconnect: { state: "waiting", seconds: 8 } }));
+      await mounted.settle();
+      expect(mounted.view.frame()).toContain(says);
+      mounted.client.set((state) => ({ ...state, reconnect: undefined }));
+      await mounted.settle();
+      expect(mounted.view.frame()).not.toContain("reconnecting");
+    },
+  );
+});

@@ -11,6 +11,7 @@ import { fitSegments, keepingOverHost, type Placed, type SegmentTone } from "./l
 import { separatorOf } from "./placement.ts";
 import { probes, useProbes } from "./probes.ts";
 import { latestRun, workspaceLabel, type SegmentData, type SegmentRender } from "./segments.ts";
+import { useConnection } from "./connection.ts";
 import { useMinuteTick } from "./minute.ts";
 import { useSecondTick } from "./second.ts";
 
@@ -141,9 +142,10 @@ export function useStatusParts(
           ];
         });
     });
+  const connection = useConnection(client, room < sc.narrowBelow, settings !== undefined);
   const budget = Math.max(1, room - (sc.chips ? 4 : 0));
   const [fl = [], fc = [], fr = []] = keepingOverHost<Part>(
-    placed.map(build),
+    placed.map((ids, at) => (at === 0 ? [...connection, ...build(ids)] : build(ids))),
     (all) => fitSegments(all, sc.priority, separator, budget, true),
     sc.hostJoin,
     sc.ellipsis,

@@ -16,6 +16,9 @@ const span = (item: Placed, pressPad: number): number =>
   (item.meter === undefined ? 0 : (item.meterCells ?? METER_CELLS) + 1) +
   (item.pill === true ? PILL_PAD : 0);
 
+/** The lost connection, said before any segment of the settings. */
+export const CONNECTION_ID = "connection";
+
 /** How a package marks a segment; `neutral` leaves the bar's own colour. */
 export type SegmentTone = "neutral" | "accent" | "info" | "success" | "warning" | "danger";
 
@@ -93,6 +96,7 @@ export function fitSegments<T extends Placed>(
 ): T[][] {
   const of = (group: readonly Placed[]): number => cells(group, separator, pressPad);
   const rank = (id: string): number => {
+    if (id === CONNECTION_ID) return -2;
     // The model is the last segment to go, so a phone keeps it.
     if (id === "model") return -1;
     const at = priority.indexOf(id);
