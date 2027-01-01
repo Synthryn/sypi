@@ -2494,6 +2494,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Chat and tool text: Message queue
 
 - `queue.title` (default `"Queue · {count} items"`): Title
+- `queue.elsewhereTitle` (default `"Queue · waiting for another window or folder"`): Title while another one runs
 - `queue.pausedTitle` (default `"Queue paused"`): Paused title
 - `queue.row` (default `"{text}"`): Row text
 - `queue.stateQueued` (default `"queued"`): Queued state

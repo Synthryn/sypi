@@ -189,9 +189,11 @@ export async function withFolders(
     agent?: AgentAccess;
     /** The command grants the runtime is configured with. */
     commandGrants?: RuntimeCommandGrant[];
+    /** How long a private session's work waits for its window to come back. */
+    privateReturnMs?: number;
   } = {},
 ): Promise<void> {
-  const { readGrant = () => ".", agent, commandGrants } = options;
+  const { readGrant = () => ".", agent, commandGrants, privateReturnMs } = options;
   await withShortStateDirectory("sypi-folder-runs-", async (state) => {
     const root = realpathSync(state);
     const stateDirectory = join(root, "state");
@@ -252,6 +254,7 @@ export async function withFolders(
           },
         }),
         provider,
+        ...(privateReturnMs === undefined ? {} : { privateReturnMs }),
       });
     let application = await start(folders.a, commandGrants);
     let connections: PrivateLocalConnection[] = [];

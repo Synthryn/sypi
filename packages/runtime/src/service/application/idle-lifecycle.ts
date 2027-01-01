@@ -6,6 +6,7 @@ import type { ActiveTurn } from "./runtime-state.ts";
 import { sameExecution } from "../../sessions/command-result.ts";
 import { pauseKey } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
+import { leavePrivate } from "./left-private.ts";
 
 export function installIdleLifecycle(ctx: RuntimeContext): void {
   ctx.updateIdle = updateIdle;
@@ -196,12 +197,14 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     ctx.queueFollowers.delete(connectionId);
     ctx.clientInstances.delete(connectionId);
     ctx.clientActivity.delete(connectionId);
-    if (ctx.runTools.addresses.privateConnections.delete(connectionId))
-      for (const id of ctx.openedSessions.get(connectionId) ?? [])
-        ctx.leftPrivate.set(id, Date.now());
+    ctx.runTools.addresses.privateConnections.delete(connectionId);
+    const left = new Set(ctx.openedSessions.get(connectionId));
+    const shown = ctx.windows.get(connectionId)?.session.identity.sessionId;
+    if (shown !== undefined) left.add(shown);
     ctx.openedSessions.delete(connectionId);
     // The closed window's session stays wherever a run, queue entry or other window keeps it.
     if (ctx.windows.delete(connectionId)) void ctx.reconcileSessionHosts();
+    leavePrivate(ctx, left);
     if (
       ctx.closing ||
       principal !== "user" ||

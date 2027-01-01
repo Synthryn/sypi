@@ -25,6 +25,8 @@ export interface QueueView {
   readonly rows: readonly QueueRow[];
   /** Sessions whose queued rows the runtime holds until the person continues (after a stop, or a failed turn). */
   readonly pausedSessions: readonly string[];
+  /** A message here waits for a run that is not among the rows. */
+  readonly busyElsewhere?: true;
 }
 
 /** A run this window sent that ended; its session may not be the one shown. */
@@ -164,6 +166,7 @@ export function createQueueSource(
       });
       view.set({
         pausedSessions: [...paused.keys()],
+        ...(queue.busyElsewhere === true ? { busyElsewhere: true } : {}),
         rows: live.map((row) => ({
           id: rowId(row),
           sessionId: row.scope.identity.sessionId,

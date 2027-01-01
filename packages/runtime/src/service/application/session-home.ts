@@ -10,6 +10,7 @@ import type { WorkspaceContext } from "./workspace-context.ts";
 import type { ProfileDefinition } from "../../profiles/resolve.ts";
 import type { SessionContext } from "./runtime-state.ts";
 import type { RuntimeContext } from "./context.ts";
+import { stillOwned } from "./left-private.ts";
 import { markPrivate } from "./private-work.ts";
 
 /**
@@ -102,9 +103,6 @@ export async function sessionToResume(
   return (await latestSessionIn(ctx, workspace, profileId)) ?? randomUUID();
 }
 
-/** How long the sessions of a private window that went away are kept for it to come back to. */
-const RETURN_GRACE_MS = 10 * 60_000;
-
 /**
  * How many private sessions of the window's folder were left behind, by a crash for one. While another
  * private window is open none is counted: after a reconnect only that window knows which it will erase.
@@ -116,16 +114,11 @@ export async function leftPrivateSessions(
 ): Promise<number> {
   for (const other of ctx.runTools.addresses.privateConnections)
     if (other !== connectionId) return 0;
-  const used = new Set([...ctx.shownSessions()].map((shown) => shown.identity.sessionId));
-  for (const opened of ctx.openedSessions.values()) for (const id of opened) used.add(id);
-  for (const [id, closedAt] of ctx.leftPrivate)
-    if (Date.now() - closedAt < RETURN_GRACE_MS) used.add(id);
-    else ctx.leftPrivate.delete(id);
   const saved = await ctx.journal.privateSessionsIn(historyScope(ctx.stateDirectory), {
     directory: ctx.workspaceOf(connectionId).directory,
     unrecorded: true,
   });
-  return saved.filter((id) => !used.has(id)).length;
+  return saved.filter((id) => !stillOwned(ctx, id)).length;
 }
 
 /**

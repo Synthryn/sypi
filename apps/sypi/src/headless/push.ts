@@ -26,6 +26,7 @@ export const queueFrame = (view: QueueView): Record<string, unknown> => ({
     text,
   })),
   paused: view.pausedSessions,
+  busyElsewhere: view.busyElsewhere === true,
 });
 
 const contextFrame = (view: ContextView): Record<string, unknown> => ({

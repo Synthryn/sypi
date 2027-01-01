@@ -183,7 +183,7 @@ from that session's next run.
 
 | Command                                  | Fields                                   | Response data                                                                                                                                            |
 | ---------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_queue`                              |                                          | `rows` (`id`, `sessionId`, `state`, `text`), `paused`                                                                                                    |
+| `get_queue`                              |                                          | `rows` (`id`, `sessionId`, `state`, `text`), `paused`, `busyElsewhere` (a row waits for a run in another window or folder)                               |
 | `remove_queued_message`                  | `messageId`                              | Drop a message that has not started                                                                                                                      |
 | `get_available_commands`                 |                                          | `commands` plugins offer                                                                                                                                 |
 | `run_plugin_command`                     | `name`, optional `package`, `text`       | Run one of those commands                                                                                                                                |

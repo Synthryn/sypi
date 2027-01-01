@@ -124,6 +124,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
   its permission questions, and it is not in their session list while a window has it open.
 - An MCP server that needs your permission asks in the window that wants it. With a private window open
   it could ask there, where no other window saw it and the server never started.
+- What a private window leaves waiting for an answer no longer keeps every other window waiting. When the
+  window has been gone for ten minutes its requests are denied, what runs in its session ends and its
+  waiting messages are not sent; until then the others' queue says that it waits for another window.
+  Its session can then be deleted in the library.
 - A private session stays private when its import fails half-way, and when a profile is opened in the
   profile editor after SyPi's background process restarted.
 - The last session of a folder can be deleted from a private window.

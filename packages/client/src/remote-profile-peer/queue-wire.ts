@@ -26,6 +26,7 @@ export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSn
     value["pausedSessions"].some((identity: unknown) => !historyIdentity(identity)) ||
     !["fifo", "single-controller"].includes(String(value["mode"])) ||
     (value["controller"] !== null && !text(value["controller"])) ||
+    (value["busyElsewhere"] !== undefined && value["busyElsewhere"] !== true) ||
     !Array.isArray(value["rows"]) ||
     !Array.isArray(value["approvals"]) ||
     !Array.isArray(value["waitingApprovals"]) ||

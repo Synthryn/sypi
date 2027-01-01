@@ -324,7 +324,11 @@ and `--offline`, and shown on the status line while on (`privacy.privateLabel`,
   printed. A session the run only opened, by `--continue`, `--resume` or the library, is never
   erased: the status line then says `privacy.keptLabel`, and when SyPi closes it names the
   sessions that keep what you sent. Other windows do not see what runs or waits in it, nor list it
-  while a window has it open; a message of theirs can wait for one they are not told about. On
+  while a window has it open; a message of theirs can wait for one
+  they are not told about, and then says only that it waits (`queue.elsewhereTitle`). When its window
+  closed without erasing it, as after a crash, its work goes on for ten minutes in case the window
+  only lost its connection. After that its permission requests are denied, what runs in it is
+  stopped, messages waiting in it are not sent, and it can be deleted. On
   disk nothing is hidden while SyPi runs: the messages are saved like any session's, and a crash
   or a killed terminal leaves them until you delete the session in the library, where it is
   marked. One in which you only ran `!` commands is not listed there, though a crash leaves its

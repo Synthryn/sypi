@@ -275,7 +275,7 @@ export interface RuntimeContext {
   olderClients: Set<string>;
   /** Which folders each client instance opened, as `<client>\n<folder identity>`. */
   clientFolders: Set<string>;
-  /** The sessions of private connections that closed, with when. */
+  /** The private sessions a window left, with when. */
   leftPrivate: Map<string, number>;
   /** The last deletion or opening of a session; the next one waits for it (`inTurn`). */
   sessionMoves: Promise<void>;
@@ -586,7 +586,8 @@ export interface RuntimeContext {
     | {
         readonly id: string;
         readonly controller: AbortController;
-        /** The client of the window it was typed in. */
+        /** The session it was typed in, and the client of the window. */
+        readonly sessionId: string;
         readonly clientId: string | undefined;
       }
     | undefined;
