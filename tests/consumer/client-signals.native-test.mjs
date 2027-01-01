@@ -23,6 +23,23 @@ void describe("client closing signals", { concurrency: true }, () => {
     await until(() => !alive(runtime));
   });
 
+  void it("a signal between two interfaces ends the client instead of starting the second", async (t) => {
+    const { launch } = fixture(t);
+    const client = await launch("onboarding.done=true");
+    const typed = client.output().length;
+    client.type("/ui inline");
+    await until(() => client.output().slice(typed).includes("inline"));
+    const left = client.printed("\u001b[?1049l");
+    client.type("\r");
+    const switched = await left;
+    process.kill(client.pid, "SIGTERM");
+    await until(() => !alive(client.pid));
+    assert.ok(
+      !client.output().slice(switched).includes("Message SyPi"),
+      "the inline interface was still drawn",
+    );
+  });
+
   void it("the runtime stays while another client is still attached", async (t) => {
     const { stateDirectory, launch } = fixture(t);
     const first = await launch();

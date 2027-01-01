@@ -86,7 +86,7 @@ export function fixture(t) {
       if (alive(pid)) process.kill(pid, "SIGKILL");
     rmSync(root, { recursive: true, force: true });
   });
-  const launch = async () => {
+  const launch = async (...settings) => {
     const env = { ...process.env, HOME: root, TERM: "xterm-256color", LANG: "en_US.UTF-8" };
     delete env.NODE_OPTIONS;
     const pty = spawn(
@@ -104,6 +104,7 @@ export function fixture(t) {
         // Reports the runtime's model on the terminal, in any terminal, once the client has attached.
         "--set",
         "environment.programStatus=on",
+        ...settings.flatMap((setting) => ["--set", setting]),
       ],
       { env, cwd: workspace, stdio: ["pipe", "pipe", "inherit"] },
     );
@@ -115,7 +116,19 @@ export function fixture(t) {
     owned.add(pid);
     // The client draws before it attaches; only an attached one knows the runtime's model.
     await until(() => output.includes(":model=private-fixture-model"));
-    return { pid, output: () => output, type: (text) => pty.stdin.write(text) };
+    /** Resolves as soon as `text` is printed from now on, with the length of the output by then. */
+    const printed = (text) => {
+      const from = output.length;
+      return new Promise((resolve) => {
+        const look = () => {
+          if (!output.slice(from).includes(text)) return;
+          pty.stdout.off("data", look);
+          resolve(output.length);
+        };
+        pty.stdout.on("data", look);
+      });
+    };
+    return { pid, output: () => output, printed, type: (text) => pty.stdin.write(text) };
   };
   return { root, stateDirectory, launch };
 }

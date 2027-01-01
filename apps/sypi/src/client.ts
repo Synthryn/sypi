@@ -1,3 +1,4 @@
+import { setImmediate as turn } from "node:timers/promises";
 import { createEffort } from "./features/effort/auto.ts";
 import { join } from "node:path";
 import { createElement } from "react";
@@ -215,8 +216,11 @@ async function main(): Promise<void> {
     );
     const profileStore = new ProfileStore(home, SETTINGS);
     let handle!: SytuiHandle;
+    let rebinding = false;
     // No try to come back outlives the decision to go: it could start a runtime nobody uses.
     const leave = (): void => {
+      // Between two apps none is running to end: the next one must not start.
+      rebinding = false;
       void session.reconnecting?.stop();
       handle.exit();
     };
@@ -298,7 +302,6 @@ async function main(): Promise<void> {
     };
     // A changed binding replaces the running keymap; changed terminal options or presentation remount the app; the stores outlive it.
     let mounted = mountKey(config);
-    let rebinding = false;
     actions.provide({ id: "app.redraw", run: redraw });
     actions.provide(restartAction(args, session, client, restart, leave, privates));
     const stopRebinding = configStore.subscribe(() => {
@@ -351,8 +354,14 @@ async function main(): Promise<void> {
           startProblems,
         },
       });
+    // Closing an app holds the event loop: two turns let a signal that came meanwhile reach `leave`.
+    const again = async (): Promise<boolean> => {
+      await turn();
+      await turn();
+      return rebinding;
+    };
     let receipt = await handle.waitUntilExit();
-    while (rebinding) {
+    while (await again()) {
       rebinding = false;
       handle = mount();
       receipt = await handle.waitUntilExit();
