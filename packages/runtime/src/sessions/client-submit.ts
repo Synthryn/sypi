@@ -202,6 +202,8 @@ export function createClientSubmitHandler(input: {
   readonly trusted: TrustedClientSubmitContext;
   readonly captured?: CapturedSubmissionConfiguration;
   readonly resolveContext?: ResolveSubmissionContext;
+  /** Whether the profile is no longer the one `trusted` was read from; asked right before admission reads it. */
+  readonly profileChanged?: () => boolean;
 }): (frame: Uint8Array) => Promise<ClientSubmitResult> {
   const trusted = copyContext(input.trusted);
 
@@ -247,7 +249,8 @@ export function createClientSubmitHandler(input: {
             ]),
           },
           selectionRevision: submission.selectionRevision,
-          currentSelectionRevision: trusted.selectionRevision,
+          // No token is empty, so a changed profile refuses every message but a repeated one.
+          currentSelectionRevision: input.profileChanged?.() ? "" : trusted.selectionRevision,
           ...(trusted.sessionModel === undefined ? {} : { sessionModel: trusted.sessionModel }),
           selectionReferences: {
             ...trusted.selectionReferences,

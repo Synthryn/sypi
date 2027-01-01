@@ -131,6 +131,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - The words after `sypi` go to the session you asked for or to none: when another window is at work or the
   session cannot be opened they wait in the message box. They used to be sent in whatever session was
   open. While another window works, `sypi fix it` now starts its new session.
+- A message sent at the very moment the model is switched no longer runs on the new model unnoticed: it
+  is refused and stays with you, unless the model is still the one it was written for.
 - A private run erases its sessions while another window works, the fork of `--private --fork` too, and
   under another profile it gets a private session of its own instead of the last one saved there. So it
   does when its profile is deleted.
