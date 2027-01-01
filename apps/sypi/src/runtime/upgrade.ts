@@ -48,26 +48,45 @@ export async function openPastOlder<S>(
   } catch (error) {
     if (!(error instanceof SignInRefused) || !ofAnotherBuild(stateDirectory, entry())) throw error;
   }
-  let busy: string | undefined;
-  try {
-    const endpoint = {
-      socketPath: resolve(stateDirectory, "runtime.sock"),
-      userCredentialPath: resolve(stateDirectory, "runtime-user.token"),
-    };
-    busy = await retireIdle(endpoint, true);
-  } catch (error) {
-    if (!(error instanceof SignInRefused)) throw error;
-    throw new Error(
-      `${error.message}. An older version of SyPi may still be running: close its windows, then start SyPi again.`,
-      { cause: error },
-    );
-  }
-  if (busy !== undefined)
+  if ((await retireOlder(stateDirectory, "start SyPi again")) !== undefined)
     throw new Error(
       "An older version of SyPi is still running. Close its windows, or wait for its run to end, then start SyPi again. Nothing was sent.",
     );
   await waitForRuntimeExit(stateDirectory);
   return open();
+}
+
+const endpointOf = (stateDirectory: string) => ({
+  socketPath: resolve(stateDirectory, "runtime.sock"),
+  userCredentialPath: resolve(stateDirectory, "runtime-user.token"),
+});
+
+/** Asks a runtime that refused this client's sign-in to leave, in its own way; why it stays, if so. */
+async function retireOlder(stateDirectory: string, then: string): Promise<string | undefined> {
+  try {
+    return await retireIdle(endpointOf(stateDirectory), true);
+  } catch (error) {
+    if (!(error instanceof SignInRefused)) throw error;
+    throw new Error(
+      `${error.message}. An older version of SyPi may still be running: close its windows, then ${then}.`,
+      { cause: error },
+    );
+  }
+}
+
+/** Asks the idle runtime of a state directory to leave, past 0.1.0-alpha.1 too; why it stays, if so. */
+export async function retirePastOlder(
+  stateDirectory: string,
+  /** The runtime this client would start. */
+  entry: () => string,
+): Promise<string | undefined> {
+  try {
+    return await retireIdle(endpointOf(stateDirectory));
+  } catch (error) {
+    if (!(error instanceof SignInRefused) || !ofAnotherBuild(stateDirectory, entry())) throw error;
+  }
+  const busy = await retireOlder(stateDirectory, "run again");
+  return busy === undefined ? undefined : `an older version of SyPi: ${busy}`;
 }
 
 /** What the user is told while a runtime that could not be replaced keeps serving. */

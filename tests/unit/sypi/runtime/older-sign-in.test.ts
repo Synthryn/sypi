@@ -29,7 +29,11 @@ import {
   acquirePrivateFileLock,
   writePrivateJsonAtomic,
 } from "../../../../packages/runtime/src/storage/private-files.ts";
-import { attachOrStartRuntime } from "../../../../apps/sypi/src/runtime/attach.ts";
+import { processRuntime } from "../../../../apps/sypi/src/cli/uninstall.ts";
+import {
+  attachOrStartRuntime,
+  findRuntimeEntry,
+} from "../../../../apps/sypi/src/runtime/attach.ts";
 import { connectRuntimeFor } from "../../../../apps/sypi/src/runtime/open.ts";
 import { openPastOlder } from "../../../../apps/sypi/src/runtime/upgrade.ts";
 import { eventually } from "../../../helpers/eventually.ts";
@@ -198,6 +202,37 @@ describe("a start while 0.1.0-alpha.1 is still running", () => {
     const asked = await alpha({ build });
     wrongCredential();
     await expect(start()).rejects.toThrowError(/^private runtime authentication failed$/u);
+    expect(asked).toEqual([SIGN_IN]);
+  });
+
+  it("is stopped by an uninstall when nothing uses it", async () => {
+    const asked = await alpha();
+    await expect(processRuntime.retire(state)).resolves.toBeUndefined();
+    await processRuntime.waitForExit(state);
+    expect(asked).toEqual([SIGN_IN, SIGN_IN, LEAVE]);
+    expect(processRuntime.alive(state)).toBe(false);
+  });
+
+  it("is left alone by an uninstall while it is used, and by one it refuses twice", async () => {
+    const asked = await alpha({ busy: "a run is active or queued" });
+    await expect(processRuntime.retire(state)).resolves.toBe(
+      "an older version of SyPi: a run is active or queued",
+    );
+    expect(asked).toEqual([SIGN_IN, SIGN_IN, LEAVE]);
+    wrongCredential();
+    await expect(processRuntime.retire(state)).rejects.toThrowError(
+      /An older version of SyPi may still be running: close its windows, then run again/u,
+    );
+    expect(asked).toHaveLength(5);
+    expect(existsSync(join(state, "runtime.sock"))).toBe(true);
+  });
+
+  it("is asked once by an uninstall when it is of this build", async () => {
+    const asked = await alpha({ build: buildStamp(fileURLToPath(findRuntimeEntry())) });
+    wrongCredential();
+    await expect(processRuntime.retire(state)).rejects.toThrowError(
+      /^private runtime authentication failed$/u,
+    );
     expect(asked).toEqual([SIGN_IN]);
   });
 
