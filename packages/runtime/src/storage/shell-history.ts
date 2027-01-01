@@ -1,4 +1,4 @@
-import { SUBMISSION_RECOVERY_SQL } from "./journal/events.ts";
+import { SUBMISSION_RECOVERY_SQL } from "./journal/recovery-sql.ts";
 
 const SHELL_HISTORY = "user-shell:";
 
