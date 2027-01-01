@@ -20,6 +20,7 @@ const ROWS: Readonly<Record<Exclude<AreaId, "plugins">, readonly string[]>> = {
     "focus.toggle",
     "cheatsheet.open",
     "app.redraw",
+    "app.reconnect",
     "home.focus",
     "projects.open",
     "run.stop",

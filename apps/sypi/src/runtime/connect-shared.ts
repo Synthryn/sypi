@@ -38,6 +38,7 @@ import type {
 import type { ModelsSource } from "./models.ts";
 import type { QueueSource } from "./queue.ts";
 import type { QuitSource } from "./quit.ts";
+import type { Reconnecting } from "./reconnecting.ts";
 import type { ProfileAdmin } from "./profile-admin.ts";
 
 /** The runtime took the policy; `catalogStale` says it lacks the catalog a value delta was for, so send it whole. */
@@ -239,6 +240,8 @@ export interface RuntimeSession {
   onAttach?(listener: () => void): () => void;
   /** Called when the connection to the runtime drops without this client having closed it. */
   onLost?(listener: () => void): () => void;
+  /** How a window that lost its runtime comes back. */
+  readonly reconnecting?: Pick<Reconnecting, "tryNow" | "stop">;
   /** Re-reads the workspace and returns once the client holds it, so a finished run's results are in. */
   readonly readback?: () => Promise<void>;
   /** The session this attachment opened; `undefined` when the runtime reported none. */

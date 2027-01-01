@@ -61,6 +61,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - `/export` writes the open session to one HTML page with secrets masked.
 - `sypi --connect <dir>` attaches to a runtime that is already running and never starts or replaces
   one.
+- A window that loses its runtime, for example while the laptop slept or the line of `--connect` broke,
+  comes back to its session by itself. It tries for about ten minutes, and the status line says when the
+  next try is. Alt+Shift+R or `/reconnect` tries now. What you typed stays, and "restart SyPi" appears only
+  when it has given up. Where trying again is no use, it says why at once.
 - A key sequence waits `keys.chordTimeoutMs` for its next key.
 - Rules files in a subfolder are used once files there are.
 - The first run's permissions step has a switch for the question about folders SyPi has not opened

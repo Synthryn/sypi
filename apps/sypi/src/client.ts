@@ -18,13 +18,13 @@ import { GraphicsProvider } from "./shell/graphics.tsx";
 import { bindSettings } from "./config/bind.ts";
 import { SETTINGS } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
-import { cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
+import { cancelEarlyLaunch } from "./runtime/attach.ts";
 import { namedSession, parseArguments, resolveWorkspace } from "./runtime/launch-args.ts";
 import { openLaunchSettings } from "./cli/launch-settings.ts";
-import { confirmFoldersTrusted } from "./config/trust.ts";
 import { loadStately } from "./ui/stately.ts";
 import { exitIfUsage } from "./cli/usage.ts";
-import { withWorkspaceSwitch } from "./runtime/workspace-switch.ts";
+import { windowRuntime } from "./runtime/window-runtime.ts";
+import { reconnectFeature } from "./features/reconnect/index.ts";
 import { pendingSession, showStandIn, type PendingSession } from "./runtime/pending.ts";
 import { exitFatal } from "./describe-fatal.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
@@ -35,7 +35,6 @@ import { signal } from "./runtime/signal.ts";
 import { finishQuit } from "./features/terminal-status/index.ts";
 import { privateSessions, syncErased } from "./features/private/session.ts";
 import { forgettingMarks } from "./features/changes-review/review.ts";
-import { systemEntryText } from "./features/session-commands/marker.ts";
 import { FIRST_SCREEN, installFeatures, welcomeFeatures } from "./features/index.ts";
 import { lazyArrivals } from "./features/lazy-features.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
@@ -50,7 +49,6 @@ import { createComposerFeature } from "./features/composer/index.ts";
 import { withPlanRole } from "./features/plan-mode/role.ts";
 import { composerSendChain } from "./features/composer/send-chain.ts";
 import { catalogSource, followRuntimePolicy } from "./runtime/policy.ts";
-import { extensionOptions } from "./runtime/extension-options.ts";
 import { createHarIntake, harFeature } from "./features/har/index.tsx";
 import { isRemote } from "./features/environment/host.ts";
 import { createImageIntake, imagesFeature, localImageSource } from "./features/images/index.tsx";
@@ -74,7 +72,7 @@ import { diagnostics } from "./diagnostics.ts";
 import { sheetTakesKeys } from "./ui/modals-open.ts";
 import { inspectWriter } from "./inspect.ts";
 import { installSubagentsLater } from "./runtime/fixture-scenario.ts";
-import { beginRuntime, connectRuntimeFor, fixtureName, runtimeFolders } from "./runtime/open.ts";
+import { beginRuntime, fixtureName, runtimeFolders } from "./runtime/open.ts";
 
 async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
@@ -105,23 +103,21 @@ async function main(): Promise<void> {
   const themes = followThemeFolder({ initial, config: configStore, stateDirectory: own });
   const catalog = themes.catalog;
   const privates = privateSessions(() => configStore.get().privacy.private);
-  const open = (target: string, sessionId?: string): Promise<RuntimeSession> =>
-    connectRuntimeFor(
-      args,
-      target,
-      client,
-      config.runtime.toolHeartbeatMs,
-      config.runtime.access,
-      extensionOptions(configStore),
-      (entry) => systemEntryText(configStore.get().session, entry),
-      privates.named(sessionId),
-    );
+  const runtime = windowRuntime({
+    args,
+    client,
+    launched: config.runtime,
+    config: configStore,
+    home,
+    own,
+    privates,
+  });
   const dropRunPlugins =
     fixture !== undefined || args.pluginFolders.length === 0
       ? undefined
       : await (
           await import("./cli/plugin-run.ts")
-        ).installForRun(args.pluginFolders, () => open(workspace));
+        ).installForRun(args.pluginFolders, () => runtime.open(workspace));
   // Drawn at once on a stand-in session; the attach waits for the first frame, not to slow it down.
   const [drawn, startConnecting] = signal();
   const [committed, firstCommit] = signal();
@@ -130,21 +126,10 @@ async function main(): Promise<void> {
   let early: PendingSession | undefined;
   let session: RuntimeSession;
   if (fixture === undefined) {
-    ready = drawn.then(() => open(workspace, namedSession(args)));
+    ready = drawn.then(() => runtime.open(workspace, namedSession(args)));
     if (args.fixtureScenario === "subagents") void ready.then(installSubagentsLater);
     early = pendingSession(workspace, ready);
-    session = withWorkspaceSwitch({
-      initial: early.session,
-      pending: ready,
-      open,
-      // Refused, never asked.
-      admit: async (to) => {
-        await runtimeFolders(args, to);
-        await confirmFoldersTrusted(configStore.get().projectConfig.requireTrust, home, [to]);
-      },
-      released: async () => (own === undefined ? undefined : waitForRuntimeExit(own)),
-      notices: client,
-    });
+    session = runtime.follow(early.session, ready);
   } else {
     // Not a static import: only a fixture run needs the scripted runtime.
     const { fixtureSession } = await import("./runtime/fixture.ts");
@@ -223,12 +208,18 @@ async function main(): Promise<void> {
         overlayOpen: approvals.approvals.menuOpen.current || sheetTakesKeys(),
         approvalPending: selectApprovalQueue(client.get()).current !== undefined,
         running: runControl.run.busy(),
+        disconnected: client.get().reconnect !== undefined,
       }),
       (id) => configStore.get().actions.commands[id]?.title,
       (id) => (configStore.get().ui.mode === "inline" ? inlineRefusal(id) : undefined),
     );
     const profileStore = new ProfileStore(home, SETTINGS);
     let handle!: SytuiHandle;
+    // No try to come back outlives the decision to go: it could start a runtime nobody uses.
+    const leave = (): void => {
+      void session.reconnecting?.stop();
+      handle.exit();
+    };
     // SyTUI reports a commit before the frame is written, and `whenIdle` cannot be awaited from
     // inside that callback, so the wait starts from this promise's continuation.
     const painted = committed.then(() => handle.whenIdle()).catch(() => undefined); // a closed app has nothing left to wait for
@@ -236,7 +227,7 @@ async function main(): Promise<void> {
     registerDefaultActions(actions, {
       store,
       catalog,
-      exit: () => handle.exit(),
+      exit: leave,
       keys: config.keys,
       handlers: runControl.run.handlers,
     });
@@ -259,7 +250,8 @@ async function main(): Promise<void> {
       sessionCommandsFeature({ client, control }),
       subagents.feature,
       queueFeature({ source: session.queue }).feature,
-      quitFeature({ source: session.exit, exit: () => handle.exit() }).feature,
+      quitFeature({ source: session.exit, exit: leave }).feature,
+      reconnectFeature(session),
       ...welcomeFeatures({ settings, home, control }),
     ]);
     // Settings, library, models, extensions... arrive once the first frame is written.
@@ -308,7 +300,7 @@ async function main(): Promise<void> {
     let mounted = mountKey(config);
     let rebinding = false;
     actions.provide({ id: "app.redraw", run: redraw });
-    actions.provide(restartAction(args, session, client, restart, () => handle.exit(), privates));
+    actions.provide(restartAction(args, session, client, restart, leave, privates));
     const stopRebinding = configStore.subscribe(() => {
       const next = configStore.get();
       const keys = keysKey(next);
@@ -328,12 +320,12 @@ async function main(): Promise<void> {
       handle.exit();
     });
     diagnostics.hold();
-    closeOnSignals(() => handle.exit()); // before the mount: a signal in between would leave raw mode
+    closeOnSignals(leave); // before the mount: a signal in between would leave raw mode
     handle = mount();
     let attachFailure: { readonly error: unknown } | undefined;
     const failed = (error: unknown): void => {
       attachFailure = { error };
-      handle.exit();
+      leave();
     };
     // Attached after the late features are in: none misses what the runtime sends.
     const connect = (): void => {

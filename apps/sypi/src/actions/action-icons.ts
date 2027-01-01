@@ -6,6 +6,7 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "theme.studio": "theme",
   "app.quit": "exit",
   "app.redraw": "refresh",
+  "app.reconnect": "refresh",
   "reload.run": "refresh",
   "app.suspend": "terminal",
   "app.exit": "exit",

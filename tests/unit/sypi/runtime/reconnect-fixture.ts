@@ -13,6 +13,7 @@ import { createClientStore } from "../../../../apps/sypi/src/state/client-store.
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { eventually } from "../../../helpers/eventually.ts";
+import type { HandClock } from "../testing/hand-clock.ts";
 import { chunk, textsOf } from "./offline-runtime-fixture.ts";
 
 export const cleanup: (() => Promise<void> | void)[] = [];
@@ -54,19 +55,26 @@ export async function relay(path: string, target: string) {
       });
     }
   });
-  await new Promise<void>((done) => server.listen(path, done));
-  chmodSync(path, 0o600);
-  cleanup.push(
-    () =>
-      new Promise<void>((done) => {
-        for (const pair of pairs) for (const socket of pair) socket.destroy();
-        server.close(() => done());
-      }),
-  );
+  const up = async (): Promise<void> => {
+    await new Promise<void>((done) => server.listen(path, done));
+    chmodSync(path, 0o600);
+  };
+  const down = (): Promise<void> =>
+    new Promise<void>((done) => {
+      for (const pair of pairs) for (const socket of pair) socket.destroy();
+      server.close(() => done());
+    });
+  await up();
+  cleanup.push(down);
   return {
     path,
-    /** Loses what is sent in one direction from now on, until the cut. */
-    lose: (what: "requests" | "replies") => void (swallow = what),
+    /** Takes the line away: nothing is there to connect to until it is `up` again. */
+    down,
+    up,
+    /** The connections it holds now. */
+    connections: () => pairs.size,
+    /** Loses what is sent in one direction from now on, until the cut; undefined ends it sooner. */
+    lose: (what: "requests" | "replies" | undefined) => void (swallow = what),
     /** Makes the runtime one that does not know these requests or features. */
     lacks: (...names: string[]) => void (missing = names),
     /** Destroys the connection; the next one works again, once `until` settles when given. */
@@ -86,6 +94,17 @@ export async function saved(control: RuntimeControl): Promise<Record<string, str
   return Object.fromEntries(
     rows.map((row) => [row.id, `${row.messages}${row.private === true ? " private" : ""}`]),
   );
+}
+
+export interface WindowOptions {
+  readonly private?: boolean;
+  /** Tries again by this clock, and without waiting for a runtime that is being restarted. */
+  readonly hands?: HandClock;
+  /** Runs when a try has connected, before the window has the session. */
+  readonly connected?: () => Promise<void>;
+  readonly admit?: () => Promise<void>;
+  /** Runs when the window has left its runtime to move to another folder. */
+  readonly released?: () => Promise<void>;
 }
 
 /** A runtime whose model answers "answer N", and windows on it whose connections can be cut. */
@@ -146,14 +165,16 @@ export async function scene() {
   let windows = 0;
 
   /** A window in a new session of its own, on a connection of its own. */
-  async function window(options: { private?: boolean } = {}) {
+  async function window(options: WindowOptions = {}) {
     const isPrivate = options.private === true;
     const client = createClientStore({ schedule: () => () => undefined });
     const line = await relay(join(stateDirectory, `line-${++windows}.sock`), app.socketPath);
     const privates = privateSessions(() => isPrivate);
     const policy = runtimePolicy(testConfig({ session: { private: isPrivate } }));
-    const open = async (named?: NamedSession): Promise<RuntimeSession> => {
-      await ready;
+    const { hands } = options;
+    let tries = 0;
+    const open = async (named?: NamedSession, signal?: AbortSignal): Promise<RuntimeSession> => {
+      if (hands === undefined) await ready;
       return connectRuntime(
         { socketPath: line.path, userCredentialPath: app.credentialPaths.user },
         workspace,
@@ -162,14 +183,26 @@ export async function scene() {
         undefined,
         undefined,
         named,
+        signal,
       );
+    };
+    const again = async (sessionId?: string, signal?: AbortSignal): Promise<RuntimeSession> => {
+      tries++;
+      const next = await open(privates.named(sessionId), signal);
+      await options.connected?.();
+      return next;
     };
     let opened = 0;
     const session = withWorkspaceSwitch({
       initial: await open(),
-      open: (_workspace, sessionId) => open(privates.named(sessionId)),
-      released: () => Promise.resolve(),
+      open: (_workspace, sessionId, signal) => {
+        const opening = again(sessionId, signal);
+        return hands === undefined ? opening : hands.during(opening);
+      },
+      released: options.released ?? (() => Promise.resolve()),
       notices: client,
+      ...(options.admit === undefined ? {} : { admit: options.admit }),
+      ...(hands === undefined ? {} : { clock: hands }),
     });
     cleanup.push(() => session.close());
     session.onAttach?.(() => {
@@ -187,6 +220,8 @@ export async function scene() {
       session,
       control,
       line,
+      /** How often it tried to come back. */
+      tries: () => tries,
       texts: (id = fresh.sessionId) => textsOf(client, id).join("\n"),
       /** Sends `text` and waits for the answer to it. */
       async ask(text: string) {
@@ -212,6 +247,9 @@ export async function scene() {
   return {
     requests,
     stateDirectory,
+    workspace,
+    /** Where the runtime running now keeps its credential. */
+    credential: () => app.credentialPaths.user,
     window,
     /** Holds the rest of the next reply until the returned function runs. */
     hold(): () => void {

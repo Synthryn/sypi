@@ -3,6 +3,7 @@ import { applyEvents, type UiEvent } from "./events.ts";
 import { onFrame, onStreamFrame } from "./frame.ts";
 import { withHistory, withoutMessage, type HistoryMessage } from "./history.ts";
 import { createStore, type Store } from "./create-store.ts";
+import type { ReconnectState } from "../runtime/reconnecting.ts";
 
 interface ScrollAnchor {
   readonly messageId: string;
@@ -48,6 +49,8 @@ export interface ClientState {
   readonly activeSessionId: string | undefined;
   readonly ui: Readonly<Record<string, SessionUi>>;
   readonly lost?: boolean;
+  /** How the window stands that lost its runtime and tries to come back; absent otherwise. */
+  readonly reconnect?: ReconnectState | undefined;
   /** Runs known to have ended whose last saved rows (the closing reply, why it failed) are still to be read. */
   readonly unread?: ReadonlySet<string>;
 }

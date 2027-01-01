@@ -64,6 +64,7 @@ name (see [composer](composer.md#command-arguments)). `composer.slashPrefix` cha
 | `/timeline`                | `session.timeline`          | Timeline of the session: turns, tool calls with durations, approvals, edits and failures; scrub, filter, jump (`replay.*`)                         |
 | `/find`                    | `find.open`                 | Find in the conversation: highlights every match, Enter steps, Esc closes (`find.*` settings, Ctrl+F)                                              |
 | `/continue-queue`          | `queue.continue`            | Resume the paused queue of this session                                                                                                            |
+| `/reconnect`               | `app.reconnect`             | Try now to reach a lost runtime again, also after SyPi gave up (Alt+Shift+R)                                                                       |
 | `/quit-settings`           | `quit.settings`             | What quitting does with work still running                                                                                                         |
 | `/resume-waiting`          | `subscription.resume`       | Resume a paused subscription now                                                                                                                   |
 | `/stop-waiting`            | `subscription.cancel`       | Cancel the requests waiting on a paused subscription                                                                                               |

@@ -6,6 +6,8 @@ import type { RuntimeSession } from "./connect.ts";
 import type { ProfileEditorSource } from "./profile-editor.ts";
 import type { PluginFailure, PluginPermissionAnswer } from "./plugin-outcomes.ts";
 import { createStore } from "../state/create-store.ts";
+import { follow, listeners } from "./follow.ts";
+import { reconnecting, type RetryClock } from "./reconnecting.ts";
 import type { SubscriptionSource } from "./subscription.ts";
 import type { SubagentSource } from "./subagents.ts";
 import type { QueueSource } from "./queue.ts";
@@ -19,21 +21,9 @@ import { showReplacement } from "./named-session.ts";
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-const fireAll = (listeners: ReadonlySet<() => void>): void => {
-  for (const listener of listeners) listener();
+const fireAll = (all: ReadonlySet<() => void>): void => {
+  for (const listener of all) listener();
 };
-
-/** An object that always speaks for whatever `get` returns now; `own` replaces named members. */
-function follow<T extends object>(get: () => T, own: Partial<T> = {}): T {
-  return new Proxy({} as T, {
-    get(_target, key) {
-      if (Object.hasOwn(own, key)) return Reflect.get(own, key);
-      const current = get();
-      const value: unknown = Reflect.get(current, key);
-      return typeof value === "function" ? value.bind(current) : value;
-    },
-  });
-}
 
 /**
  * A runtime serves one directory. Moving a session therefore means leaving that runtime (it exits
@@ -47,7 +37,12 @@ function follow<T extends object>(get: () => T, own: Partial<T> = {}): T {
 export function withWorkspaceSwitch(options: {
   readonly initial: RuntimeSession;
   /** Attach to (starting if needed) the runtime serving `workspace`, in `sessionId` when given. */
-  readonly open: (workspace: string, sessionId?: string) => Promise<RuntimeSession>;
+  readonly open: (
+    workspace: string,
+    sessionId?: string,
+    /** Set by a window that comes back after a loss: gives the try up. */
+    signal?: AbortSignal,
+  ) => Promise<RuntimeSession>;
   /** Rejects when a move to `workspace` is not allowed; asked before the current runtime is left. */
   readonly admit?: (workspace: string) => Promise<void>;
   /** Resolves once the runtime that was left has exited. */
@@ -59,39 +54,23 @@ export function withWorkspaceSwitch(options: {
   readonly pending?: Promise<RuntimeSession>;
   /** The transcript a lost connection is reported in. */
   readonly notices?: ClientStore;
+  /** What the tries to come back go by; the system's clock when absent. */
+  readonly clock?: RetryClock;
 }): RuntimeSession {
   let current = options.initial;
   let moving = false;
-  const listeners = new Set<() => void>();
-  const fire = (): void => {
-    for (const listener of listeners) listener();
-  };
-  const openUrlListeners = new Set<(url: string) => void>();
-  const handoffListeners = new Set<(note: string) => void>();
-  const fireHandoff = (note: string): void => {
-    for (const listener of handoffListeners) listener(note);
-  };
-  const fireOpenUrl = (url: string): void => {
-    for (const listener of openUrlListeners) listener(url);
-  };
-  const openFileListeners = new Set<(request: PluginOpenFile) => void>();
-  const fireOpenFile = (request: PluginOpenFile): void => {
-    for (const listener of openFileListeners) listener(request);
-  };
-  const permissionListeners = new Set<(answer: PluginPermissionAnswer) => void>();
-  const firePermission = (answer: PluginPermissionAnswer): void => {
-    for (const listener of permissionListeners) listener(answer);
-  };
-  const failureListeners = new Set<(failure: PluginFailure) => void>();
-  const fireFailure = (failure: PluginFailure): void => {
-    for (const listener of failureListeners) listener(failure);
-  };
+  const { fire, on: onContextChanged } = listeners();
+  const openUrl = listeners<[string]>();
+  const handoff = listeners<[string]>();
+  const openFile = listeners<[PluginOpenFile]>();
+  const permission = listeners<[PluginPermissionAnswer]>();
+  const pluginFailure = listeners<[PluginFailure]>();
   let unsubscribe = current.control.onContextChanged?.(fire);
-  let unsubscribeFailures = current.control.onPluginFailure?.(fireFailure);
-  let unsubscribeOpenFile = current.control.onPluginOpenFile?.(fireOpenFile);
-  let unsubscribeOpenUrl = current.control.onPluginOpenUrl?.(fireOpenUrl);
-  let unsubscribeHandoff = current.control.onPluginHandoff?.(fireHandoff);
-  let unsubscribePermission = current.control.onPluginPermission?.(firePermission);
+  let unsubscribeFailures = current.control.onPluginFailure?.(pluginFailure.fire);
+  let unsubscribeOpenFile = current.control.onPluginOpenFile?.(openFile.fire);
+  let unsubscribeOpenUrl = current.control.onPluginOpenUrl?.(openUrl.fire);
+  let unsubscribeHandoff = current.control.onPluginHandoff?.(handoff.fire);
+  let unsubscribePermission = current.control.onPluginPermission?.(permission.fire);
   // The pauses and agents shown always mirror the runtime currently attached.
   const pauses = createStore(current.subscription.pauses.get());
   const agents = createStore(current.subagents.agents.get());
@@ -163,31 +142,42 @@ export function withWorkspaceSwitch(options: {
   let runtimes = 0;
   let closed = false;
   let quitting = false;
-  const say = (text: string): void => {
-    if (options.notices !== undefined) postNoticeWhenOpen(options.notices, text);
-  };
-  /** A runtime that died is replaced (or one a second window started is joined); what was typed stays. */
-  const reconnect = async (): Promise<void> => {
-    if (closed || quitting || moving) return;
-    moving = true;
-    const { workspace } = current.status;
-    say("[SyPi warning] Lost the connection to the runtime; reconnecting.");
-    try {
+  /** The connection is gone and nothing has replaced it: the window tries to come back by itself. */
+  let down = false;
+  const series = reconnecting({
+    clock: options.clock,
+    say: (text) => {
+      if (options.notices !== undefined) postNoticeWhenOpen(options.notices, text);
+    },
+    show: (reconnect) => options.notices?.set((state) => ({ ...state, reconnect })),
+    async open(signal) {
       const { sessionId } = current;
-      void current.close().catch(() => undefined);
-      attach(await options.open(workspace, sessionId), sessionId);
-      say(
-        "[SyPi] Reconnected. A turn that was running may have been cut off; check it before you send it again.",
-      );
-    } catch (error) {
-      say(
-        `[SyPi warning] Could not reconnect: ${message(error)}. Nothing is sent and what you typed is kept; restart SyPi.`,
-      );
-    } finally {
-      moving = false;
-    }
+      const { workspace } = current.status;
+      try {
+        await options.admit?.(workspace);
+        signal.throwIfAborted();
+        const next = await options.open(workspace, sessionId, signal);
+        if (signal.aborted) await next.close();
+        signal.throwIfAborted();
+        attach(next, sessionId); // which says at once when `next` is lost already
+        if (down) throw new Error("the connection was lost again");
+      } catch (error) {
+        // A try that got far enough had the screen show a connection.
+        if (down) options.notices?.setLost(true);
+        throw error;
+      }
+    },
+  });
+  /** A runtime that died is replaced (or one a second window started is joined); what was typed stays. */
+  const lost = (): void => {
+    down = true;
+    // Whoever moves or quits asks again when that fails.
+    if (closed || quitting || moving) return;
+    void current.close().catch(() => undefined);
+    options.notices?.setLost(true);
+    series.begin();
   };
-  let unsubscribeLost = current.onLost?.(() => void reconnect());
+  let unsubscribeLost = current.onLost?.(lost);
   let unsubscribeViews = current.pluginViews?.subscribe(() => fireAll(viewListeners));
   /** `asked` is the session `next` was opened for; another one it serves replaces a lost one. */
   const attach = (next: RuntimeSession, asked?: string): void => {
@@ -201,17 +191,18 @@ export function withWorkspaceSwitch(options: {
     unsubscribeExtensions?.();
     unsubscribeLost?.();
     current = next;
+    down = false;
     runtimes++;
     mirror(next);
     unsubscribe = next.control.onContextChanged?.(fire);
-    unsubscribeFailures = next.control.onPluginFailure?.(fireFailure);
-    unsubscribeOpenFile = next.control.onPluginOpenFile?.(fireOpenFile);
-    unsubscribeOpenUrl = next.control.onPluginOpenUrl?.(fireOpenUrl);
-    unsubscribeHandoff = next.control.onPluginHandoff?.(fireHandoff);
-    unsubscribePermission = next.control.onPluginPermission?.(firePermission);
+    unsubscribeFailures = next.control.onPluginFailure?.(pluginFailure.fire);
+    unsubscribeOpenFile = next.control.onPluginOpenFile?.(openFile.fire);
+    unsubscribeOpenUrl = next.control.onPluginOpenUrl?.(openUrl.fire);
+    unsubscribeHandoff = next.control.onPluginHandoff?.(handoff.fire);
+    unsubscribePermission = next.control.onPluginPermission?.(permission.fire);
     unsubscribeExtensions = next.extensions.onChanged?.(() => fireAll(extensionListeners));
     unsubscribeViews = next.pluginViews?.subscribe(() => fireAll(viewListeners));
-    unsubscribeLost = next.onLost?.(() => void reconnect());
+    unsubscribeLost = next.onLost?.(lost);
     // The new runtime holds nothing sent to the last, so whoever sent it sends it again.
     fireAll(attachListeners);
     // What the sources list belongs to the new runtime: whoever shows it reads again.
@@ -227,6 +218,8 @@ export function withWorkspaceSwitch(options: {
 
   async function changeDirectory(directory: string): Promise<DirectoryResult> {
     if (moving) return { ok: false, reason: "a move is already in progress" };
+    if (down)
+      return { ok: false, reason: "the runtime is not connected; move once SyPi has reconnected" };
     moving = true;
     try {
       try {
@@ -253,6 +246,7 @@ export function withWorkspaceSwitch(options: {
           await options.released();
           attach(await options.open(from, sessionId), sessionId);
         } catch (restore) {
+          down = true;
           return {
             ok: false,
             reason: `${reason}; ${from} could not be reopened either: ${message(restore)}`,
@@ -262,51 +256,18 @@ export function withWorkspaceSwitch(options: {
       }
     } finally {
       moving = false;
+      if (down) lost();
     }
   }
 
-  const control = new Proxy({} as RuntimeControl, {
-    get(_target, key) {
-      if (key === "changeDirectory") return changeDirectory;
-      if (key === "onContextChanged") {
-        return (listener: () => void) => {
-          listeners.add(listener);
-          return () => void listeners.delete(listener);
-        };
-      }
-      if (key === "onPluginOpenUrl") {
-        return (listener: (url: string) => void) => {
-          openUrlListeners.add(listener);
-          return () => void openUrlListeners.delete(listener);
-        };
-      }
-      if (key === "onPluginHandoff") {
-        return (listener: (note: string) => void) => {
-          handoffListeners.add(listener);
-          return () => void handoffListeners.delete(listener);
-        };
-      }
-      if (key === "onPluginPermission") {
-        return (listener: (answer: PluginPermissionAnswer) => void) => {
-          permissionListeners.add(listener);
-          return () => void permissionListeners.delete(listener);
-        };
-      }
-      if (key === "onPluginOpenFile") {
-        return (listener: (request: PluginOpenFile) => void) => {
-          openFileListeners.add(listener);
-          return () => void openFileListeners.delete(listener);
-        };
-      }
-      if (key === "onPluginFailure") {
-        return (listener: (failure: PluginFailure) => void) => {
-          failureListeners.add(listener);
-          return () => void failureListeners.delete(listener);
-        };
-      }
-      const value: unknown = Reflect.get(current.control, key);
-      return typeof value === "function" ? value.bind(current.control) : value;
-    },
+  const control = follow<RuntimeControl>(() => current.control, {
+    changeDirectory,
+    onContextChanged,
+    onPluginOpenUrl: openUrl.on,
+    onPluginHandoff: handoff.on,
+    onPluginPermission: permission.on,
+    onPluginOpenFile: openFile.on,
+    onPluginFailure: pluginFailure.on,
   });
 
   return {
@@ -332,6 +293,7 @@ export function withWorkspaceSwitch(options: {
           await current.exit.quit(behavior);
         } catch (error) {
           quitting = false;
+          if (down) lost();
           throw error;
         }
       },
@@ -381,7 +343,8 @@ export function withWorkspaceSwitch(options: {
       return () => void attachListeners.delete(listener);
     },
     detach: (): Promise<ControlResult> => current.detach(),
-    close: () => {
+    reconnecting: series,
+    close: async () => {
       closed = true;
       unsubscribeLost?.();
       unsubscribe?.();
@@ -391,7 +354,7 @@ export function withWorkspaceSwitch(options: {
       unsubscribeHandoff?.();
       unsubscribeExtensions?.();
       unsubscribeViews?.();
-      return current.close();
+      await Promise.all([series.stop(), current.close()]);
     },
   };
 }
