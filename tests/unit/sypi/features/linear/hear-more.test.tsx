@@ -59,6 +59,8 @@ describe("linear mode and a long change", () => {
       ["palette"],
       { columns: 200, rows: 80 },
     );
+    // The greeting comes a moment later and moves the button, so a press before it could miss.
+    await eventually(() => view.getByText(/Type a message/u));
     const button = await eventually(() =>
       view.getByRole("button", { name: "Hear more of the change" }),
     );
