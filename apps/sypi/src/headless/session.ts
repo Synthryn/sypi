@@ -5,7 +5,11 @@ import type { ModelControls } from "../../../../packages/protocol/src/model-cont
 import { forkConfig } from "../config/domains/fork.ts";
 import { applyLaunchModel, withheld } from "../features/models/resolve.ts";
 import { addLaunchDirectories } from "../features/session-commands/launch-extras.ts";
-import { lastToContinue, OLDER_RUNTIME } from "../features/session-commands/resume-last.ts";
+import {
+  chooseProfile,
+  lastToContinue,
+  OLDER_RUNTIME,
+} from "../features/session-commands/resume-last.ts";
 import { fill } from "../text/template.ts";
 import type { HeadlessOptions } from "./args.ts";
 
@@ -69,14 +73,7 @@ export async function prepareSession(
     if (!resumed.ok) throw new Error(resumed.reason);
   } else {
     if (options.profile !== undefined) {
-      const listing = await session.admin.editor.list();
-      if (!listing.ok) throw new Error(listing.reason);
-      const profile = listing.profiles.find(
-        (entry) => entry.id === options.profile || entry.name === options.profile,
-      );
-      if (profile === undefined) throw new Error(`no profile "${options.profile}"`);
-      const resumed = await control.library?.resume?.({ id: profile.id, title: profile.name });
-      if (resumed !== undefined && !resumed.ok) throw new Error(resumed.reason);
+      await chooseProfile(session, options.profile);
     }
     // Another client's run is not ours to wait for: its session goes on where it is.
     const fresh = await control.newSession?.({ leaveRunning: true });
