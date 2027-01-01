@@ -475,7 +475,7 @@ export function pagingMethods({
         truncated: page.truncated,
       });
     },
-    searchConversationMessages: async (unverifiedScope, query, cursor) => {
+    searchConversationMessages: async (unverifiedScope, query, cursor, without = []) => {
       assertOpen();
       const scope = checkedSessionDiscoveryScope(unverifiedScope);
       if (
@@ -502,6 +502,7 @@ export function pagingMethods({
       const value = await request<unknown>({
         type: "conversation-message-search-page",
         scope,
+        without,
         query,
         sequenceCut,
         afterSequence,

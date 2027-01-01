@@ -4,6 +4,7 @@ import type {
   SessionCatalogRow,
 } from "../../../../protocol/src/session-catalog.ts";
 import type { RuntimeContext } from "./context.ts";
+import { historyScope } from "./session-state.ts";
 
 // What goes on in a private session is known only to the windows that are, or were, in it. For
 // every other window it reads as nothing: no message, no count, no id.
@@ -57,6 +58,27 @@ export function hiddenFrom(ctx: RuntimeContext, connectionId: string, sessionId:
     if (session.identity.sessionId === owner) return true;
   for (const opened of ctx.openedSessions.values()) if (opened.has(owner)) return true;
   return false;
+}
+
+/**
+ * The private sessions, with their helper agents, that the window on `connectionId` may not search:
+ * also those left behind, which it lists only so that the person can delete them.
+ */
+export async function privateElsewhere(
+  ctx: RuntimeContext,
+  connectionId: string,
+): Promise<ReadonlySet<string>> {
+  const known = knownTo(ctx, connectionId);
+  const all = await ctx.journal.privateSessions(historyScope(ctx.stateDirectory));
+  return new Set(
+    all.flatMap(({ id, owner }) => (ctx.privateWork.has(owner) && known(owner) ? [] : [id])),
+  );
+}
+
+/** Whether a run in `sessionId` may read of `id`, a run or a session: not when that is another private one's. */
+export function sharesWith(ctx: RuntimeContext, id: string, sessionId: string): boolean {
+  const owner = ctx.privateWork.get(id);
+  return owner === undefined || owner === ctx.privateWork.get(sessionId);
 }
 
 /** The rows a window lists. One a private run left behind stays, to be deleted, without its queue. */

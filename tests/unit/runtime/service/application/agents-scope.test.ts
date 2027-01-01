@@ -8,23 +8,37 @@ import type { RuntimeContext } from "../../../../../packages/runtime/src/service
 import { installAddresses } from "../../../../../packages/runtime/src/service/application/addresses.ts";
 
 /** One child snapshot: started by `parentSession`'s run, running in its own session `childSession`. */
-const snapshot = (runId: string, parentSession: string, childSession: string) => ({
+const snapshot = (
+  runId: string,
+  parentSession: string,
+  childSession: string,
+  lifecycle = "running",
+) => ({
   child: { execution: { runId, profileId: "p" }, identity: { sessionId: childSession } },
   parent: { execution: { runId: `top-${parentSession}` }, identity: { sessionId: parentSession } },
   role: { label: "Worker", credentialReference: "c", modelReference: "m" },
-  lifecycle: "running",
+  lifecycle,
   outcome: null,
   result: null,
 });
 
 // The real addresses port of the runtime, over a held-children table with two unrelated trees.
-function runtimeOver() {
+function runtimeOver(
+  ended: ReturnType<typeof snapshot>[] = [],
+  privateWork: [string, string][] = [],
+) {
   const inbox = new AgentInbox();
-  const all = [snapshot("a", "s1", "sa"), snapshot("b", "s1", "sb"), snapshot("x", "s2", "sx")];
+  const all = [
+    snapshot("a", "s1", "sa"),
+    snapshot("b", "s1", "sb"),
+    snapshot("x", "s2", "sx"),
+    ...ended,
+  ];
   const ctx = {
     childSnapshots: new Map(all.map((s) => [s.child.execution.runId, s])),
     childWork: { retargetable: () => undefined },
     childProgress: new Map(),
+    privateWork: new Map(privateWork),
     providers: [],
     profileCatalog: {
       resolve: () => ({
@@ -68,6 +82,23 @@ const asChild = (runId: string, sessionId: string, parentRunId: string): Address
     profileId: "p",
     writes: true,
   }) as unknown as AddressRun;
+
+describe("the finished agents a run may read", () => {
+  it("leave out those of another window's private session", async () => {
+    const ended = [snapshot("h", "s3", "sh", "terminal"), snapshot("o", "s1", "so", "terminal")];
+    const { runtime } = runtimeOver(
+      ended,
+      ["s3", "sh", "h"].map((id) => [id, "s3"]),
+    );
+    const listed = (session: string) => runtime.read(asChild("r", session, "top"), "@history");
+    expect(await listed("s1")).toMatch(/\bo\b/u);
+    expect(await listed("s1")).not.toMatch(/\bh\b/u);
+    expect(await listed("s3")).toMatch(/\bh\b/u);
+    await expect(runtime.read(asChild("r", "s1", "top"), "@history/h")).rejects.toThrow(
+      "no such transcript",
+    );
+  });
+});
 
 describe("sibling messages through the runtime's own scoping", () => {
   it("reach a sibling of the same tree", async () => {

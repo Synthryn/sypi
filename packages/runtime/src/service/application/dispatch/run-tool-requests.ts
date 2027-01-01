@@ -6,7 +6,11 @@ import { userAddressRun } from "../addresses.ts";
 import type { AskAnswer } from "../../../tools/ask.ts";
 import { objectParams, exactKeys, identifier, rpcError, response } from "../rpc-frames.ts";
 import type { RuntimeContext } from "../context.ts";
+import { knownTo } from "../private-work.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
+
+/** The session a job's key names. */
+const sessionIn = (key: string) => (JSON.parse(key) as [string, string, string])[2];
 
 export async function handleRunToolRequest(
   ctx: RuntimeContext,
@@ -14,6 +18,12 @@ export async function handleRunToolRequest(
 ): Promise<DispatchResult> {
   const { call } = rpcRequest;
   const { runTools } = ctx;
+  const readable = (key: string) => knownTo(ctx, rpcRequest.connectionId)(sessionIn(key));
+  /** The key of the session a job belongs to; another window's private one reads as unknown. */
+  const ownerOf = (jobId: string) => {
+    const owner = runTools.jobs.owner(jobId);
+    return owner !== undefined && readable(owner) ? owner : undefined;
+  };
 
   if (call.method === "client.ask.hold") {
     const params = objectParams(call.params, ["askId"]);
@@ -71,9 +81,9 @@ export async function handleRunToolRequest(
   if (call.method === "client.jobs.state") {
     if (objectParams(call.params, []) === undefined)
       return rpcError(call, -32602, "invalid parameters");
-    // Jobs belong to the workspace's runtime, not to the session a window shows.
-    const jobs = runTools.jobs.listAll().map(({ sessionKey, job, unseen }) => ({
-      sessionId: (JSON.parse(sessionKey) as [string, string, string])[2],
+    // Jobs belong to the workspace's runtime, not to the session a window shows; private ones apart.
+    const jobs = runTools.jobs.listAll(readable).map(({ sessionKey, job, unseen }) => ({
+      sessionId: sessionIn(sessionKey),
       ...job,
       unseen,
       tail: job.tail.slice(-MAX_ACTIVITY_TEXT),
@@ -83,7 +93,7 @@ export async function handleRunToolRequest(
   if (call.method === "client.job.cancel") {
     const params = objectParams(call.params, ["jobId"]);
     if (!params || !identifier(params["jobId"])) return rpcError(call, -32602, "invalid job");
-    const owner = runTools.jobs.owner(params["jobId"]);
+    const owner = ownerOf(params["jobId"]);
     if (owner !== undefined && runTools.jobs.cancel(owner, params["jobId"]))
       return response(call, { status: "cancelling" });
     // A package's job without a stop handler is still running; it just has nothing to stop it with.
@@ -110,7 +120,7 @@ export async function handleRunToolRequest(
       limit > 256 * 1024
     )
       return rpcError(call, -32602, "invalid job output range");
-    const owner = runTools.jobs.owner(params["jobId"]);
+    const owner = ownerOf(params["jobId"]);
     const range =
       owner === undefined
         ? undefined

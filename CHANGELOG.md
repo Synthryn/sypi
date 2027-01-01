@@ -121,7 +121,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   status line says "not private" in a session that the private run will not erase, and
   SyPi says "nothing from it was recorded" only of a private session that was never used.
 - Other windows no longer see what waits or runs in a private session: not its messages, their number or
-  its permission questions, and it is not in their session list while a window has it open.
+  its permission questions, and it is not in their session list while a window has it open. They no
+  longer list, read or stop its background commands either, and message search, prompt history and the
+  list of forks leave it out.
 - An MCP server that needs your permission asks in the window that wants it. With a private window open
   it could ask there, where no other window saw it and the server never started.
 - What a private window leaves waiting for an answer no longer keeps every other window waiting. When the

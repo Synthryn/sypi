@@ -254,6 +254,10 @@ export type JournalCommand =
       readonly folder: SessionFolder;
     }
   | {
+      readonly type: "session-private-all";
+      readonly scope: { readonly runtimeId: string; readonly historyId: string };
+    }
+  | {
       readonly type: "session-home-client";
       readonly scope: { readonly runtimeId: string; readonly historyId: string };
       readonly clientId: string;
@@ -312,6 +316,8 @@ export type JournalCommand =
   | {
       readonly type: "conversation-message-search-page";
       readonly scope: JournalSessionDiscoveryScope;
+      /** Ids of sessions whose messages are left out. */
+      readonly without: readonly string[];
       readonly query: string;
       readonly sequenceCut: string | null;
       readonly afterSequence: string | null;

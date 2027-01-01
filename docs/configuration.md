@@ -323,8 +323,9 @@ and `--offline`, and shown on the status line while on (`privacy.privateLabel`,
   and handoffs) are erased from the saved history when SyPi closes, and no resume command is
   printed. A session the run only opened, by `--continue`, `--resume` or the library, is never
   erased: the status line then says `privacy.keptLabel`, and when SyPi closes it names the
-  sessions that keep what you sent. Other windows do not see what runs or waits in it, nor list it
-  while a window has it open; a message of theirs can wait for one
+  sessions that keep what you sent. Other windows do not see what runs or waits in it, its
+  background commands included, nor list it while a window has it open, and their message search,
+  prompt history and forks leave it out for good; a message of theirs can wait for one
   they are not told about, and then says only that it waits (`queue.elsewhereTitle`). When its window
   closed without erasing it, as after a crash, its work goes on for ten minutes in case the window
   only lost its connection. After that its permission requests are denied, what runs in it is
