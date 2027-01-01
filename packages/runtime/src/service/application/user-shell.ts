@@ -10,7 +10,7 @@ import type { PrivateRuntimeSnapshot } from "./types.ts";
 import type { RuntimeContext } from "./context.ts";
 import { joinPrivate, knownTo } from "./private-work.ts";
 import { approveCommandsIn, ownersOf, type FolderOwners } from "./folder-owners.ts";
-import { shellHistoryId } from "../../storage/session-purge.ts";
+import { shellHistoryId } from "../../storage/shell-history.ts";
 
 const refusedShell = (reason: string) => ({ status: "refused" as const, reason });
 

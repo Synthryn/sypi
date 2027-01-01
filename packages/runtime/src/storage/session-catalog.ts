@@ -17,6 +17,7 @@ import {
   type SessionMetadataResult,
 } from "../../../protocol/src/session-catalog.ts";
 import type { JournalSessionDiscoveryScope } from "./journal/types.ts";
+import { COMMAND_SESSIONS, PRIVATE_COMMAND } from "./shell-history.ts";
 
 export const SESSION_CATALOG_SCHEMA_OBJECTS = Object.freeze([
   "session_catalogue_v1",
@@ -115,6 +116,26 @@ function readMetadata(database: DatabaseSync, identity: EventHistoryIdentity): S
   );
 }
 
+/** Whether the catalogue has a row for the session. */
+function listed(
+  database: DatabaseSync,
+  scope: JournalSessionDiscoveryScope,
+  { sessionId }: EventHistoryIdentity,
+): boolean {
+  const { runtimeId, historyId, clientId } = scope;
+  return (
+    database
+      .prepare(`SELECT 1 FROM journal_submissions WHERE runtime_id = ? AND history_id = ?
+        AND session_id = ? AND client_id = coalesce(?, client_id) LIMIT 1`)
+      .get(runtimeId, historyId, sessionId, clientId) !== undefined ||
+    (clientId === null &&
+      database
+        .prepare(`SELECT 1 FROM session_home_v2 h JOIN journal_submissions s ON ${PRIVATE_COMMAND}
+          WHERE h.runtime_id = ? AND h.history_id = ? AND h.session_id = ? LIMIT 1`)
+        .get(runtimeId, historyId, sessionId) !== undefined)
+  );
+}
+
 export function getSessionMetadata(
   database: DatabaseSync,
   scope: JournalSessionDiscoveryScope,
@@ -123,11 +144,7 @@ export function getSessionMetadata(
   checkedIdentity(identity);
   if (identity.runtimeId !== scope.runtimeId || identity.historyId !== scope.historyId)
     throw new TypeError("invalid session metadata target");
-  const exists = database
-    .prepare(`SELECT 1 FROM journal_submissions WHERE runtime_id = ? AND history_id = ?
-    AND session_id = ? AND client_id = coalesce(?, client_id) LIMIT 1`)
-    .get(scope.runtimeId, scope.historyId, identity.sessionId, scope.clientId);
-  if (!exists) return null;
+  if (!listed(database, scope, identity)) return null;
   const value = readMetadata(database, identity);
   if (BigInt(value.revision) > BigInt(sessionCatalogRevision(database)))
     throw new Error("invalid session metadata revision");
@@ -150,11 +167,7 @@ export function updateSessionMetadata(
   )
     throw new TypeError("invalid session metadata target");
   const values = prepareSessionMetadataValues(unverifiedValues);
-  const exists = database
-    .prepare(`SELECT 1 FROM journal_submissions WHERE runtime_id = ? AND history_id = ?
-    AND session_id = ? AND client_id = coalesce(?, client_id) LIMIT 1`)
-    .get(scope.runtimeId, scope.historyId, identity.sessionId, scope.clientId);
-  if (!exists) return { status: "not-found" };
+  if (!listed(database, scope, identity)) return { status: "not-found" };
   const current = readMetadata(database, identity);
   const revision = sessionCatalogRevision(database);
   if (BigInt(current.revision) > BigInt(revision))
@@ -369,14 +382,20 @@ export function querySessionCatalog(
     query.order === "title"
       ? [after?.key ?? "", after?.key ?? "", after?.sessionId ?? ""]
       : [after?.key.length ?? 0, after?.key ?? "", after?.key ?? "", after?.sessionId ?? ""];
+  // A command is no client's message, so a catalogue of one client's sessions has none of these.
+  const commands = scope.clientId === null;
+  const cut = [cohort.sequenceCut.length, cohort.sequenceCut];
   const rows = database
-    .prepare(`${cohort.sql}, catalogued AS MATERIALIZED (
+    .prepare(`${cohort.sql}, saved AS (
+    SELECT session_id, submission_id, admission_sequence, profile_id, recovery FROM metadata
+    ${commands ? `UNION ALL ${COMMAND_SESSIONS}` : ""}
+  ), catalogued AS MATERIALIZED (
     SELECT metadata.*, catalogue.title, coalesce(catalogue.title_key, sypi_session_catalog_key_v1(metadata.session_id)) AS title_key,
       coalesce(catalogue.pinned, 0) AS pinned, coalesce(catalogue.archived, 0) AS archived,
       coalesce(catalogue.revision, '0') AS metadata_revision,
       home.created_at AS started_at, json_extract(home.state_json, '$.cwd') AS cwd,
       json_extract(home.state_json, '$.private') AS private
-    FROM metadata LEFT JOIN session_catalogue_v1 AS catalogue
+    FROM saved AS metadata LEFT JOIN session_catalogue_v1 AS catalogue
       ON catalogue.runtime_id = ? AND catalogue.history_id = ? AND catalogue.session_id = metadata.session_id
     LEFT JOIN session_home_v2 AS home
       ON home.runtime_id = ? AND home.history_id = ? AND home.session_id = metadata.session_id
@@ -389,6 +408,7 @@ export function querySessionCatalog(
     ORDER BY pinned DESC, ${order}, session_id COLLATE BINARY ASC LIMIT ${SESSION_CATALOG_PAGE_SIZE + 1}`)
     .all(
       ...cohort.args,
+      ...(commands ? [...cut, scope.runtimeId, scope.historyId, ...cut] : []),
       scope.runtimeId,
       scope.historyId,
       scope.runtimeId,

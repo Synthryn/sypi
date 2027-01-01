@@ -136,6 +136,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   many there are, leaving out those of a window that closed in the last ten minutes and may come back. The
   status line says "not private" in a session that the private run will not erase, and
   SyPi says "nothing from it was recorded" only of a private session that was never used.
+- A private session in which you only ran `!` commands is listed and counted after a crash as well, and
+  deleting it deletes the commands. A session whose `!` command was running when SyPi was killed can be
+  deleted after the next start; it used to be refused for good.
 - Other windows no longer see what waits or runs in a private session: not its messages, their number or
   its permission questions, and it is not in their session list while a window has it open. They no
   longer list, read or stop its background commands either, and message search, prompt history and the

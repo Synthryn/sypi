@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
+import { PRIVATE_COMMAND } from "./shell-history.ts";
 
 export const SESSION_HOME_SCHEMA_OBJECTS = Object.freeze([
   "session_home_v2",
@@ -212,7 +213,7 @@ export function writeSessionState(
     );
 }
 
-/** The private sessions in the folder that hold messages. */
+/** The private sessions in the folder that hold messages or `!` commands. */
 export function privateSessionsIn(
   database: DatabaseSync,
   scope: { readonly runtimeId: string; readonly historyId: string },
@@ -224,8 +225,9 @@ export function privateSessionsIn(
       `SELECT h.session_id AS id FROM session_home_v2 h
        WHERE h.runtime_id = ? AND h.history_id = ? AND json_extract(h.state_json, '$.private') = 1
          AND ${IN_FOLDER}
-         AND EXISTS (SELECT 1 FROM journal_submissions s WHERE s.runtime_id = h.runtime_id
-           AND s.history_id = h.history_id AND s.session_id = h.session_id)`,
+         AND (EXISTS (SELECT 1 FROM journal_submissions s WHERE s.runtime_id = h.runtime_id
+             AND s.history_id = h.history_id AND s.session_id = h.session_id)
+           OR EXISTS (SELECT 1 FROM journal_submissions s WHERE ${PRIVATE_COMMAND}))`,
     )
     .all(scope.runtimeId, scope.historyId, directory, directory, unrecorded ? 1 : 0)
     .map((row) => String(row["id"]));
