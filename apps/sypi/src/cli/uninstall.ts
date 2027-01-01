@@ -20,7 +20,8 @@ import {
 import { sypiHome } from "../config/home.ts";
 import { subagentsOvnfsPath } from "../config/domains/subagent-delegation.ts";
 import { subagentsBranchPrefix, subagentsWorktreeBase } from "../config/domains/subagent-work.ts";
-import { retireIdle, runtimeAlive, waitForRuntimeExit } from "../runtime/attach.ts";
+import { findRuntimeEntry, runtimeAlive, waitForRuntimeExit } from "../runtime/attach.ts";
+import { retirePastOlder } from "../runtime/upgrade.ts";
 import {
   openSettings,
   processIo,
@@ -70,13 +71,9 @@ function ovnfsRunning(state: string): Promise<boolean> {
   });
 }
 
-const processRuntime: RuntimeControl = {
+export const processRuntime: RuntimeControl = {
   alive: runtimeAlive,
-  retire: (state) =>
-    retireIdle({
-      socketPath: resolve(state, "runtime.sock"),
-      userCredentialPath: resolve(state, "runtime-user.token"),
-    }),
+  retire: (state) => retirePastOlder(state, () => fileURLToPath(findRuntimeEntry())),
   waitForExit: (state) => waitForRuntimeExit(state, 10_000),
 };
 

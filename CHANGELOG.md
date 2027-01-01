@@ -107,6 +107,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
   back a session that is still saved, nothing is sent and your draft stays.
 - Starting SyPi while 0.1.0-alpha.1 still runs in the background replaces that one when nothing uses it.
   While a window or a run does, the start ends and says to close it first; nothing you typed is sent.
+  `sypi --uninstall` stops that version in the same way.
 - A message on its way when the connection breaks can be sent again without the agent getting it twice,
   and it leaves the message box by itself when it did arrive; what you typed behind it stays there.
 - A message on its way when SyPi ends is no longer lost: the next start in the folder puts it in the
