@@ -220,7 +220,8 @@ function declared(keys: SypiConfig["keys"]): ActionMeta[] {
     {
       id: "app.reconnect",
       title: "Reconnect now",
-      keys: ["alt+shift+r"],
+      // Not with Alt: an old terminal drops Shift there, and every plain Alt letter means something.
+      keys: ["f8"],
       slash: ["reconnect"],
       applies: (context) => context.disconnected === true,
       notApplicable: "SyPi is connected to its runtime",

@@ -31,11 +31,12 @@ Termux has no Shift or function keys in its key row by default. Put this in
 ```properties
 extra-keys = [ \
   ['ESC','TAB','CTRL','ALT','SHIFT','UP','PGUP','PGDN'], \
-  ['F1','F6','F10','ENTER','LEFT','DOWN','RIGHT'] \
+  ['F1','F6','F8','F10','ENTER','LEFT','DOWN','RIGHT'] \
 ]
 ```
 
-F1 lists the hotkeys, F6 moves to the next region and Shift+F10 opens the context menu.
+F1 lists the hotkeys, F6 moves to the next region, F8 reconnects to a lost runtime and Shift+F10 opens
+the context menu.
 
 ## Tapping
 

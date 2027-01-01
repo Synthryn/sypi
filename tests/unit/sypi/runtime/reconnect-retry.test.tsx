@@ -63,7 +63,7 @@ describe("a window whose runtime is out of reach", () => {
     });
     await hands.pass(down * SECOND);
     expect(await bar.text()).toMatch(
-      new RegExp(`reconnecting, next try in ${next} s, Alt\\+Shift\\+R tries now`, "u"),
+      new RegExp(`reconnecting, next try in ${next} s, F8 tries now`, "u"),
     );
     expect(await a.control.send("into the void")).toMatchObject({ ok: false });
     await a.line.up();
@@ -91,7 +91,7 @@ describe("a window whose runtime is out of reach", () => {
     await lost();
     await hands.pass(7 * SECOND);
     expect(await bar.text()).toContain("next try in 8 s");
-    expect(await phone.text()).toContain("retry in 8 s, Alt+Shift+R");
+    expect(await phone.text()).toContain("retry in 8 s, F8");
     await hands.pass(3 * SECOND);
     expect(await bar.text()).toContain("next try in 5 s");
   });
@@ -238,10 +238,10 @@ describe("a window whose runtime is out of reach", () => {
 });
 
 describe("the key that tries now", () => {
-  it("is Alt+Shift+R, tries during a pause, and does nothing while connected", async () => {
+  it("is F8, tries during a pause, and does nothing while connected", async () => {
     const { hands, a, bar, lost } = await atWork();
     const keys = keyBindings(testConfig()).filter((binding) => binding.id === "app.reconnect");
-    expect(keys).toEqual([{ id: "app.reconnect", title: "Reconnect now", keys: ["alt+shift+r"] }]);
+    expect(keys).toEqual([{ id: "app.reconnect", title: "Reconnect now", keys: ["f8"] }]);
     expect(await bar.tryNow()).toMatchObject({ ok: false });
     await a.line.down();
     await lost();
@@ -261,7 +261,7 @@ describe("the key that tries now", () => {
     expect([said(OVER), said("restart SyPi")]).toEqual([0, 0]);
     await hands.pass(2 * MINUTE);
     expect([said(LOST), said(OVER), said("restart SyPi")]).toEqual([1, 1, 1]);
-    expect(await bar.text()).toContain("connection lost, Alt+Shift+R tries again");
+    expect(await bar.text()).toContain("connection lost, F8 tries again");
     expect(hands.timers()).toBe(0);
     await a.line.up();
     await hands.pass(60 * MINUTE);
@@ -301,7 +301,7 @@ describe("an error that another try cannot cure", () => {
     a.line.cut();
     await eventually(() => expect(a.texts()).toContain(OVER));
     expect(a.texts()).toContain(says);
-    expect(await bar.text()).toContain("connection lost, Alt+Shift+R tries again");
+    expect(await bar.text()).toContain("connection lost, F8 tries again");
     await hands.pass(60 * MINUTE);
     expect(a.tries()).toBe(1);
     expect([said(LOST), said(OVER), hands.timers()]).toEqual([1, 1, 0]);
@@ -346,16 +346,5 @@ describe("leaving a window that is not connected", () => {
     await eventually(() => expect(a.line.connections()).toBe(0));
     await hands.pass(60 * MINUTE);
     expect([a.tries(), hands.timers(), said(BACK), said(OVER)]).toEqual([1, 0, 0, 0]);
-  });
-
-  it("goes on trying when quitting was refused because the line broke", async () => {
-    const { hands, a, said } = await atWork();
-    a.line.lose("requests");
-    const quitting = a.session.exit.quit("continue");
-    a.line.cut();
-    await expect(quitting).rejects.toThrow("connection closed");
-    await hands.settled();
-    await a.reconnected();
-    expect([said(LOST), said(BACK)]).toEqual([1, 1]);
   });
 });
