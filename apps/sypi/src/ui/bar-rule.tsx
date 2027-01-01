@@ -18,7 +18,9 @@ export function useBarRule(edge: "top" | "bottom" | "right" = "bottom"): {
   if (useGraphics()) {
     return {
       frame: "relative",
-      rule: <div aria-hidden="true" className={`absolute ${place} border-hair`} />,
+      rule: (
+        <div aria-hidden="true" className={`absolute ${place} border-hair pointer-events-none`} />
+      ),
     };
   }
   return { frame: edge === "bottom" ? "" : `${place.split(" ").at(-1)} border-hair`, rule: null };
