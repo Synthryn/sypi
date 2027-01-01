@@ -172,6 +172,8 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
   /** The built runtime to start; found only when one has to be started. */
   entry?: URL,
   attach?: (endpoint: RuntimeEndpoint) => Promise<T>,
+  /** Of a window that comes back: gives up, and nothing is started after it or beside another launcher. */
+  signal?: AbortSignal,
 ): Promise<T> {
   const connect = attach ?? ((endpoint: RuntimeEndpoint) => Promise.resolve(endpoint as T));
   const socketPath = resolve(stateDirectory, "runtime.sock");
@@ -205,6 +207,7 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
   let silentSince: number | undefined;
   for (;;) {
     const found = await probe();
+    signal?.throwIfAborted();
     if (typeof found === "object") return connect(found);
     const owner = found === undefined ? runtimeOwner(stateDirectory) : undefined;
     if (owner === undefined) {
@@ -212,7 +215,10 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
         lease = acquirePrivateFileLock(resolve(stateDirectory, "runtime-launch"));
         break;
       } catch (error) {
-        if (!(error instanceof PrivateFileBusyError)) break;
+        if (!(error instanceof PrivateFileBusyError)) {
+          if (signal !== undefined) throw error;
+          break;
+        }
       }
     } else {
       // A starting runtime is waited for, but not for ever: its id may belong to something else now.
@@ -244,6 +250,7 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
       }
       await waitForRuntimeExit(stateDirectory);
     }
+    signal?.throwIfAborted();
     await awaitReady(
       forkRuntime(entry ?? findRuntimeEntry(), runtimeArgs, stateDirectory),
       stateDirectory,

@@ -51,7 +51,7 @@ import { peerQueue } from "./queue-peer.ts";
 import { windowId } from "./window-id.ts";
 import { olderRuntime, openIn, type NamedSession } from "./named-session.ts";
 import { leavingRuntime, type QuitChoiceStore } from "./leave.ts";
-import { endRuns } from "./connection-lost.ts";
+import { endRuns, watchLoss } from "./connection-lost.ts";
 import { activeRunTarget, stopAgentRun } from "./stop-run.ts";
 import { childEntries, followQueue } from "./queue-follow.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
@@ -91,12 +91,15 @@ export async function connectRuntime(
   guest?: QuitChoiceStore,
   /** The session to open instead of the one the runtime picks for the folder. */
   named?: NamedSession,
+  /** Gives up connecting. */
+  signal?: AbortSignal,
 ): Promise<RuntimeSession> {
   const clientId = extensions?.interactive ? `${INTERFACE_CLIENT_PREFIX}${windowId()}` : windowId();
   const connection = await connectPrivateLocalService({
     socketPath: endpoint.socketPath,
     credentialPath: endpoint.userCredentialPath,
     clientInstanceId: clientId,
+    signal,
   });
   try {
     const peer = createRemoteProfilePeer(connection);
@@ -237,12 +240,10 @@ export async function connectRuntime(
       hostTool: hostTools.receive,
       plugin: (method, params) => opens.receive(method, params),
     });
-    const lostListeners = new Set<() => void>();
-    const stopOnDisconnect = connection.onDisconnect?.(() => {
+    const loss = watchLoss(connection, () => {
       session.setConnection("disconnected");
       client.setLost(true);
       endRuns(client);
-      for (const listener of lostListeners) listener();
     });
     const snapshot = session.snapshot;
     const pluginClient = createPluginClient(connection, portableContributionMode);
@@ -361,14 +362,11 @@ export async function connectRuntime(
           stopListening();
           approvals.stop();
           consent.dispose();
-          stopOnDisconnect?.();
+          loss.stop();
           await plugins?.close();
         },
       }),
-      onLost: (listener) => {
-        lostListeners.add(listener);
-        return () => void lostListeners.delete(listener);
-      },
+      onLost: loss.onLost,
       memory: plugins?.memory ?? unavailableMemory(),
       ...profilePeers(
         adoptingSelection(exclusiveSelection(peer, exclusive), adopt, client, named),

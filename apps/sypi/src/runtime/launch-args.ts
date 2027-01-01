@@ -2,6 +2,8 @@ import { existsSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { allOf, has, parse, textOf } from "../cli/parse.ts";
 import { UsageError } from "../cli/usage.ts";
+import { requireFolder } from "../config/trust.ts";
+import { LastingFailure } from "../../../../packages/client/src/lasting-failure.ts";
 import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 import { stateInsideWorkspace } from "../../../../packages/runtime/src/storage/private-files.ts";
 
@@ -245,8 +247,9 @@ export function runtimeArguments(
 
 /** Refuses a folder that holds the runtime's own state, such as the home folder. */
 export function requireApart(stateDirectory: string, workspace: string): void {
+  requireFolder(workspace);
   const refusal = stateInsideWorkspace(stateDirectory, workspace);
-  if (refusal !== undefined) throw new Error(refusal);
+  if (refusal !== undefined) throw new LastingFailure(refusal);
 }
 
 /** The flags that lead back to the runtime this run uses; none for the one in the SyPi home. */

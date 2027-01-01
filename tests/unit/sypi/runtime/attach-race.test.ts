@@ -169,3 +169,36 @@ describe("a launcher for another folder", () => {
     expect(vi.mocked(fork)).toHaveBeenCalledOnce();
   });
 });
+
+describe("a window that comes back while its runtime is gone", () => {
+  const back = (workspace: string, signal: AbortSignal) =>
+    attachOrStartRuntime(
+      state,
+      workspace,
+      serving(workspace),
+      RUNTIME,
+      (ready) =>
+        connectPrivateLocalService({
+          socketPath: ready.socketPath,
+          credentialPath: ready.userCredentialPath,
+          signal,
+        }),
+      signal,
+    );
+
+  it("shares the one runtime that two windows start at the same time", async () => {
+    const { signal } = new AbortController();
+    const connections = await Promise.all([back(first, signal), back(second, signal)]);
+    expect(vi.mocked(fork)).toHaveBeenCalledOnce();
+    for (const connection of connections) await connection.close();
+  });
+
+  it("starts none once the person has quit, and leaves the way free for the next", async () => {
+    const quit = new AbortController();
+    // Between its first look and the start.
+    beforeLease.run = () => quit.abort(new Error("quit"));
+    await expect(back(first, quit.signal)).rejects.toThrow("quit");
+    expect(vi.mocked(fork)).not.toHaveBeenCalled();
+    expect(existsSync(lock())).toBe(false);
+  });
+});

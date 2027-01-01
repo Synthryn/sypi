@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sypiHome } from "../config/home.ts";
@@ -6,7 +6,12 @@ import type { ClientStore } from "../state/client-store.ts";
 import type { FixtureScriptName } from "../testing/fixture/index.ts";
 import type { SystemText } from "./adapter.ts";
 import { takeStartupNotices } from "../../../../packages/runtime/src/storage/startup-notices.ts";
-import { makePrivateDirectory } from "../../../../packages/protocol/src/private-access.ts";
+import {
+  accessProblem,
+  accessRule,
+  makePrivateDirectory,
+} from "../../../../packages/protocol/src/private-access.ts";
+import { LastingFailure } from "../../../../packages/client/src/lasting-failure.ts";
 import { installNetworkProxy } from "../../../../packages/runtime/src/network-proxy.ts";
 import { networkStamp } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import {
@@ -48,6 +53,11 @@ export function stateDirectoryFor(args: Arguments): string {
   if (!args.connectOnly) makePrivateDirectory(state);
   else if (!existsSync(state)) return state;
   return realPath(state);
+}
+
+function requirePrivate(state: string): void {
+  if (accessProblem(state, lstatSync(state), 0o700) !== undefined)
+    throw new LastingFailure(`${state} must be yours and closed to others (${accessRule("0700")})`);
 }
 
 /**
@@ -107,8 +117,12 @@ export async function connectRuntimeFor(
   named?: NamedSession,
   // What the runtime repaired while starting; a caller without a transcript says it elsewhere.
   notice: (text: string) => void = (text) => postNoticeWhenOpen(client, text),
+  /** Set by a window that comes back to its runtime: gives the try up. */
+  signal?: AbortSignal,
 ): Promise<RuntimeSession> {
   const stateDirectory = stateDirectoryFor(args);
+  // A runtime started in a folder others can read only refuses, so none is started for it again and again.
+  if (signal !== undefined && !args.connectOnly) requirePrivate(stateDirectory);
   if (!args.connectOnly) requireApart(stateDirectory, workspace);
   const runtimeArgs = runtimeArguments(
     stateDirectory,
@@ -134,12 +148,13 @@ export async function connectRuntimeFor(
         systemText,
         args.connectOnly ? homeQuitChoice(sypiHome(process.env)) : undefined,
         named,
+        signal,
       );
     };
     if (args.connectOnly) return connectedRuntime(stateDirectory).then(attach);
     return (
       takeEarlyLaunch(stateDirectory, workspace, runtimeArgs, attach) ??
-      attachOrStartRuntime(stateDirectory, workspace, runtimeArgs, undefined, attach)
+      attachOrStartRuntime(stateDirectory, workspace, runtimeArgs, undefined, attach, signal)
     );
   };
   // A runtime keeps the proxy choice it started with, so one started with another is replaced too.
@@ -170,9 +185,10 @@ export async function connectRuntimeFor(
   });
   if (args.connectOnly) {
     // The protocol carries no host name, so the folder is what says where this session runs.
-    notice(
-      `Connected to the runtime at ${stateDirectory}. SyPi never stops or replaces it: /restart starts only this window again, and quitting stops at most the work you started here. Its settings apply to your work too, not yours, such as offline mode, masking and model roles.`,
-    );
+    if (signal === undefined)
+      notice(
+        `Connected to the runtime at ${stateDirectory}. SyPi never stops or replaces it: /restart starts only this window again, and quitting stops at most the work you started here. Its settings apply to your work too, not yours, such as offline mode, masking and model roles.`,
+      );
     return session; // its startup notices are for its own windows, which each show them once
   }
   if (stale !== undefined && staleness !== undefined)

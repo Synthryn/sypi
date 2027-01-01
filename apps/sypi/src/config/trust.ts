@@ -1,10 +1,11 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { UsageError } from "../cli/usage.ts";
 import {
   readPrivateJson,
   writePrivateJsonAtomic,
 } from "../../../../packages/runtime/src/storage/private-files.ts";
+import { LastingFailure } from "../../../../packages/client/src/lasting-failure.ts";
 import { realPath } from "../../../../packages/protocol/src/real-path.ts";
 
 const MAX_BYTES = 1 << 20;
@@ -27,6 +28,12 @@ function trustedFolders(file: string): string[] {
   }
 }
 
+/** Refuses a folder that is gone, in words; trying again does not bring it back. */
+export function requireFolder(folder: string): void {
+  if (statSync(folder, { throwIfNoEntry: false }) === undefined)
+    throw new LastingFailure(`there is no folder at ${folder}`);
+}
+
 /**
  * With `workspace.requireTrust` on, refuses every folder the person has not trusted. Call it before
  * anything reads the folder through git, its rule files or its plugins.
@@ -41,6 +48,7 @@ export async function confirmFoldersTrusted(
   // Its own private folder: the home itself may have been made by hand with wider permissions.
   const file = join(home, "trust", "folders.json");
   for (const folder of folders) {
+    requireFolder(folder);
     const real = realPath(folder);
     const trusted = trustedFolders(file);
     if (trusted.includes(real)) continue;
