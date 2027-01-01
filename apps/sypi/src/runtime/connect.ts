@@ -36,6 +36,7 @@ import {
   activeSessionOf,
   adoptingSelection,
   exclusiveSelection,
+  followingMoves,
   sessionSwitching,
 } from "./session-switch.ts";
 import { promptControl } from "./prompts.ts";
@@ -218,16 +219,17 @@ export async function connectRuntime(
     session.setConnection("connected");
     client.setLost(false);
     const contextListeners = new Set<() => void>();
-    const opens = pluginOpenFeed(() => session.snapshot?.projection.identity.sessionId);
+    const served = () => session.snapshot?.projection.identity.sessionId;
+    const opens = pluginOpenFeed(served);
     apply(opened, openCommand);
     void loadPauses(subscription, () => request("client.subscription.state", {}), client);
     void followQueue(request, session.snapshot?.queue, queue);
     void loadJobs(request, client);
     const tools = readToolsFirst(resync, (frames) => session.receiveEventFrames(frames));
-    const stopListening = routeNotices(connection, {
+    const stopListening = routeNotices(connection, named, {
       frame: (frame) => tools.frame(frame),
       progress: (params) => tools.after((isRead) => adapter.progress(params, isRead)),
-      resync: () => void resync(),
+      resync: followingMoves(client, served, resync),
       queue: (params) => queue.followNotice(params),
       pauses: (pauses) => subscription.pauses.set(pauses),
       jobs: () => void loadJobs(request, client),
@@ -255,9 +257,7 @@ export async function connectRuntime(
     const activeTarget = () => activeRunTarget(session.snapshot?.projection);
     const adopt = async (arrival: RemoteWorkspaceSnapshot): Promise<void> => {
       apply(arrival, await commandWaiting(peer));
-      await plugins?.follow(
-        session.snapshot?.projection.identity ?? arrival.runtime.projection.identity,
-      );
+      await plugins?.follow((session.snapshot ?? arrival.runtime).projection.identity);
     };
     const switching = sessionSwitching({
       peer: exclusiveSelection(peer, exclusive),
@@ -390,7 +390,7 @@ export async function connectRuntime(
       readback: () => exclusive(async () => apply(...(await read()))),
       olderRuntime: olderRuntime(connection),
       get sessionId() {
-        return session.snapshot?.projection.identity.sessionId;
+        return served();
       },
     };
   } catch (error) {

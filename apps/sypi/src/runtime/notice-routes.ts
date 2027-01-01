@@ -4,6 +4,7 @@ import {
   type SubscriptionPauseView,
 } from "../../../../packages/protocol/src/subscription-pause.ts";
 import { record } from "./connect-shared.ts";
+import type { NamedSession } from "./named-session.ts";
 
 /** Where each runtime notification goes. */
 export interface NoticeRoutes {
@@ -11,7 +12,7 @@ export interface NoticeRoutes {
   readonly frame: (frame: string) => void;
   readonly progress: (params: Record<string, unknown> | undefined) => void;
   /** Something the next workspace read reports. */
-  readonly resync: () => void;
+  readonly resync: (moved: boolean) => Promise<void>;
   readonly queue: (params: Record<string, unknown> | undefined) => void;
   readonly pauses: (pauses: readonly SubscriptionPauseView[]) => void;
   readonly context: () => void;
@@ -36,6 +37,8 @@ const READBACK: Readonly<Record<string, true>> = {
 /** Sends each runtime notification on `connection` to its route; returns the unsubscribe. */
 export function routeNotices(
   connection: { onFrame(listener: (frame: Uint8Array) => void): () => void },
+  /** Told the new session of its own the runtime moved this private window to. */
+  window: Pick<NamedSession, "started"> | undefined,
   routes: NoticeRoutes,
 ): () => void {
   return connection.onFrame((frame) => {
@@ -47,7 +50,9 @@ export function routeNotices(
     } else if (envelope.method === "runtime.session.progress") {
       routes.progress(params);
     } else if (READBACK[envelope.method] === true) {
-      routes.resync();
+      if (params?.["started"] === true && typeof params["sessionId"] === "string")
+        window?.started(params["sessionId"]);
+      void routes.resync(envelope.method === "runtime.window.moved");
     } else if (envelope.method === "runtime.queue.changed") {
       routes.queue(params);
     } else if (envelope.method === "runtime.subscription.pause") {

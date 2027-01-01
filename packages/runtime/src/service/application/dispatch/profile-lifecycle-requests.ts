@@ -433,32 +433,48 @@ export async function handleProfileLifecycleRequest(
             sessions.get(fallbackId) ??
             (await restoredSession(ctx, entry.definition, fallbackIdentity));
           rememberSession(fallback);
+          const tell = (id: string, sessionId: string, started?: true) => {
+            try {
+              savedNoticeChannels.get(id)?.(
+                encodeRpcNotification("runtime.window.moved", {
+                  reason: "profile-deleted",
+                  deletedProfileId: deleted,
+                  profileId: fallback.profile.id,
+                  sessionId,
+                  ...(started ? { started } : {}),
+                }),
+              );
+            } catch (error) {
+              // The delete is committed; a window that cannot hear it resyncs when it reconnects.
+              debug("runtime.window.moved to %s failed: %s", id, String(error));
+            }
+          };
           // Every window on the deleted profile moves; the others keep what they show.
-          const moved: string[] = [];
+          const shared: string[] = [];
+          const priv: string[] = [];
           for (const [id, window] of ctx.windows)
             if (window.session.profile.id === deleted) {
+              if (ctx.runTools.addresses.privateConnections.has(id)) {
+                priv.push(id);
+                continue;
+              }
               ctx.windows.set(id, {
                 ...window,
                 session: fallback,
                 generation: ++ctx.historySelectionGeneration,
               });
-              if (id !== connectionId) moved.push(id);
+              shared.push(id);
             }
           // The requester learns from its response; other moved windows must hear it to resync.
-          const notice = encodeRpcNotification("runtime.window.moved", {
-            reason: "profile-deleted",
-            deletedProfileId: deleted,
-            profileId: fallback.profile.id,
-            sessionId: fallback.identity.sessionId,
-          });
-          for (const id of moved)
-            try {
-              savedNoticeChannels.get(id)?.(notice);
-            } catch (error) {
-              // The delete is committed; a window that cannot hear it resyncs when it reconnects.
-              debug("runtime.window.moved to %s failed: %s", id, String(error));
-            }
+          for (const id of shared) if (id !== connectionId) tell(id, fallback.identity.sessionId);
           if (ctx.seed.profile.id === deleted) ctx.seed = fallback;
+          // A private window gets a private session of its own, and has to hear that it may erase it.
+          for (const id of priv) {
+            const sessionId = randomUUID();
+            await moveWindow(ctx, id, entry.definition, sessionId, true);
+            ctx.openedSessions.get(id)?.add(sessionId);
+            tell(id, sessionId, true);
+          }
           await refreshAssistantWindow(fallback);
           await reconcileSessionHosts();
         }

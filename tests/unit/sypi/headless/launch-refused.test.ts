@@ -93,6 +93,38 @@ describe("a launch prompt while another window's run goes on", () => {
 });
 
 describe("a private run", () => {
+  it.each(["itself", "another window"])(
+    "whose profile %s deletes goes on in a private session of its own",
+    async (who) => {
+      const runtime = await start();
+      const hidden = await privateWindow(runtime);
+      const other = await open(runtime);
+      const { editor } = other.session.admin;
+      const listing = await editor.list();
+      if (!listing.ok) throw new Error(listing.reason);
+      const made = await editor.copy(listing.profiles[0]?.id ?? "", "Doomed");
+      if (!made.ok) throw new Error(made.reason);
+      const doomed = made.profile.id;
+      expect(await hidden.session.admin.editor.activate(doomed)).toMatchObject({ ok: true });
+      expect(await other.session.admin.editor.activate(doomed)).toMatchObject({ ok: true });
+      await hidden.ask("an earlier secret");
+      const before = hidden.id();
+      const by = who === "itself" ? hidden.session.admin.editor : editor;
+      expect(await by.remove(doomed)).toMatchObject({ ok: true });
+      await eventually(() => {
+        expect(hidden.id()).not.toBe(before);
+        expect(hidden.client.get().activeSessionId).toBe(hidden.id());
+        expect(hidden.erases(hidden.id())).toBe(true);
+      });
+      expect(hidden.id()).not.toBe(other.id());
+      expect(hidden.erases(other.id())).toBe(false);
+      expect(await hidden.erase()).toMatchObject({ kept: false });
+      expect(await hidden.listed()).toEqual([]);
+      await hidden.close();
+      await other.close();
+    },
+  );
+
   it("--fork is erased when it ends", async () => {
     const runtime = await start();
     const source = (await print(runtime)).sessionId;

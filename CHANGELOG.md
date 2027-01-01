@@ -111,7 +111,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   session cannot be opened they wait in the message box. They used to be sent in whatever session was
   open. While another window works, `sypi fix it` now starts its new session.
 - A private run erases its sessions while another window works, the fork of `--private --fork` too, and
-  under another profile it gets a private session of its own instead of the last one saved there.
+  under another profile it gets a private session of its own instead of the last one saved there. So it
+  does when its profile is deleted.
 - `sypi --profile` works with a profile that was never used, in `sypi --print` too.
 - What you type while a private run is still connecting goes to its private session. It went to the last
   saved session of the folder, which was not erased. A private run that moves to another folder has a
