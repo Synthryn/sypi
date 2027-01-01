@@ -21,7 +21,7 @@ import {
 } from "../rpc-frames.ts";
 import { sameHistoryIdentity, sessionIdentity } from "../session-state.ts";
 import { HISTORY_ID } from "../runtime-state.ts";
-import { hiddenFrom } from "../private-work.ts";
+import { hiddenFrom, privateElsewhere } from "../private-work.ts";
 import type { RuntimeContext } from "../context.ts";
 import { withHistoryTools } from "../history-tools.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
@@ -266,7 +266,9 @@ export async function handleSessionHistoryRequest(
       const { runtimeId } = sessionIdentity(stateDirectory, selected.profile.id);
       const scope = { runtimeId, historyId: HISTORY_ID, clientId: null };
       try {
-        const page = await ctx.journal.searchConversationMessages(scope, query, selectedCursor);
+        const page = await ctx.journal.searchConversationMessages(scope, query, selectedCursor, [
+          ...(await privateElsewhere(ctx, connectionId)),
+        ]);
         if (
           page.scope.runtimeId !== scope.runtimeId ||
           page.scope.historyId !== scope.historyId ||

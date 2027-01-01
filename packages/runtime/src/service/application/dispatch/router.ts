@@ -283,7 +283,14 @@ const DECIDES = new Set([
 ]);
 
 /** Answered by id, for a window that is not in the session too. */
-const READS_ONE_SESSION = new Set([
+const NAMES_ONE_SESSION = new Set([
+  "client.context.state.get",
+  "client.context.compact.request",
+  "client.context.prune.request",
+  "client.side.ask",
+  "client.handoff.summarize",
+  "client.session.pack",
+  "client.session.metadata.update",
   "client.session.usage.get",
   "client.session.usage.requests.list",
   "client.session.usage.requests.page",
@@ -377,17 +384,17 @@ async function route(
     connectionId,
     ...(reentry ? { reentry } : {}),
   };
-  for (const handle of EARLY_HANDLERS) {
-    const handled = await handle(ctx, rpcRequest);
-    if (handled !== UNHANDLED) return handled;
-  }
   if (
-    READS_ONE_SESSION.has(call.method) &&
+    NAMES_ONE_SESSION.has(call.method) &&
     isRecord(call.params) &&
     typeof call.params["sessionId"] === "string" &&
     hiddenFrom(ctx, connectionId, call.params["sessionId"])
   )
     return rpcError(call, -32004, "session is unavailable");
+  for (const handle of EARLY_HANDLERS) {
+    const handled = await handle(ctx, rpcRequest);
+    if (handled !== UNHANDLED) return handled;
+  }
   try {
     const refused = await guardProfileDraft(ctx, rpcRequest);
     if (refused) return refused;

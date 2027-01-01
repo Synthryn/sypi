@@ -14,7 +14,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { forkConversation, linkHandoff, readForkLinks } from "./conversation-fork.ts";
 import { dropContext, readContextBlocks, stampProviderRequest } from "./session-context.ts";
 import { removeSessionFiles } from "./session-files.ts";
-import { purgeSession } from "./session-purge.ts";
+import { purgeSession, privateSessions } from "./session-purge.ts";
 import { setAsideHolding } from "./journal/recovery.ts";
 import { repairBackupPath } from "./journal/repair-backup.ts";
 import type { SessionDeleteResult } from "../../../protocol/src/session-catalog.ts";
@@ -365,6 +365,9 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "session-home-private":
             value = privateSessionsIn(database, message.scope, message.folder);
+            break;
+          case "session-private-all":
+            value = privateSessions(database, message.scope);
             break;
           case "session-home-client":
             value = clientWorkedIn(database, message.scope, message.clientId, message.directory);

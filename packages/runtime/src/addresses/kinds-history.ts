@@ -6,10 +6,17 @@ import type { AddressKindSpec } from "./spec.ts";
 import { AddressError, clipText, lineRange, listing, type AddressEntry } from "./types.ts";
 
 export interface HistoryPort {
-  /** Finished agents and imported sessions of one profile only. */
-  list(profileId: string): Promise<readonly { id: string; title: string; status: string }[]>;
-  /** The stored messages, oldest first; undefined when none such belongs to that profile. */
-  transcript(id: string, profileId: string): Promise<readonly TranscriptTurn[] | undefined>;
+  /** Finished agents and imported sessions of one profile only, as a run in `sessionId` may read them. */
+  list(
+    profileId: string,
+    sessionId: string,
+  ): Promise<readonly { id: string; title: string; status: string }[]>;
+  /** The stored messages, oldest first; undefined when `list` names none such. */
+  transcript(
+    id: string,
+    profileId: string,
+    sessionId: string,
+  ): Promise<readonly TranscriptTurn[] | undefined>;
   /** The calling run's own session; undefined when it has no stored transcript. */
   own(sessionId: string, profileId: string): Promise<OwnTranscript | undefined>;
 }
@@ -52,7 +59,7 @@ export function historyKind(port: HistoryPort): AddressKindSpec {
     async list(run) {
       return [
         { path: "current", detail: "this session's own transcript (current/full: as written)" },
-        ...(await port.list(run.profileId)).map((entry) => ({
+        ...(await port.list(run.profileId, run.sessionId)).map((entry) => ({
           path: entry.id,
           detail: `${entry.status}  ${entry.title}`,
         })),
@@ -69,7 +76,7 @@ export function historyKind(port: HistoryPort): AddressKindSpec {
           throw new AddressError("@history/current: this run has no stored transcript");
         return renderOwn(address, own, rest[0] === "full");
       }
-      const messages = await port.transcript(id, run.profileId);
+      const messages = await port.transcript(id, run.profileId, run.sessionId);
       if (messages === undefined) throw new AddressError(`@history/${id}: no such transcript`);
       return renderTranscript(address, messages);
     },

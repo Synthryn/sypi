@@ -277,6 +277,11 @@ export interface PrivateJournal extends QueueJournal {
     scope: { readonly runtimeId: string; readonly historyId: string },
     folder: SessionFolder,
   ): Promise<readonly string[]>;
+  /** Every private session and the helper agents it started, each with that session's id. */
+  privateSessions(scope: {
+    readonly runtimeId: string;
+    readonly historyId: string;
+  }): Promise<readonly { readonly id: string; readonly owner: string }[]>;
   /** Whether the client instance sent a message in a session that works in `directory`. */
   clientWorkedIn(
     scope: { readonly runtimeId: string; readonly historyId: string },
@@ -339,6 +344,8 @@ export interface PrivateJournal extends QueueJournal {
     scope: JournalSessionDiscoveryScope,
     query: string,
     cursor?: string,
+    /** Ids of sessions whose messages are left out. */
+    without?: readonly string[],
   ): Promise<ConversationSearchPage>;
   pageSubmissions(
     identity: EventHistoryIdentity,
@@ -622,6 +629,7 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
         folder: folder ?? null,
       })) ?? undefined,
     privateSessionsIn: (scope, folder) => request({ type: "session-home-private", scope, folder }),
+    privateSessions: (scope) => request({ type: "session-private-all", scope }),
     clientWorkedIn: (scope, clientId, directory) =>
       request({ type: "session-home-client", scope, clientId, directory }),
     searchSessions: (scope, profileId, search, mask) =>

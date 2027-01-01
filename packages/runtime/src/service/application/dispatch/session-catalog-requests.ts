@@ -34,7 +34,7 @@ import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.
 import { ownersOf } from "../folder-owners.ts";
 import { chatElsewhere, folderElsewhere, inTurn, renewSeed } from "../session-home.ts";
 import { dropWaiting, stillOwned } from "../left-private.ts";
-import { hiddenFrom, knownTo, listedRows, markPrivate } from "../private-work.ts";
+import { hiddenFrom, knownTo, listedRows, markPrivate, privateElsewhere } from "../private-work.ts";
 
 export async function handleSessionCatalogRequest(
   ctx: RuntimeContext,
@@ -58,6 +58,7 @@ export async function handleSessionCatalogRequest(
   const keepPrivate = async (sessionId: string) => {
     if (!ctx.runTools.addresses.privateConnections.has(connectionId)) return;
     markPrivate(ctx, sessionId);
+    ctx.openedSessions.get(connectionId)?.add(sessionId);
     const state: SessionState = { version: 1, private: true };
     await ctx.journal.writeSessionState(
       { ...own().identity, sessionId },
@@ -243,7 +244,13 @@ export async function handleSessionCatalogRequest(
     }
     case "client.session.forks.list": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
-      return response(call, { forks: await ctx.journal.readForkLinks() });
+      const hidden = await privateElsewhere(ctx, connectionId);
+      const forks = await ctx.journal.readForkLinks();
+      return response(call, {
+        forks: forks.filter(
+          (fork) => !hidden.has(fork.sessionId) && !hidden.has(fork.parentSessionId),
+        ),
+      });
     }
     case "client.workspace.directories": {
       const params = objectParamsWithOptional(call.params, ["action"], ["path"]);

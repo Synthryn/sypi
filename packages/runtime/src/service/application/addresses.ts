@@ -48,6 +48,7 @@ import { parseSessionState } from "../../sessions/session-state.ts";
 import { sessionIdentity } from "./session-state.ts";
 import { homeOfSession } from "./session-home.ts";
 import type { RuntimeContext } from "./context.ts";
+import { sharesWith } from "./private-work.ts";
 import { wakeSession } from "./agent-wake.ts";
 import { clientOfJob, clientOfRun } from "./run-window.ts";
 import { deliverJobNotice } from "./job-delivery.ts";
@@ -517,9 +518,14 @@ export function installAddresses(ctx: RuntimeContext): void {
             })),
         };
       },
-      list: async (profileId) => [
+      list: async (profileId, sessionId) => [
         ...[...ctx.childSnapshots.values()]
-          .filter((s) => s.lifecycle === "terminal" && s.child.execution.profileId === profileId)
+          .filter(
+            (s) =>
+              s.lifecycle === "terminal" &&
+              s.child.execution.profileId === profileId &&
+              sharesWith(ctx, s.child.execution.runId, sessionId),
+          )
           .map((s) => ({
             id: s.child.execution.runId,
             title: s.role.label,
@@ -533,10 +539,14 @@ export function installAddresses(ctx: RuntimeContext): void {
             status: "imported",
           })),
       ],
-      transcript: async (id, profileId) => {
+      transcript: async (id, profileId, sessionId) => {
         const child = ctx.childSnapshots.get(id);
         if (child !== undefined) {
-          if (child.lifecycle !== "terminal" || child.child.execution.profileId !== profileId)
+          if (
+            child.lifecycle !== "terminal" ||
+            child.child.execution.profileId !== profileId ||
+            !sharesWith(ctx, id, sessionId)
+          )
             return undefined;
           return stored(await readTranscript(ctx, child.child.identity, profileId));
         }

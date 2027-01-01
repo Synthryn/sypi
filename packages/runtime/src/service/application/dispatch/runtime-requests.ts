@@ -37,7 +37,7 @@ import { prewarmSession } from "../prewarm.ts";
 import { approvalWaitMinutes, stopWorkOf, workState } from "../run-window.ts";
 import { leftPrivateSessions } from "../session-home.ts";
 import type { RuntimeContext } from "../context.ts";
-import { knownTo } from "../private-work.ts";
+import { hiddenFrom, knownTo } from "../private-work.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 const inRange = (value: unknown, min: number, max: number): boolean =>
@@ -123,12 +123,9 @@ export async function handleRuntimeRequest(
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
       await ctx.sweepsSettled();
       return response(call, {
-        leftovers: [...worktreeLeftovers.values()].map(({ id, branch, files, stat }) => ({
-          id,
-          branch,
-          files,
-          stat,
-        })),
+        leftovers: [...worktreeLeftovers.values()]
+          .filter(({ id }) => !hiddenFrom(ctx, rpcRequest.connectionId, id)) // the id of its run
+          .map(({ id, branch, files, stat }) => ({ id, branch, files, stat })),
       });
     }
     case "client.worktrees.settle": {

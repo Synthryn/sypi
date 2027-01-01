@@ -36,6 +36,26 @@ function ownedSessions(database: DatabaseSync, key: SessionKey): SessionKey[] {
   return owned;
 }
 
+/** Every private session and the helper agents it or its helpers started, each with that session's id. */
+export function privateSessions(
+  database: DatabaseSync,
+  scope: { readonly runtimeId: string; readonly historyId: string },
+): { readonly id: string; readonly owner: string }[] {
+  return database
+    .prepare(
+      `SELECT session_id AS id FROM session_home_v2
+       WHERE runtime_id = ? AND history_id = ? AND json_extract(state_json, '$.private') = 1`,
+    )
+    .all(scope.runtimeId, scope.historyId)
+    .flatMap((row) => {
+      const owner = String(row["id"]);
+      return ownedSessions(database, [scope.runtimeId, scope.historyId, owner]).map(([, , id]) => ({
+        id,
+        owner,
+      }));
+    });
+}
+
 const SCOPED = "runtime_id = ? AND history_id = ? AND session_id = ?";
 
 /** Whether an action of this session may still change something without a record of it. */

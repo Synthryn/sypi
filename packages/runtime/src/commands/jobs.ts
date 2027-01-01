@@ -269,13 +269,15 @@ export class JobManager {
   /**
    * Every job the runtime keeps, in any session, with the session that owns it. `unseen`: the job
    * ended and no window had read that until now, so this reader never heard of it ending.
+   * `readable` leaves out sessions the reader may not know of, whose endings stay unseen.
    */
-  listAll(): readonly {
+  listAll(readable: (sessionKey: string) => boolean = () => true): readonly {
     readonly sessionKey: string;
     readonly job: JobSnapshot;
     readonly unseen: boolean;
   }[] {
-    return [...this.#jobs.values()].map((job) => {
+    const jobs = [...this.#jobs.values()].filter((job) => readable(job.sessionKey));
+    return jobs.map((job) => {
       const unseen = job.status !== "running" && !job.told;
       if (job.status !== "running") job.told = true;
       return { sessionKey: job.sessionKey, job: this.#snapshot(job), unseen };

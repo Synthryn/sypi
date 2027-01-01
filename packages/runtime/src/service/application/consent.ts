@@ -50,7 +50,7 @@ import {
   approvalPrincipal,
 } from "./approval-encoding.ts";
 import { sameExecution } from "../../sessions/command-result.ts";
-import { appendEvent } from "./session-state.ts";
+import { appendEvent, sessionIdentity } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
 import { knownTo } from "./private-work.ts";
 import {
@@ -306,7 +306,8 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
       typeof value["summary"] !== "string" ||
       value["summary"] === "" ||
       typeof value["profileId"] !== "string" ||
-      typeof value["requestId"] !== "string"
+      typeof value["requestId"] !== "string" ||
+      typeof value["sessionId"] !== "string"
     )
       return;
     const turn = [...ctx.activeTurns.values()].find(
@@ -316,11 +317,8 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
     const plan = offer && isRecord(offer["plan"]) ? offer["plan"] : undefined;
     try {
       ctx.views.saveMarker(
-        (
-          turn?.session ??
-          [...ctx.shownSessions()].find((shown) => shown.profile.id === value["profileId"]) ??
-          ctx.seed
-        ).identity,
+        // A helper agent's summary belongs to its own session, not to one a window shows.
+        turn?.session.identity ?? sessionIdentity(ctx.stateDirectory, value["sessionId"]),
         {
           id: `compaction-${value["requestId"]}`,
           profileId: value["profileId"],

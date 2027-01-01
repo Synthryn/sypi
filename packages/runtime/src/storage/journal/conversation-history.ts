@@ -466,6 +466,7 @@ export function readConversationMessageSearchPage(
          AND (? IS NULL OR length(message.sequence) < length(?)
            OR (length(message.sequence) = length(?)
              AND message.sequence COLLATE BINARY < ? COLLATE BINARY))
+         AND message.session_id NOT IN (SELECT value FROM json_each(?))
          AND instr(CAST(json_extract(message.content_json, '$.text') AS BLOB),
            CAST(search_term.search_text AS BLOB)) > 0
        ORDER BY length(message.sequence) DESC, message.sequence COLLATE BINARY DESC
@@ -483,6 +484,7 @@ export function readConversationMessageSearchPage(
       afterSequence,
       afterSequence,
       afterSequence,
+      JSON.stringify(command.without),
     ) as unknown as RawConversationSearchMessage[];
   const encoder = new TextEncoder();
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });

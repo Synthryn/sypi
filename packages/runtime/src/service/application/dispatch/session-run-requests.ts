@@ -20,7 +20,7 @@ import { providerBindingFor, providerBindingForReferences } from "../provider-bi
 import { neverUsed, recordSessionCwd } from "../session-home.ts";
 import { withSessionModel } from "../../../sessions/session-state.ts";
 import type { RuntimeContext } from "../context.ts";
-import { joinPrivate } from "../private-work.ts";
+import { joinPrivate, knownTo } from "../private-work.ts";
 import { ownersOf, type FolderOwners } from "../folder-owners.ts";
 import { queuePolicyOf } from "../queue-folders.ts";
 import { selectWithAcp } from "./acp-mcp-requests.ts";
@@ -80,9 +80,11 @@ export async function handleSessionRunRequest(
       );
     }
     case "client.session.shell.stop": {
-      const running = ctx.userShellRun !== undefined;
-      ctx.userShellRun?.controller.abort();
-      return response(call, { status: running ? "stopping" : "idle" });
+      const running = ctx.userShellRun;
+      if (running === undefined || !knownTo(ctx, connectionId)(running.sessionId))
+        return response(call, { status: "idle" });
+      running.controller.abort();
+      return response(call, { status: "stopping" });
     }
     case "client.session.stop":
     case "client.session.stopAndContinue": {
