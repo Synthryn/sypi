@@ -16,7 +16,9 @@ Each session keeps its own draft, and a long paste never sends itself.
 
 A message that was on its way when SyPi ended is put back in the message box at the next start in
 the same folder, unless it reached its session. SyPi does not send it by itself, and pictures have to
-be attached again. A private session keeps no copy, so there such a message is lost.
+be attached again. When the session holds no messages any more, SyPi says that the message may have
+been sent. A private run (`--private` or `session.private`) keeps no copy, so there such a message is
+lost; an ordinary window keeps one of what you send in a private session that an earlier run left.
 
 With `composer.bareExit` on (the default), a session's very first message `exit`, `quit` or `q`
 quits SyPi like `/quit` instead of going to the model. Anything longer, or any message after the

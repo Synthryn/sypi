@@ -172,6 +172,71 @@ describe("a message on its way when the client ends", () => {
   });
 });
 
+describe("the files of messages that were on their way", () => {
+  it("give a message to one of two windows that start at once", async () => {
+    const runtime = await scene();
+    await cutOff(runtime, "requests", "only once");
+    const windows = [await runtime.window(), await runtime.window()];
+    await Promise.all(windows.map((window) => begin(runtime, window)));
+    expect(windows.map(draftOf).toSorted()).toEqual(["", "only once"]);
+    expect(filesOf(runtime)).toHaveLength(1);
+  });
+
+  // The administrator and Windows read a file whatever its mode says.
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
+    "do not end the start when one cannot be read",
+    async () => {
+      const runtime = await scene();
+      await cutOff(runtime, "requests", "the other one");
+      const locked = join(runtime.stateDirectory, "home", "unsent", `${randomUUID()}.json`);
+      writeFileSync(locked, "{}", { mode: 0o000 });
+      const next = await runtime.window();
+      await begin(runtime, next);
+      expect(draftOf(next)).toBe("the other one");
+      expect(filesOf(runtime)).toContain(locked);
+    },
+  );
+
+  it("are removed when a crash left them half-written, but not while they are being written", async () => {
+    const runtime = await scene();
+    await cutOff(runtime, "requests", "whole");
+    const half = (pid: number): string => {
+      const path = join(
+        runtime.stateDirectory,
+        "home",
+        "unsent",
+        `${randomUUID()}.json.${pid}.tmp`,
+      );
+      writeFileSync(path, '{"text":"half');
+      return path;
+    };
+    const dead = half(spawnSync(process.execPath, ["--version"]).pid);
+    const writing = half(process.pid);
+    await begin(runtime, await runtime.window());
+    expect(filesOf(runtime)).not.toContain(dead);
+    expect(filesOf(runtime)).toContain(writing);
+  });
+
+  it("do not claim that a message was not sent when its session is gone", async () => {
+    const runtime = await scene();
+    const gone = await cutOff(runtime, "replies", "did arrive");
+    const session = sessionOf(gone);
+    await eventually(() => expect(runtime.requests).toHaveLength(1));
+    const [file = ""] = filesOf(runtime);
+    const kept = readFileSync(file, "utf8");
+    await gone.session.close();
+    const next = await runtime.window();
+    await eventually(async () =>
+      expect(await next.control.library?.remove?.({ id: session })).toMatchObject({ ok: true }),
+    );
+    writeFileSync(file, kept); // as a window that was killed leaves it
+    await begin(runtime, next);
+    expect(draftOf(next)).toBe("did arrive");
+    expect(next.texts()).toContain("may not have been sent");
+    expect(next.texts()).not.toContain("was not sent");
+  });
+});
+
 describe("a message whose reply was lost with the connection", () => {
   it("leaves the message box once the window is back and the runtime has it", async () => {
     const runtime = await scene();
@@ -185,6 +250,19 @@ describe("a message whose reply was lost with the connection", () => {
     // The same words again are a new message.
     await window.ask("did arrive");
     expect(runtime.requests).toHaveLength(2);
+  });
+
+  it("leaves what was typed behind it in the message box", async () => {
+    const runtime = await scene();
+    const window = await cutOff(runtime, "replies", "did arrive");
+    let back: (() => void) | undefined;
+    window.line.cut(new Promise((done) => (back = done)));
+    await eventually(() => expect(draftOf(window)).toBe("did arrive"));
+    window.client.setDraft(sessionOf(window), "did arrive\n\nand this is new");
+    back?.();
+    await window.reconnected();
+    await eventually(() => expect(draftOf(window)).toBe("and this is new"));
+    expect(filesOf(runtime)).toEqual([]);
   });
 
   it("is not sent twice by an Enter that comes before the message box is emptied", async () => {

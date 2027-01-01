@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, renameSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { diagnostics } from "../diagnostics.ts";
 import { fileStorage } from "../features/ledger/file-storage.ts";
 import type { ClientStore } from "../state/client-store.ts";
@@ -122,7 +122,10 @@ export function holdUnsent(
     },
     arrived(sessionId) {
       held.done();
-      if (client.get().ui[sessionId]?.draft === shown) client.setDraft(sessionId, "");
+      const draft = client.get().ui[sessionId]?.draft ?? "";
+      // What was typed behind it stays.
+      if (draft.startsWith(shown))
+        client.setDraft(sessionId, draft.slice(shown.length).trimStart());
     },
   };
   return held;
@@ -146,6 +149,24 @@ function parse(text: string): Unsent | undefined {
   }
 }
 
+/** The process a file's name ends in: the one that took it over, or that was writing it. */
+const processIn = (name: string): number | undefined => {
+  const pid = /\.(\d+)\.(?:json|tmp)$/u.exec(name)?.[1];
+  return pid === undefined ? undefined : Number(pid);
+};
+
+/** Runs `step` on a kept file; one that cannot be used is reported and stays where it is. */
+function tryFile<T>(path: string, step: () => T): T | undefined {
+  try {
+    return step();
+  } catch (error) {
+    // Another window was faster.
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+      diagnostics.report(`a message kept in ${path} could not be restored: ${String(error)}`);
+    return undefined;
+  }
+}
+
 /** What windows of this folder that are gone left behind, oldest first, with the file each is in. */
 function leftBehind(
   place: Place & { readonly own: ReadonlySet<string> },
@@ -153,14 +174,23 @@ function leftBehind(
   const directory = folder(place.home);
   let names: string[];
   try {
-    names = readdirSync(directory).filter((name) => name.endsWith(".json"));
+    names = readdirSync(directory).filter((name) => {
+      const owner = processIn(name);
+      return owner === undefined || !alive(owner);
+    });
   } catch {
     return [];
   }
+  // Half-written by a process that ended meanwhile.
+  for (const name of names.filter((entry) => entry.endsWith(".tmp"))) {
+    const path = join(directory, name);
+    tryFile(path, () => rmSync(path, { force: true }));
+  }
   return names
+    .filter((name) => name.endsWith(".json"))
     .flatMap((name) => {
       const path = join(directory, name);
-      const entry = parse(fileStorage(path).read() ?? "");
+      const entry = parse(tryFile(path, () => fileStorage(path).read()) ?? "");
       return entry === undefined ? [] : [{ ...entry, path }];
     })
     .filter(
@@ -174,19 +204,40 @@ function leftBehind(
     .toSorted((a, b) => a.at - b.at);
 }
 
+/** Takes the file over, so that no other start restores it too; its new path, if it was still there. */
+function claim(path: string): string | undefined {
+  const claimed = join(dirname(path), `${randomUUID()}.${process.pid}.json`);
+  return tryFile(path, () => {
+    renameSync(path, claimed);
+    return claimed;
+  });
+}
+
+/** Whether the session has the message; `unknown` when it has none at all, as a deleted one. */
 async function inSession(
   recorded: Pick<RecordedControl, "admissions"> | undefined,
   { sessionId, submissionId }: Unsent,
-): Promise<boolean> {
-  if (sessionId === undefined || submissionId === undefined) return false;
+): Promise<"yes" | "no" | "unknown"> {
+  if (sessionId === undefined || submissionId === undefined) return "no";
   if (recorded === undefined) throw new Error("this runtime cannot read stored sessions");
   let cursor: string | undefined;
+  let empty = true;
   do {
     const page = await recorded.admissions(sessionId, cursor);
-    if (page.items.some((row) => row.submissionId === submissionId)) return true;
+    if (page.items.some((row) => row.submissionId === submissionId)) return "yes";
+    empty &&= page.items.length === 0;
     cursor = page.next;
   } while (cursor !== undefined);
-  return false;
+  return empty ? "unknown" : "no";
+}
+
+/** What became of a message that is put back, as far as it is known. */
+function lostWords({ sessionId }: Unsent, gone: boolean, doubt: string | undefined): string {
+  if (gone)
+    return "A message may not have been sent before SyPi ended: its session holds no messages. It is in the message box.";
+  return doubt === undefined
+    ? "A message was not sent before SyPi ended. It is in the message box."
+    : `A message may not have been sent before SyPi ended. It is in the message box; look in session ${String(sessionId)} before you send it again (${doubt}).`;
 }
 
 /** Puts what an earlier window of the folder could not send into the message box of the open session. */
@@ -198,12 +249,17 @@ export async function restoreUnsent(
   if (place === undefined || place.private()) return;
   // Newest first: each goes in front of what the message box holds.
   for (const entry of leftBehind(place).toReversed()) {
+    const path = claim(entry.path);
+    if (path === undefined) continue;
     let doubt: string | undefined;
+    let gone = false;
     try {
-      if (await inSession(recorded, entry)) {
-        rmSync(entry.path, { force: true });
+      const found = await inSession(recorded, entry);
+      if (found === "yes") {
+        rmSync(path, { force: true });
         continue;
       }
+      gone = found === "unknown";
     } catch (error) {
       doubt = error instanceof Error ? error.message : String(error);
     }
@@ -211,17 +267,19 @@ export async function restoreUnsent(
     if (sessionId === undefined) return;
     const held = holdUnsent(client, entry.text, { pictures: entry.pictures });
     // Looked up again at the next start, should this window end before it is sent.
-    if (doubt !== undefined && entry.sessionId !== undefined && entry.submissionId !== undefined)
+    if (
+      (gone || doubt !== undefined) &&
+      entry.sessionId !== undefined &&
+      entry.submissionId !== undefined
+    )
       held.goesAs(entry.sessionId, entry.submissionId);
-    rmSync(entry.path, { force: true });
+    rmSync(path, { force: true });
     keepAsDraft(client, sessionId, entry.text);
     held.back();
     postNotice(
       client,
       [
-        doubt === undefined
-          ? "A message was not sent before SyPi ended. It is in the message box."
-          : `A message may not have been sent before SyPi ended. It is in the message box; look in session ${String(entry.sessionId)} before you send it again (${doubt}).`,
+        lostWords(entry, gone, doubt),
         ...(entry.pictures ? ["Its pictures were not kept: attach them again."] : []),
       ].join(" "),
     );
