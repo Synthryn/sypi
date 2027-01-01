@@ -239,7 +239,7 @@ describe("a lost connection", () => {
         { ui: { mode }, statusline: { left: "clock", center: "", right: "" } },
         { columns: 100, rows: 34 },
       );
-      const says = "reconnecting, next try in 8 s, Alt+Shift+R tries now";
+      const says = "reconnecting, next try in 8 s, F8 tries now";
       expect(mounted.view.frame()).not.toContain("reconnecting");
       mounted.client.set((state) => ({ ...state, reconnect: { state: "waiting", seconds: 8 } }));
       await mounted.settle();
