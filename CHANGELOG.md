@@ -132,7 +132,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - What a plugin asks in a private session, such as opening a page or starting a new session from a
   note, is asked in that window only. Every window used to show the question and could answer it.
 - A message from a messaging channel no longer starts a turn in a private session. It goes to an
-  ordinary open session of the profile; with none the sender is told "Could not complete that."
+  ordinary session of the profile that the runtime has open, whether or not a window shows it; with
+  none the sender is told "Could not complete that."
 - An MCP server that needs your permission asks in the window that wants it. With a private window open
   it could ask there, where no other window saw it and the server never started.
 - What a private window leaves waiting for an answer no longer keeps every other window waiting. When the
