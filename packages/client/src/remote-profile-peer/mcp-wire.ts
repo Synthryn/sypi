@@ -1,4 +1,4 @@
-import type { McpConnectionStatus } from "../../../runtime/src/mcp/connection-runtime.ts";
+import type { McpConnectionStatus } from "../../../runtime/src/mcp/connection-types.ts";
 import { isAbsolute } from "node:path";
 import {
   isMcpServerProtocolVersion,
