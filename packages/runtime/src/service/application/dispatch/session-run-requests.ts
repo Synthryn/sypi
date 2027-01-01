@@ -238,6 +238,10 @@ export async function handleSessionRunRequest(
             ...(delegation
               ? { captured: delegation.captured }
               : {
+                  // Not the whole selection: an MCP server that got ready meanwhile refuses nothing.
+                  profileChanged: () =>
+                    trustedSelection(current, connectionId).selectionRevision !==
+                    trusted.selectionRevision,
                   resolveContext: async (attachments) => {
                     const files = await resolveAttachments(
                       folder.workspace.directory,

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -24,6 +24,19 @@ import {
 import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application/types.ts";
 import { MAX_PROJECTION_ENTRIES } from "../../../../packages/protocol/src/event-contract.ts";
 import { object } from "../../../helpers/service-provider-rpc.ts";
+
+/** Holds a message while its attachments are read, which is after its selection was looked up. */
+const admission = vi.hoisted((): { hold?: (() => Promise<void>) | undefined } => ({}));
+vi.mock(import("../../../../packages/runtime/src/sessions/attachments.ts"), async (actual) => {
+  const real = await actual();
+  return {
+    ...real,
+    resolveAttachments: async (...input: Parameters<typeof real.resolveAttachments>) => {
+      await admission.hold?.();
+      return real.resolveAttachments(...input);
+    },
+  };
+});
 
 interface Deferred<T> {
   readonly promise: Promise<T>;
@@ -963,6 +976,12 @@ it("snapshot follow handoff replays queue and approval decisions to both clients
 
 it("held admission rejects a selection changed by an intervening binding edit", async () => {
   const f = await fixture();
+  const reached = deferred<void>();
+  const released = deferred<void>();
+  admission.hold = async () => {
+    reached.resolve();
+    await released.promise;
+  };
   try {
     const a = await f.connect("a");
     const selected = await f.rpc(a, "client.runtime.open");
@@ -972,12 +991,14 @@ it("held admission rejects a selection changed by an intervening binding edit", 
       payload: { text: "must not use the new binding" },
       selectionRevision: selected["selectionRevision"],
     });
-    const edited = f.rpc(a, "client.profile.authReferences.select", {
+    await reached.promise;
+    admission.hold = undefined;
+    await f.rpc(a, "client.profile.authReferences.select", {
       profileId,
       credentialReference: "other-credential",
       modelReference: "other-model",
     });
-    await edited;
+    released.resolve();
     expect(await pending).toEqual({ status: "conflict" });
     expect(rows(await f.rpc(a, "client.queue.snapshot"))).toEqual([]);
     expect(f.requests).toHaveLength(0);
@@ -985,6 +1006,8 @@ it("held admission rejects a selection changed by an intervening binding edit", 
     await f.state(a, "fresh-binding", "completed");
     expect(f.requests).toHaveLength(1);
   } finally {
+    admission.hold = undefined;
+    released.resolve();
     await f.close();
   }
 });
