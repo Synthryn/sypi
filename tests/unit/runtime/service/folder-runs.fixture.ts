@@ -69,13 +69,13 @@ export interface Fixture {
   restart: (
     launch: string,
     commandGrants?: RuntimeCommandGrant[] | null,
-    whileStopped?: (stateDirectory: string) => void,
+    whileStopped?: (stateDirectory: string) => unknown,
   ) => Promise<void>;
 }
 
 // The last message, past a note that the user stopped a turn, picks the tool call: "read:<path>", "write:<path>", "edit:<folder>" (that folder's
 // f.txt), "find:<word>", "send:<session>", "call:mcp" (the first MCP tool) or "run:<marker>" (a command
-// that leaves <marker>.txt) or "later:<marker>" (a background command that ends once <marker>.go is
+// that leaves <marker>.txt), "help:<text>" (the plugin tool that starts a helper agent) or "later:<marker>" (a background command that ends once <marker>.go is
 // there). A turn ends once a result came back, or at once for "attach:".
 const API_KEY = "synthetic-folder-key";
 
@@ -97,6 +97,14 @@ function model(body: string, results: string[]): Response {
   const server = request.tools?.find((tool) => tool.name.startsWith("mcp_"));
   if (last.includes("call:mcp") && server)
     return reply({ type: "tool_use", id: `mcp-${results.length}`, name: server.name, input: {} });
+  const helper = request.tools?.find((tool) => JSON.stringify(tool).includes("Starts a helper"));
+  if (last.includes("help:") && helper)
+    return reply({
+      type: "tool_use",
+      id: `help-${results.length}`,
+      name: helper.name,
+      input: { marker: "child-one" },
+    });
   const marker = /run:(\w+)/.exec(last)?.[1];
   if (marker !== undefined)
     return reply({
@@ -271,7 +279,7 @@ export async function withFolders(
     };
     const restart: Fixture["restart"] = async (launch, grants, whileStopped) => {
       await stop();
-      whileStopped?.(stateDirectory);
+      await whileStopped?.(stateDirectory);
       application = await start(launch, grants);
     };
     let serial = 0;

@@ -388,6 +388,12 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
           completed(frame);
           return;
         }
+        const told = frame.params.input?.arguments?.tell;
+        if (told) {
+          send({ jsonrpc: "2.0", method: told.method, params: { instanceId, ...told.params } });
+          completed(frame);
+          return;
+        }
         if (frame.params.input?.arguments?.publishPanel) {
           await publishPanel(frame.params.scope, frame.params.occurrenceId);
           completed(frame);
