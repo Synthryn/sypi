@@ -27,7 +27,7 @@ const mouse = (button, column, row, end) => {
   return `\u001b[<${button};${x};${y}${end}`;
 };
 
-it("copies every request and reply a drag past the top edge went over", async (t) => {
+void it("copies every request and reply a drag past the top edge went over", async (t) => {
   assert.ok(existsSync(entry), `Missing ${entry}; build it first with node scripts/build.mjs.`);
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-long-copy-"));
   const stateDirectory = join(root, "state");
@@ -82,7 +82,8 @@ it("copies every request and reply a drag past the top edge went over", async (t
   send("\u001b");
   await until(() => output.includes(REPLY_END) && output.includes(":model="));
 
-  const from = ROWS - 7;
+  // On the text of the last reply: a drag from an empty row or a card selects nothing.
+  const from = ROWS - 5;
   send(mouse(0, 30, from, "M"));
   for (let row = from - 1; row >= 1; row -= 1) send(mouse(32, 5, row, "M"));
   // Held on the top edge the transcript scrolls on by itself, to where the session starts.
