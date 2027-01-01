@@ -1,3 +1,4 @@
+import type { RuntimeEvent } from "./application/private-rules.ts";
 import { neutralUsage, type UsageObservation } from "../usage/reported.ts";
 import { createOriginalStore } from "../artifacts/originals.ts";
 import { ORIGINAL_DAY_MS } from "../artifacts/retention.ts";
@@ -44,7 +45,7 @@ function contextDecisionTarget(state: ContextReadback): ContextDecisionTarget | 
 export function createContextControl(input: {
   readonly journal: OpenJournal;
   readonly providers: readonly PrivateRuntimeProvider[];
-  readonly publish: (method: string, value: ControlValue) => void;
+  readonly publish: (method: RuntimeEvent, value: ControlValue) => void;
   readonly originalsDirectory: string;
   readonly retentionDays: () => number;
   /** The context window the person chose for a model, when it applies. */

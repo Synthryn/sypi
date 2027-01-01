@@ -17,6 +17,7 @@ import {
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
 import { isRecord } from "../../../../protocol/src/value-guards.ts";
+import type { RuntimeEvent } from "./private-rules.ts";
 import type { PrivateRuntimeStopTarget } from "./runtime-state.ts";
 
 export function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -142,18 +143,22 @@ export function rpcError(
   return encodeRpcResponse(call.id, { error: { code, message } });
 }
 
+/** A notification for one window; `notify` with `ctx.fanout` sends one to all that may hear it. */
+export const noticeFrame = (method: RuntimeEvent, params: unknown): Uint8Array =>
+  encodeRpcNotification(method, controlValue(params) as ControlObject);
+
 export function notify(
   sendFrame: (frame: Uint8Array) => boolean,
-  method: string,
+  method: RuntimeEvent,
   params: unknown,
 ): boolean {
   try {
-    return sendFrame(encodeRpcNotification(method, controlValue(params) as ControlObject));
+    return sendFrame(noticeFrame(method, params));
   } catch (error) {
     const fallback = compactSavedSidebar(params);
     if (fallback === params) throw error;
     try {
-      return sendFrame(encodeRpcNotification(method, controlValue(fallback) as ControlObject));
+      return sendFrame(noticeFrame(method, fallback));
     } catch {
       return false;
     }

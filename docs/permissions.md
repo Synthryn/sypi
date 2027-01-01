@@ -142,7 +142,8 @@ reviewers and project configuration cannot choose a principal or mint an offer.
 the displayed offer choice. Parsing rejects changed scope, offer identity, stale
 epoch and mismatched grant revisions. Clients receive `runtime.consent.resolved`
 and `runtime.grants.changed` only after the consent transaction commits, including
-epoch and grant revision. An identical retry reconciles a lost response without
+epoch and grant revision; of a decision in a private session only its own windows
+receive the first. An identical retry reconciles a lost response without
 creating another grant; a conflicting reply loses the journal CAS. Reconnect
 within the same runtime may retry the retained displayed decision. Restart does
 not resume an old operation or turn a receipt into a dispatch token.

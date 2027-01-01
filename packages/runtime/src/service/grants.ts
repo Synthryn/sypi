@@ -1,3 +1,4 @@
+import type { RuntimeEvent } from "./application/private-rules.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -259,7 +260,7 @@ export interface GrantService {
 export function createGrantService(options: {
   store: GrantStore;
   workspaceId: string;
-  notify(method: string, value: unknown): void;
+  notify(method: RuntimeEvent, value: unknown): void;
   legacyProfileId?: string;
   fence?(profileId: string, family: GrantRecord["family"]): void;
 }): GrantService {
@@ -660,7 +661,8 @@ export function createGrantService(options: {
         epoch: receipt.epoch,
         grant: receipt.grant ?? null,
       });
-      options.notify("runtime.consent.resolved", result);
+      const { execution } = entry.target;
+      options.notify("runtime.consent.resolved", { ...result, execution });
       return structuredClone(result);
     },
     async read(profileId) {

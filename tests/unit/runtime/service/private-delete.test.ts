@@ -17,6 +17,9 @@ async function privateWindow(f: Fixture, name: string, folder: string) {
   return window;
 }
 
+/** No time in which only the window that left a session may still use it. */
+const LEFT = { privateReturnMs: 0 };
+
 it("a private window deletes only private sessions of another folder", async () => {
   await withFolders(async (f) => {
     const plain = await f.window("plain", f.folders.b);
@@ -35,7 +38,7 @@ it("a private window deletes only private sessions of another folder", async () 
     );
     const back = await f.window("back", f.folders.b);
     expect(sessionOf(back)).toBe(ordinary);
-  });
+  }, LEFT);
 });
 
 it("a session is deleted or opened by the window that returns to it, never both", async () => {
@@ -67,5 +70,5 @@ it("a session is deleted or opened by the window that returns to it, never both"
         ["opened", "refused"],
         ["gone", "deleted"],
       ]).toContainEqual(both);
-  });
+  }, LEFT);
 });

@@ -89,7 +89,7 @@ async function whyNotOpened(
   const saved = await peer.getSessionMetadata?.(id).catch(() => undefined);
   return saved === null
     ? undefined
-    : "it is still saved, but it works in another folder or its profile was deleted";
+    : "it is still saved, but it is open in a private window, works in another folder, or its profile was deleted";
 }
 
 /**

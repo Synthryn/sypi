@@ -16,10 +16,7 @@ import {
   FOLDER_REFUSED,
   INTERFACE_CLIENT_PREFIX,
 } from "../../../../../protocol/src/private-stream.ts";
-import {
-  encodeRpcNotification,
-  parseRpcEnvelope,
-} from "../../../../../protocol/src/rpc-envelope.ts";
+import { parseRpcEnvelope } from "../../../../../protocol/src/rpc-envelope.ts";
 import { isRecord } from "../../../../../protocol/src/value-guards.ts";
 import { REMOVE } from "../../../profiles/resolve.ts";
 import { profilesAfterWrite } from "../../../profiles/private-store.ts";
@@ -30,6 +27,7 @@ import {
   notify,
   identifier,
   objectParamsWithOptional,
+  noticeFrame,
 } from "../rpc-frames.ts";
 import { resolvedView, profileSummary } from "../profile-view.ts";
 import {
@@ -436,7 +434,7 @@ export async function handleProfileLifecycleRequest(
           const tell = (id: string, sessionId: string, started?: true) => {
             try {
               savedNoticeChannels.get(id)?.(
-                encodeRpcNotification("runtime.window.moved", {
+                noticeFrame("runtime.window.moved", {
                   reason: "profile-deleted",
                   deletedProfileId: deleted,
                   profileId: fallback.profile.id,
