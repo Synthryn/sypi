@@ -1739,8 +1739,9 @@ listed), so channel members cannot fill the tray; every refusal is still recorde
 | Spoofing another package's frames                   | A channel frame must carry its own instance id, or the host ends the package. Routing uses the host's instance, never an id in the payload.                                                                                                                                                       |
 
 Known limits: a sender allow-list entry is trusted as the service reports it (the service authenticates the link and the
-member); a person who controls a listed account controls the agent as that person would. A message is delivered into the
-open session only: with no session of the routed profile open, or only private ones, it gets "Could not complete that."
+member); a person who controls a listed account controls the agent as that person would. A message goes to an ordinary
+session of the routed profile that the runtime has open: one a window shows, otherwise the one opened last, even if no
+window shows it. It never goes to a private session. With no ordinary one open it gets "Could not complete that."
 Remote approvals cover file and command approvals, not plugin consent or MCP approvals.
 
 ## Drawing pictures: `@synthryn/sypi/sdk/draw`
