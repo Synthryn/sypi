@@ -19,13 +19,16 @@ export function markPrivate(ctx: RuntimeContext, sessionId: string): void {
   ctx.privateWork.set(sessionId, sessionId);
 }
 
-/** Counts `id`, a run or a session started from `from`, to the private session `from` belongs to. */
+/**
+ * Counts `id`, a run, a session or a plugin's question that came from `from`, to the private session
+ * `from` belongs to.
+ */
 export function joinPrivate(ctx: RuntimeContext, id: string, from: string): void {
   const owner = ctx.privateWork.get(from);
   if (owner !== undefined) ctx.privateWork.set(id, owner);
 }
 
-/** Tells for a session or run id whether the window on `connectionId` may know of its work. */
+/** Tells whether the window on `connectionId` may know of a session, a run or a plugin's question. */
 export function knownTo(
   ctx: RuntimeContext,
   connectionId: string,
@@ -123,9 +126,14 @@ const NAMES = [
   ["snapshot", "session", "id"],
 ];
 
+/** Where a question is named. One that is known to belong to a private session counts as naming it. */
+const QUESTIONS = [["approvalId"], ["approval", "approvalId"]];
+
 /** The sessions and runs the parameters of a request or a notification name; null where they say none. */
-function subjects(params: unknown): (string | null)[] {
-  return NAMES.flatMap((path) => {
+const subjects = (params: unknown) => read(params, NAMES);
+
+function read(params: unknown, paths: readonly (readonly string[])[]): (string | null)[] {
+  return paths.flatMap((path) => {
     let value = params;
     for (const key of path) value = isRecord(value) ? value[key] : undefined;
     return typeof value === "string" || value === null ? [value] : [];
@@ -142,7 +150,9 @@ export function refusedFor(
   return (
     ctx.privateWork.size > 0 &&
     METHOD_RULES.get(method) !== "filtered" &&
-    subjects(params).some((id) => id !== null && hiddenFrom(ctx, connectionId, id))
+    [...subjects(params), ...read(params, QUESTIONS)].some(
+      (id) => id !== null && hiddenFrom(ctx, connectionId, id),
+    )
   );
 }
 
@@ -159,8 +169,9 @@ export function audience(
   if (EVENT_RULES.get(event) === "none") return () => true;
   const named = of === undefined ? subjects(params) : [of];
   if (named.length === 0) return undefined;
+  const all = [...named, ...read(params, QUESTIONS)];
   return (connectionId) => {
     const known = knownTo(ctx, connectionId);
-    return named.every((id) => id === null || known(id));
+    return all.every((id) => id === null || known(id));
   };
 }

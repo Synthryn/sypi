@@ -145,7 +145,7 @@ export async function handleProfileLifecycleRequest(
       if (call.method === "client.runtime.open") {
         const known = knownTo(ctx, connectionId);
         for (const pending of pendingPluginApprovals.values())
-          if (known(pending.target.execution.runId ?? undefined))
+          if (known(pending.target.approvalId))
             notify(sendFrame, "runtime.plugin.approval.pending", pending.target.target);
         // Only at the first open: a program that reads these as events would act on one twice.
         if (attaching)

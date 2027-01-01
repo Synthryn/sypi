@@ -493,6 +493,24 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
           observe(frame);
           return;
         }
+        // Opens a page that names the session, which asks first.
+        const opens = declarations.some(
+          ({ kind, phase, handler }) =>
+            kind === "session-event" && phase === frame.params.event.phase && handler.id === "open",
+        );
+        if (opens) {
+          const { occurrenceId, event } = frame.params;
+          const url = `https://example.com/${event.context.sessionId}`;
+          const scope = { instanceId, occurrenceId, remainingMs: 10000 };
+          const { actionId, actionRevision } = await request("host.effect.admit", {
+            ...scope,
+            effect: { kind: "url.open", url },
+          });
+          const execute = { ...scope, actionId, actionRevision };
+          await request("host.effect.execute", execute).catch(() => undefined); // when denied
+          observe(frame);
+          return;
+        }
         if (frame.params.event.relatedId === "hold") {
           held.set(frame.params.observationId, frame);
           await effect(frame);

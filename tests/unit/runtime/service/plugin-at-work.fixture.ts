@@ -64,8 +64,16 @@ const tool: ContributionDescriptor = {
   consent: { family: "plugin", capability: "tool.invoke" },
 };
 
+/** Has the plugin ask to open a page, which names the session, whenever a window comes to one. */
+export const ASKS_ON_ATTACH: ContributionDescriptor = {
+  kind: "session-event",
+  contributionId: "attached",
+  phase: "session.attached",
+  handler: handler("open"),
+};
+
 /** Packs the plugin below `folder` and returns where, with its digest. */
-function pack(folder: string) {
+function pack(folder: string, more: readonly ContributionDescriptor[]) {
   const {
     toolTitles: _t,
     menus: _m,
@@ -86,11 +94,14 @@ function pack(folder: string) {
         "live-peer.mjs",
         "route",
         "null",
-        JSON.stringify([command, view, tool]),
+        JSON.stringify([command, view, tool, ...more]),
         JSON.stringify(portableContributionMode),
       ],
     },
     commands: [{ id, name, description }],
+    hooks: more.flatMap((event) =>
+      event.kind === "session-event" ? [{ event: event.phase, activation: "enabled" }] : [],
+    ),
     tools: [tool],
     channels: [{ id: "chat", label: "Chat", hosts: ["127.0.0.1"] }],
     settings: ["chatSenders", "chatApprovers"].map((key) => ({
@@ -159,9 +170,12 @@ function addRole(stateDirectory: string, workspaceDirectory: string, profileId: 
  * Installs the plugin from a window in the second folder and restarts, so that the first window of
  * the first folder is asked whether it may work there too.
  */
-export async function installPlugin(f: Fixture): Promise<void> {
+export async function installPlugin(
+  f: Fixture,
+  more: readonly ContributionDescriptor[] = [],
+): Promise<void> {
   const window = await f.window("installer", f.folders.b);
-  const { reviewId } = await window.rpc("client.plugins.review", pack(f.folders.b));
+  const { reviewId } = await window.rpc("client.plugins.review", pack(f.folders.b, more));
   await window.rpc("client.plugins.approve", { reviewId });
   const profile = profileOf(window);
   await f.restart(f.folders.a, undefined, async (state) => {
