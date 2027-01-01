@@ -7573,6 +7573,7 @@ it("profile switches preserve admitted work and approval targets", async () => {
       provider,
       additionalProviders: [providerB],
       grants: [{ id: "workspace", directory: "allowed", operations: ["read", "edit"] }],
+      toolHeartbeatMs: 0, // a slow machine would add progress events to the cursor counted below
     });
     client = await connectPrivateLocalService({
       socketPath: application.socketPath,
