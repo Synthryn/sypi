@@ -72,7 +72,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- The message box is one row: attachment icon, text and button stand side by side, and it grows with
+- The message box is much lower: attachment icon, text and button stand on one line, and it grows with
   the text. Where a narrow window leaves the text too little room, a longer text takes the whole width
   and the icon and the button move below it.
 - One button instead of Stop and Queue: while a reply runs it is Stop as long as nothing is typed,
@@ -99,6 +99,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The mouse also selects and copies your requests, coloured command output and tool results in the
+  conversation. What a closed card hides is not copied.
 - A paste longer than the message box holds is sent whole; its end was lost.
 - Ctrl and Alt shortcuts work while the keyboard types Cyrillic, Greek or another script, in terminals
   that report the key as well as the letter (the Kitty keyboard protocol).
