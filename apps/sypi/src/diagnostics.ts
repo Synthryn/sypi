@@ -1,4 +1,4 @@
-import { writeStderr } from "./terminal-text.ts";
+import { partingStderr } from "./terminal-write.ts";
 
 /**
  * Client-side notices that have no screen of their own. While the TUI owns the terminal a write to
@@ -25,4 +25,4 @@ export function createDiagnostics(write: (text: string) => unknown) {
   };
 }
 
-export const diagnostics = createDiagnostics(writeStderr);
+export const diagnostics = createDiagnostics(partingStderr);

@@ -25,7 +25,7 @@ import {
 } from "./osc.ts";
 import { resumeToken } from "./resume-token.ts";
 import { SupportBridge, type AskStatusSupport } from "./support-bridge.tsx";
-import { writeStdout, writeStderr } from "../../terminal-text.ts";
+import { partingStderr, partingStdout } from "../../terminal-write.ts";
 
 /** Terminals such as Ghostty drop a busy indicator that is not refreshed within about 15 seconds. */
 const HEARTBEAT_MS = 10_000;
@@ -257,8 +257,8 @@ export function clearResumeRecord(
 /** The last words of a deliberate quit: the host's resume record is dropped, then the hints are printed. */
 export function finishQuit(printed: string | undefined, kept: string | undefined): void {
   clearResumeRecord();
-  if (printed !== undefined) writeStdout(printed);
-  if (kept !== undefined) writeStderr(`${kept}\n`);
+  if (printed !== undefined) partingStdout(printed);
+  if (kept !== undefined) partingStderr(`${kept}\n`);
 }
 
 export function createTerminalStatusFeature(
