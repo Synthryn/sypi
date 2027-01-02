@@ -11,6 +11,7 @@ import { authenticate, rpcState } from "./authenticate.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { createRpc, type RpcResult } from "../headless/rpc.ts";
+import type { HostToolsGate } from "../headless/host-tools.ts";
 import { prepareSession } from "../headless/session.ts";
 import { watchRun, type HeadlessEvent } from "../headless/watch.ts";
 import { editorConsent } from "./consent.ts";
@@ -42,7 +43,7 @@ const text = (value: string) => ({ type: "text", text: value });
  * time. Only an explicit allow from the editor answers an approval.
  */
 export async function runAcp(
-  session: RuntimeSession,
+  session: RuntimeSession & HostToolsGate,
   client: ClientStore,
   options: AcpOptions,
   input: Readable,
@@ -94,7 +95,7 @@ export async function runAcp(
   const writer = writeSyncer(client, options.workspace, files);
   const syncsWrites = (): boolean => options.editorWrites && editorWrites && editorReads;
   const mcp = acpMcp(session, options.mcpPassthrough, peer, update);
-  const rpc = createRpc(session, client, rpcState(peer, busy, arm));
+  const rpc = createRpc(session, client, rpcState(peer, busy, arm), session.handoff);
   const consent = editorConsent({
     client,
     control,

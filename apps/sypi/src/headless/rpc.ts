@@ -44,7 +44,7 @@ export function createRpc(
   session: RuntimeSession,
   client: ClientStore,
   state: RpcState,
-  handoff?: HandoffConfig,
+  handoff: HandoffConfig,
 ): Readonly<Record<string, Handler>> {
   const { control, models } = session;
   const idle = (): RpcResult | undefined =>

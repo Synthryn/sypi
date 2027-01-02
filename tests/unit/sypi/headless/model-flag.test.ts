@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { ProviderAccounts } from "../../../../packages/runtime/src/service/provider-accounts.ts";
 import { runHeadless } from "../../../../apps/sypi/src/headless/index.ts";
+import { defaultConfig } from "../../../../apps/sypi/src/config/schema.ts";
 import { connectRuntime } from "../../../../apps/sypi/src/runtime/connect.ts";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { io, sse } from "./harness.ts";
@@ -60,7 +61,7 @@ describe("--model", () => {
           workspace,
           client,
         ),
-        { hostToolsEnabled: false },
+        { hostToolsEnabled: false, handoff: defaultConfig(root).handoff },
       );
     const run = async (argv: string[]) => {
       const streams = io();

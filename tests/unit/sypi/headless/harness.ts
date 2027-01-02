@@ -5,6 +5,7 @@ import { Readable } from "node:stream";
 import { afterEach, expect } from "vitest";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { connectRuntime } from "../../../../apps/sypi/src/runtime/connect.ts";
+import { defaultConfig } from "../../../../apps/sypi/src/config/schema.ts";
 import { runHeadless, type HeadlessIo } from "../../../../apps/sypi/src/headless/index.ts";
 import { eventually } from "../../../helpers/eventually.ts";
 
@@ -195,7 +196,7 @@ export async function start(
         workspace,
         client,
       ),
-      { hostToolsEnabled: options.hostTools === true },
+      { hostToolsEnabled: options.hostTools === true, handoff: defaultConfig(root).handoff },
     );
   const settled = () => app.waitForActiveDispatches();
   const die = () => {

@@ -22,7 +22,7 @@ export function createRpcHandoff(
   session: RuntimeSession,
   client: ClientStore,
   state: RpcState,
-  ui: HandoffConfig | undefined,
+  ui: HandoffConfig,
 ): Readonly<Record<string, (message: Record<string, unknown>) => Promise<RpcResult>>> {
   const { control } = session;
   return {
@@ -35,8 +35,7 @@ export function createRpcHandoff(
         return refuse("local is true or false");
       if (state.busy()) return refuse("a run is active; wait for done or send abort");
       const handoff = control.handoff;
-      if (handoff === undefined || ui === undefined)
-        return refuse("this runtime cannot hand off sessions");
+      if (handoff === undefined) return refuse("this runtime cannot hand off sessions");
       const from = session.sessionId;
       if (from === undefined) return refuse("no session is open");
       client.flush();
