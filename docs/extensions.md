@@ -33,6 +33,8 @@ installs from a source: you get the archive yourself and review it as a local pa
 **Update** goes through the same review, which marks the permissions the installed version did not
 have as **New**, and shows progress with drain and cancel. **Enable** and
 **Disable** apply where `extensions.enableScope` says (`project`, `global` or `profile`).
+**Enable…** in the list opens the plugin's details; you turn it on there, after all of what it asks
+for was on screen.
 **Remove** asks first (`extensions.confirmRemove`) and can keep or delete the package's data
 (`extensions.purgeOnRemove` sets the default); the review names the data namespaces and discloses
 command collisions with live commands. Plugin execution order and sidebar layout are edited in the

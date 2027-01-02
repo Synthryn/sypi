@@ -45,6 +45,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
   `.npmrc`, `.pypirc`, `.docker/config.json` and `.kube/config`.
 - The guided Git host and work tracker setups no longer allow private or loopback addresses for a host
   name that only starts like one, such as `10.example.com`. Destinations saved before are unchanged.
+- **Enable…** in the plugin list opens the plugin's details instead of turning it on unreviewed.
 
 ### Added
 

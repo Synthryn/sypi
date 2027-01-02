@@ -197,6 +197,14 @@ it("Install, left off, waits for the words too, and Cancel does not", async () =
   expect(ran).toEqual([]);
 });
 
+it("Enable in the list opens the details and grants nothing", async () => {
+  const { source, ran } = setup(SHORT, { enabled: false });
+  const m = await open(source, 100, 30);
+  await go(m, /^Enable…?$/u);
+  expect(ran).toEqual([]);
+  expect(m.view.frame()).toContain("Provenance");
+});
+
 it("an update marks the permissions the installed version did not have", async () => {
   const { source } = setup(
     { ...SHORT, permissions: { mode: "required", capabilities: ["session.read", "tool.nested"] } },

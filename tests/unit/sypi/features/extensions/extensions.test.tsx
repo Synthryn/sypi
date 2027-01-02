@@ -217,7 +217,10 @@ describe("extension manager", () => {
     const m = await mount(withClock());
     await press(m, /^Disable$/u);
     expect(await behindSheet(m)).not.toContain("12:34 tick");
+    await press(m, /^Enable…$/u);
     await press(m, /^Enable$/u);
+    await m.view.user.keyboard("{Escape}");
+    await m.settle();
     expect(await behindSheet(m)).toContain("12:34 tick");
   });
 
