@@ -694,11 +694,12 @@ export function createGrantService(options: {
       let authority: AuthoritySnapshot;
       try {
         authority = await options.store.revoke(input);
+        // The saved revoke alone decides this, not how the denials went.
+        fenced.delete(input.profileId);
+        live.set(input.profileId, authority);
       } finally {
         await denied;
       }
-      fenced.delete(input.profileId);
-      live.set(input.profileId, authority);
       options.notify("runtime.grants.changed", { profileId: input.profileId, ...authority });
       return authority;
     },

@@ -256,7 +256,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
         !pendingMcpApprovals.has(approvalId)
       )
         return false;
-      return entry !== undefined && entry.receipt === undefined;
+      return entry !== undefined && entry.receipt === undefined && entry.saving === undefined;
     },
     profileAvailable: (profileId) =>
       ctx.profileCatalog.loadProfile(profileId)?.status === "available",

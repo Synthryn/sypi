@@ -6,7 +6,33 @@ import type { ActiveTurn } from "./runtime-state.ts";
 import { sameExecution } from "../../sessions/command-result.ts";
 import { pauseKey } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
+import { closeApproval } from "./revoked-approvals.ts";
 import { leavePrivate } from "./left-private.ts";
+
+/**
+ * Stops the turn of a subagent when `signal` aborts. What it returns ends that and waits for a stop
+ * under way; it never rejects, as the turn has to clean up after a stop that failed too.
+ */
+export function stopOnAbort(
+  ctx: RuntimeContext,
+  turn: ActiveTurn,
+  signal: AbortSignal | undefined,
+): () => Promise<void> {
+  let stopped: Promise<unknown> | undefined;
+  const stop = () => {
+    stopped = ctx
+      .stopActiveTurn(turn)
+      .catch((error: unknown) =>
+        ctx.reportFailure("a subagent's turn did not stop cleanly", error),
+      );
+  };
+  signal?.addEventListener("abort", stop, { once: true });
+  if (signal?.aborted) stop();
+  return async () => {
+    signal?.removeEventListener("abort", stop);
+    await stopped;
+  };
+}
 
 export function installIdleLifecycle(ctx: RuntimeContext): void {
   ctx.updateIdle = updateIdle;
@@ -130,7 +156,7 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     if (reach === "session") ctx.childWork.stopSession(active.identity.sessionId);
     for (const [approvalId, entry] of ctx.approvalRecords) {
       if (!entry.receipt && sameExecution(entry.execution, active.execution))
-        await ctx.commitApproval(approvalId, entry.target, "cancelled");
+        await closeApproval(ctx, approvalId, entry, "cancelled");
     }
     return startedStopping;
   };

@@ -2,11 +2,7 @@ import { INTERFACE_CLIENT_PREFIX } from "../../../../protocol/src/private-stream
 import { parseRpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
 import { parseControlFrame, type ControlValue } from "../../../../protocol/src/session-contract.ts";
 import { isRecord } from "../../../../protocol/src/value-guards.ts";
-import type {
-  JournalQueueReceipt,
-  JournalScope,
-  JournalApprovalReceipt,
-} from "../../storage/journal.ts";
+import type { JournalQueueReceipt, JournalApprovalReceipt } from "../../storage/journal.ts";
 import { issueClientSelectionToken } from "../../sessions/client-submit.ts";
 import { ChangeNotifyingMap, type SessionContext, CLIENT_ID } from "./runtime-state.ts";
 import type { PrivateRuntimeSnapshot } from "./types.ts";
@@ -25,7 +21,7 @@ import { folderPart, sessionFolder, type WholeQueue } from "./queue-folders.ts";
 import { admittedFolder } from "./folder-owners.ts";
 import type { RuntimeContext } from "./context.ts";
 import { leftForGood } from "./left-private.ts";
-import { announceDecision } from "./revoked-approvals.ts";
+import { announceDecision, decisionSaved } from "./revoked-approvals.ts";
 import { isRuntimeEvent } from "./private-rules.ts";
 import { audience, knownTo } from "./private-work.ts";
 import { isDiskFull, onWaitingForSpace, onceSpaceReturns } from "../../storage/full-disk.ts";
@@ -72,17 +68,9 @@ export function installQueue(ctx: RuntimeContext): void {
   ctx.queueFollowers = queueFollowers;
   const committedApprovals = new Map<string, JournalApprovalReceipt>();
   ctx.committedApprovals = committedApprovals;
-  const approvalRecords = new ChangeNotifyingMap<
-    string,
-    {
-      readonly scope: JournalScope;
-      readonly session: SessionContext;
-      readonly execution: SessionContext["execution"];
-      readonly target: ControlValue;
-      readonly settle: (decision: JournalApprovalReceipt["decision"]) => void;
-      receipt?: JournalApprovalReceipt;
-    }
-  >(() => ctx.updateIdle());
+  const approvalRecords: RuntimeContext["approvalRecords"] = new ChangeNotifyingMap(() =>
+    ctx.updateIdle(),
+  );
   ctx.approvalRecords = approvalRecords;
   const queueReplay: { cursor: string; snapshot: WholeQueue }[] = [];
   ctx.queueReplay = queueReplay;
@@ -494,11 +482,18 @@ export function installQueue(ctx: RuntimeContext): void {
       publishQueue();
     });
   }
+  /**
+   * Saves and tells a person's or the runtime's decision. An approval has one: while another is
+   * being saved this waits for it, and then fails when that one says something else. What ends an
+   * approval nobody answered uses `closeApproval`, which takes the other decision instead.
+   */
   async function commitApproval(
     approvalId: string,
     target: ControlValue,
     decision: JournalApprovalReceipt["decision"],
   ): Promise<JournalApprovalReceipt> {
+    const waiting = approvalRecords.get(approvalId);
+    if (waiting?.saving) await decisionSaved(waiting);
     const committed = committedApprovals.get(approvalId);
     if (committed) {
       const targetDigest = digest(parseControlFrame(asJsonFrame(target)).logicalIdentity);
@@ -509,18 +504,22 @@ export function installQueue(ctx: RuntimeContext): void {
     const entry = approvalRecords.get(approvalId);
     if (!entry || JSON.stringify(entry.target) !== JSON.stringify(target))
       throw new Error("approval target changed or unavailable");
-    const receipt = await ctx.journal.resolveApproval({
-      scope: entry.scope,
-      approvalId,
-      target,
-      decision,
-    });
-    if (!entry.receipt) {
+    const save = async () => {
+      const receipt = await ctx.journal.resolveApproval({
+        scope: entry.scope,
+        approvalId,
+        target,
+        decision,
+      });
       entry.receipt = receipt;
       committedApprovals.set(approvalId, receipt);
       announceDecision(ctx, entry, receipt);
-    }
-    return receipt;
+      return receipt;
+    };
+    entry.saving = save().finally(() => {
+      delete entry.saving;
+    });
+    return entry.saving;
   }
 }
 

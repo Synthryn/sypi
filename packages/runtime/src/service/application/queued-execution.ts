@@ -85,6 +85,7 @@ import {
 import { accountRouting, modelChain } from "./account-routing.ts";
 import { promotionOffer, resendCause, resendNotice } from "./resend-decision.ts";
 import type { RuntimeContext } from "./context.ts";
+import { stopOnAbort } from "./idle-lifecycle.ts";
 import { approveCommandsIn, ownersOfAdmitted, runGrants, runHostScope } from "./folder-owners.ts";
 export type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 export function installQueuedExecution(ctx: RuntimeContext): void {
@@ -316,12 +317,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     ctx.activeTurns.set(activeTurn.submissionId, activeTurn);
     // No keep-alive ping runs while this turn does; released in the `finally` below.
     const warmer = warmerFor(sessionKey, ctx.requestTuning?.cacheWarming);
-    let childStop: Promise<boolean> | undefined;
-    const stopChild = () => {
-      childStop = ctx.stopActiveTurn(activeTurn);
-    };
-    childSignal?.addEventListener("abort", stopChild, { once: true });
-    if (childSignal?.aborted) stopChild();
+    const stopSettled = stopOnAbort(ctx, activeTurn, childSignal);
     ctx.approvalChannels.set(actualExecution.runId, {
       sendFrame,
       signal: activeTurn.controller.signal,
@@ -861,8 +857,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           outcome = undefined;
         }
       }
-      childSignal?.removeEventListener("abort", stopChild);
-      await childStop;
+      await stopSettled();
       ctx.approvalChannels.delete(actualExecution.runId);
       ctx.commandApprovalChannels.delete(actualExecution.runId);
       if (ctx.activeTurns.get(activeTurn.submissionId) === activeTurn)

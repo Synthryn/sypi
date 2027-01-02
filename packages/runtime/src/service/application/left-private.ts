@@ -1,5 +1,6 @@
 import type { RuntimeContext } from "./context.ts";
 import { removeQueued } from "./queue-remove.ts";
+import { closeApproval } from "./revoked-approvals.ts";
 
 // A private session whose windows are gone. One may only have lost its connection, so the session is
 // kept for it a while. After that its work ends: only its own windows are told that it waits for an
@@ -64,7 +65,7 @@ function endWork(ctx: RuntimeContext, sessionId: string): Promise<void> {
     if (isOpen(ctx, sessionId)) return;
     for (const [approvalId, entry] of ctx.approvalRecords)
       if (entry.receipt === undefined && ours(entry.scope.identity.sessionId))
-        await ctx.commitApproval(approvalId, entry.target, "denied");
+        await closeApproval(ctx, approvalId, entry, "denied");
     for (const pending of ctx.pendingPluginApprovals.values())
       if (ours(pending.target.approvalId)) pending.settle(false);
     const shell = ctx.userShellRun;
