@@ -174,13 +174,21 @@ describe.each(LONG)("a long %s", (_name, detail) => {
     }
   });
 
-  it("moves one page under a held answer key, and grants nothing", async () => {
+  it.each([
+    [
+      "as shipped",
+      { key: "w", modifiers: ["alt" as const] },
+      (t: Mounted) => t.view.user.keyboard("{Alt>}w{/Alt}"),
+    ],
+    // The test keyboard has no function keys: the action runs as its key would run it.
+    ["bound to F2", { key: "F2", modifiers: [] }, byKey],
+  ])("moves one page under a held answer key %s, and grants nothing", async (_how, key, answer) => {
     const { t } = await waiting(detail);
     try {
       const pages = new Set<number>();
       for (let held = 0; held < 80; held++) {
-        noteKey({ key: "w", modifiers: ["alt"], eventType: "press" });
-        await t.view.user.keyboard("{Alt>}w{/Alt}");
+        noteKey({ ...key, eventType: "press" });
+        await answer(t);
         await vi.advanceTimersByTimeAsync(30);
         await t.refresh();
         pages.add(top(t));

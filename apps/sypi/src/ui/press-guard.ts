@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { hearKeys } from "../actions/chord-hint.tsx";
 
+/** Enter and Space press what has the focus; a chord and a function key can be bound to an answer. */
+const mayAnswer = (chord: string): boolean =>
+  chord === "enter" || chord === "space" || chord.includes("+") || /^f\d+$/u.test(chord);
+
 /**
  * Calls `done` once `millis` have passed without such a key; each one meanwhile starts the wait
  * again, so a held Enter gets through nothing on a terminal that reports repeats as presses.
@@ -13,8 +17,7 @@ export function afterQuiet(millis: number, done: () => void): () => void {
   };
   let timer = setTimeout(finish, millis);
   const unheard = hearKeys((chord) => {
-    // Only a key that may answer: Enter and Space press what has the focus, chords name theirs.
-    if (chord !== "enter" && chord !== "space" && !chord.includes("+")) return;
+    if (!mayAnswer(chord)) return;
     clearTimeout(timer);
     timer = setTimeout(finish, millis);
   });
