@@ -30,17 +30,26 @@ interface Published {
 }
 
 /** A guard over the real host/publisher code with the host's end faked: effects are recorded. */
-export function rig(over: Partial<Configuration> = {}, at = DAY) {
+export function rig(
+  over: Partial<Configuration> = {},
+  at = DAY,
+  prepare: (directory: string) => void = () => undefined,
+) {
   const directory = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-cost-guard-")));
-  const config: Configuration = { ...DEFAULTS, ...over };
+  prepare(directory);
+  let settings: unknown = { ...DEFAULTS, ...over };
+  let drawing = true;
   let clock = at;
   let revisions = 0;
   const published: Published[] = [];
   let admitted: Published | undefined;
   const request = ((method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
-      return Promise.resolve({ configRevision: "config", configuration: config });
+      return settings instanceof Error
+        ? Promise.reject(settings)
+        : Promise.resolve({ configRevision: "config", configuration: settings });
     if (method === "host.effect.admit") {
+      if (!drawing) return Promise.reject(new Error("limit-exceeded"));
       admitted = params["effect"] as Published;
       return Promise.resolve({ actionId: "a", actionRevision: "r", remainingMs: 5000 });
     }
@@ -67,7 +76,16 @@ export function rig(over: Partial<Configuration> = {}, at = DAY) {
   return {
     guard,
     ledger,
+    directory,
     published,
+    /** What the host answers from now on when the package reads its settings; an Error is thrown. */
+    setSettings: (next: unknown) => {
+      settings = next;
+    },
+    /** From now on the host refuses every publication. */
+    refuseDrawing: () => {
+      drawing = false;
+    },
     advance: (ms: number) => {
       clock += ms;
     },
@@ -112,6 +130,12 @@ export function rig(over: Partial<Configuration> = {}, at = DAY) {
       run: { kind: "root" },
       requestId: "request",
       instructions: [],
+    }),
+    message: (): PluginTransformInput => ({
+      phase: "message.before_request",
+      scope: scopeOf(),
+      run: { kind: "root" },
+      messages: [],
     }),
   };
 }

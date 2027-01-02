@@ -207,6 +207,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   draft as it was.
 - On the theme step of the first run, the arrow keys pick only among the themes the scheme choice
   and the search show.
+- The cost guard plugin refuses the next model request, and says what to correct, when it cannot read
+  its settings or its spend ledger. One wrong setting used to switch the limit off without a word.
 
 ### Removed
 
