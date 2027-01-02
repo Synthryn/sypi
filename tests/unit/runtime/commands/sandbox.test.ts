@@ -1386,3 +1386,30 @@ it.runIf(process.platform === "linux" && available)(
     }
   },
 );
+
+it.runIf(process.platform !== "win32").each([
+  ["the hooks folder", "*hooksPath*"],
+  ["the included config files", "*--file*"],
+])("refuses the command when git hangs while asked for %s", (_, asked) => {
+  const workspace = fresh();
+  const bin = fresh();
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: workspace });
+    writeFileSync(join(workspace, ".git", "config"), "[include]\n\tpath = ../shared\n", {
+      flag: "a",
+    });
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh\ncase "$*" in ${asked}) exec /bin/sleep 20 ;; esac\nexit 1\n`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", bin);
+    setSandbox("workspace", { ...host("linux", { bwrap: "/usr/bin/bwrap" }), exists: existsSync });
+    expect(() => sandboxed({ executable: "/bin/ls", argv: [], cwd: workspace }, workspace)).toThrow(
+      "git did not answer",
+    );
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  }
+});
