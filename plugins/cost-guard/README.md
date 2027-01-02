@@ -14,6 +14,20 @@ A request that is already running is never cut off: the count is exact after eac
 
 Several folders in use at the same time share the ledger: each adds its spending to what the others wrote and reads theirs before a request goes out. When a folder cannot write its spending (a full disk, or another SyPi process that does not give the file free within a second), it says so once, counts it for its own limits and tries again with each request and when it ends; until then the other folders do not see it.
 
+## When it counts too little
+
+A limit is only as good as the count. Spending is counted too low, and a limit stops too late, when:
+
+- **An older SyPi still runs beside the new one.** It writes the ledger without waiting its turn and overwrites what the others counted. Close and restart every SyPi after an update.
+- **Requests are already running.** What they cost is known only when they finish, so each running request, in every folder, can go past the limit.
+- **The provider reports no usage**, or reports tokens but no cost and your `prices` have no entry for the model. Without usage nothing is counted; without a price only the tokens are.
+- **Cost guard is off or not installed.** What is spent meanwhile is not added later.
+- **SyPi stops reporting usage**, because more than 32 reports were waiting or one took longer than 30 seconds. With a limit and `hardStop` the next request is refused once to say so. If that happens while the plugin sleeps because it was idle, nothing is said.
+- **The plugin is killed or crashes**, or ends while its settings or its ledger cannot be used. Spending that was not in the file yet is lost.
+- **A folder cannot write the ledger.** It counts its own spending, but the other folders do not see it until it can write.
+- **The ledger was damaged or deleted.** The count starts from zero. With `hardStop` off, or with no limit set, this is not said.
+- **A session is very old.** The ledger keeps the 200 sessions used last; an older one starts again from zero.
+
 ## Install
 
 ```sh
@@ -29,7 +43,7 @@ The runtime reports each finished call's token counts (input including cached in
 
 ## Package settings
 
-They belong to the profile: type `/profile`, choose the profile, edit the row **Package cost-guard** as JSON and press **Save**.
+They belong to the profile: type `/profile`, choose the profile, edit the row **Package cost-guard** as JSON and press **Save**. The row is there once the profile holds settings for Cost guard.
 
 | Setting                                                          | Meaning                                                                                      | Default        |
 | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------- |
