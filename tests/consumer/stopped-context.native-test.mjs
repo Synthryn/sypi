@@ -468,12 +468,17 @@ void test("stopped display projection reads only original owned records", async 
   const { openJournal } = await compiled(runtimeRoot, "storage/journal.js");
   const reopened = await openJournal(f.databasePath);
   try {
+    // Opening cancels the turn that was left running, with one entry; reading adds none.
+    const opened = (BigInt(sequence) + 1n).toString();
     assert.equal(
       await reopened.conversation.readLatestAssistantText(scope),
       "original stopped display text",
     );
-    assert.equal(await reopened.lastSequence(), sequence);
-    assert.deepEqual(await reopened.readSubmission(admitted.admission.scope), before);
+    assert.equal(await reopened.lastSequence(), opened);
+    assert.deepEqual(await reopened.readSubmission(admitted.admission.scope), {
+      ...before,
+      queue: { ...before.queue, state: "cancelled", terminalSequence: opened, version: opened },
+    });
   } finally {
     await reopened.close();
   }
