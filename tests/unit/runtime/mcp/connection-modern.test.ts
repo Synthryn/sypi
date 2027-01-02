@@ -6,6 +6,8 @@ import type { Socket } from "node:net";
 import { expect, it, vi } from "vitest";
 import { httpRevisionFixture, type RevisionPeerOptions } from "../../../fixtures/mcp-revisions.mjs";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
+import type { McpConnectionRuntimeOptions } from "../../../../packages/runtime/src/mcp/connection-types.ts";
+import { deferred } from "../../../../packages/runtime/src/mcp/http-transport-shared.ts";
 import { McpConnectionRuntime } from "../../../../packages/runtime/src/mcp/connection-runtime.ts";
 import {
   McpSettingsStore,
@@ -20,7 +22,10 @@ const safe: ControlObject = {
     properties: { region: { type: "string", "x-mcp-header": "Region" } },
   },
 };
-async function configured(options: RevisionPeerOptions = {}) {
+async function configured(
+  options: RevisionPeerOptions = {},
+  overrides: Partial<McpConnectionRuntimeOptions> = {},
+) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-current-"));
   const workspace = join(root, "workspace");
   mkdirSync(workspace, { mode: 0o700 });
@@ -48,6 +53,7 @@ async function configured(options: RevisionPeerOptions = {}) {
       launches.push(server.id);
       throw new Error("current stdio must refuse before launch");
     },
+    ...overrides,
   });
   const execution = {
     profileId: target.profileId,
@@ -402,6 +408,67 @@ it("withdraws the tools when a changed list cannot be read", async () => {
     await f.runtime.refreshTools(f.target.profileId, "peer");
     expect(toolNames(f)).toEqual(["lookup"]);
   } finally {
+    await f.close();
+  }
+});
+
+const until = async (done: () => boolean) => {
+  while (!done()) await new Promise((resolve) => setImmediate(resolve));
+};
+
+it("leaves a call that just ended time to be recorded before it reads a changed list", async () => {
+  let listed = "old";
+  const reply = deferred<void>();
+  const whileListing: unknown[] = [];
+  let onList: (() => unknown) | undefined;
+  const f = await configured(
+    {
+      capabilities: listening,
+      tools: () => {
+        onList?.();
+        return [named(listed)];
+      },
+    },
+    {
+      fetch: async (input, init) => {
+        const response = await fetch(input, init);
+        if (typeof init.body === "string" && init.body.includes('"tools/call"'))
+          await reply.promise;
+        return response;
+      },
+    },
+  );
+  const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+  try {
+    await f.runtime.connect(f.target.profileId, "peer", new AbortController().signal);
+    const tool = select(f);
+    const allowed = () =>
+      tool.authorizeInvocation?.({
+        entry: tool.entry,
+        arguments: {},
+        execution: f.execution,
+        scope: { identity, clientId: "client", submissionId: "submission" },
+      });
+    // Only the runtime's timers stand still; the server and its streams go on.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const call = run(tool);
+    listed = "new";
+    f.peer.notify("notifications/tools/list_changed");
+    await until(() => tool.catalogue.stale === true);
+    vi.advanceTimersByTime(200);
+    reply.resolve();
+    expect(await call).toMatchObject({ status: "completed" });
+    vi.advanceTimersByTime(200);
+    expect(allowed()).toBe(true);
+    expect(await run(tool)).toEqual({ status: "denied" });
+    onList = () => whileListing.push(allowed(), run(tool));
+    vi.advanceTimersByTime(50);
+    await until(() => toolNames(f)?.[0] === "new");
+    expect(allowed()).toBe(false);
+    // No new call gets through while the list is being read.
+    expect(await Promise.all(whileListing)).toEqual([false, { status: "denied" }]);
+  } finally {
+    vi.useRealTimers();
     await f.close();
   }
 });

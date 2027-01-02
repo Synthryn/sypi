@@ -20,7 +20,7 @@ import {
 import { isControlObject } from "../../../protocol/src/value-guards.ts";
 
 type ModernToolScope = Omit<CurrentMcpCatalogueScope, "createTransport"> & {
-  /** Called for each notice that the list changed, so that the owner reads it again. */
+  /** Called for each notice that the list changed, and when a call ends after one, so that the owner reads it again. */
   readonly onListChanged?: () => void;
 };
 
@@ -142,6 +142,8 @@ export class ModernToolCatalogue {
       });
     } finally {
       this.#busy = false;
+      // The result is still to be recorded under this list: the wait starts again.
+      if (this.#stale) this.#scope.onListChanged?.();
     }
   }
 }
