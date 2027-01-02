@@ -40,28 +40,8 @@ export function setAppearanceFollowSource(
   profileId: string,
   sourceProfileId: string,
 ): ProfileDraftAppearanceFollowResult {
-  const check = checkFollowSource(host, clientId, profileId, sourceProfileId, "appearance");
-  if (check.status !== "ready") return check;
-  const { record } = check;
-
   try {
-    const draft = host.updateDraft(clientId, profileId, {
-      ...record.draft.sections,
-      appearance: {
-        ...record.draft.sections.appearance,
-        source: { kind: "follow", profileId: sourceProfileId, section: "appearance" },
-      },
-    });
-    const resolved = host.resolve(profileId, draft);
-    return resolved.draftError
-      ? {
-          status: "invalid",
-          reason: resolved.draftError.startsWith("section inheritance cycle at ")
-            ? "cycle"
-            : "invalid-draft",
-          error: resolved.draftError,
-        }
-      : { status: "updated" };
+    return setSectionFollowSource(host, clientId, profileId, sourceProfileId, "appearance");
   } catch (error) {
     if (error instanceof TypeError)
       return { status: "invalid", reason: "invalid-draft", error: error.message };
