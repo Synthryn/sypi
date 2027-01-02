@@ -212,8 +212,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - The cost guard plugin counts the spending of all folders in use together. They overwrote each other's,
   so a daily or monthly limit stopped too late.
 - `/insights` keeps what several folders in use at the same time record, instead of the last one's only.
-- A message, comment or page that Slack, Discord, Notion, GitLab or Confluence could not show for
-  approval is dropped. Its card came back in a later panel, where Post still sent it.
+- `/insights` goes on counting after it found its file busy or could not read its settings. One such
+  failure used to end the counting until SyPi was restarted.
+- A message, comment, page or change that Slack, Discord, Notion, GitLab, Confluence, Jira or Linear
+  could not show for approval is dropped. Its card came back in a later panel, where Post still sent it.
 
 ### Removed
 

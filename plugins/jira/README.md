@@ -50,7 +50,7 @@ A write tool never sends on its own. It looks up what it needs (the issue, the a
 the change: the panel shows `Approve: <action>` with the target and a preview (`Status: In Progress → Done`), and the
 tool call waits for you. **Post** sends exactly the previewed request; **Discard** (or no answer before the call's
 deadline) sends nothing and tells the model so. Each write tool also asks the host for consent on every call. The
-panel's own **→ Status** buttons and the `/jira comment|move|create` forms stage the same card.
+panel's own **→ Status** buttons and the `/jira comment|move|create` forms stage the same card. A card that could not be shown is dropped: the call fails, and nothing can be sent from it later.
 
 A proposal that no POST destination covers is refused before anything is shown. A server error after Post is reported
 as "Not confirmed" (a 5xx may still have applied the change: check Jira before retrying).

@@ -50,7 +50,7 @@ the issue), then **stages** the change: the panel shows `Approve: <action>` with
 (`State: In Progress → Done`; a changed description is drawn as a diff), and the tool call waits for you.
 **Post** sends exactly the previewed mutation; **Discard** (or no answer before the call's deadline) sends
 nothing and tells the model so. Each write tool also asks the host for consent on every call. The panel's
-own **→ State** buttons on an opened issue stage the same card.
+own **→ State** buttons on an opened issue stage the same card. A card that could not be shown is dropped: the call fails, and nothing can be sent from it later.
 
 A proposal no destination covers is refused before anything is shown. A failure after Post is reported as
 "Not confirmed" (the change may have been applied: check Linear before retrying). A description change
