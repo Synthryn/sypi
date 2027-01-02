@@ -49,6 +49,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - The guided Git host and work tracker setups no longer allow private or loopback addresses for a host
   name that only starts like one, such as `10.example.com`. Destinations saved before are unchanged.
 - **Enable…** in the plugin list opens the plugin's details instead of turning it on unreviewed.
+- Holding a function key bound to Allow no longer answers a request: like the other answer keys it has
+  to rest first.
 
 ### Added
 
