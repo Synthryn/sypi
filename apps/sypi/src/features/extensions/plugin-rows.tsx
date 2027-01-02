@@ -127,9 +127,12 @@ export function InstalledPluginRow({
                 ? labels.pendingLabel
                 : extension.enabled
                   ? labels.disableLabel
-                  : labels.enableLabel
+                  : `${labels.enableLabel}…`
             }
-            onPress={() => void extensions.setEnabled(extension.id, !extension.enabled)}
+            // Turning on grants what the package asks for: the details show it first, and do it.
+            onPress={
+              extension.enabled ? () => void extensions.setEnabled(extension.id, false) : onInspect
+            }
           />
           <Button
             testId={`extension-remove-${extension.id}`}

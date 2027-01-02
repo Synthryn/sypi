@@ -104,7 +104,11 @@ describe("model tools in the profile editor", () => {
     await profile.setTools([fixture]);
     await m.view.user.press(m.view.getByRole("button", { name: /^Disable$/u }));
     await m.settle();
+    await m.view.user.press(m.view.getByRole("button", { name: /^Enable…$/u }));
+    await m.settle();
     await m.view.user.press(m.view.getByRole("button", { name: /^Enable$/u }));
+    await m.settle();
+    await m.view.user.keyboard("{Escape}");
     await m.settle();
     expect(m.view.queryByRole("button", { name: /^Withdraw$/u })).not.toBeNull();
   });
