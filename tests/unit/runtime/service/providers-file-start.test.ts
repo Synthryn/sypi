@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
+import { parseProviderAuthResult } from "../../../../packages/protocol/src/provider-auth-contract.ts";
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
@@ -22,8 +23,8 @@ it("lists the providers file's models before any client has sent its settings", 
       providers: [
         {
           id: "my-gateway",
-          baseUrl: "http://127.0.0.1:9/v1",
-          api: "openai",
+          kind: "openai-compatible",
+          url: "http://127.0.0.1:9/v1/chat/completions",
           models: [{ id: "my-model", contextWindow: 32_000 }],
         },
       ],
@@ -38,11 +39,27 @@ it("lists the providers file's models before any client has sent its settings", 
     socketPath: application.socketPath,
     credentialPath: application.credentialPaths.user,
   });
-  try {
+  const auth = async (params: { action: "list" } | { action: "models"; credentialId: string }) => {
     const reply = parseRpcEnvelope(
-      await client.sendFrame(encodeRpcRequest("client.provider.auth", "list", { action: "list" })),
+      await client.sendFrame(encodeRpcRequest("client.provider.auth", params.action, params)),
     );
-    expect(JSON.stringify(reply)).toContain("my-gateway");
+    return parseProviderAuthResult("result" in reply ? reply.result : undefined);
+  };
+  try {
+    const listed = await auth({ action: "list" });
+    expect(listed.customFile).toEqual({
+      enabled: true,
+      path: providersFile,
+      loaded: ["my-gateway"],
+      problems: [],
+    });
+    expect(listed.providers).toContain("my-gateway");
+    expect(listed.accounts).toMatchObject([{ provider: "my-gateway", model: "my-model" }]);
+    const { models } = await auth({
+      action: "models",
+      credentialId: listed.accounts[0]?.id ?? "",
+    });
+    expect(models).toMatchObject([{ id: "my-model", contextWindow: 32_000 }]);
   } finally {
     await client.close();
     await application.close();

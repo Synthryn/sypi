@@ -535,6 +535,7 @@ async function main(): Promise<void> {
   const jobs = parsed.tuning === undefined ? undefined : tuningJobLimits(parsed.tuning);
   await runPrivateHeadlessRuntime({
     ...(jobs === undefined ? {} : { jobs }),
+    ...(parsed.tuning === undefined ? {} : { tuning: parsed.tuning }),
     stateDirectory: parsed.stateDirectory,
     workspaceDirectory: parsed.workspaceDirectory,
     background: parsed.background,
