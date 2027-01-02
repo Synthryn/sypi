@@ -40,33 +40,69 @@ export function announceDecision(
   ctx.publishQueue();
 }
 
+/** Waits while a decision on the approval is being saved; one that cannot be saved leaves it open. */
+export async function decisionSaved(entry: ApprovalRecord): Promise<void> {
+  while (entry.saving) await entry.saving.catch(() => undefined);
+}
+
+/**
+ * Ends an approval nobody answered. One that has a decision, or whose decision is being saved,
+ * keeps it, an Allow too: its turn is stopped, so what was allowed does not run.
+ */
+export async function closeApproval(
+  ctx: RuntimeContext,
+  approvalId: string,
+  entry: ApprovalRecord,
+  decision: "denied" | "cancelled",
+): Promise<void> {
+  // With none being saved this one is sent at once, before whatever the caller stops next.
+  if (entry.saving) await decisionSaved(entry);
+  if (entry.receipt || ctx.approvalRecords.get(approvalId) !== entry) return;
+  await ctx.commitApproval(approvalId, entry.target, decision);
+}
+
+/** Denies one approval of a revoked permission, whether or not the denial can be saved and told. */
+async function denyWaiting(
+  ctx: RuntimeContext,
+  approvalId: string,
+  entry: ApprovalRecord,
+): Promise<void> {
+  try {
+    await closeApproval(ctx, approvalId, entry, "denied");
+  } catch (error) {
+    ctx.reportFailure("the denial of a revoked permission's approval was not saved", error);
+    // What waits is answered even if telling the windows fails as well.
+    entry.settle(entry.receipt?.decision ?? "denied");
+    if (entry.receipt) return;
+    ctx.approvalRecords.delete(approvalId);
+    announceDecision(ctx, entry, { scope: entry.scope, approvalId, decision: "denied" });
+  }
+}
+
 /**
  * Denies what waits in a profile one of whose permissions is being revoked, and stops its turns.
  * Resolves once every denial is saved and told, and never rejects. Call it inside `serializeQueue`:
  * no answer can then come between the denials.
  */
-export function denyRevoked(
+export async function denyRevoked(
   ctx: RuntimeContext,
   profileId: string,
   family: GrantRecord["family"],
 ): Promise<void> {
-  for (const pending of ctx.pendingPluginApprovals.values())
-    if (pending.target.execution.profileId === profileId) pending.settle(false);
-  // Sent to the journal before the turns are stopped: it takes no decision for a turn that ended.
-  const denials = [...ctx.approvalRecords]
-    .filter(([, entry]) => !entry.receipt && entry.execution.profileId === profileId)
-    .map(async ([approvalId, entry]) => {
-      try {
-        await ctx.commitApproval(approvalId, entry.target, "denied");
-      } catch (error) {
-        ctx.reportFailure("the denial of a revoked permission's approval was not saved", error);
-        ctx.approvalRecords.delete(approvalId);
-        announceDecision(ctx, entry, { scope: entry.scope, approvalId, decision: "denied" });
-      }
-    });
-  for (const active of ctx.activeTurns.values())
-    if (active.execution.profileId === profileId) active.controller.abort();
-  // No time limit ends a stdio server started under a command grant, so revoking one stops them.
-  if (family === "command") for (const mcp of ctx.folderMcp.values()) mcp.stopStdio(profileId);
-  return Promise.all(denials).then(() => undefined);
+  try {
+    for (const pending of ctx.pendingPluginApprovals.values())
+      if (pending.target.execution.profileId === profileId) pending.settle(false);
+    // Sent to the journal before the turns are stopped: it takes no decision for a turn that ended.
+    const denials = [...ctx.approvalRecords]
+      .filter(([, entry]) => !entry.receipt && entry.execution.profileId === profileId)
+      .map(([approvalId, entry]) => denyWaiting(ctx, approvalId, entry));
+    for (const active of ctx.activeTurns.values())
+      if (active.execution.profileId === profileId) active.controller.abort();
+    // No time limit ends a stdio server started under a command grant, so revoking one stops them.
+    if (family === "command") for (const mcp of ctx.folderMcp.values()) mcp.stopStdio(profileId);
+    for (const denial of await Promise.allSettled(denials))
+      if (denial.status === "rejected") throw denial.reason;
+  } catch (error) {
+    ctx.reportFailure("not every window was told what a revoked permission denied", error);
+  }
 }

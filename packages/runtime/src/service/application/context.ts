@@ -427,6 +427,8 @@ export interface RuntimeContext {
       readonly target: ControlValue;
       readonly settle: (decision: JournalApprovalReceipt["decision"]) => void;
       receipt?: JournalApprovalReceipt;
+      /** Settles once the decision being saved is saved and told, or could not be. */
+      saving?: Promise<JournalApprovalReceipt>;
     }
   >;
   queueReplay: { cursor: string; snapshot: WholeQueue }[];

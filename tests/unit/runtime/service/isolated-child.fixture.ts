@@ -431,6 +431,7 @@ export async function fixture({ isolation = true, channel = false } = {}) {
     }
   }
   return {
+    client,
     peer,
     call,
     toolResults,
@@ -438,6 +439,7 @@ export async function fixture({ isolation = true, channel = false } = {}) {
     runIn,
     rpc,
     send,
+    stateDirectory,
     workspaceDirectory,
     /** Connects another window to the runtime; the caller closes it. */
     connect: () =>

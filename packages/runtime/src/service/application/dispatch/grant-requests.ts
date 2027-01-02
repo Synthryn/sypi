@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { objectParams, rpcError, response, notify, identifier, digest } from "../rpc-frames.ts";
 import type { RuntimeContext } from "../context.ts";
 import { ownersOf, revokeCommandSource } from "../folder-owners.ts";
+import { closeApproval } from "../revoked-approvals.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 export async function handleGrantRequest(
@@ -25,7 +26,6 @@ export async function handleGrantRequest(
     serializeQueue,
     pendingCommandApprovals,
     approvalRecords,
-    commitApproval,
     fileGrantIds,
     revokedFileGrantIds,
     pendingApprovals,
@@ -137,7 +137,7 @@ export async function handleGrantRequest(
         for (const [approvalId, pending] of pendingCommandApprovals) {
           if (pending.request.grantId !== grantId) continue;
           const entry = approvalRecords.get(approvalId);
-          if (entry) await commitApproval(approvalId, entry.target, "denied");
+          if (entry) await closeApproval(ctx, approvalId, entry, "denied");
         }
       });
       const settings = commandApprovalSettingsSnapshot(profileId);
@@ -157,7 +157,7 @@ export async function handleGrantRequest(
           if (fileApprovalCeiling(target, pending.request.operation, pending.folder) !== grantId)
             continue;
           const entry = approvalRecords.get(approvalId);
-          if (entry) await commitApproval(approvalId, entry.target, "denied");
+          if (entry) await closeApproval(ctx, approvalId, entry, "denied");
         }
       });
       return response(call, { revoked: true });
