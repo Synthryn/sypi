@@ -115,8 +115,8 @@ it("a park attempt while a woken plugin registers does nothing", async () => {
         const live = real(...args) as Launched;
         const settle = live.model.settlePeerRequest.bind(live.model);
         // Negotiated but not yet described: an idle stop must not fire here.
-        vi.spyOn(live.model, "settlePeerRequest").mockImplementation((control) => {
-          settle(control);
+        vi.spyOn(live.model, "settlePeerRequest").mockImplementation((...settled) => {
+          settle(...settled);
           if (live.core.contributionMode && attempted === 0) {
             internals(host).park();
             attempted++;

@@ -136,7 +136,7 @@ it("answers a release even with every plugin request slot taken, so the host can
     expect(refused?.result).toBeUndefined();
     expect(refused?.error).toBeDefined();
     expect((await release(host, id))?.result?.status).toBe("released");
-    for (let index = 0; index < 6; index++) model.settlePeerRequest(false);
+    for (let index = 0; index < 6; index++) model.settlePeerRequest(`busy:${index}`, false);
     await park([host]);
   });
 });

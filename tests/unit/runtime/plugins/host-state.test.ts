@@ -582,11 +582,12 @@ it("plugin request saturation retains cancellation control and duplicate identit
   for (let index = 0; index < 6; index++) model.admitPeerRequest(`p:effect-${index}`, false);
   expect(model.admitPeerRequest("p:overflow", false)).toBe(false);
   model.admitPeerRequest("p:cancel", true);
-  model.settlePeerRequest(true);
+  model.settlePeerRequest("p:cancel", true);
   expect(() => model.admitPeerRequest("p:cancel", true)).toThrow("duplicate");
-  model.settlePeerRequest(false);
+  model.settlePeerRequest("p:effect-0", false);
   model.admitPeerRequest("p:permitted", false);
-  for (let index = 0; index < 6; index++) model.settlePeerRequest(false);
+  for (let index = 1; index < 6; index++) model.settlePeerRequest(`p:effect-${index}`, false);
+  model.settlePeerRequest("p:permitted", false);
   model.fail(4);
   model.retireModel(receipt);
 });
