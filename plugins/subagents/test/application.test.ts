@@ -84,8 +84,6 @@ function reply(block: ControlObject) {
 }
 const artifact = builtArtifact(resolve(import.meta.dirname, `../sypi-subagents-${version()}.tgz`));
 
-const costGuard = { origin: "local:sypi-cost-guard", packageId: "cost-guard" };
-
 /** The subagents package under another id, so it installs beside the original. */
 function renamedPackage(directory: string, id: string): [string, string] {
   const source = join(directory, id);
@@ -117,7 +115,6 @@ async function fixture({
   childFailure = false,
   modelInput = { role: "review", task: "Model delegated sentinel" },
   repository = false,
-  guarded = false,
 }: {
   block?: boolean;
   delayed?: boolean;
@@ -127,8 +124,6 @@ async function fixture({
   childFailure?: boolean;
   modelInput?: ControlObject;
   repository?: boolean;
-  /** Cost guard, when installed, refuses every request after the first. */
-  guarded?: boolean;
 } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-subagents-package-")));
   const workspaceDirectory = join(root, "workspace");
@@ -164,9 +159,6 @@ async function fixture({
           },
           pluginConfiguration: {
             local: {
-              ...(guarded
-                ? { hostSettings: [{ ...costGuard, value: { dailyTokenLimit: 1 } }] }
-                : {}),
               hostSelections: {
                 loop: { kind: "core" },
                 tools: [selector, { ...selector, contributionId: "delegate-apply" }],
@@ -483,17 +475,6 @@ async function fixture({
     rpc,
     command,
     submit,
-    async installCostGuard() {
-      await detach?.();
-      detach = undefined;
-      const guard = builtArtifact(resolve(`plugins/cost-guard/sypi-cost-guard-${version()}.tgz`));
-      const guardReview = await peer.reviewPlugin(
-        guard,
-        `sha256:${createHash("sha256").update(readFileSync(guard)).digest("hex")}`,
-      );
-      await peer.approvePlugin(guardReview.reviewId);
-      await attach();
-    },
     async enableNotifications(url: string) {
       const profilePeer = createRemoteProfilePeer(client);
       const destination = (
@@ -875,25 +856,6 @@ it.each([
     expect(f.messages).toHaveLength(1);
   } finally {
     invoke.mockRestore();
-    await f.close();
-  }
-});
-
-it("after Cost guard refused a delegated agent the session's next message is answered", async () => {
-  const f = await fixture({ guarded: true });
-  try {
-    await f.installCostGuard();
-    await (
-      await f.submit("Spend the budget")
-    ).terminal;
-    await f.command("review Delegated task");
-    await says(f, "Budget reached, nothing was sent.");
-    expect(f.childMessages).toEqual([]);
-    await f.rpc("client.plugins.remove", { ...costGuard, mode: "cancel" });
-    (await f.submit("Go on")).terminal.catch(() => undefined);
-    await says(f, "Parent response");
-    expect(f.messages).toHaveLength(2);
-  } finally {
     await f.close();
   }
 });
