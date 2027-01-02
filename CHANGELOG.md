@@ -197,6 +197,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Revoking a permission while a request waits for your answer also closes its card, in every window.
 - Stopping an agent at the moment you answer its request no longer keeps the next message from
   starting.
+- A request of a turn that was stopped while the disk was full no longer stays on screen without an
+  answer being possible, in front of later ones.
 - A conversation goes on after a delegated agent (`/delegate`, `/review` and the like) was stopped,
   failed or was refused, and the row says why the agent failed.
 - What subagents spend counts towards the limits of Cost guard: the daily and monthly limits include

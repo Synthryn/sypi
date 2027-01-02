@@ -6,7 +6,7 @@ import type { ActiveTurn } from "./runtime-state.ts";
 import { sameExecution } from "../../sessions/command-result.ts";
 import { pauseKey } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
-import { closeApproval } from "./revoked-approvals.ts";
+import { endApproval } from "./revoked-approvals.ts";
 import { leavePrivate } from "./left-private.ts";
 
 /**
@@ -154,10 +154,13 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
     if (reach === "session") await ctx.runTools.jobs.stopForRun(todoSessionKey(active.identity));
     ctx.childWork.stop(active.execution.runId);
     if (reach === "session") ctx.childWork.stopSession(active.identity.sessionId);
+    const failures: unknown[] = [];
+    const failed = (error: unknown) => void failures.push(error);
     for (const [approvalId, entry] of ctx.approvalRecords) {
       if (!entry.receipt && sameExecution(entry.execution, active.execution))
-        await closeApproval(ctx, approvalId, entry, "cancelled");
+        await endApproval(ctx, approvalId, entry, "cancelled", failed).catch(failed);
     }
+    if (failures.length > 0) throw failures[0];
     return startedStopping;
   };
   ctx.stopActiveTurn = stopActiveTurn;

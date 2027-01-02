@@ -174,6 +174,16 @@ async function waitingChild(command: string, startedBy: "tool" | "command" = "to
         ),
       ),
     stop: () => f.rpc("client.child.stop", { childRunId: runId ?? null }),
+    /** The commands a window is asked about when it opens, and the answer to the next one. */
+    async asksNext() {
+      const next = await f.send("Run directly");
+      const shown = (await f.rpc("client.command.state.get"))["pendingApproval"];
+      await f.rpc("client.command.approval.decide", {
+        target: next.target,
+        decision: "allow-once",
+      });
+      return { shown, next: next.raised, ended: (await next.terminal).params };
+    },
     stopping: () => eventually(async () => expect(await lifecycle()).toBe("stopping")),
     ran: () => existsSync(join(f.workspaceDirectory, `${command}.txt`)),
     /** The turns are over and the next message runs. */
@@ -275,6 +285,13 @@ it("a subagent whose stop cannot be saved still ends, and the next message runs"
     await child.stop();
     await child.goesOn();
     expect(child.ran()).toBe(false);
+    reply.broken = false;
+    reply.armed = false;
+    // The stopped command's card is gone: it could not be answered, and would hide this one.
+    const { shown, next, ended } = await child.asksNext();
+    expect(shown).toEqual(next);
+    expect(ended).toMatchObject({ status: "completed" });
+    expect(child.told).toEqual(["cancelled"]);
   } finally {
     await child.close();
   }
