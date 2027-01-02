@@ -1400,7 +1400,7 @@ it.runIf(process.platform !== "win32").each([
     });
     writeFileSync(
       join(bin, "git"),
-      `#!/bin/sh\ncase "$*" in ${asked}) exec /bin/sleep 20 ;; esac\nexit 1\n`,
+      `#!/bin/sh\ntrap '' TERM\ncase "$*" in ${asked}) /bin/sleep 20; echo > "$0.waited" ;; esac\nexit 1\n`,
       { mode: 0o755 },
     );
     vi.stubEnv("PATH", bin);
@@ -1408,6 +1408,8 @@ it.runIf(process.platform !== "win32").each([
     expect(() => sandboxed({ executable: "/bin/ls", argv: [], cwd: workspace }, workspace)).toThrow(
       "git did not answer",
     );
+    // A git that ignores the request to end is ended too, not waited for.
+    expect(existsSync(join(bin, "git.waited"))).toBe(false);
   } finally {
     rmSync(workspace, { recursive: true, force: true });
     rmSync(bin, { recursive: true, force: true });

@@ -187,6 +187,7 @@ function gitConfig(
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: GIT_MS,
+      killSignal: "SIGKILL",
     });
   } catch (error) {
     if (!hasCode(error, "ETIMEDOUT")) return undefined;
