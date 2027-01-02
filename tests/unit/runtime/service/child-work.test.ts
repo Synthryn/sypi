@@ -67,6 +67,7 @@ function reply(block: ControlObject) {
 /** Whether a request is of a turn that started by itself to read an agent's result. */
 const readsAgent = (request: ControlObject) =>
   JSON.stringify(request["messages"]).includes("started in the background has finished");
+const sessionOf = (owner: ControlObject) => (owner["identity"] as ControlObject)["sessionId"];
 
 async function fixture(
   mode:
@@ -494,6 +495,62 @@ it.each(["parallel", "limits", "depth"] as const)(
     }
   },
 );
+
+it("plugins hear of every model call once, a subagent's and a revived one's too", async () => {
+  const f = await fixture();
+  const heard: { phase: string; session: string; operation: string; call: string }[] = [];
+  const seen = new Set<string>();
+  const unlisten = f.plugin.events.listen(({ event }) => {
+    // A listener hears an event when it is committed and again when it is published.
+    if (event.context.kind !== "operation" || seen.has(event.eventId)) return;
+    seen.add(event.eventId);
+    const { sessionId, operationId } = event.context.scope;
+    heard.push({
+      phase: event.phase,
+      session: sessionId,
+      operation: operationId,
+      call: `${operationId}/${event.relatedId}`,
+    });
+  });
+  const usage = () => heard.filter(({ phase }) => phase === "model.usage");
+  try {
+    const { terminal } = await f.submit();
+    await f.childrenStarted.promise;
+    f.release.resolve();
+    const parent = (await terminal).params as ControlObject;
+    const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
+    const refs = children.map(({ child }) => child as ControlObject);
+    expect(refs).toHaveLength(2);
+    // Two calls of the parent and one of each subagent, each in the session that made it.
+    expect(f.requests).toHaveLength(4);
+    expect(usage()).toHaveLength(4);
+    for (const [owner, calls] of [[parent, 2], ...refs.map((ref) => [ref, 1] as const)] as const)
+      expect(
+        usage().filter(
+          ({ session, operation }) =>
+            session === sessionOf(owner) && operation === owner["submissionId"],
+        ),
+      ).toHaveLength(calls);
+    const [first] = refs;
+    if (!first) throw new Error("no subagent ran");
+    // Of a subagent's own run plugins hear nothing else than before.
+    expect(
+      heard
+        .filter(({ operation }) => operation === first["submissionId"])
+        .map(({ phase }) => phase),
+    ).toEqual(["run.started", "model.usage", "run.settled"]);
+
+    const { runId } = first["execution"] as ControlObject;
+    await f.rpc("client.child.revive", { childRunId: runId ?? null });
+    await eventually(() => expect(usage()).toHaveLength(5));
+    expect(f.requests).toHaveLength(5);
+    expect(usage().at(-1)?.session).toBe(sessionOf(first));
+    expect(new Set(usage().map(({ call }) => call)).size).toBe(5);
+  } finally {
+    unlisten();
+    await f.close();
+  }
+});
 
 it("application child falls back to the next model on a provider limit, in a fresh admission", async () => {
   const f = await fixture("parallel", false, true);

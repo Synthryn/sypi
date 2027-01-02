@@ -454,25 +454,25 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           );
           ctx.publishQueue();
         }
-        const owner = ctx.pluginOwners.get(JSON.stringify(observation.scope));
-        if (owner) {
-          const usage = neutralUsage(observation.call);
-          const allowance = debitContinuationAllowance(admitted.admission.scope.identity, usage);
-          if (allowance === "unreported")
-            ctx.noteAllowance(
-              admitted.admission.scope.identity,
-              admitted.admission.profileId,
-              "a model call reported no usage, so the continuation allowance ended; the turn stops at the profile limit",
-            );
-          ctx.pluginEvent(
-            owner,
-            "model.usage",
-            "completed",
-            observation.effectId,
-            observation.resultSequence,
-            { modelId: selection.selection.model, ...usage },
+        const usage = neutralUsage(observation.call);
+        // A subagent's run has no owner here: its calls are reported, and charged to no allowance.
+        if (
+          ctx.pluginOwners.has(JSON.stringify(observation.scope)) &&
+          debitContinuationAllowance(admitted.admission.scope.identity, usage) === "unreported"
+        )
+          ctx.noteAllowance(
+            admitted.admission.scope.identity,
+            admitted.admission.profileId,
+            "a model call reported no usage, so the continuation allowance ended; the turn stops at the profile limit",
           );
-        }
+        ctx.pluginEvent(
+          admitted,
+          "model.usage",
+          "completed",
+          observation.effectId,
+          observation.resultSequence,
+          { modelId: selection.selection.model, ...usage },
+        );
       }),
       journal: ctx.journal,
       workspaceDirectory: folder.workspace.directory,
