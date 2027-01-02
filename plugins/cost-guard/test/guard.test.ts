@@ -1,6 +1,7 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { Ledger } from "../src/ledger.ts";
 import { notices, rig, scopeOf, statusText, statusTone } from "./harness.ts";
 
 const boxes: ReturnType<typeof rig>[] = [];
@@ -222,6 +223,37 @@ describe("a guard that cannot tell whether a limit is reached", () => {
     expect(message).toContain("Nothing was sent");
     expect(message).toContain("Send it again");
     expect(await refused(box)).toBeUndefined();
+  });
+
+  it("says it too when another process set the ledger aside and went on with a new one", async () => {
+    const box = make({ sessionLimit: 5 });
+    await box.usage({ costUsd: 4 });
+    writeFileSync(box.ledger.file, "{not json");
+    const other = new Ledger(box.directory);
+    other.raise("another", 1, 0, 1);
+    expect(await shown(box)).toContain("Send it again");
+    expect(await refused(box)).toBeUndefined();
+  });
+
+  it("says it when its ledger was removed while it ran", async () => {
+    const box = make({ sessionLimit: 5 });
+    await box.usage({ costUsd: 4 });
+    rmSync(box.ledger.file);
+    expect(await shown(box)).toContain("Send it again");
+    expect(await refused(box)).toBeUndefined();
+  });
+
+  it("says it after the process that set the ledger aside ended without a word, and only once", async () => {
+    const box = make({ sessionLimit: 5 }, undefined, (directory) => {
+      writeFileSync(join(directory, "ledger.json"), "{not json");
+      new Ledger(directory).flush();
+    });
+    expect(await shown(box)).toContain("Send it again");
+    expect(await refused(box)).toBeUndefined();
+    const later = make({ sessionLimit: 5 }, undefined, (directory) =>
+      copyFileSync(box.ledger.file, join(directory, "ledger.json")),
+    );
+    expect(await refused(later)).toBeUndefined();
   });
 
   it("stays out of the way when it is switched off, whatever else its settings say", async () => {
