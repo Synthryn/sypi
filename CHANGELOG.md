@@ -213,6 +213,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Revoking a permission while a request waits for your answer also closes its card, in every window.
 - Stopping an agent at the moment you answer its request no longer keeps the next message from
   starting.
+- A conversation goes on after a delegated agent (`/delegate`, `/review` and the like) was stopped,
+  failed or was refused, and the row says why the agent failed.
 - What subagents spend counts towards the limits of Cost guard: the daily and monthly limits include
   it, and a session limit applies to each subagent's own session.
 - A message that was left waiting when SyPi ended can be resumed when it uses an MCP server of another

@@ -1,4 +1,5 @@
 import { wakeForAgent } from "./child-delivery.ts";
+import { endDelegation } from "./delegated-end.ts";
 import { clientOfRun } from "./run-window.ts";
 import {
   appendAdmittedUserMessage,
@@ -852,7 +853,10 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         try {
           await ctx.childWork.join(actualExecution.runId);
           const delegation = ctx.packageDelegations.get(admitted.admission.scope.submissionId);
-          if (delegation) delegation.retirement = "quiescent";
+          if (delegation) {
+            delegation.retirement = "quiescent";
+            outcome = await endDelegation(ctx, admitted, actualExecution.runId, observed, outcome);
+          }
         } catch {
           outcome = undefined;
         }
