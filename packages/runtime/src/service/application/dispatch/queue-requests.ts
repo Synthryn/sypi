@@ -82,7 +82,6 @@ export async function handleQueueRequest(
     rememberSession,
     fanout,
     prepareQueuedPlugins,
-    mcpConnections,
     executeQueued,
     pluginOwners,
     indexQueue,
@@ -329,7 +328,8 @@ export async function handleQueueRequest(
         // The run resumes with the owners of the folder it was admitted in.
         const owners = ownersToResume(ctx, entry.receipt.enqueue.frozenSelection);
         if (owners === undefined) return rpcError(call, -32004, "frozen workspace is unavailable");
-        const admitted = await (await owners).files.rehydrate(scope);
+        const { files, mcp } = await owners;
+        const admitted = await files.rehydrate(scope);
         if (admitted.status !== "admitted")
           return rpcError(call, -32004, "frozen selection could not be revalidated");
         current ??= await restoredSession(ctx, available.definition, scope.identity);
@@ -368,14 +368,14 @@ export async function handleQueueRequest(
         let preparedPlugins: ReturnType<typeof prepareQueuedPlugins>;
         let restoredMcp: readonly SelectedMcpTool[];
         try {
-          restoredMcp = mcpConnections.select(admitted.execution, entry.receipt.enqueue.references);
+          restoredMcp = mcp.select(admitted.execution, entry.receipt.enqueue.references);
           preparedPlugins = prepareQueuedPlugins(admitted, retained);
         } catch {
           admitted.admission.generationLease?.release();
           return rpcError(call, -32004, "frozen contribution bindings are unavailable");
         }
         entry.releaseCustomization = preparedPlugins.release;
-        entry.forget = () => void owners.then(({ files }) => files.forget(scope));
+        entry.forget = () => files.forget(scope);
         entry.run = () =>
           executeQueued(retained, admitted, connectionId, approvalSettings, [
             ...restoredMcp,
