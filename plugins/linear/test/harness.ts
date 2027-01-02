@@ -138,6 +138,7 @@ export function createHarness(options: HarnessOptions = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sypi-linear-"));
   const pending = new Map<string, Record<string, unknown>>();
   let serial = 0;
+  let refusing = false;
   const host = async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
       return {
@@ -146,6 +147,11 @@ export function createHarness(options: HarnessOptions = {}) {
         configuration: options.settings === undefined ? SETTINGS : options.settings,
       };
     if (method === "host.effect.admit") {
+      const { kind } = params["effect"] as { kind?: unknown };
+      if (refusing && kind === "presentation.publish") {
+        refusing = false;
+        throw new Error("Host frame refused before sending");
+      }
       if (Buffer.byteLength(JSON.stringify(params)) > (options.frameBytes ?? 65_536))
         throw new Error("Host frame refused before sending");
       const actionId = `a${++serial}`;
@@ -232,6 +238,10 @@ export function createHarness(options: HarnessOptions = {}) {
     links,
     sent,
     panels,
+    /** The host refuses the next publication, as it does one it cannot take. */
+    refuseNextPanel() {
+      refusing = true;
+    },
     statuses,
     invoke: (handler: string, input: unknown, remainingMs?: number) =>
       consumer.invoke("occ", scope, handler, input as never, remainingMs),

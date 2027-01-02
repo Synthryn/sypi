@@ -283,6 +283,21 @@ describe("a card too large for a plugin frame", () => {
     });
   });
 
+  it("does not stay when the person started it from the panel", async () => {
+    const h = start();
+    await h.command("ENG-1");
+    const move = h.panelNodes("button").find((node) => node.label === "Move to Done")?.nodeId ?? "";
+    h.refuseNextPanel();
+    const failed = await h.press(move).then(() => "", String);
+    await h.press("approve-w1");
+    expect(h.mutations()).toEqual([]);
+    expect(button(h, "approve")).toBeUndefined();
+    expect(failed).toContain("Nothing was sent: the change is too long to show, split it.");
+    await h.press(move);
+    await h.press(button(h, "approve") ?? "");
+    expect(h.mutations()).toHaveLength(1);
+  });
+
   it("shows large cards that wait together one after the other", async () => {
     const h = start();
     const calls = [comment(h, "a".repeat(30_000)), comment(h, "b".repeat(30_000))];

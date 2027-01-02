@@ -101,6 +101,26 @@ export class Consumer {
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
     this.revisions.set(key, revision);
   }
+  /**
+   * The panel with the card `id` in it. A card the host did not show is dropped: a later panel would
+   * bring it up, and Post would send it, after the call was reported as failed.
+   */
+  private async publishCard(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    session: Session,
+    config: Configuration,
+    id: string | undefined,
+  ) {
+    try {
+      await this.publish(occurrenceId, scope, session, config);
+    } catch (error) {
+      if (id === undefined) throw error;
+      // An earlier panel may have shown it already: then it was answered, and may have been sent.
+      if (!session.pending.delete(id)) return;
+      throw new LinearError(`${TOO_LONG} (${String(error)})`);
+    }
+  }
   /** The panel is a convenience: a failure to draw it never fails the tool that asked. */
   private async show(
     occurrenceId: string,
@@ -254,12 +274,7 @@ export class Consumer {
     const decided = new Promise<WriteOutcome>((resolve) => {
       session.pending.set(id, { staged, config, decide: resolve });
     });
-    try {
-      await this.publish(occurrenceId, scope, session, config);
-    } catch (error) {
-      session.pending.delete(id);
-      throw new LinearError(`${TOO_LONG} (${String(error)})`);
-    }
+    await this.publishCard(occurrenceId, scope, session, config, id);
     let timer: NodeJS.Timeout | undefined;
     const expired = new Promise<WriteOutcome>((resolve) => {
       timer = setTimeout(
@@ -302,6 +317,7 @@ export class Consumer {
     const [kind = "", first = "", second = ""] = nodeId.split(":");
     const approval = /^(approve|discard)-(w\d+)$/u.exec(nodeId);
     let settle: (() => void) | undefined;
+    let card: string | undefined;
     try {
       if (approval?.[2])
         settle = await this.decide(occurrenceId, session, approval[1] === "approve", approval[2]);
@@ -330,7 +346,8 @@ export class Consumer {
           config,
         );
         this.covered(config);
-        session.pending.set(`w${++this.serial}`, { staged, config, decide: undefined });
+        card = `w${++this.serial}`;
+        session.pending.set(card, { staged, config, decide: undefined });
       } else if (kind === "client")
         // The client runs these itself; one that reaches the package means that setting is off.
         session.notice =
@@ -340,7 +357,7 @@ export class Consumer {
       session.notice = error instanceof Error ? error.message : String(error);
     }
     try {
-      await this.publish(occurrenceId, scope, session, config);
+      await this.publishCard(occurrenceId, scope, session, config, card);
     } finally {
       // The waiting tool call is released only once the panel shows the result.
       settle?.();

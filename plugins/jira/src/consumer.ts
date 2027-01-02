@@ -115,6 +115,26 @@ export class Consumer {
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
     this.revisions.set(key, revision);
   }
+  /**
+   * The panel with the card `id` in it. A card the host did not show is dropped: a later panel would
+   * bring it up, and Post would send it, after the call was reported as failed.
+   */
+  private async publishCard(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    session: Session,
+    config: Configuration,
+    id: string | undefined,
+  ) {
+    try {
+      await this.publish(occurrenceId, scope, session, config);
+    } catch (error) {
+      if (id === undefined) throw error;
+      // An earlier panel may have shown it already: then it was answered, and may have been sent.
+      if (!session.pending.delete(id)) return;
+      throw new JiraError(`${TOO_LONG} (${String(error)})`);
+    }
+  }
   /** The panel is a convenience: a failure to draw it never fails the tool that asked. */
   private async show(
     occurrenceId: string,
@@ -237,6 +257,7 @@ export class Consumer {
     const line = (typeof said === "string" ? said : "").trim();
     const [first = "", second = ""] = line.split(/\s+/u);
     const rest = line.slice(first.length).trim();
+    let card: string | undefined;
     try {
       if (first === "unlink")
         session.notice = (await this.link(occurrenceId, api, config, scope, undefined)).summary;
@@ -265,13 +286,16 @@ export class Consumer {
         await this.search(api, config, session, jql, label);
       } else if (first === "comment" && KEY.test(second)) {
         const body = rest.slice(second.length).trim();
-        await this.propose(session, api, config, "jira_comment", { key: second, body });
+        card = await this.propose(session, api, config, "jira_comment", { key: second, body });
       } else if (first === "move" && KEY.test(second)) {
         const transition = rest.slice(second.length).trim();
-        await this.propose(session, api, config, "jira_transition", { key: second, transition });
+        card = await this.propose(session, api, config, "jira_transition", {
+          key: second,
+          transition,
+        });
       } else if (first === "create" && rest !== "") {
         const named = /^([A-Za-z][A-Za-z0-9_]*):\s+([\s\S]+)$/u.exec(rest);
-        await this.propose(session, api, config, "jira_create", {
+        card = await this.propose(session, api, config, "jira_create", {
           ...(named ? { project: named[1] } : {}),
           summary: named ? named[2] : rest,
         });
@@ -279,11 +303,11 @@ export class Consumer {
     } catch (error) {
       session.notice = error instanceof Error ? error.message : String(error);
     }
-    await this.publish(occurrenceId, scope, session, config);
+    await this.publishCard(occurrenceId, scope, session, config, card);
     return { status: clipLine(session.notice || "shown", 256) };
   }
 
-  /** Stages a change the panel itself proposed: it waits for Post or Discard in the panel. */
+  /** Stages a change the panel itself proposed, by its card's id: it waits for Post or Discard in the panel. */
   private async propose(
     session: Session,
     api: Jira,
@@ -293,7 +317,9 @@ export class Consumer {
   ) {
     const staged = await describeWrite(tool, args, api, config);
     this.covered(config, staged);
-    session.pending.set(`w${++this.serial}`, { staged, config, decide: undefined });
+    const id = `w${++this.serial}`;
+    session.pending.set(id, { staged, config, decide: undefined });
+    return id;
   }
 
   /** Nothing leaves this process from a write tool until the user presses Post. */
@@ -316,12 +342,7 @@ export class Consumer {
     const decided = new Promise<WriteOutcome>((resolve) => {
       session.pending.set(id, { staged, config, decide: resolve });
     });
-    try {
-      await this.publish(occurrenceId, scope, session, config);
-    } catch (error) {
-      session.pending.delete(id);
-      throw new JiraError(`${TOO_LONG} (${String(error)})`);
-    }
+    await this.publishCard(occurrenceId, scope, session, config, id);
     let timer: NodeJS.Timeout | undefined;
     const expired = new Promise<WriteOutcome>((resolve) => {
       timer = setTimeout(
@@ -369,6 +390,7 @@ export class Consumer {
     const [kind = "", first = "", second = ""] = nodeId.split(":");
     const approval = /^(approve|discard)-(w\d+)$/u.exec(nodeId);
     let settle: (() => void) | undefined;
+    let card: string | undefined;
     try {
       if (approval?.[2])
         settle = await this.decide(occurrenceId, session, approval[1] === "approve", approval[2]);
@@ -402,7 +424,7 @@ export class Consumer {
         const name = session.opened?.moves[Number(second)];
         if (!name || session.opened?.identifier !== first)
           throw new JiraError("That action is no longer available.");
-        await this.propose(session, api, config, "jira_transition", {
+        card = await this.propose(session, api, config, "jira_transition", {
           key: first,
           transition: name,
         });
@@ -415,7 +437,7 @@ export class Consumer {
       session.notice = error instanceof Error ? error.message : String(error);
     }
     try {
-      await this.publish(occurrenceId, scope, session, config);
+      await this.publishCard(occurrenceId, scope, session, config, card);
     } finally {
       // The waiting tool call is released only once the panel shows the result.
       settle?.();
