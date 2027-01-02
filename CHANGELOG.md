@@ -13,12 +13,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A masked value shows its length, a value that runs a command is not masked, and a request with a
   masked or cut part must be opened with "Show all" before it can be allowed.
 - An approval's card wraps long lines, draws every row it was sent and says what of a change it
-  cannot show. A request can be allowed only once its details are there and its end was on screen,
-  and again from the start when they change; screen-reader mode offers Allow after the last part. What
-  `approvals.showDiff` or `approvals.showArguments` leaves off has to be opened first. This does not
-  cover `approvals.enabled` switched off, and linear mode only advises to hear the rest first.
+  cannot show. A request can be allowed only once its details are there and every row of it was on
+  screen, and again from the start when they change: a jump to the end does not count for the rows it
+  skips, and the card names those until you scroll through them. Screen-reader mode offers Allow after
+  the last part. What `approvals.showDiff` or `approvals.showArguments` leaves off has to be opened
+  first. This does not cover `approvals.enabled` switched off, and linear mode only advises to hear
+  the rest first.
 - The same holds for a package's permission, a settings change and any question of a package, an MCP
-  server or SyPi itself: while part of it is below, the button says "Show rest" and shows it.
+  server or SyPi itself: while part of it was not shown, the button says "Show rest" and shows it.
 - SyPi shows the whole request before it can be allowed, also in everything you open yourself:
   installing or updating a plugin or bundle, plugin permissions, catalog sources, MCP servers, provider
   agents, model hosts, plans, memory reflections, unattended permissions, interrupted work, rule files,

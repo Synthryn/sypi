@@ -203,7 +203,9 @@ When the agent asks to read or write a file, run a command or use a tool that ne
 approval appears above the composer (slot `approval`). It shows what is asked, with the exact
 arguments (`approvals.showArguments`, at most `approvals.maxArgumentLines` lines) and the scope a
 lasting answer would cover. With `approvals.showArguments` or `approvals.showDiff` off the card says so,
-and "Show all" has to be opened before the request can be allowed. If several wait, the panel says how many more are queued.
+and "Show all" has to be opened before the request can be allowed. A request longer than its card can be allowed
+only once every row of it was on screen: after a jump over some of them the card says which rows were not shown yet,
+and scrolling through them, up or down, is enough. Deny is always possible. If several wait, the panel says how many more are queued.
 
 | Answer            | Key    | Effect                                                           |
 | ----------------- | ------ | ---------------------------------------------------------------- |

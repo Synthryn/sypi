@@ -47,7 +47,7 @@ export function FullCommandCard({
   readonly body: ReactNode;
   /** Another one draws the body afresh, so that it is measured again. */
   readonly bodyKey: string;
-  /** Measures the body, so the card knows when its end has been in sight. */
+  /** Measures the body, so the card knows when all of it has been in sight. */
   readonly track: ScrollTrack;
   /** The line saying the body goes on. */
   readonly moreBelow: ReactNode;

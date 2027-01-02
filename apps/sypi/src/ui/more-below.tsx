@@ -46,8 +46,11 @@ export function useMoreBelow(yields = false): {
 export function MoreBelow({
   below,
   scroller,
+  text,
 }: {
   readonly below: boolean | undefined;
+  /** Says something else in this row. */
+  readonly text?: string | undefined;
   readonly scroller: RefObject<DirectHandle | null>;
 }): ReactElement | null {
   const { config, theme } = useEnvironment();
@@ -60,7 +63,9 @@ export function MoreBelow({
       onWheel={onWheel}
       className={`flex flex-row items-center justify-center shrink-0 gap-1 text-subtle ${theme.typography.footnote}`}
     >
-      {below ? (
+      {text !== undefined ? (
+        <span className="min-w-0 truncate">{text}</span>
+      ) : below ? (
         <>
           <Icon name="chevronDown" />
           <span>{config.pluginViews.moreBelow}</span>

@@ -36,6 +36,7 @@ const MUST_EXCLUDE_PROJECT = [
   "approvals.showArguments",
   "approvals.showDiff",
   "approvals.detailsOff",
+  "approvals.notShown",
   "pluginViews.showRest",
   "approvals.redactMask",
   "models.confirmDestination",

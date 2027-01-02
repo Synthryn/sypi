@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { ThemeProvider } from "@synthryn/sytui";
-import { render } from "@synthryn/sytui/testing";
+import { render, type ScrollFeel } from "@synthryn/sytui/testing";
 import { shippedActionRegistry } from "../../../../helpers/shipped-actions.ts";
 import type {
   ApprovalChoice,
@@ -83,6 +83,8 @@ export async function mount(
   /** A sheet drawn beside the dock, as the shell draws one over the page. */
   sheet?: ReactElement,
   noColor = false,
+  /** How scrolling feels: by itself a test's wheel moves one row a notch, and nothing glides. */
+  scrollFeel?: ScrollFeel,
 ) {
   // Transitions would move a button between finding it and pressing it. No press guard unless a test sets one.
   const config = createStore(
@@ -130,6 +132,7 @@ export async function mount(
     columns,
     rows,
     ...(noColor ? { styleEnvironment: { noColor } } : {}),
+    ...(scrollFeel ? { scrollFeel } : {}),
     tailwind: { theme: tailwindThemeCss(theme) },
   });
   let seq = 0;

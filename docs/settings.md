@@ -3033,6 +3033,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `approvals.runsTool` (default `"This lets the plugin run the tool; anything it changes still asks you separately."`): Plugin tool note
 - `approvals.moreLabel` (default `"More answers"`; not in project files): More answers label
 - `approvals.detailsOff` (default `"Your settings hide what is asked for. Show all shows it."`; not in project files): Details off note
+- `approvals.notShown` (default `"Not shown yet: rows {from} to {to}"`; not in project files): Skipped rows note
 
 ### Approval and permission text: Change-by-change approval
 

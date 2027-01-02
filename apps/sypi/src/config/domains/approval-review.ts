@@ -9,21 +9,26 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Change-by-change approval" } as const;
 
-/** Said on any request's card, not on a review alone; a project file cannot blank it. */
+const details = textTable(
+  "approvals",
+  { group: "Approvals" },
+  {
+    detailsOff: [
+      "Your settings hide what is asked for. Show all shows it.",
+      "Details off note",
+      "Shown when `approvals.showArguments` or `approvals.showDiff` leaves the request's details off the card.",
+    ],
+    notShown: [
+      "Not shown yet: rows {from} to {to}",
+      "Skipped rows note",
+      'Shown in place of "More below" after a jump over rows of a request, until they were on screen; {from} and {to} are the first rows jumped over.',
+    ],
+  },
+);
+/** Said on any request's card, not on a review alone; a project file cannot blank them. */
 const DETAILS_TEXT = {
-  detailsOff: sensitive(
-    textTable(
-      "approvals",
-      { group: "Approvals" },
-      {
-        detailsOff: [
-          "Your settings hide what is asked for. Show all shows it.",
-          "Details off note",
-          "Shown when `approvals.showArguments` or `approvals.showDiff` leaves the request's details off the card.",
-        ],
-      },
-    ).detailsOff,
-  ),
+  detailsOff: sensitive(details.detailsOff),
+  notShown: sensitive(details.notShown),
 };
 
 const REVIEW_TEXT = textTable("approvals", UI, {
