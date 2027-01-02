@@ -207,6 +207,7 @@ export class Consumer {
     const [first = "", ...rest] = words.split(/\s+/u);
     // What follows the first `count` words, as typed: a shared code block keeps its lines and indentation.
     const after = (count: number) => words.replace(new RegExp(`^(?:\\S+\\s+){${count}}`, "u"), "");
+    const { draft } = session;
     let card: string | undefined;
     try {
       if (first === "" || first === "refresh") {
@@ -252,7 +253,12 @@ export class Consumer {
     } catch (error) {
       session.notice = error instanceof Error ? error.message : String(error);
     }
-    await this.publishCard(occurrenceId, scope, session, config, card);
+    try {
+      await this.publishCard(occurrenceId, scope, session, config, card);
+    } catch (error) {
+      if (card !== undefined) session.draft = draft;
+      throw error;
+    }
     return { status: clipLine(session.notice || "shown", 256) };
   }
 
