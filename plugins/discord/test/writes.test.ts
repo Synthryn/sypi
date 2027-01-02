@@ -367,6 +367,11 @@ describe("a card the host did not show", () => {
     expect(command).toContain("Nothing was sent");
 
     h.refuseNextPanel();
+    await expect(h.command("post #general Refused as well")).rejects.toThrow("Nothing was sent");
+    await h.press("close");
+    expect(h.panel()).toContain("Some text");
+
+    h.refuseNextPanel();
     await expect(h.press(`share:${GENERAL.id}`)).rejects.toThrow("Nothing was sent");
     await h.press("close");
     expect(h.panelIds()).toContain("draft");
