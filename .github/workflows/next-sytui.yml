@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Synthryn/sytui
-          ref: 7d6f443b8c4f827e19575bf8b17f25f5ed018b2c
+          ref: 0df0fb97368e1fede321e15098d51976960ba4e2
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
