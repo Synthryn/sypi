@@ -50,3 +50,15 @@ it("an unknown /budget argument is refused", async () => {
   const box = make();
   await expect(box.guard.command("occ", scopeOf(), "bogus")).rejects.toThrow("Use /budget");
 });
+
+it("/budget says that no limit is active and how to set one, until there is one", async () => {
+  const open = async (settings?: Parameters<typeof make>[0]) => {
+    const box = make(settings);
+    await box.guard.command("occ", scopeOf(), "");
+    return panelText(box);
+  };
+  const without = await open();
+  expect(without).toContain("No limit is active");
+  expect(without).toContain("Set the first limit");
+  expect(await open({ dailyTokenLimit: 1000 })).not.toContain("No limit is active");
+});

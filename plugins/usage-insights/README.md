@@ -69,4 +69,5 @@ Host settings travel as JSON without fractions, so a fractional price is decimal
 - A session's length is first to last event the plugin saw, so a session left open and idle counts up to its last activity.
 - The project name is the workspace folder's name: two folders of the same name count as one project.
 - An event that finds the file busy for a whole second (another SyPi process does not give it free) is not counted.
+- When more than 32 events of one kind are waiting, SyPi stops sending that kind, and it is not counted until the plugin starts again. Nothing is said.
 - Data recorded before the plugin was installed does not exist; `/stats` has the receipts-based history.

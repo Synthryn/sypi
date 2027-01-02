@@ -31,7 +31,14 @@ function limits(view: View): Node {
   if (meters.length === 0)
     return text(
       "limits",
-      "No limits set. Set sessionLimit, dailyLimit or monthlyLimit (or the token limits) in the package settings.",
+      [
+        "No limit is active: Cost guard only counts what you spend.",
+        'For $5 a day, put {"dailyLimit": 5} in the row "Package cost-guard" of /profile.',
+        'No such row yet? The Cost guard README says under "Set the first limit" where these lines go:',
+        '"hostSettings": [',
+        '  { "origin": "local:sypi-cost-guard", "packageId": "cost-guard", "value": { "dailyLimit": 5 } }',
+        "],",
+      ].join("\n"),
     );
   const lines = meters.map(
     (meter) =>
