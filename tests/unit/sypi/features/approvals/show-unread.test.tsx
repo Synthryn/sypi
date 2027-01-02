@@ -105,34 +105,37 @@ describe.each(LONG)("a long %s", (_name, detail) => {
     }
   });
 
-  it("is paged through by presses on Allow, each for the guard's time, and allowed once at its end", async () => {
+  it.each(
+    [14, 18, 30].flatMap((rows) => [
+      { rows, way: "key" },
+      { rows, way: "button" },
+    ]),
+  )("is paged through by Allow and allowed once at its end: $way, $rows rows", async (shape) => {
+    const { rows, way } = shape;
     const words = ROWS.length + (detail.tool === "command" ? 1 : 0);
-    for (const rows of [14, 18, 30])
-      for (const way of ["key", "button"]) {
-        const { t } = await waiting(detail, { rows });
-        const seen = new Set(wordsInSight(t));
-        try {
-          const answer = () => (way === "key" ? byKey(t) : press(t, /^Allow once/u));
-          for (let tries = 0; tries < 90 && t.control.answers.length === 0; tries++) {
-            const all = seen.size === words;
-            await answer();
-            await t.refresh();
-            expect(t.control.answers.length > 0).toBe(all);
-            if (all) break;
-            for (const row of wordsInSight(t)) seen.add(row);
-            // The same press again at once does nothing.
-            const at = top(t);
-            await answer();
-            await t.refresh();
-            expect(top(t)).toBe(at);
-            expect(t.control.answers).toEqual([]);
-            await guard(t);
-          }
-          expect(t.control.answers).toEqual([["a1", "once"]]);
-        } finally {
-          await t.view.unmount();
-        }
+    const { t } = await waiting(detail, { rows });
+    const seen = new Set(wordsInSight(t));
+    try {
+      const answer = () => (way === "key" ? byKey(t) : press(t, /^Allow once/u));
+      for (let tries = 0; tries < 90 && t.control.answers.length === 0; tries++) {
+        const all = seen.size === words;
+        await answer();
+        await t.refresh();
+        expect(t.control.answers.length > 0).toBe(all);
+        if (all) break;
+        for (const row of wordsInSight(t)) seen.add(row);
+        // The same press again at once does nothing.
+        const at = top(t);
+        await answer();
+        await t.refresh();
+        expect(top(t)).toBe(at);
+        expect(t.control.answers).toEqual([]);
+        await guard(t);
       }
+      expect(t.control.answers).toEqual([["a1", "once"]]);
+    } finally {
+      await t.view.unmount();
+    }
   });
 
   it("grants nothing by any way tried at once after a jump to its end", async () => {

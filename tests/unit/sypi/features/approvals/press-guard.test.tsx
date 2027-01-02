@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { changePreview } from "../../../../../packages/runtime/src/service/approval-preview.ts";
 import { noteKey } from "../../../../../apps/sypi/src/actions/chord-hint.tsx";
 import type { ApprovalDetail } from "../../../../../apps/sypi/src/state/entities.ts";
-import { COMMAND, EDIT, mount } from "./harness.tsx";
+import { COMMAND, EDIT, mount, said } from "./harness.tsx";
 
 const GUARD = { ask: { permissionGuardMillis: 1000 } };
 
@@ -105,7 +105,7 @@ describe("a command on a short window", () => {
       try {
         await t.ask("a1", long);
         await t.ask("a2", long);
-        expect(t.view.frame()).not.toContain("rm -rf");
+        expect(said(t)).not.toContain("rm-rf");
         // The first answer may only open what the card clipped.
         await t.actions.run("approval.allowOnce");
         await t.refresh();
@@ -116,7 +116,7 @@ describe("a command on a short window", () => {
         for (let step = 0; step < 40 && t.view.frame().includes("More below"); step++) {
           await t.actions.run("approval.scrollDown");
           await t.refresh();
-          seen ||= t.view.frame().includes("rm -rf");
+          seen ||= said(t).includes("rm-rf/tmp/last");
         }
         expect(seen).toBe(true);
         await t.actions.run("approval.allowOnce");
