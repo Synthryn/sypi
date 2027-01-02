@@ -419,6 +419,31 @@ describe("Cursor sign-in", () => {
     advance(90_000_000);
     await expect(auth.credential(saved.id)).rejects.toThrow("Provider token exchange failed");
   });
+
+  it.each([
+    [
+      "network error",
+      () => {
+        throw new TypeError("offline");
+      },
+    ],
+    ["HTTP 502 server error", () => new Response("", { status: 502 })],
+  ])("keeps the sign-in when a renewal fails with %s", async (reason, fail) => {
+    let down = true;
+    const { auth, advance } = setup((call) => {
+      if (!call.url.endsWith("/oauth/token")) return grant(NOW + 3_600_000);
+      return down ? fail() : Response.json({ access_token: jwt(NOW + 90_000_000) });
+    });
+    const challenge = await auth.begin("ui", "cursor", binding("cursor", "chat-completions"));
+    const saved = await auth.finish("ui", challenge.loginId, "");
+    advance(3_600_000);
+    await expect(auth.credential(saved.id)).rejects.toThrow(
+      `Provider token exchange failed (${reason}); try again`,
+    );
+    expect(auth.store.get(saved.id)).toEqual(saved);
+    down = false;
+    expect((await auth.credential(saved.id)).revision).not.toBe(saved.revision);
+  });
 });
 
 describe("Copilot Enterprise sign-in", () => {

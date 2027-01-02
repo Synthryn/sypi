@@ -166,6 +166,47 @@ describe("anthropic subscription: refresh", () => {
   });
 });
 
+describe("anthropic subscription: a refresh that got no answer", () => {
+  it.each([
+    ["network error", () => Promise.reject(new TypeError("fetch failed"))],
+    [
+      "network error",
+      () => Promise.reject(new DOMException("The operation timed out", "TimeoutError")),
+    ],
+    ["HTTP 503 server error", () => Promise.resolve(new Response("", { status: 503 }))],
+  ])("keeps the sign-in and says to try again after %s", async (reason, fail) => {
+    let down = true;
+    const box = routeFixture(() => new Response(null, { status: 500 }));
+    const login = new ProviderAuth(
+      new CredentialStore(box.state, box.workspace),
+      (() =>
+        down
+          ? fail()
+          : Promise.resolve(
+              json({ access_token: "access-synthetic-2", expires_in: 3600 }),
+            )) as unknown as typeof fetch,
+      () => NOW,
+    );
+    const saved = login.store.save(
+      { provider: "anthropic", accountId: "work", model: "m", kind: "messages" },
+      {
+        type: "oauth",
+        accessToken: "access-synthetic-1",
+        refreshToken: "refresh-synthetic-1",
+        expiresAt: NOW - 1,
+      },
+    );
+    await expect(login.credential(saved.id)).rejects.toThrow(
+      `Provider token exchange failed (${reason}); try again`,
+    );
+    expect(login.store.get(saved.id)).toEqual(saved);
+    down = false;
+    expect((await login.credential(saved.id)).secret).toMatchObject({
+      accessToken: "access-synthetic-2",
+    });
+  });
+});
+
 describe("anthropic subscription: models and limits", () => {
   it("lists entitled models with effort and thinking levels and flags the built-in fallback", async () => {
     const box = routeFixture((seen) =>

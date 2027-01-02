@@ -26,15 +26,22 @@ export function statusClass(status: number): string {
   return `${status} rejected`;
 }
 
-/** `Provider token exchange failed (HTTP 401 unauthorized); login again`, or `(network error)`. */
+/**
+ * `Provider token exchange failed (HTTP 401 unauthorized); login again`. When the provider was not
+ * reached or broke down itself, the stored sign-in may still be good: `(network error); try again`.
+ */
 export function exchangeFailure(error: unknown): LoginFailure {
+  const network =
+    error instanceof TypeError || (error instanceof Error && error.name === "TimeoutError");
   const reason =
     error instanceof HttpStatusError
       ? `HTTP ${statusClass(error.status)}`
-      : error instanceof TypeError || (error instanceof Error && error.name === "TimeoutError")
+      : network
         ? "network error"
         : "unexpected response";
-  return new LoginFailure(`Provider token exchange failed (${reason}); login again`, {
-    cause: error,
-  });
+  const passing = network || (error instanceof HttpStatusError && error.status >= 500);
+  return new LoginFailure(
+    `Provider token exchange failed (${reason}); ${passing ? "try again" : "login again"}`,
+    { cause: error },
+  );
 }
