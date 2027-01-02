@@ -30,6 +30,7 @@ import {
 import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
 import { createRemoteProfilePeer } from "../../../packages/client/src/remote-profile-peer.ts";
 import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
+import { PluginCommandDispatcher } from "../../../packages/runtime/src/plugins/dispatch.ts";
 import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process-host.ts";
 import { PluginEffectLedger } from "../../../packages/runtime/src/plugins/effects.ts";
 import { PluginEventPublisher } from "../../../packages/runtime/src/plugins/hooks.ts";
@@ -83,6 +84,8 @@ function reply(block: ControlObject) {
 }
 const artifact = builtArtifact(resolve(import.meta.dirname, `../sypi-subagents-${version()}.tgz`));
 
+const costGuard = { origin: "local:sypi-cost-guard", packageId: "cost-guard" };
+
 /** The subagents package under another id, so it installs beside the original. */
 function renamedPackage(directory: string, id: string): [string, string] {
   const source = join(directory, id);
@@ -114,6 +117,7 @@ async function fixture({
   childFailure = false,
   modelInput = { role: "review", task: "Model delegated sentinel" },
   repository = false,
+  guarded = false,
 }: {
   block?: boolean;
   delayed?: boolean;
@@ -123,6 +127,8 @@ async function fixture({
   childFailure?: boolean;
   modelInput?: ControlObject;
   repository?: boolean;
+  /** Cost guard, when installed, refuses every request after the first. */
+  guarded?: boolean;
 } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-subagents-package-")));
   const workspaceDirectory = join(root, "workspace");
@@ -158,6 +164,9 @@ async function fixture({
           },
           pluginConfiguration: {
             local: {
+              ...(guarded
+                ? { hostSettings: [{ ...costGuard, value: { dailyTokenLimit: 1 } }] }
+                : {}),
               hostSelections: {
                 loop: { kind: "core" },
                 tools: [selector, { ...selector, contributionId: "delegate-apply" }],
@@ -474,6 +483,17 @@ async function fixture({
     rpc,
     command,
     submit,
+    async installCostGuard() {
+      await detach?.();
+      detach = undefined;
+      const guard = builtArtifact(resolve(`plugins/cost-guard/sypi-cost-guard-${version()}.tgz`));
+      const guardReview = await peer.reviewPlugin(
+        guard,
+        `sha256:${createHash("sha256").update(readFileSync(guard)).digest("hex")}`,
+      );
+      await peer.approvePlugin(guardReview.reviewId);
+      await attach();
+    },
     async enableNotifications(url: string) {
       const profilePeer = createRemoteProfilePeer(client);
       const destination = (
@@ -796,6 +816,114 @@ it("delegate Stop cascades and restart retains stopped children without resume",
     expect(f.childMessages).toHaveLength(1);
     expect(f.messages).toEqual([]);
   } finally {
+    await f.close();
+  }
+});
+
+/** Stops the turn that runs, as the Stop key does. */
+async function stopTurn(f: Awaited<ReturnType<typeof fixture>>) {
+  const opened = await f.rpc("client.runtime.open");
+  const { status: _status, ...target } = opened["activeStop"] as ControlObject;
+  await f.rpc("client.session.stop", target);
+}
+
+/** Waits until the session's last row holds `text`. */
+async function says(f: Awaited<ReturnType<typeof fixture>>, text: string) {
+  await expect
+    .poll(
+      async () => {
+        const opened = await f.rpc("client.runtime.open");
+        return (opened as unknown as PrivateRuntimeSnapshot).transcript.at(-1)?.content;
+      },
+      { timeout: 20_000 },
+    )
+    .toContain(text);
+}
+
+it.each([
+  ["stopped", "Stopped before any reply"],
+  ["stopped with its agent alone", "Stopped before any reply"],
+  ["failed by its agent's provider", "Fixture child provider failure"],
+  ["handed to a tool and stopped", "Stopped before any reply"],
+])("after a delegation is %s the session's next message is answered", async (how, shown) => {
+  const failed = how.startsWith("failed");
+  const f = await fixture(failed ? { childFailure: true } : { block: true });
+  const invoke = vi.spyOn(PluginCommandDispatcher.prototype, "invoke");
+  try {
+    if (how.startsWith("handed")) {
+      await (
+        await f.command("unknown refuse this task")
+      ).completed;
+      const delegate = invoke.mock.calls[0]?.[4];
+      const owner = { origin: "local:sypi-subagents", id: "subagents" };
+      await delegate?.(
+        { tool: "delegate-tool", input: { role: "review", task: "Handed task" } },
+        new AbortController().signal,
+        { package: owner, profileId: "profile" } as Parameters<typeof delegate>[2],
+        "delegate",
+      );
+    } else await f.command("review Delegated task");
+    await f.started.promise;
+    if (how === "stopped with its agent alone") {
+      const [row] = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
+      const child = row?.["child"] as { execution: { runId: string } } | undefined;
+      await f.rpc("client.child.stop", { childRunId: child?.execution.runId ?? null });
+    } else if (!failed) await stopTurn(f);
+    await says(f, shown);
+    (await f.submit("Go on")).terminal.catch(() => undefined);
+    await says(f, "Parent response");
+    expect(f.messages).toHaveLength(1);
+  } finally {
+    invoke.mockRestore();
+    await f.close();
+  }
+});
+
+it("after Cost guard refused a delegated agent the session's next message is answered", async () => {
+  const f = await fixture({ guarded: true });
+  try {
+    await f.installCostGuard();
+    await (
+      await f.submit("Spend the budget")
+    ).terminal;
+    await f.command("review Delegated task");
+    await says(f, "Budget reached, nothing was sent.");
+    expect(f.childMessages).toEqual([]);
+    await f.rpc("client.plugins.remove", { ...costGuard, mode: "cancel" });
+    (await f.submit("Go on")).terminal.catch(() => undefined);
+    await says(f, "Parent response");
+    expect(f.messages).toHaveLength(2);
+  } finally {
+    await f.close();
+  }
+});
+
+it("a delegation whose agent may not have ended keeps the next message waiting", async () => {
+  const f = await fixture({ block: true });
+  const views = vi.spyOn(SessionViewStore.prototype, "loadSessionView");
+  try {
+    const command = await f.command("review Delegated task");
+    await f.started.promise;
+    // Without its saved end nobody knows what became of the agent.
+    views.mockReturnValue([]);
+    await stopTurn(f);
+    await command.completed;
+    await eventually(async () =>
+      expect((await f.rpc("client.queue.snapshot"))["children"]).toEqual([
+        expect.objectContaining({ retirement: "unknown" }),
+      ]),
+    );
+    views.mockRestore();
+    const next = await f.submit("Go on");
+    next.terminal.catch(() => undefined);
+    const queue = await f.rpc("client.queue.snapshot");
+    expect(queue["pausedSessions"]).not.toEqual([]);
+    expect(queue["rows"]).toEqual(
+      expect.arrayContaining([expect.objectContaining({ state: "queued" })]),
+    );
+    expect(f.messages).toEqual([]);
+  } finally {
+    views.mockRestore();
     await f.close();
   }
 });

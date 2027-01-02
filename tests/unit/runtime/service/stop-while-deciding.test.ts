@@ -155,8 +155,6 @@ async function waitingChild(command: string, startedBy: "tool" | "command" = "to
     await eventually(async () => expect(await lifecycle()).toBe("terminal"));
     // Refused while the session has a turn that has not ended.
     await f.rpc("client.queue.continue");
-    // A session whose delegated turn was stopped takes no further message, so that one starts anew.
-    if (startedBy === "command") await f.rpc("client.session.create", { profileId: "profile" });
     await expect(f.runIn(f.workspaceDirectory, "Go on")).resolves.toMatchObject({
       status: "completed",
     });
