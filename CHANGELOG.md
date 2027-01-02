@@ -229,6 +229,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   status line. It counted nothing from then on. It also says when SyPi could not report some spending.
 - The cost guard plugin says in every open folder when its spend ledger was damaged or removed and the
   count starts from zero, not only in the one that found it.
+- The cost guard plugin says in `/budget` when no limit is active and how to set the first one; its README
+  has the steps and lists more cases in which it counts too little.
 - The cost guard plugin counts the spending of all folders in use together. They overwrote each other's,
   so a daily or monthly limit stopped too late.
 - `/insights` keeps what several folders in use at the same time record, instead of the last one's only.
