@@ -91,6 +91,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A sign-in picked in the model list opens its own form. Codex by device code, an Anthropic long-lived
+  token and the Kiro sign-ins opened the provider list instead.
 - After a reconnect, messages could go to another window's conversation, private ones too: a window that
   lost the runtime, or failed to move to another folder, landed in the folder's newest session. It now
   goes on in its own. When its session was deleted it starts a new one and says so; when it cannot get
