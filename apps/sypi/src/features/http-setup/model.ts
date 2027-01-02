@@ -1,4 +1,3 @@
-import { BlockList, isIP } from "node:net";
 import type { HttpSetupConfig } from "../../config/domains/http-setup.ts";
 import {
   CREDENTIAL_SCHEMES,
@@ -11,6 +10,7 @@ import type { ProfileEditorSource } from "../../runtime/profile-editor.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { idle, READY, type SetupPhase } from "../../state/setup-phase.ts";
 import { fill } from "../../text/template.ts";
+import { destinationReach } from "../destination-reach.ts";
 
 interface HttpForm {
   readonly url: string;
@@ -53,24 +53,6 @@ export interface HttpSetup {
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const NAME = /^[A-Za-z0-9._-]{1,40}$/u;
-const loopbackRange = new BlockList();
-loopbackRange.addSubnet("127.0.0.0", 8, "ipv4");
-loopbackRange.addAddress("::1", "ipv6");
-const privateRange = new BlockList();
-for (const [address, prefix] of [
-  ["10.0.0.0", 8],
-  ["172.16.0.0", 12],
-  ["192.168.0.0", 16],
-] as const)
-  privateRange.addSubnet(address, prefix, "ipv4");
-
-/** Whether a URL host is `localhost` or an address in `range`; a name that only starts like one is not. */
-function within(range: BlockList, hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/gu, "");
-  const family = isIP(host);
-  return family === 0 ? host === "localhost" : range.check(host, family === 4 ? "ipv4" : "ipv6");
-}
-
 class Refused extends Error {}
 
 export const keyOf = (t: HttpTarget): string => `${t.origin} ${t.id}`;
@@ -159,14 +141,13 @@ export function createHttpSetup(
       throw new Refused(c.needUser);
     const prefix = `${c.destinationPrefix}-${name}`;
     const reference = token === "" ? null : prefix;
+    const reach = destinationReach(url);
     const drafts: DestinationDraft[] = METHODS.map((method) => ({
       id: `${prefix}-${method.toLowerCase()}`,
       url: base,
       method,
       urlPrefix: true,
-      allowPrivateAddresses:
-        within(privateRange, url.hostname) || within(loopbackRange, url.hostname),
-      loopbackDevelopment: within(loopbackRange, url.hostname) && url.protocol === "http:",
+      ...reach,
       credentialReference: reference,
       returnCredentialedResponseBody: true,
       ...(method === "GET" ? { maxResponseBytes: c.maxResponseBytes } : {}),

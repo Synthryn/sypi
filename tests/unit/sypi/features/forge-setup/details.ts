@@ -20,3 +20,19 @@ export const GIT_API: ExtensionDetails = {
   id: "any-git-api",
   guidedSetup: "git-host-api",
 };
+
+/** A typed address, and whether its destinations may reach private and loopback addresses. */
+export const REACH = [
+  ["https://10.example.com", false, false],
+  ["https://192.168.example.com", false, false],
+  ["https://localhost.example.com", false, false],
+  ["http://127.example.com", false, false],
+  ["https://8.8.8.8", false, false],
+  ["https://172.32.0.1", false, false],
+  ["https://172.31.255.1", true, false],
+  ["https://192.168.1.10", true, false],
+  ["http://10.0.0.5", true, false],
+  ["http://[::1]:3100", true, true],
+  ["http://localhost:3100", true, true],
+  ["https://127.0.0.1", true, false],
+] as const;

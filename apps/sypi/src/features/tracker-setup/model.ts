@@ -5,6 +5,7 @@ import type { ProfileEditorSource } from "../../runtime/profile-editor.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { idle, READY, type SetupPhase } from "../../state/setup-phase.ts";
 import { fill } from "../../text/template.ts";
+import { destinationReach } from "../destination-reach.ts";
 
 interface TrackerForm {
   readonly url: string;
@@ -34,8 +35,6 @@ const START: TrackerSetupState = {
   form: { url: "", workspace: "", key: "" },
 };
 const SLUG = /^[A-Za-z0-9._-]{1,100}$/u;
-const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/u;
-const LOOPBACK_HOST = /^(localhost|127\.|\[?::1\]?$)/u;
 
 class Refused extends Error {}
 
@@ -87,10 +86,7 @@ export function createTrackerSetup(
     if (!SLUG.test(workspace)) throw new Refused(c.badWorkspace);
     const key = form.key.trim();
     if (key === "") throw new Refused(c.noKey);
-    const local = {
-      allowPrivateAddresses: PRIVATE_HOST.test(url.hostname),
-      loopbackDevelopment: LOOPBACK_HOST.test(url.hostname) && url.protocol === "http:",
-    };
+    const local = destinationReach(url);
     const shared = {
       ...local,
       urlPrefix: true,

@@ -6,6 +6,7 @@ import type { ProfileEditorSource } from "../../runtime/profile-editor.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { idle, READY, type SetupPhase } from "../../state/setup-phase.ts";
 import { fill } from "../../text/template.ts";
+import { destinationReach } from "../destination-reach.ts";
 
 export interface ForgeForm {
   readonly url: string;
@@ -49,8 +50,6 @@ const START: ForgeSetupState = {
   form: EMPTY,
 };
 const REPOSITORY = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/u;
-const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/u;
-const LOOPBACK_HOST = /^(localhost|127\.|\[?::1\]?$)/u;
 
 /** The package declares recipes by name; the directory variant is the API recipe plus a prefix write. */
 const DIRECTORY = "git-host-api-directory";
@@ -132,11 +131,7 @@ export function createForgeSetup(
     if (!numbers.every((part) => /^[1-9]\d{0,8}$/u.test(part))) throw new Refused(c.badNumbers);
     if (numbers.length > 0 && repository === "") throw new Refused(c.badRepository);
     const token = form.token.trim();
-    const host = url.hostname;
-    const local = {
-      allowPrivateAddresses: PRIVATE_HOST.test(host),
-      loopbackDevelopment: LOOPBACK_HOST.test(host) && url.protocol === "http:",
-    };
+    const local = destinationReach(url);
     const credentialReference = token === "" ? null : own.reference;
     const api = recipe === "git-host" ? `${baseUrl}/api/v1/` : `${baseUrl}/`;
     const read: DestinationDraft = {
