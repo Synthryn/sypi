@@ -175,6 +175,75 @@ it("a client that attaches while a package tool waits for approval is asked it a
   );
 });
 
+it("revoking a permission denies a package tool that waits, in its window and for later ones", async () => {
+  await managedFixture(
+    async ({ artifactPath, sha256, workspace }) => {
+      await withShortStateDirectory("sypi-reattach-", async (appState) => {
+        selectPackageProfile(appState, workspace);
+        const app = await startPrivateRuntimeApplication({
+          stateDirectory: appState,
+          workspaceDirectory: workspace,
+          provider: provider(),
+        });
+        const connect = (clientInstanceId: string) =>
+          connectPrivateLocalService({
+            socketPath: app.socketPath,
+            credentialPath: app.credentialPaths.user,
+            clientInstanceId,
+          });
+        const first = await connect("first");
+        let second: Awaited<ReturnType<typeof connect>> | undefined;
+        try {
+          const peer = createRemoteProfilePeer(first);
+          if (!peer.reviewPlugin || !peer.approvePlugin)
+            throw new Error("plugin management unavailable");
+          await peer.openWorkspace();
+          await peer.approvePlugin((await peer.reviewPlugin(artifactPath, sha256)).reviewId);
+          const waiting = new Promise<PluginApproval>((resolve) => {
+            peer.onPluginApproval(resolve);
+          });
+          const opened = await peer.openWorkspace();
+          const terminal = notification(first, "runtime.session.terminal");
+          await first.sendFrame(
+            encodeRpcRequest("client.session.submit", "submit", {
+              sequenceId: "inspect",
+              selectionRevision: opened.runtime.selectionRevision,
+              payload: { text: "Use the inspect tool" },
+            }),
+          );
+          const { approvalId, ...rest } = await waiting;
+          const resolved = notification(first, "runtime.plugin.approval.resolved");
+          const listed = await peer.listProfileGrants("profile");
+          const grant = listed.grants.find((item) => item.status === "active");
+          if (!grant) throw new Error("the package has no permission to revoke");
+          await peer.revokeProfileGrant(listed, grant);
+          expect(await resolved).toMatchObject({
+            params: { approval: { approvalId }, decision: "denied" },
+          });
+          await expect(
+            peer.decidePluginApproval({ approvalId, ...rest }, "allow-once"),
+          ).rejects.toThrow("could not commit");
+          await terminal;
+          second = await connect("second");
+          const secondPeer = createRemoteProfilePeer(second);
+          const asked: PluginApproval[] = [];
+          secondPeer.onPluginApproval((approval) => asked.push(approval));
+          await secondPeer.openWorkspace();
+          expect(asked).toEqual([]);
+        } finally {
+          await first.close();
+          await second?.close();
+          await app.close();
+        }
+      });
+    },
+    false,
+    false,
+    true,
+    true,
+  );
+});
+
 /** A package tool waits for approval, the only client leaves, and `check` watches the runtime. */
 async function leaveWhileWaiting(
   approvalUnattendedMs: number,

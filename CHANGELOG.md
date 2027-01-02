@@ -196,6 +196,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
   the keys that are set, in one spelling, and leave out a key that is switched off.
 - `sypi --screen-reader` writes a reply that holds a masked secret once instead of twice when it is
   stopped or ends.
+- Revoking a permission while a request waits for your answer also closes its card, in every window.
 
 ### Removed
 

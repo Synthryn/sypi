@@ -1144,7 +1144,7 @@ it("inherit profile effect waits for original profile consent and revocation fen
     store: journal.grants,
     workspaceId: root,
     notify() {},
-    fence(profileId) {
+    async fence(profileId) {
       if (pending?.target.execution.profileId === profileId) pending.resolve(false);
     },
   });
