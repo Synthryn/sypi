@@ -21,6 +21,12 @@ async function withComposer(
   }
 }
 
+/** Pastes `text` and waits for `shown`: the terminal hands a long paste over in parts, over several frames. */
+const pasteAnd = async (m: Mounted, text: string, shown: string | RegExp): Promise<void> => {
+  await m.view.user.keyboard(paste(text));
+  await m.view.findByText(shown);
+};
+
 const send = async (m: Mounted): Promise<string> => {
   await m.view.user.keyboard("{Enter}");
   await m.settle();
@@ -32,18 +38,14 @@ describe("a paste longer than the field", () => {
   it("is sent in full, where the caret was", async () => {
     await withComposer(noMenu, async (m) => {
       await m.view.user.keyboard("ab{ArrowLeft}");
-      await m.view.user.keyboard(paste(long));
-      await m.settle();
-      expect(m.view.frame()).toContain("Pasted 5000 lines");
+      await pasteAnd(m, long, /Pasted 5000 lines/u);
       expect(await send(m)).toBe(`a${long}b`);
     });
   });
 
   it("goes through the paste menu in full", async () => {
     await withComposer({}, async (m) => {
-      await m.view.user.keyboard(paste(long));
-      await m.settle();
-      expect(m.view.frame()).toContain("Keep as chip");
+      await pasteAnd(m, long, "Keep as chip");
       await m.view.user.keyboard("{Enter}");
       await m.settle();
       expect(await send(m)).toBe(long);
@@ -55,8 +57,7 @@ describe("text the field cannot hold", () => {
   it("stays a chip, sent whole, when a fence or opening the chip would lose its end", async () => {
     await withComposer({}, async (m) => {
       const text = lines(2_000).slice(0, FIELD_BYTES - 4);
-      await m.view.user.keyboard(paste(text));
-      await m.settle();
+      await pasteAnd(m, text, "Keep as chip");
       await m.view.user.keyboard("{Alt>}f{/Alt}");
       await m.settle();
       expect(m.view.frame()).toContain("Too long for the message box");
@@ -77,8 +78,7 @@ describe("text the field cannot hold", () => {
   it("sends an ordinary paste whole", async () => {
     await withComposer(noMenu, async (m) => {
       const text = lines(300);
-      await m.view.user.keyboard(paste(text));
-      await m.settle();
+      await pasteAnd(m, text, /Pasted 300 lines/u);
       expect(await send(m)).toBe(text);
     });
   });
