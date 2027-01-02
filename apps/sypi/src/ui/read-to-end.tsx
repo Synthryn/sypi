@@ -7,6 +7,7 @@ import {
 } from "@synthryn/sytui";
 import { boxesOver, inSight, mainArea } from "../shell/main-area.ts";
 import { useStore } from "../state/store.ts";
+import { fill } from "../text/template.ts";
 import { useOverPage } from "./modals-open.ts";
 import { MoreBelow, useMoreBelow } from "./more-below.tsx";
 import { afterQuiet } from "./press-guard.ts";
@@ -16,17 +17,21 @@ export interface ScrollTrack {
   readonly onScroll?: (event: DirectScrollEvent) => void;
 }
 
+/** Runs of rows that were in sight, from the top down and apart from each other: each its first row and the one after its last. */
+type Runs = readonly (readonly [from: number, to: number])[];
+
 interface Reading {
+  /** Some row of the scrolling part has not been in sight, or none is measured yet. */
   readonly unread: boolean;
-  /** Rows of the scrolling part that were in sight one after the other from its top, and how many it has. */
-  readonly rows: { readonly read: number; readonly all: number };
+  /** How many rows from the top down were in sight, without a gap. */
+  readonly read: number;
   /** All of the scrolling part can be seen now: the guard's time runs only then. */
   readonly shown: boolean;
   /** The request has not fitted: the card's buttons give it their spare rows, and keep doing so. */
   readonly crowded: boolean;
   /** Spread onto the scrolling element. */
   readonly track: ScrollTrack;
-  /** The line saying the request goes on; false where it does not. */
+  /** The line saying the request goes on, or which rows were jumped over; false where neither is so. */
   readonly moreBelow: ReactElement | false;
 }
 
@@ -36,28 +41,44 @@ interface Measure {
   readonly event: DirectLayoutEvent | DirectScrollEvent;
 }
 
+const NONE: Runs = [];
+
+/** `runs` with the rows from `from` up to `to` in sight too. */
+function withRows(runs: Runs, from: number, to: number): Runs {
+  if (runs.some(([first, end]) => first <= from && to <= end)) return runs;
+  const joined = runs.filter(([first, end]) => first <= to && from <= end);
+  return [
+    ...runs.filter(([, end]) => end < from),
+    [
+      Math.min(from, ...joined.map(([first]) => first)),
+      Math.max(to, ...joined.map(([, end]) => end)),
+    ],
+    ...runs.filter(([first]) => first > to),
+  ];
+}
+
 /**
- * Whether the scrolling part of a request has had its end in sight, measured from the rows the card
- * really has. The returned function takes the `subject` that names what is in it (undefined:
- * nothing); a new one starts unread. While the card is not `whole` (lines left out or cut), what is
- * in sight says nothing about the end: the caller keys the scrolling element by the subject and
- * `whole`, so that another subject and an opened card are always measured afresh. Nothing is in
- * sight while something lies `over` the page.
+ * Whether every row of the scrolling part of a request has been in sight, in whatever order, measured
+ * from the rows the card really has; a jump over rows shows none of them. The returned function takes
+ * the `subject` that names what is in it (undefined: nothing); a new one starts unread. While the card
+ * is not `whole` (lines left out or cut), what is in sight does not count: the caller keys the
+ * scrolling element by the subject and `whole`, so that another subject and an opened card are always
+ * measured afresh. `notShown` words the first rows `{from}` to `{to}` that were jumped over. Nothing
+ * is in sight while something lies `over` the page.
  */
 export function useReadToEnd(
   scrollBox: RefObject<DirectHandle | null>,
   floating: boolean,
   over: boolean,
-): (subject: string | undefined, whole: boolean) => Reading {
+): (subject: string | undefined, whole: boolean, notShown?: string) => Reading {
   const { below, track: more } = useMoreBelow();
   const { columns, rows } = useRenderContext().viewport;
   const area = useStore(mainArea, (rect) => rect);
   const boxes = useStore(boxesOver, (all) => all);
   const [reach, setReach] = useState<{
     readonly subject: string;
-    readonly extent: number;
-    readonly seen: number;
-    readonly rows: number;
+    readonly whole: boolean;
+    readonly runs: Runs;
     readonly height: number;
     readonly width: number;
     readonly shown: boolean;
@@ -70,25 +91,17 @@ export function useReadToEnd(
       const { width } = event.contentRect;
       const shown = !over && inSight(event.contentRect, { columns, rows }, floating);
       const top = event.scrollOffset.row;
-      const end = shown && top + room >= height;
       setReach((was) => {
         const before = was?.subject === subject ? was : undefined;
-        const extent = whole ? height : (before?.extent ?? 0);
-        const seen = whole && end ? height : (before?.seen ?? -1);
-        // A jump over rows reads none of them; wrapped to another width, the same words are other rows.
-        const from = before?.height === height && before.width === width ? before.rows : 0;
-        const read = shown && top <= from ? Math.max(from, top + room) : from;
+        // Wrapped to another width, the same words are other rows.
+        const same = before?.whole === whole && before.height === height && before.width === width;
+        const known = same ? before.runs : NONE;
+        const runs = shown && whole ? withRows(known, top, top + room) : known;
         // A drawn body can be left no row at all; one that is not drawn has no width either.
         const crowded = before?.crowded === true || (width > 0 && height > room);
-        return before?.extent === extent &&
-          before.seen === seen &&
-          before.rows === read &&
-          before.height === height &&
-          before.width === width &&
-          before.shown === shown &&
-          before.crowded === crowded
+        return same && before.runs === runs && before.shown === shown && before.crowded === crowded
           ? was
-          : { subject, extent, seen, rows: read, height, width, shown, crowded };
+          : { subject, whole, runs, height, width, shown, crowded };
       });
     },
     [columns, rows, floating, over],
@@ -98,11 +111,11 @@ export function useReadToEnd(
   useEffect(() => {
     if (last.current !== undefined) measure(last.current);
   }, [measure, area, boxes]);
-  return (subject, whole) => {
+  return (subject, whole, notShown) => {
     if (subject === undefined)
       return {
         unread: false,
-        rows: { read: 0, all: 0 },
+        read: 0,
         shown:
           !over &&
           (floating || area === undefined || (area !== null && area.width > 0 && area.height > 0)),
@@ -115,9 +128,14 @@ export function useReadToEnd(
       measure(last.current);
     };
     const measured = reach?.subject === subject;
+    const runs = measured && reach.whole === whole ? reach.runs : NONE;
+    const read = runs[0]?.[0] === 0 ? runs[0][1] : 0;
+    const next = runs.find(([first]) => first > read);
+    const skipped = next && notShown && fill(notShown, { from: read + 1, to: next[0] });
     return {
-      unread: !measured || reach.extent > reach.seen,
-      rows: measured ? { read: reach.rows, all: reach.height } : { read: 0, all: 0 },
+      // A body without a row still has to be on screen once.
+      unread: !measured || read < Math.max(1, reach.height),
+      read,
       shown: measured && reach.shown,
       crowded: measured && reach.crowded,
       track: {
@@ -132,7 +150,9 @@ export function useReadToEnd(
       },
       // No row is held for the cue before the body is measured: on a card this short the held row
       // would itself cut the command, and the cue would then stay.
-      moreBelow: measured && below === true && <MoreBelow below scroller={scrollBox} />,
+      moreBelow: measured && (below === true || skipped !== undefined) && (
+        <MoreBelow below text={skipped} scroller={scrollBox} />
+      ),
     };
   };
 }
@@ -150,7 +170,7 @@ export interface AllowGate {
   readonly rest: boolean;
   /**
    * Runs `grant` once all of the card's words have been in sight, none jumped over, and the last of
-   * them for the guard's time. While some are unread, it shows the next page of them instead, so a
+   * them for the guard's time. While some are unread, it shows the first page of those instead, so a
    * person with a keyboard alone can read on; the guard's time then starts again.
    */
   readonly allow: (grant: () => void) => void;
@@ -169,8 +189,7 @@ export function useAllowGate(words: string, guardMillis: number): AllowGate {
   const read = reading(subject, true);
   const [page, setPage] = useState(0);
   const armed = useRef("");
-  const lines = read.rows;
-  const unread = lines.read < lines.all;
+  const { unread } = read;
   // The press that answers is another than the one that brought the last words.
   const sight = read.shown ? `${page} ${unread} ${subject}` : "";
   useEffect(() => {
@@ -187,7 +206,7 @@ export function useAllowGate(words: string, guardMillis: number): AllowGate {
     if (!unread) return grant();
     // The next page repeats the last row, unless that is all the room there is.
     const repeated = (scroller.current?.getRect()?.height ?? 0) < 2 ? 0 : 1;
-    scroller.current?.scrollTo(Math.max(0, lines.read - repeated), { smooth: false });
+    scroller.current?.scrollTo(Math.max(0, read.read - repeated), { smooth: false });
     setPage(page + 1);
   };
   const { track, moreBelow } = read;

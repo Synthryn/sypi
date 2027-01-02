@@ -141,7 +141,7 @@ export function ApprovalDock({
   const bodied = detail !== undefined && (lines.length > 0 || change !== undefined || !asCommand);
   // A resized window is laid out once with the old height: what that showed was not read.
   const subject = `${request} ${maxRows}`;
-  const read = reading(bodied ? subject : undefined, whole);
+  const read = reading(bodied ? subject : undefined, whole, settings.notShown);
   const bodyKey = `${subject} ${whole}`;
   // What stands around the request scrolls with it where its lines wrap to too many rows.
   const tucked = short || (read.crowded && (narrow || !roomy));

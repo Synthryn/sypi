@@ -114,8 +114,8 @@ export interface Approvals {
    */
   readonly armed: { current: string };
   /**
-   * Set by the view while its card is drawn: the {@link requestKey} whose end has been in sight;
-   * "" until a card says so.
+   * Set by the view while its card is drawn: the {@link requestKey} of which every row
+   * has been in sight; "" until a card says so.
    */
   readonly read: { current: string };
   /** The waiting approval, and whether it came while the command palette was open; shared by both docks. */
@@ -201,9 +201,10 @@ export function createApprovals(deps: {
       ui.set({ ...ui.get(), failure: { approvalId, reason } });
       return { ok: false, reason } as const;
     }
-    // Opening the card does not show what its height cuts off: only scrolling there does.
+    // Opening the card does not show what its height cuts off: only scrolling through it does.
     if (choice !== "deny" && drawn && read.current !== key) {
-      const reason = "part of this request is out of sight; scroll to its end, then answer again";
+      const reason =
+        "part of this request is still out of sight; scroll up or down to it, then answer again";
       ui.set({ ...ui.get(), failure: { approvalId, reason } });
       return { ok: false, reason } as const;
     }
