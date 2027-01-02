@@ -262,7 +262,11 @@ export function createGrantService(options: {
   workspaceId: string;
   notify(method: RuntimeEvent, value: unknown): void;
   legacyProfileId?: string;
-  fence?(profileId: string, family: GrantRecord["family"]): void;
+  /**
+   * Called before the revoke is written: denies what waits in the profile. The revoke is answered
+   * once this resolves; it must not reject.
+   */
+  fence?(profileId: string, family: GrantRecord["family"]): Promise<void>;
 }): GrantService {
   const fenced = new Set<string>();
   const live = new Map<string, AuthoritySnapshot>();
@@ -686,8 +690,13 @@ export function createGrantService(options: {
       fenced.add(input.profileId);
       fences.set(input.profileId, (fences.get(input.profileId) ?? 0) + 1);
       live.delete(input.profileId);
-      options.fence?.(input.profileId, grant.family);
-      const authority = await options.store.revoke(input);
+      const denied = options.fence?.(input.profileId, grant.family);
+      let authority: AuthoritySnapshot;
+      try {
+        authority = await options.store.revoke(input);
+      } finally {
+        await denied;
+      }
       fenced.delete(input.profileId);
       live.set(input.profileId, authority);
       options.notify("runtime.grants.changed", { profileId: input.profileId, ...authority });

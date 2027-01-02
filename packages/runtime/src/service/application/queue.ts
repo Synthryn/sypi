@@ -16,8 +16,8 @@ import {
   providerBindingIdentity,
   providerBindingFor,
 } from "./provider-binding.ts";
-import { digest, asJsonFrame, noticeFrame, notify } from "./rpc-frames.ts";
-import { admitForSession, initialSession, pauseKey, appendEvent } from "./session-state.ts";
+import { digest, asJsonFrame, noticeFrame } from "./rpc-frames.ts";
+import { admitForSession, initialSession, pauseKey } from "./session-state.ts";
 import { taskLine } from "../../../../protocol/src/child-work-contract.ts";
 import { childProgress } from "./child-progress.ts";
 import { childInWindow } from "./child-scope.ts";
@@ -25,6 +25,7 @@ import { folderPart, sessionFolder, type WholeQueue } from "./queue-folders.ts";
 import { admittedFolder } from "./folder-owners.ts";
 import type { RuntimeContext } from "./context.ts";
 import { leftForGood } from "./left-private.ts";
+import { announceDecision } from "./revoked-approvals.ts";
 import { isRuntimeEvent } from "./private-rules.ts";
 import { audience, knownTo } from "./private-work.ts";
 import { isDiskFull, onWaitingForSpace, onceSpaceReturns } from "../../storage/full-disk.ts";
@@ -517,30 +518,7 @@ export function installQueue(ctx: RuntimeContext): void {
     if (!entry.receipt) {
       entry.receipt = receipt;
       committedApprovals.set(approvalId, receipt);
-      appendEvent(
-        entry.session,
-        {
-          kind: "approval.resolved",
-          approvalId,
-          submissionId: entry.scope.submissionId,
-          clientId: entry.scope.clientId,
-          execution: entry.execution,
-          decision: receipt.decision,
-        },
-        fanout,
-      );
-      const owner = ctx.pluginOwners.get(JSON.stringify(entry.scope));
-      if (owner)
-        ctx.pluginEvent(
-          owner,
-          "approval.resolved",
-          receipt.decision === "approved" ? "completed" : "cancelled",
-          approvalId,
-        );
-      entry.settle(receipt.decision);
-      ctx.managedPlugins?.channels?.approvalSettled(approvalId);
-      notify(fanout, "runtime.approval.resolved", receipt);
-      publishQueue();
+      announceDecision(ctx, entry, receipt);
     }
     return receipt;
   }
