@@ -8,7 +8,7 @@ import type { ApprovalDetail } from "../../../../apps/sypi/src/state/entities.ts
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { EDIT, mount, SECRET_EDIT } from "../features/approvals/harness.tsx";
 
-const setup = (detail: { readonly hidden?: true }) => {
+const setup = (detail: { readonly hidden?: true; readonly session?: true }) => {
   const approve = vi.fn<RuntimeControl["approve"]>(async () => ({ ok: true }) as const);
   const approval = { id: "a1", sessionId: "s", status: "pending", detail };
   const client = {
@@ -52,6 +52,36 @@ describe("allowing a request that hides part of itself", () => {
     expect(await approvals.handlers.deny()).toMatchObject({ ok: true });
     expect(approve).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("allowing a request with rows left to read", () => {
+  it.each(["once", "session", "always"] as const)(
+    "says why %s is refused where there is nothing to scroll to",
+    async (choice) => {
+      const { approvals, approve } = setup({ session: true });
+      approvals.read.current = "";
+      expect(await approvals.decide("a1", choice)).toMatchObject({ ok: false });
+      expect(approvals.ui.get().failure?.reason).toContain("still out of sight");
+      expect(approve).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["once", "session", "always"] as const)(
+    "scrolls on %s, and takes no answer before the guard's time has passed again",
+    async (choice) => {
+      const { approvals, approve, draw } = setup({ session: true });
+      const scroll = vi.fn<() => boolean>(() => true);
+      approvals.read.current = "";
+      approvals.showUnread.current = scroll;
+      for (let held = 0; held < 3; held++)
+        expect(await approvals.decide("a1", choice)).toMatchObject({ ok: false });
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(approvals.ui.get().failure).toBeUndefined();
+      expect(approve).not.toHaveBeenCalled();
+      draw();
+      expect(await approvals.decide("a1", choice)).toMatchObject({ ok: true });
+    },
+  );
 });
 
 const show = async (detail: ApprovalDetail) => {
