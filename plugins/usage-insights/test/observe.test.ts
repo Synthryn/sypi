@@ -174,15 +174,17 @@ it("drops days past the retention setting as new ones arrive", () => {
 it("keeps the file under its size limit by dropping the oldest days", () => {
   const box = make({ retainDays: 730 });
   const wide = Array.from({ length: 30 }, (_, i) => `provider-model-with-a-long-name-${i}`);
-  for (let day = 0; day < 400; day++) {
-    const bucket = box.store.bucket(dayKey(DAY + day * DAY_MS, false), "sypi");
-    for (const model of wide) {
-      const req = box.store.req(bucket, model, "messages");
-      req.n = req.input = req.output = 123456;
-      req.usd = 1.23456789;
+  box.store.update(730, () => {
+    for (let day = 0; day < 400; day++) {
+      const bucket = box.store.bucket(dayKey(DAY + day * DAY_MS, false), "sypi");
+      for (const model of wide) {
+        const req = box.store.req(bucket, model, "messages");
+        req.n = req.input = req.output = 123456;
+        req.usd = 1.23456789;
+      }
     }
-  }
-  box.store.save(730);
+    return true;
+  });
   const size = readFileSync(join(box.data, "insights.json"), "utf8").length;
   expect(size).toBeLessThanOrEqual(MAX_BYTES);
   expect(Object.keys(box.store.days).length).toBeLessThan(400);

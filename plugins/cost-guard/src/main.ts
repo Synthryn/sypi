@@ -242,9 +242,11 @@ initialized = (async () => {
     return found;
   };
   const host = new Host(handshake.instance, tracker.request);
+  const ledger = new Ledger(dataDirectory);
+  process.on("exit", () => ledger.flush());
   guard = new Guard(
     host,
-    new Ledger(dataDirectory),
+    ledger,
     new Publisher(host, {
       panel: registration("cost-guard-view"),
       status: registration("cost-guard-status-view"),

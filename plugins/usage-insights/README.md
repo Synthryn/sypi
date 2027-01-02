@@ -46,7 +46,7 @@ CSV is long-form, one row per day, project and model / tool / counter, with the 
 
 ## Storage and size
 
-One file, `insights.json`, in the package's private data folder. It keeps at most `retainDays` days, at most 24 projects per day, 32 models and 32 tools per project and day (the rest count as `other`), the 200 newest sessions, and never grows past 1.5 MB: when it would, the oldest days go first. Writes are atomic.
+One file, `insights.json`, in the package's private data folder. It keeps at most `retainDays` days, at most 24 projects per day, 32 models and 32 tools per project and day (the rest count as `other`), the 200 newest sessions, and never grows past 1.5 MB: when it would, the oldest days go first. Writes are atomic, and folders in use at the same time add to what the others wrote.
 
 ## Package settings
 
@@ -67,5 +67,6 @@ Host settings travel as JSON without fractions, so a fractional price is decimal
 ## Limits
 
 - A session's length is first to last event the plugin saw, so a session left open and idle counts up to its last activity.
-- Several runtimes (or profiles) writing the same data folder are not merged: the project name is the workspace folder's name.
+- The project name is the workspace folder's name: two folders of the same name count as one project.
+- An event that finds the file busy for a whole second (another SyPi process does not give it free) is not counted.
 - Data recorded before the plugin was installed does not exist; `/stats` has the receipts-based history.

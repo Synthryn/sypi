@@ -67,6 +67,42 @@ it("a new ledger over the same folder keeps the totals and the raises", () => {
   }
 });
 
+const call = (ledger: Ledger, effectId: string, day: number) =>
+  ledger.record(
+    {
+      sessionId: effectId,
+      model: "a",
+      effectId,
+      at: DAY + day,
+      day: `2026-12-${String(day).padStart(2, "0")}`,
+    },
+    { input: 1, output: 0, cached: null, costUsd: 1 },
+    1,
+    31,
+  );
+
+it("two ledgers open on one folder count an effect, a warning and the kept days once between them", () => {
+  const directory = mkdtempSync(join(tmpdir(), "sypi-ledger-"));
+  try {
+    const one = new Ledger(directory);
+    const two = new Ledger(directory);
+    expect(call(one, "first", 1)).toBe(true);
+    expect(call(two, "first", 1)).toBe(false);
+    expect(one.alert("80")).toBe(true);
+    expect(two.alert("80")).toBe(false);
+    for (let day = 2; day <= 31; day++) call(day % 2 === 0 ? one : two, `call ${day}`, day);
+    one.refresh();
+    expect(one.total("2026-12").usd).toBe(31);
+    call(two, "new year", 32);
+    one.refresh();
+    expect(one.total("2026-12").usd).toBe(31);
+    expect(one.total("2026-12-01").n).toBe(0);
+    expect(one.session("first").usd).toBe(1);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 it("meters report percent, the highest threshold crossed and the level", () => {
   const box = rig();
   boxes.push(box);

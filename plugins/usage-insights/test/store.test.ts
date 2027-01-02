@@ -24,7 +24,7 @@ it("sets aside a file that is not a usage ledger instead of overwriting it, and 
     writeFileSync(file, damaged);
     const store = new Store(directory);
     expect(store.fresh("e1")).toBe(true);
-    store.save(30);
+    store.update(30, () => true);
     expect(
       readFileSync(
         join(
