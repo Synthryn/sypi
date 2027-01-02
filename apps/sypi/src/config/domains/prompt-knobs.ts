@@ -77,6 +77,7 @@ const contextBasePrompt = sensitive(
     description: `The agent's built-in base instructions: builtin keeps them, off drops them, a path to a markdown file (relative to the workspace) replaces them, or text: followed by words is the replacement itself. Profile instructions and the sections for the tools on offer are unaffected. A missing, unreadable or empty file keeps the built-in base and prints a warning. Also set by --system-prompt. Read again when the setting changes.`,
     ui: { tab: "Runtime", group: "Instructions", label: "Base prompt" },
     ...base,
+    hot: true,
   }),
 );
 

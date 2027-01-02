@@ -46,7 +46,7 @@ const limit = (
     description: description + (LIVE_JOBS.has(key) ? LIVE : RESTART),
     ui: { tab: knob.tab, group, label: title },
     scopes: knob.scopes,
-    hot: knob.hot,
+    hot: LIVE_JOBS.has(key),
   });
 const toggle = (key: string, group: string, title: string, description: string) =>
   boolSetting({
