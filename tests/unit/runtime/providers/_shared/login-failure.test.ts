@@ -12,7 +12,6 @@ describe("exchangeFailure", () => {
     [403, "403 forbidden"],
     [404, "404 not found"],
     [429, "429 rate limited"],
-    [503, "503 server error"],
     [400, "400 rejected"],
   ])("classifies HTTP %i", (status, label) => {
     expect(statusClass(status)).toBe(label);
@@ -21,10 +20,17 @@ describe("exchangeFailure", () => {
     expect(failure.message).toBe(`Provider token exchange failed (HTTP ${label}); login again`);
   });
 
-  it("names a network failure and withholds anything else", () => {
-    expect(exchangeFailure(new TypeError("fetch failed secret-token")).message).toBe(
-      "Provider token exchange failed (network error); login again",
+  it.each([
+    ["a lost connection", new TypeError("fetch failed secret-token"), "network error"],
+    ["a timeout", new DOMException("secret-token", "TimeoutError"), "network error"],
+    ["a server error", new HttpStatusError(503), "HTTP 503 server error"],
+  ])("says to try again after %s", (_, error, label) => {
+    expect(exchangeFailure(error).message).toBe(
+      `Provider token exchange failed (${label}); try again`,
     );
+  });
+
+  it("withholds anything else", () => {
     expect(exchangeFailure(new Error("secret-token")).message).not.toContain("secret-token");
   });
 });

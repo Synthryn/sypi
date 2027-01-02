@@ -196,6 +196,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   plugin that SyPi refuses no longer ends the plugin.
 - An MCP server of the newest protocol that answers a call with an error no longer ends the turn: the
   agent gets the server's message. When such a server changes its tools, SyPi lists them again.
+- When a provider cannot be reached or fails itself while a sign-in is renewed, SyPi says to try again
+  instead of to log in again.
 - Nothing in the conversation moves when a code block closes or the message buttons load, and the
   button that jumps to the live reply no longer covers its last words.
 - Hints on every page, in the settings editors, beside a running turn and in the first-run tour name
