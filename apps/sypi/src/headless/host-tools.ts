@@ -9,11 +9,11 @@ import type {
 import type { ControlResult, RuntimeControl } from "../runtime/control.ts";
 import type { RpcResult } from "./rpc.ts";
 
-/** What `openRuntime` adds to the session: whether `headless.hostTools` is on. */
+/** What `openRuntime` adds to the session. */
 export interface HostToolsGate {
   readonly hostToolsEnabled?: boolean;
   /** The handoff wording and limits for the `handoff` command. */
-  readonly handoff?: HandoffConfig;
+  readonly handoff: HandoffConfig;
   /** Erases what a private run started; text says why something was kept. */
   readonly erasePrivate?: () => Promise<Erased | undefined>;
 }

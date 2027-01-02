@@ -207,6 +207,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A change to the base prompt or to the background job settings (jobs at once, output kept, time
   limit, stop with the run, result delivery, move to the background and watched lines) reaches the
   running SyPi at once instead of waiting for a restart, as their descriptions say.
+- The `handoff` command of `--mode ndjson` starts the new session again instead of answering that
+  the runtime cannot hand off sessions.
 
 ### Removed
 

@@ -10,6 +10,7 @@ import {
   acpThoughts,
 } from "../config/domains/acp.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
+import type { HostToolsGate } from "../headless/host-tools.ts";
 import { createClientStore, type ClientStore } from "../state/client-store.ts";
 import { runAcp } from "../acp/server.ts";
 import { openSettings, splitFlags, WHERE_FLAGS } from "./shared-io.ts";
@@ -31,7 +32,7 @@ type Open = (
   options: Parameters<typeof openRuntime>[0],
   env: NodeJS.ProcessEnv,
   client: ClientStore,
-) => Promise<RuntimeSession>;
+) => Promise<RuntimeSession & HostToolsGate>;
 
 /** `sypi --acp` without the process around it: returns the exit code once the editor closes stdin. */
 export async function runAcpCommand(
@@ -80,7 +81,7 @@ export async function runAcpCommand(
     fixtureScenario: values.get("--fixture-scenario") as Arguments["fixtureScenario"],
   };
   const client = createClientStore();
-  let session: RuntimeSession | undefined;
+  let session: (RuntimeSession & HostToolsGate) | undefined;
   try {
     session = await open({ runtime }, env, client);
     return await runAcp(
