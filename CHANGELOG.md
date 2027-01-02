@@ -176,6 +176,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - With `session.private` on, sessions you fork or import are kept private, and a session you only
   opened is not.
 - A plugin built with the SDK's manifest generator installs when it has an observer or a notification.
+- A plugin no longer stops answering after some hundred calls in one long session, and a request of a
+  plugin that SyPi refuses no longer ends the plugin.
 - Nothing in the conversation moves when a code block closes or the message buttons load, and the
   button that jumps to the live reply no longer covers its last words.
 - Hints on every page, in the settings editors, beside a running turn and in the first-run tour name

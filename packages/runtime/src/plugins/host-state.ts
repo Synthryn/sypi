@@ -51,12 +51,13 @@ interface Pending {
   sent: boolean;
 }
 
+type Settled = "completed" | "cancelled" | "failed" | "unknown";
+
 interface Invocation {
   readonly scope: PluginHostScope;
-  readonly handler: PluginHostHandler;
   readonly outputValid: (value: PluginHostJson) => boolean;
   readonly waiters: Set<string>;
-  terminal: "pending" | "completed" | "cancelled" | "failed" | "unknown";
+  readonly allocation: string;
   cancelRequested: boolean;
   cancelDeadline?: number;
 }
@@ -72,18 +73,42 @@ export interface PluginHostModelReadiness {
   readonly registrationValidators: boolean;
 }
 
+/** More than can be open at once, so what just ended is still known when its result is read. */
+const REMEMBERED = 256;
+
+/** The latest ended ids with what became of them; the oldest makes room for the next. */
+class RecentIds<T> {
+  private readonly ids = new Map<string, T>();
+  has(id: string): boolean {
+    return this.ids.has(id);
+  }
+  get(id: string): T | undefined {
+    return this.ids.get(id);
+  }
+  add(id: string, value: T): void {
+    this.ids.set(id, value);
+    if (this.ids.size <= REMEMBERED) return;
+    const [oldest] = this.ids.keys();
+    if (oldest !== undefined) this.ids.delete(oldest);
+  }
+}
+
 /** A model of the protocol and lifetime: it never starts processes or runs callbacks. */
 export class PluginHostStateModel {
   private readonly instance: PluginHostInstance;
   private readonly pending = new Map<string, Pending>();
+  /** Calls still running; a settled one leaves only its outcome. */
   private readonly invocations = new Map<string, Invocation>();
-  private readonly peerIds = new Set<string>();
+  private readonly settled = new RecentIds<Settled>();
+  /** The plugin's open requests, each with its allocation. */
+  private readonly peers = new Map<string, string>();
+  private readonly settledPeers = new RecentIds<true>();
   private readonly retainedIds: string[] = [];
   private readonly handlers = new Map<
     string,
     { readonly handler: PluginHostHandler; readonly validators: HandlerValidators }
   >();
-  private readonly nonces = new Set<string>();
+  private readonly nonces = new RecentIds<true>();
   private droppedDiagnostics = 0;
   private limits: PluginHostLimits = PLUGIN_HOST_BOOTSTRAP_LIMITS;
   private nextId = 0;
@@ -107,17 +132,17 @@ export class PluginHostStateModel {
   /** A wait on a child does no work, so it has its own cap, as large as the widest child pool. */
   admitPeerRequest(id: string, control: boolean, awaits = false): boolean {
     if (!["active", "draining"].includes(this.phase)) refuse("plugin request out of phase");
-    this.rememberPeer(id, control ? 0 : 4096);
-    if (awaits) {
-      if (this.peerAwaiting >= 16) return false;
-      this.peerAwaiting++;
-    } else if (!control) {
-      if (this.peerActive >= 6) return false;
-      this.peerActive++;
+    this.openPeer(id, control ? 0 : 4096);
+    if (awaits ? this.peerAwaiting >= 16 : !control && this.peerActive >= 6) {
+      this.closePeer(id);
+      return false;
     }
+    if (awaits) this.peerAwaiting++;
+    else if (!control) this.peerActive++;
     return true;
   }
-  settlePeerRequest(control: boolean, awaits = false): void {
+  settlePeerRequest(id: string, control: boolean, awaits = false): void {
+    this.closePeer(id);
     if (awaits) this.peerAwaiting--;
     else if (!control) this.peerActive--;
   }
@@ -153,18 +178,14 @@ export class PluginHostStateModel {
   }
   /** False only for a settled, active host with nothing in flight. */
   get hasLiveDeadlines(): boolean {
-    return (
-      this.phase !== "active" ||
-      this.pending.size > 0 ||
-      [...this.invocations.values()].some((item) => item.terminal === "pending")
-    );
+    return this.phase !== "active" || this.pending.size > 0 || this.invocations.size > 0;
   }
   /** Like `hasLiveDeadlines`, but an outstanding ping is not work, or it would reset the idle window. */
   get hasLiveWork(): boolean {
     return (
       this.phase !== "active" ||
-      [...this.pending.values()].some((item) => item.request.method !== "plugin.ping") ||
-      [...this.invocations.values()].some((item) => item.terminal === "pending")
+      this.invocations.size > 0 ||
+      [...this.pending.values()].some((item) => item.request.method !== "plugin.ping")
     );
   }
   private clock(now: number): void {
@@ -174,8 +195,8 @@ export class PluginHostStateModel {
   private allocation(key: string): string {
     return `${this.instance.instanceId}:${key}`;
   }
-  private rememberPeer(id: string, reservedBytes = 0): void {
-    if (this.peerIds.has(id)) refuse("duplicate peer request");
+  private openPeer(id: string, reservedBytes = 0): void {
+    if (this.peers.has(id) || this.settledPeers.has(id)) refuse("duplicate peer request");
     const key = this.allocation(`peer:${id}`);
     this.ledger.allocate(
       this.instance.instanceId,
@@ -184,8 +205,15 @@ export class PluginHostStateModel {
       new TextEncoder().encode(id).length,
       reservedBytes,
     );
-    this.peerIds.add(id);
-    this.retainedIds.push(key);
+    this.peers.set(id, key);
+  }
+  /** Nothing is left to close when the model was retired while the request was open. */
+  private closePeer(id: string): void {
+    const key = this.peers.get(id);
+    if (key === undefined) return;
+    this.peers.delete(id);
+    this.settledPeers.add(id, true);
+    this.ledger.releaseAllocation(this.instance.instanceId, key);
   }
   private id(): string {
     const id = `h:${this.nextId.toString(36)}`;
@@ -244,7 +272,8 @@ export class PluginHostStateModel {
       const request = decodePluginHostFrame(frame, { direction: "plugin-to-host" });
       if (!("method" in request) || request.method !== "host.handshake")
         refuse("handshake required");
-      this.rememberPeer(request.id);
+      this.openPeer(request.id);
+      this.closePeer(request.id);
       const response = negotiatePluginHost(
         request,
         this.instance,
@@ -282,7 +311,8 @@ export class PluginHostStateModel {
         request.params.instanceId !== this.instance.instanceId
       )
         refuse("invalid readiness identity");
-      this.rememberPeer(request.id);
+      this.openPeer(request.id);
+      this.closePeer(request.id);
       const accepted =
         request.params.status === "ready" &&
         evidence.packageCompatible &&
@@ -388,6 +418,7 @@ export class PluginHostStateModel {
     if (
       this.phase !== "active" ||
       this.invocations.has(invocationId) ||
+      this.settled.has(invocationId) ||
       !isPluginHostScope(scope) ||
       !isPluginHostHandler(handler) ||
       !["runtimeId", "profileId", "generation"].every(
@@ -418,10 +449,10 @@ export class PluginHostStateModel {
       !validators.input(input)
     )
       refuse("invalid invocation input");
-    const historyAllocation = this.allocation(`invocation:${invocationId}`);
+    const allocation = this.allocation(`invocation:${invocationId}`);
     this.ledger.allocate(
       this.instance.instanceId,
-      historyAllocation,
+      allocation,
       "protocol",
       new TextEncoder().encode(JSON.stringify({ invocationId, scope, handler, waiter })).length,
     );
@@ -442,17 +473,15 @@ export class PluginHostStateModel {
         outputCapacity(),
       );
     } catch (cause) {
-      this.ledger.releaseAllocation(this.instance.instanceId, historyAllocation);
+      this.ledger.releaseAllocation(this.instance.instanceId, allocation);
       throw cause;
     }
-    this.retainedIds.push(historyAllocation);
     this.ledger.reference(this.instance.instanceId);
     this.invocations.set(invocationId, {
       scope: structuredClone(scope),
-      handler: structuredClone(handler),
       outputValid: validators.output,
       waiters: new Set([waiter]),
-      terminal: "pending",
+      allocation,
       cancelRequested: false,
     });
     return request;
@@ -461,7 +490,6 @@ export class PluginHostStateModel {
     const invocation = this.invocations.get(invocationId);
     if (
       !invocation ||
-      invocation.terminal !== "pending" ||
       !same(scope, invocation.scope) ||
       invocation.waiters.has(waiter) ||
       invocation.waiters.size >= 32
@@ -481,9 +509,9 @@ export class PluginHostStateModel {
     now: number,
   ): PluginHostRequest | undefined {
     this.clock(now);
+    if (this.settled.has(invocationId)) refuse("invocation already terminal");
     const invocation = this.invocations.get(invocationId);
     if (!invocation || !same(invocation.scope, scope)) refuse("cancellation ownership mismatch");
-    if (invocation.terminal !== "pending") refuse("invocation already terminal");
     const original = [...this.pending.values()].find(
       (item) =>
         item.request.method === "plugin.invoke" &&
@@ -522,7 +550,6 @@ export class PluginHostStateModel {
         this.shutdownIssued ||
         !["active", "draining"].includes(this.phase) ||
         !invocation ||
-        invocation.terminal !== "pending" ||
         invocation.cancelRequested
       )
         refuse("invocation dispatch fenced");
@@ -546,12 +573,8 @@ export class PluginHostStateModel {
     if (pending.sent || pending.request.method !== "plugin.invoke")
       refuse("only an unsent invocation can be withdrawn");
     const { invocationId } = pending.request.params;
-    if (this.invocations.get(invocationId)?.terminal !== "pending")
-      refuse("only an unsent invocation can be withdrawn");
-    const history = this.allocation(`invocation:${invocationId}`);
+    if (!this.invocations.has(invocationId)) refuse("only an unsent invocation can be withdrawn");
     this.remove(requestId);
-    this.retainedIds.splice(this.retainedIds.indexOf(history), 1);
-    this.ledger.releaseAllocation(this.instance.instanceId, history);
     this.terminal(invocationId, "failed");
   }
   ping(nonce: string, now: number): PluginHostRequest {
@@ -565,26 +588,12 @@ export class PluginHostStateModel {
     )
       refuse("ping unavailable");
     if (this.nonces.has(nonce)) refuse("duplicate ping nonce");
-    const allocation = this.allocation(`nonce:${nonce}`);
-    this.ledger.allocate(
-      this.instance.instanceId,
-      allocation,
-      "protocol",
-      new TextEncoder().encode(nonce).length,
+    const request = this.enqueue(
+      "plugin.ping",
+      { instanceId: this.instance.instanceId, nonce },
+      now + 5_000,
     );
-    let request: PluginHostRequest;
-    try {
-      request = this.enqueue(
-        "plugin.ping",
-        { instanceId: this.instance.instanceId, nonce },
-        now + 5_000,
-      );
-    } catch (cause) {
-      this.ledger.releaseAllocation(this.instance.instanceId, allocation);
-      throw cause;
-    }
-    this.retainedIds.push(allocation);
-    this.nonces.add(nonce);
+    this.nonces.add(nonce, true);
     return request;
   }
   drain(reason: "drained" | "failed" | "revoked", now: number): void {
@@ -606,7 +615,7 @@ export class PluginHostStateModel {
         if (pending.request.method !== "plugin.invoke" || pending.sent) continue;
         this.remove(id);
         const invocationId = pending.request.params.invocationId;
-        if (this.invocations.get(invocationId)?.terminal === "pending")
+        if (this.invocations.has(invocationId))
           this.terminal(invocationId, reason === "failed" ? "unknown" : "cancelled");
       }
     }
@@ -614,11 +623,7 @@ export class PluginHostStateModel {
   shutdown(reason: "drained" | "failed" | "revoked", now: number): PluginHostRequest {
     this.drain(reason, now);
     if (this.shutdownIssued) refuse("shutdown already issued");
-    if (
-      reason === "drained" &&
-      ([...this.invocations.values()].some((item) => item.terminal === "pending") ||
-        this.initializationWaiters.size)
-    )
+    if (reason === "drained" && (this.invocations.size || this.initializationWaiters.size))
       refuse("references not drained");
     if (this.cleanupDeadline === undefined) this.cleanupDeadline = now + 5_000;
     const ping = [...this.pending.values()].find((item) => item.request.method === "plugin.ping");
@@ -666,10 +671,11 @@ export class PluginHostStateModel {
     this.ledger.releaseAllocation(this.instance.instanceId, item.allocation);
     this.pending.delete(id);
   }
-  private terminal(id: string, outcome: Invocation["terminal"]): void {
-    const invocation = this.invocations.get(id) ?? refuse("unknown invocation");
-    if (invocation.terminal !== "pending") refuse("duplicate invocation terminal");
-    invocation.terminal = outcome;
+  private terminal(id: string, outcome: Settled): void {
+    const invocation = this.invocations.get(id) ?? refuse("unknown or settled invocation");
+    this.invocations.delete(id);
+    this.settled.add(id, outcome);
+    this.ledger.releaseAllocation(this.instance.instanceId, invocation.allocation);
     this.ledger.unreference(this.instance.instanceId);
   }
   receive(frame: Uint8Array, now: number): "response" | "superseded-ping" | "diagnostic-discarded" {
@@ -700,9 +706,7 @@ export class PluginHostStateModel {
       if ("method" in candidate) {
         if (
           candidate.method !== "plugin.diagnostic" ||
-          candidate.params.instanceId !== this.instance.instanceId ||
-          (candidate.params.invocationId !== undefined &&
-            !this.invocations.has(candidate.params.invocationId))
+          candidate.params.instanceId !== this.instance.instanceId
         )
           refuse("diagnostic identity mismatch");
         this.droppedDiagnostics = Math.min(Number.MAX_SAFE_INTEGER, this.droppedDiagnostics + 1);
@@ -763,8 +767,9 @@ export class PluginHostStateModel {
           const invocationId = pending.request.params.invocationId;
           if (!("invocationId" in result) || result.invocationId !== invocationId)
             refuse("response invocation mismatch");
-          const invocation = this.invocations.get(invocationId) ?? refuse("unknown invocation");
+          // A cancellation can be acknowledged after the call itself was answered.
           if (pending.request.method === "plugin.invoke") {
+            const invocation = this.invocations.get(invocationId) ?? refuse("unknown invocation");
             if (!("status" in result)) refuse("missing invocation status");
             if (result.status === "completed") {
               if (!("output" in result) || !invocation.outputValid(result.output))
@@ -796,10 +801,7 @@ export class PluginHostStateModel {
       (["starting", "negotiated"].includes(this.phase) && now >= this.startupDeadline) ||
       [...this.pending.values()].some((item) => now >= item.deadline) ||
       [...this.invocations.values()].some(
-        (item) =>
-          item.terminal === "pending" &&
-          item.cancelDeadline !== undefined &&
-          now >= item.cancelDeadline,
+        (item) => item.cancelDeadline !== undefined && now >= item.cancelDeadline,
       )
     )
       this.fail(now);
@@ -812,11 +814,12 @@ export class PluginHostStateModel {
   }
   fail(now: number): void {
     this.drain("failed", now);
-    for (const [id, invocation] of this.invocations)
-      if (invocation.terminal === "pending") this.terminal(id, "unknown");
+    for (const id of this.invocations.keys()) this.terminal(id, "unknown");
   }
-  outcome(invocationId: string): Invocation["terminal"] {
-    return this.invocations.get(invocationId)?.terminal ?? refuse("unknown invocation");
+  /** Known for a running call and the most recently settled ones. */
+  outcome(invocationId: string): "pending" | Settled {
+    if (this.invocations.has(invocationId)) return "pending";
+    return this.settled.get(invocationId) ?? refuse("unknown invocation");
   }
   get diagnosticsDropped(): number {
     return this.droppedDiagnostics;
@@ -831,16 +834,17 @@ export class PluginHostStateModel {
       !receipt.ownedTreeReconciled ||
       !receipt.invocationsReconciled ||
       this.initializationWaiters.size ||
-      [...this.invocations.values()].some((item) => item.terminal === "pending")
+      this.invocations.size
     )
       refuse("model retirement incomplete");
     const allocations = [...this.pending.values()]
       .map((item) => item.allocation)
-      .concat(this.retainedIds);
+      .concat(this.retainedIds, [...this.peers.values()]);
     if (this.pingTombstone) allocations.push(this.pingTombstone.allocation);
     if (!this.ledger.ownsOnlyAllocations(this.instance.instanceId, allocations))
       refuse("retained external allocations");
     for (const id of this.pending.keys()) this.remove(id);
+    for (const id of this.peers.keys()) this.closePeer(id);
     for (const key of this.retainedIds)
       this.ledger.releaseAllocation(this.instance.instanceId, key);
     this.retainedIds.length = 0;
