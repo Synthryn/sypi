@@ -143,7 +143,17 @@ const KNOWN = new Set([
   "prices",
 ]);
 
-const fail = (why: string) => new Error(`Invalid cost-guard configuration: ${why}`);
+/** A setting the package does not take. */
+export class SettingError extends Error {
+  /** `off`: the same settings switch the package off, so nothing depends on the rest of them. */
+  constructor(
+    readonly why: string,
+    readonly off = false,
+  ) {
+    super(`Invalid cost-guard configuration: ${why}`);
+  }
+}
+const fail = (why: string) => new SettingError(why);
 /**
  * Host JSON has no fractions, so a fractional amount is decimal text ("0.92"); whole numbers
  * may stay numbers. Nine decimals at most, so the value is exact enough for a price.
@@ -182,6 +192,16 @@ function price(value: unknown): Price {
 export function configuration(value: unknown): Configuration {
   if (value === null || value === undefined) return DEFAULTS;
   if (!isRecord(value)) throw fail("expected an object");
+  try {
+    return parse(value);
+  } catch (error) {
+    if (error instanceof SettingError && value["enabled"] === false)
+      throw new SettingError(error.why, true);
+    throw error;
+  }
+}
+
+function parse(value: Record<string, unknown>): Configuration {
   for (const key of Object.keys(value)) if (!KNOWN.has(key)) throw fail(`unknown ${key}`);
   const out = { ...DEFAULTS };
   for (const [key, [min, max]] of Object.entries(NUMBERS) as [NumberKey, Range][]) {

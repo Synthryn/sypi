@@ -110,11 +110,25 @@ export function costOf(config: Configuration, model: string, usage: Usage): numb
 
 export class Ledger {
   private data: Data = { v: 1, days: {}, sessions: {}, seen: [], alerts: [] };
-  private readonly file: string;
+  private loaded = false;
+  /** Where a damaged ledger was moved, until it was said that the count starts again. */
+  aside: string | undefined;
+  readonly file: string;
 
   constructor(directory: string) {
     this.file = join(directory, "ledger.json");
+    try {
+      this.refresh();
+    } catch {
+      // The guard has to run to refuse a request: it refreshes before each one and says what is wrong.
+    }
+  }
+
+  /** Reads the file unless that is done; throws when it cannot be read. */
+  refresh(): void {
+    if (this.loaded) return;
     this.data = this.load() ?? this.data;
+    this.loaded = true;
   }
 
   /** A damaged ledger is set aside so the next save cannot reset the spend history. */
@@ -133,7 +147,7 @@ export class Ledger {
       parsed = undefined;
     }
     if (isData(parsed)) return parsed;
-    setAside(this.file);
+    this.aside = setAside(this.file);
     return undefined;
   }
 

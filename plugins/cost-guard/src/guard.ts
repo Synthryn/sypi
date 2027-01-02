@@ -1,7 +1,7 @@
 import type { PluginHostMethodMap, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import { blocking, meters, tightest } from "./budget.ts";
-import type { Configuration } from "./config.ts";
+import { SettingError, type Configuration } from "./config.ts";
 import { money, segment, sentence } from "./format.ts";
 import type { Host } from "./host.ts";
 import { costOf, dayKey, type Ledger } from "./ledger.ts";
@@ -22,7 +22,15 @@ const WRAP_UP =
 
 type Observed = PluginHostMethodMap["plugin.observe"]["params"];
 
+/** The runtime shows only the first 200 characters: the way out comes first. */
+const refusal = (message: string): Outcome => ({ status: "refused", reason: "policy", message });
+const log = (error: unknown) =>
+  void process.stderr.write(`cost-guard: hook: ${String(error).slice(0, 300)}\n`);
+
 export class Guard {
+  /** Usage that came in while the settings or the ledger could not be read; counted before the next request. */
+  private readonly uncounted: Observed["event"][] = [];
+
   constructor(
     private readonly host: Host,
     private readonly ledger: Ledger,
@@ -44,40 +52,75 @@ export class Guard {
   }
 
   async hook(occurrenceId: string, input: PluginTransformInput): Promise<Outcome> {
+    if (input.phase === "model.before_request") return this.check(occurrenceId, input);
     try {
       const config = await this.host.settings(occurrenceId, input.scope);
-      if (!config.enabled) return UNCHANGED;
-      if (input.phase === "message.before_request")
+      if (config.enabled && input.phase === "message.before_request")
         await this.status(occurrenceId, input.scope, config);
-      else if (input.phase === "model.before_request") {
-        const all = meters(config, this.ledger, input.scope.sessionId, this.now());
-        const stops = blocking(config, all);
-        if (stops.length > 0)
-          return {
-            status: "refused",
-            reason: "policy",
-            // The runtime shows only the first 200 characters: the way out comes first.
-            message: `Budget reached, nothing was sent. Run /budget raise to continue this session. ${stops.map((meter) => sentence(config, meter)).join(" ")}`,
-          };
-        if (all.some((meter) => meter.level === "stop"))
-          return {
-            status: "replaced",
-            value: { instructions: [...input.instructions, WRAP_UP] },
-          };
-      }
     } catch (error) {
-      process.stderr.write(`cost-guard: hook: ${String(error).slice(0, 300)}\n`);
+      // Only the status line: it never holds a request back.
+      log(error);
     }
     return UNCHANGED;
   }
 
-  async observe(params: Observed): Promise<void> {
-    const { event } = params;
-    if (event.phase !== "model.usage" || !event.usage || event.context.kind !== "operation") return;
-    const { scope } = event.context;
-    const config = await this.host.settings(params.occurrenceId, scope);
-    if (!config.enabled) return;
-    const { usage } = event;
+  /** Whether a model request may go out. Not knowing whether a limit is reached refuses it. */
+  private async check(
+    occurrenceId: string,
+    input: Extract<PluginTransformInput, { phase: "model.before_request" }>,
+  ): Promise<Outcome> {
+    let config: Configuration;
+    try {
+      config = await this.host.settings(occurrenceId, input.scope);
+    } catch (error) {
+      if (!(error instanceof SettingError))
+        return refusal(
+          `Nothing was sent. Send it again, or turn Cost guard off in /plugins: its settings could not be read (${String(error)}).`,
+        );
+      return error.off
+        ? UNCHANGED
+        : refusal(
+            `Nothing was sent. Correct Cost guard in Settings > Plugins > Package settings or turn it off in /plugins: ${error.why}.`,
+          );
+    }
+    if (!config.enabled) return UNCHANGED;
+    let unread: unknown;
+    try {
+      this.ledger.refresh();
+      for (const event of this.uncounted.splice(0)) this.count(event, config);
+    } catch (error) {
+      unread = error;
+      log(error);
+    }
+    const all = meters(config, this.ledger, input.scope.sessionId, this.now());
+    // Without a limit that stops requests, an unreadable ledger switches nothing off.
+    if (config.hardStop && all.length > 0) {
+      const { aside } = this.ledger;
+      this.ledger.aside = undefined;
+      if (unread !== undefined)
+        return refusal(
+          `Nothing was sent. Turn Cost guard off in /plugins or move its spend file away: it cannot be read (${String(unread)}). File: ${this.ledger.file}`,
+        );
+      if (aside !== undefined)
+        return refusal(
+          `Nothing was sent. Send it again to go on: Cost guard's spend file was damaged, so spending counts from zero again. The old file is ${aside}`,
+        );
+    }
+    const stops = blocking(config, all);
+    if (stops.length > 0)
+      return refusal(
+        `Budget reached, nothing was sent. Run /budget raise to continue this session. ${stops.map((meter) => sentence(config, meter)).join(" ")}`,
+      );
+    return all.some((meter) => meter.level === "stop")
+      ? { status: "replaced", value: { instructions: [...input.instructions, WRAP_UP] } }
+      : UNCHANGED;
+  }
+
+  /** Adds one finished call to the ledger; false when it was counted before. */
+  private count(event: Observed["event"], config: Configuration): boolean {
+    const { context, usage } = event;
+    if (!usage || context.kind !== "operation") return false;
+    const { scope } = context;
     const at = usage.finishedAtMs ?? this.now();
     const counted = {
       input: usage.inputTokens,
@@ -85,7 +128,7 @@ export class Guard {
       cached: usage.cachedInputTokens,
       costUsd: usage.costUsd,
     };
-    const first = this.ledger.record(
+    return this.ledger.record(
       {
         sessionId: scope.sessionId,
         model: usage.modelId,
@@ -98,7 +141,22 @@ export class Guard {
       costOf(config, usage.modelId, counted),
       config.retainDays,
     );
-    if (!first) return;
+  }
+
+  async observe(params: Observed): Promise<void> {
+    const { event } = params;
+    if (event.phase !== "model.usage" || !event.usage || event.context.kind !== "operation") return;
+    const { scope } = event.context;
+    let config: Configuration;
+    try {
+      config = await this.host.settings(params.occurrenceId, scope);
+      if (config.enabled) this.ledger.refresh();
+    } catch (error) {
+      if (error instanceof SettingError && error.off) return;
+      this.uncounted.push(event);
+      throw error;
+    }
+    if (!config.enabled || !this.count(event, config)) return;
     const all = meters(config, this.ledger, scope.sessionId, this.now());
     await this.status(params.occurrenceId, scope, config);
     if (!config.notify) return;

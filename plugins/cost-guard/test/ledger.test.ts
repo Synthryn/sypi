@@ -119,7 +119,7 @@ it("keeps a ledger file it cannot use as .bad-<time> instead of resetting the sp
     expect(copies(directory)).toHaveLength(2);
     // Not a missing file: a folder where the ledger should be is reported, not treated as empty.
     mkdirSync(file);
-    expect(() => new Ledger(directory)).toThrow("EISDIR");
+    expect(() => new Ledger(directory).refresh()).toThrow("EISDIR");
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

@@ -1,4 +1,6 @@
-import { afterEach, expect, it } from "vitest";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import { notices, rig, scopeOf, statusText, statusTone } from "./harness.ts";
 
 const boxes: ReturnType<typeof rig>[] = [];
@@ -155,4 +157,85 @@ it("the status segment's tone follows the level, and statusTone turns it off", a
   await plain.usage({ costUsd: 9.5 });
   expect(statusText(plain)).toContain("95%");
   expect(statusTone(plain)).toBe("neutral");
+});
+
+/** A folder where the ledger should be cannot be read as one. */
+const unreadable = (directory: string) => void mkdirSync(join(directory, "ledger.json"));
+
+describe("a guard that cannot tell whether a limit is reached", () => {
+  /** What the runtime shows of a refusal. */
+  const shown = async (box: ReturnType<typeof rig>) => (await refused(box))?.slice(0, 200);
+
+  it.each([
+    ["an unknown setting", { dailyLimt: 5 }, "dailyLimt"],
+    ["a setting of the wrong type", { sessionLimit: true }, "sessionLimit"],
+    ["settings that are not an object", "5", "expected an object"],
+  ])("refuses with %s, says which and how to get on", async (_what, settings, named) => {
+    const box = make();
+    box.setSettings(settings);
+    const message = await shown(box);
+    expect(message).toContain("Nothing was sent");
+    expect(message).toContain("Settings > Plugins > Package settings");
+    expect(message).toContain("/plugins");
+    expect(message).toContain(named);
+    // The status line is no reason to hold anything back: not with these settings, not when it cannot be drawn.
+    expect(await box.guard.hook("occ", box.message())).toEqual({ status: "unchanged" });
+    box.setSettings({ sessionLimit: 5 });
+    box.refuseDrawing();
+    expect(await box.guard.hook("occ", box.message())).toEqual({ status: "unchanged" });
+    expect(await refused(box)).toBeUndefined();
+  });
+
+  it("refuses while its settings cannot be read, and goes on when they can", async () => {
+    const box = make({ sessionLimit: 5 });
+    box.setSettings(new Error("deadline-exceeded"));
+    const message = await shown(box);
+    expect(message).toContain("Nothing was sent");
+    expect(message).toContain("/plugins");
+    expect(message).toContain("deadline-exceeded");
+    box.setSettings({ sessionLimit: 5 });
+    expect(await refused(box)).toBeUndefined();
+  });
+
+  it("refuses while its ledger cannot be read, and goes on when it can", async () => {
+    const box = make({ sessionLimit: 5 }, undefined, unreadable);
+    const message = await shown(box);
+    expect(message).toContain("Nothing was sent");
+    expect(message).toContain("/plugins");
+    expect(message).toContain("EISDIR");
+    rmSync(box.ledger.file, { recursive: true });
+    expect(await refused(box)).toBeUndefined();
+  });
+
+  it("lets requests go with an unreadable ledger when no limit can stop them", async () => {
+    expect(await refused(make({}, undefined, unreadable))).toBeUndefined();
+    const warning = make({ sessionLimit: 5, hardStop: false }, undefined, unreadable);
+    expect(await refused(warning)).toBeUndefined();
+  });
+
+  it("says once that a damaged ledger was set aside and the count starts again", async () => {
+    const box = make({ sessionLimit: 5 }, undefined, (directory) =>
+      writeFileSync(join(directory, "ledger.json"), "{not json"),
+    );
+    const message = await shown(box);
+    expect(message).toContain("Nothing was sent");
+    expect(message).toContain("Send it again");
+    expect(await refused(box)).toBeUndefined();
+  });
+
+  it("stays out of the way when it is switched off, whatever else its settings say", async () => {
+    const box = make();
+    box.setSettings({ enabled: false, dailyLimt: 5 });
+    expect(await refused(box)).toBeUndefined();
+    await box.usage({ costUsd: 5 });
+    expect(box.ledger.session("session-1").n).toBe(0);
+  });
+
+  it("counts a cost that came in while its settings could not be read before the next request", async () => {
+    const box = make({ sessionLimit: 5 });
+    box.setSettings(new Error("deadline-exceeded"));
+    await expect(box.usage({ costUsd: 5 })).rejects.toThrow("deadline-exceeded");
+    box.setSettings({ sessionLimit: 5 });
+    expect(await refused(box)).toContain("session spend limit is reached ($5.00 of $5.00)");
+  });
 });
