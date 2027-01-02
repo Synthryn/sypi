@@ -135,7 +135,7 @@ function Feed({
   }, [client, sessionId, request]);
   return (
     <div
-      className="relative flex flex-1 flex-col min-h-0 w-full self-center"
+      className="relative flex flex-1 flex-col min-h-0 w-full self-center select-text"
       style={{ maxWidth: `${layout.columnWidth}ch` }}
     >
       <VirtualFeed

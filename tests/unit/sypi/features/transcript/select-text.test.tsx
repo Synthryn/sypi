@@ -44,3 +44,37 @@ it.each([
   expect(after).toHaveLength(11);
   expect(after.filter((fill, cell) => fill === before[cell])).toEqual([]);
 });
+
+it("marks the words below when the drag starts on an empty row between messages", async () => {
+  const t = await mountFeature(transcriptFeature, ["transcript"], {
+    settings: { messageActions: { show: "always" } },
+    columns: 60,
+    rows: 20,
+  });
+  mounted = t;
+  t.client.switchSession("s1");
+  const say = (n: number, role: "user" | "assistant", text: string) => {
+    const at = { sessionId: "s1", messageId: `m${n}` };
+    t.emit(
+      { ...at, seq: n * 2 - 1, type: "message.started", role },
+      { ...at, seq: n * 2, type: "block.delta", blockId: `b${n}`, text },
+    );
+  };
+  say(1, "user", "the request");
+  say(2, "assistant", "plain words to select");
+  await t.settle();
+  const before = fills(t, "plain words");
+  const lines = t.view.frame().split("\n");
+  const row = lines.findIndex((line) => line.includes("plain words"));
+  const column = lines[row]?.indexOf("plain") ?? -1;
+  const empty = lines.findLastIndex((line, at) => at < row && line.trim() === "");
+  expect(empty).toBeGreaterThan(lines.findIndex((line) => line.includes("the request")));
+  await t.view.user.pointer({
+    column,
+    row: empty,
+    action: "drag",
+    to: { column: column + 10, row },
+  });
+  await t.settle();
+  expect(fills(t, "plain words").filter((fill, cell) => fill === before[cell])).toEqual([]);
+});
