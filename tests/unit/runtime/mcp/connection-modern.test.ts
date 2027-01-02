@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import type { Socket } from "node:net";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { httpRevisionFixture, type RevisionPeerOptions } from "../../../fixtures/mcp-revisions.mjs";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { McpConnectionRuntime } from "../../../../packages/runtime/src/mcp/connection-runtime.ts";
@@ -333,6 +333,130 @@ it("a server's tool filter keeps hidden tools from selection and reports them", 
       transport: { kind: "remote", url: f.peer.endpoint, protocolVersion: version },
     });
     expect(f.runtime.status(f.target.profileId)).toMatchObject([{ tools: 2, hiddenTools: [] }]);
+  } finally {
+    await f.close();
+  }
+});
+
+const named = (name: string): ControlObject => ({ name, inputSchema: { type: "object" } });
+const listening = { tools: { listChanged: true } };
+const toolNames = (f: Awaited<ReturnType<typeof configured>>) =>
+  f.runtime.status(f.target.profileId)[0]?.toolNames;
+const select = (f: Awaited<ReturnType<typeof configured>>) => {
+  const tool = f.runtime.select(f.execution, f.runtime.references(f.target.profileId))[0];
+  if (!tool) throw new Error("no tool to call");
+  return tool;
+};
+const run = (tool: ReturnType<typeof select>) =>
+  tool.catalogue.invokeTool({ entry: tool.entry, arguments: {}, authorizeInvocation: () => true });
+
+it("keeps the old tools until a changed list is in, and runs none of them meanwhile", async () => {
+  let listed = "old";
+  const f = await configured({ capabilities: listening, tools: () => [named(listed)] });
+  try {
+    await f.runtime.connect(f.target.profileId, "peer", new AbortController().signal);
+    const old = select(f);
+    listed = "new";
+    f.peer.notify("notifications/tools/list_changed");
+    await vi.waitFor(async () => expect(await run(old)).toEqual({ status: "denied" }));
+    expect(toolNames(f)).toEqual(["old"]);
+    await vi.waitFor(() => expect(toolNames(f)).toEqual(["new"]), 5_000);
+    expect(await run(select(f))).toMatchObject({ status: "completed" });
+    // The fresh list is listened for as well.
+    listed = "newest";
+    f.peer.notify("notifications/tools/list_changed");
+    await vi.waitFor(() => expect(toolNames(f)).toEqual(["newest"]), 5_000);
+  } finally {
+    await f.close();
+  }
+});
+
+it("reads the list again when it changes while it is being read", async () => {
+  let lists = 0;
+  const f = await configured({
+    capabilities: listening,
+    tools: () => {
+      if (++lists === 2) f.peer.notify("notifications/tools/list_changed");
+      return [named(`list-${lists}`)];
+    },
+  });
+  try {
+    await f.runtime.connect(f.target.profileId, "peer", new AbortController().signal);
+    f.peer.notify("notifications/tools/list_changed");
+    await vi.waitFor(() => expect(toolNames(f)).toEqual(["list-3"]), 5_000);
+  } finally {
+    await f.close();
+  }
+});
+
+it("withdraws the tools when a changed list cannot be read", async () => {
+  const supported = [version];
+  const f = await configured({ capabilities: listening, supportedVersions: supported });
+  try {
+    await f.runtime.connect(f.target.profileId, "peer", new AbortController().signal);
+    supported[0] = "2025-11-25";
+    f.peer.notify("notifications/tools/list_changed");
+    await vi.waitFor(() => expect(toolNames(f)).toEqual([]), 5_000);
+    await f.peer.waitForListeners(0);
+    supported[0] = version;
+    await f.runtime.refreshTools(f.target.profileId, "peer");
+    expect(toolNames(f)).toEqual(["lookup"]);
+  } finally {
+    await f.close();
+  }
+});
+
+it("still hears of changed resources after the tools were read again", async () => {
+  let listed = "old";
+  const f = await configured({
+    capabilities: { ...listening, resources: { subscribe: true } },
+    tools: () => [named(listed)],
+    contextReply: (message) =>
+      message["method"] === "resources/list"
+        ? { resources: [{ uri: "file:///watched", name: "Watched" }] }
+        : undefined,
+  });
+  try {
+    await f.runtime.connect(f.target.profileId, "peer", new AbortController().signal);
+    listed = "new";
+    f.peer.notify("notifications/tools/list_changed");
+    await vi.waitFor(() => expect(toolNames(f)).toEqual(["new"]), 5_000);
+    const watched = () =>
+      f.peer.messages.filter(
+        (message) =>
+          object(message)["method"] === "subscriptions/listen" &&
+          JSON.stringify(message).includes("file:///watched"),
+      );
+    await vi.waitFor(() => expect(watched()).toHaveLength(2), 5_000);
+  } finally {
+    await f.close();
+  }
+});
+
+it("hands a refused resource read over as a failed result, but not a refused listing", async () => {
+  let listable = true;
+  const f = await configured({
+    capabilities: { resources: {} },
+    contextReply: (message) =>
+      message["method"] === "resources/list" && listable
+        ? { resources: [{ uri: "file:///gone", name: "Gone" }] }
+        : undefined,
+  });
+  try {
+    const { profileId } = f.target;
+    await f.runtime.connect(profileId, "peer", new AbortController().signal);
+    const [entry] = (await f.runtime.pageContexts(profileId, "peer")).entries;
+    if (!entry) throw new Error("no resource to read");
+    const selected = f.runtime.selectContext(profileId, "peer", entry.reference);
+    expect(await selected.invoke({ arguments: {}, authorizeInvocation: () => true })).toEqual({
+      status: "completed",
+      value: {
+        isError: true,
+        content: [{ type: "text", text: "MCP error -32601: Unsupported context method" }],
+      },
+    });
+    listable = false;
+    await expect(f.runtime.pageContexts(profileId, "peer")).rejects.toThrow("did not complete");
   } finally {
     await f.close();
   }

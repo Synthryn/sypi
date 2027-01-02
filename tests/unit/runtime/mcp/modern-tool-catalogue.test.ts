@@ -261,6 +261,54 @@ it.each(malformedResults)(
   },
 );
 
+const refused = (id: RpcId) =>
+  new Response(
+    new TextDecoder().decode(
+      encodeRpcResponse(id, { error: { code: -32602, message: "bad argument" } }),
+    ),
+    { headers: { "content-type": "application/json" } },
+  );
+
+it("hands a JSON-RPC error to the model as a failed result and stays callable", async () => {
+  let calls = 0;
+  const f = await fixture(async (id) => (++calls === 1 ? refused(id) : response(id, completed)));
+  expect(await f.invoke()).toEqual({
+    status: "completed",
+    value: { isError: true, content: [{ type: "text", text: "MCP error -32602: bad argument" }] },
+  });
+  expect(await f.invoke()).toEqual({ status: "completed", value: completed });
+});
+
+it("withholds a JSON-RPC error once the call is no longer permitted", async () => {
+  let permitted = true;
+  const f = await fixture(async (id) => {
+    permitted = false;
+    return refused(id);
+  });
+  expect(
+    await f.catalogue.invokeTool({
+      entry: f.entry,
+      arguments: {},
+      authorizeInvocation: () => permitted,
+    }),
+  ).toEqual({ status: "unknown" });
+});
+
+it("finishes a call during which the tool list changed, and runs no old tool after it", async () => {
+  const f = await fixture(
+    async (id) =>
+      new Response(
+        'data: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n' +
+          `data: ${new TextDecoder().decode(encodeRpcResponse(id, { result: completed })).trim()}\n\n`,
+        { headers: { "content-type": "text/event-stream" } },
+      ),
+  );
+  expect(await f.invoke()).toEqual({ status: "completed", value: completed });
+  expect(f.catalogue.entries).toEqual([f.entry]);
+  expect(await f.invoke()).toEqual({ status: "denied" });
+  expect(f.posts.filter(({ method }) => method === "tools/call")).toHaveLength(1);
+});
+
 it("bounds an unresolved POST by the invocation deadline without retry", async () => {
   const f = await fixture(async () => new Promise<Response>(() => {}), undefined, 50);
   vi.useFakeTimers();

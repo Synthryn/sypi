@@ -468,6 +468,15 @@ export function contextCallResult(
   return result;
 }
 
+/** A refusal is an answer: the model gets the server's message, not an unknown outcome. */
+export function refusedCallResult(error: {
+  readonly code: number;
+  readonly message: string;
+}): ControlObject {
+  const text = `MCP error ${error.code}: ${error.message}`;
+  return { isError: true, content: [{ type: "text", text }] };
+}
+
 export function toolCallResult(value: ControlValue): ControlObject | undefined {
   const result = object(value);
   if (

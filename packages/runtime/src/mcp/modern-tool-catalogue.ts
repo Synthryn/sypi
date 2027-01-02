@@ -19,7 +19,10 @@ import {
 } from "./modern-exchange.ts";
 import { isControlObject } from "../../../protocol/src/value-guards.ts";
 
-type ModernToolScope = Omit<CurrentMcpCatalogueScope, "createTransport">;
+type ModernToolScope = Omit<CurrentMcpCatalogueScope, "createTransport"> & {
+  /** Called for each notice that the list changed, so that the owner reads it again. */
+  readonly onListChanged?: () => void;
+};
 
 export class ModernToolCatalogue {
   readonly #generation: ModernHttpGeneration;
@@ -29,6 +32,7 @@ export class ModernToolCatalogue {
   readonly #timeoutMs: number;
   #busy = false;
   #invalidated = false;
+  #stale = false;
 
   constructor(generation: ModernHttpGeneration, scope: ModernToolScope) {
     const timeoutMs = scope.callTimeoutMs ?? scope.timeoutMs ?? 10_000;
@@ -87,11 +91,19 @@ export class ModernToolCatalogue {
   invalidate(): void {
     this.#invalidated = true;
   }
+  /** The server changed its list and the new one is not in yet: old entries are not callable. */
+  get stale(): boolean {
+    return this.#stale;
+  }
+  listChanged(): void {
+    this.#stale = true;
+    this.#scope.onListChanged?.();
+  }
 
   async invokeTool(input: CurrentMcpToolInvocation): Promise<CurrentMcpInvocationResult> {
     const current = () =>
       this.#current() && !input.signal?.aborted && this.#entries.includes(input.entry);
-    if (this.#busy || !current()) return { status: "denied" };
+    if (this.#busy || this.#stale || !current()) return { status: "denied" };
     let request: ModernMcpRequest;
     try {
       request = prepareModernMcpRequest(this.#generation, "tools/call", {
@@ -109,7 +121,7 @@ export class ModernToolCatalogue {
     } catch {
       return { status: "denied" };
     }
-    if (this.#busy || !current()) return { status: "denied" };
+    if (this.#busy || this.#stale || !current()) return { status: "denied" };
     this.#busy = true;
     try {
       return await exchangeModernMcp({
@@ -122,10 +134,7 @@ export class ModernToolCatalogue {
         authorize: () => input.authorizeInvocation?.() === true,
         validate: toolCallResult,
         notification: (method) => {
-          if (method === "notifications/tools/list_changed") {
-            this.#invalidated = true;
-            throw new Error("Modern MCP captured tool generation changed");
-          }
+          if (method === "notifications/tools/list_changed") this.listChanged();
         },
         invalidate: () => {
           this.#invalidated = true;

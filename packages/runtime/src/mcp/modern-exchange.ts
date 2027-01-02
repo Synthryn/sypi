@@ -16,6 +16,7 @@ import {
   McpHttpConnectionError,
   McpSubmissionDeniedError,
 } from "./http-transport-shared.ts";
+import { refusedCallResult } from "./catalogue-validation.ts";
 import { PROGRESS_CEILING } from "./tool-catalogue.ts";
 import type { CurrentMcpInvocationResult } from "./invocation.ts";
 
@@ -45,7 +46,7 @@ export function prepareModernMcpRequest(
     frame: encodeRpcRequest(method, id, {
       ...params,
       _meta: {
-        ...(INPUT_METHODS.has(method) ? { progressToken: id } : {}),
+        ...(INVOCATIONS.has(method) ? { progressToken: id } : {}),
         "io.modelcontextprotocol/protocolVersion": generation.protocolVersion,
         "io.modelcontextprotocol/clientInfo": generation.clientInfo,
         "io.modelcontextprotocol/clientCapabilities": generation.client?.capabilities ?? {},
@@ -70,7 +71,8 @@ interface ModernMcpExchange {
 
 /** Rounds of `input_required` one call may take before it is given up. */
 const MAX_INPUT_ROUNDS = 4;
-const INPUT_METHODS = new Set(["tools/call", "resources/read", "prompts/get"]);
+/** A call, unlike a listing, may be asked for input, and an error is its result. */
+const INVOCATIONS = new Set(["tools/call", "resources/read", "prompts/get"]);
 
 /** The server received the call and it was not finished: a failed result that says why. */
 function abandoned(reason: string): CurrentMcpInvocationResult {
@@ -216,10 +218,17 @@ async function exchangeOnce(
           if (received % 16 === 0) await yieldToEventLoop();
           continue;
         }
-        if (response.kind !== "response" || response.id !== id || !("result" in response))
+        if (response.kind !== "response" || response.id !== id)
           throw new TypeError("Modern MCP exchange requires its correlated result");
+        const invocation = INVOCATIONS.has(input.request.method);
+        if ("error" in response) {
+          if (!invocation || !authorized())
+            throw new TypeError("Modern MCP exchange has no authorized completed result");
+          accepted = refusedCallResult(response.error);
+          return;
+        }
         if (
-          INPUT_METHODS.has(input.request.method) &&
+          invocation &&
           isControlObject(response.result) &&
           response.result["resultType"] === "input_required"
         ) {
