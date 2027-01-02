@@ -11,7 +11,7 @@ import { VIEW, root } from "./declarations.ts";
 import { viewDelivery } from "./delivery.ts";
 import { coverage, Host } from "./host.ts";
 import { record } from "./models.ts";
-import { COMPOSE_BYTES, IDLE, interactionsOf, panelChildren } from "./panel.ts";
+import { COMPOSE_BYTES, IDLE, TOO_LONG, interactionsOf, panelChildren } from "./panel.ts";
 import type { Session, WriteOutcome } from "./session.ts";
 import { label, readTool, type Args } from "./tools.ts";
 import { describePost, THREAD } from "./writes.ts";
@@ -112,6 +112,26 @@ export class Consumer {
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
     this.revisions.set(key, revision);
   }
+  /**
+   * The panel with the card `id` in it. A card the host did not show is dropped: a later panel would
+   * bring it up, and Post would send it, after the call was reported as failed.
+   */
+  private async publishCard(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    session: Session,
+    config: Configuration,
+    id: string | undefined,
+  ) {
+    try {
+      await this.publish(occurrenceId, scope, session, config);
+    } catch (error) {
+      if (id === undefined) throw error;
+      // An earlier panel may have shown it already: then it was answered, and may have been sent.
+      if (!session.pending.delete(id)) return;
+      throw new SlackError(`${TOO_LONG} (${String(error)})`);
+    }
+  }
   /** The panel is a convenience: a failure to draw it never fails the tool that asked. */
   private async show(
     occurrenceId: string,
@@ -187,6 +207,7 @@ export class Consumer {
     const [first = "", ...rest] = words.split(/\s+/u);
     // What follows the first `count` words, as typed: a shared code block keeps its lines and indentation.
     const after = (count: number) => words.replace(new RegExp(`^(?:\\S+\\s+){${count}}`, "u"), "");
+    let card: string | undefined;
     try {
       if (first === "" || first === "refresh") {
         await this.channels(api, config, session);
@@ -204,9 +225,9 @@ export class Consumer {
         await this.search(api, config, session, after(1));
         session.notice = "";
       } else if (first === "post" && rest[0] && rest.length > 1)
-        await this.propose(session, api, config, { channel: rest[0], text: after(2) });
+        card = await this.propose(session, api, config, { channel: rest[0], text: after(2) });
       else if (first === "reply" && rest[0] && rest[1] && THREAD.test(rest[1]) && rest.length > 2)
-        await this.propose(session, api, config, {
+        card = await this.propose(session, api, config, {
           channel: rest[0],
           thread_ts: rest[1],
           text: after(3),
@@ -216,7 +237,7 @@ export class Consumer {
         const channel = rest[0] && isChannel(rest[0]) && rest.length > 1 ? rest[0] : undefined;
         const body = after(channel ? 2 : 1);
         if (channel)
-          await this.propose(
+          card = await this.propose(
             session,
             api,
             config,
@@ -231,17 +252,19 @@ export class Consumer {
     } catch (error) {
       session.notice = error instanceof Error ? error.message : String(error);
     }
-    await this.publish(occurrenceId, scope, session, config);
+    await this.publishCard(occurrenceId, scope, session, config, card);
     return { status: clipLine(session.notice || "shown", 256) };
   }
 
-  /** Stages a message the panel proposes itself; nothing is sent until Post. */
+  /** Stages a message the panel proposes itself, by its card's id; nothing is sent until Post. */
   private async propose(session: Session, api: Slack, config: Configuration, args: Args) {
     const staged = await describePost(args, api, config);
     this.covered(config);
-    session.pending.set(`w${++this.serial}`, { staged, config, decide: undefined });
+    const id = `w${++this.serial}`;
+    session.pending.set(id, { staged, config, decide: undefined });
     session.draft = undefined;
     session.notice = "";
+    return id;
   }
 
   /** Nothing leaves this process from slack_post until the user presses Post. */
@@ -261,7 +284,7 @@ export class Consumer {
     // request that Post triggers. Nothing is sent unless Post is pressed before the deadline.
     const { promise: decided, resolve } = Promise.withResolvers<WriteOutcome>();
     session.pending.set(id, { staged, config, decide: resolve });
-    await this.publish(occurrenceId, scope, session, config);
+    await this.publishCard(occurrenceId, scope, session, config, id);
     const timer = setTimeout(
       () =>
         resolve({
@@ -308,13 +331,14 @@ export class Consumer {
     const api = this.api(occurrenceId, config);
     const [kind = "", first = ""] = nodeId.split(":");
     const approval = /^(approve|discard)-(w\d+)$/u.exec(nodeId);
-    const opened = session.opened;
+    const { opened, draft } = session;
     let settle: (() => void) | undefined;
+    let card: string | undefined;
     try {
       if (typed !== undefined) {
         if (!opened?.channelId) throw new SlackError("Open a channel first.");
         session.compose = typed;
-        await this.propose(session, api, config, {
+        card = await this.propose(session, api, config, {
           channel: opened.channelId,
           text: typed,
           ...(opened.thread ? { thread_ts: opened.thread } : {}),
@@ -340,7 +364,7 @@ export class Consumer {
         await this.open(api, config, session, opened.channelId, line.thread);
       } else if (kind === "share" && session.draft) {
         const { text, code } = session.draft;
-        await this.propose(
+        card = await this.propose(
           session,
           api,
           config,
@@ -355,7 +379,14 @@ export class Consumer {
       session.notice = error instanceof Error ? error.message : String(error);
     }
     try {
-      await this.publish(occurrenceId, scope, session, config);
+      await this.publishCard(occurrenceId, scope, session, config, card);
+    } catch (error) {
+      if (card !== undefined) {
+        // The text goes back to where the card took it from.
+        session.draft = draft;
+        session.compose = typed ?? session.compose;
+      }
+      throw error;
     } finally {
       // The waiting tool call is released only once the panel shows the result.
       settle?.();

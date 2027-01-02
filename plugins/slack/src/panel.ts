@@ -40,6 +40,7 @@ export interface View {
 /** What the panel says until Slack is connected: one action, not the setup steps (the command reports those). */
 const CONNECT_WHY =
   "Read channels, search messages and post with your approval. Connect with your Slack token.";
+export const TOO_LONG = "Nothing was sent: the change is too long to show, split it.";
 export const IDLE =
   "Use /slack to see your Slack channels; /slack #channel reads one, /slack search words finds messages, /slack post #channel text sends one after you approve it.";
 export const INTERACTIONS = ["group", "text", "button", "input"] as const;

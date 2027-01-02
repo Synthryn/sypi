@@ -89,7 +89,7 @@ The model of trust is the SDK's channel contract (docs/plugin-sdk.md, "Channels"
 channel, then **stage** the message: the panel shows `Approve: Post to #general in <server>` with the **exact text
 Discord will receive** and the **destination** (channel and id, new message or the message replied to, and the URL).
 **Post** sends exactly that; **Discard** (or no answer before the tool call's deadline) sends nothing and tells the
-model so. `discord_post` also asks the host for consent on every call.
+model so. `discord_post` also asks the host for consent on every call. A card that could not be shown is dropped: the call fails, and nothing can be sent from it later.
 
 Every message is sent with `allowed_mentions: {"parse": []}`: `@everyone`, `@here`, roles and users in the text stay
 plain text and notify nobody, whatever the model wrote. A message over 2000 characters (Discord's limit, counted

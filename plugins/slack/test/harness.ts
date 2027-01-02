@@ -107,6 +107,7 @@ export function createHarness(options: HarnessOptions = {}) {
   const pending = new Map<string, Record<string, unknown>>();
   let secretReads = 0;
   let serial = 0;
+  let refusing = false;
   const token = options.token === undefined ? TOKEN : options.token;
   const host = async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
@@ -116,6 +117,11 @@ export function createHarness(options: HarnessOptions = {}) {
         configuration: options.settings === undefined ? SETTINGS : options.settings,
       };
     if (method === "host.effect.admit") {
+      const { kind } = params["effect"] as { kind?: unknown };
+      if (refusing && kind === "presentation.publish") {
+        refusing = false;
+        throw new Error("Host frame refused before sending");
+      }
       const actionId = `a${++serial}`;
       pending.set(actionId, params["effect"] as Record<string, unknown>);
       return { actionId, actionRevision: "ar", remainingMs: 5000 };
@@ -219,6 +225,10 @@ export function createHarness(options: HarnessOptions = {}) {
     host: hostHelper,
     sent,
     panels,
+    /** The host refuses the next publication, as it does one it cannot take. */
+    refuseNextPanel() {
+      refusing = true;
+    },
     secretReads: () => secretReads,
     invoke: (handler: string, input: unknown, remainingMs?: number) =>
       consumer.invoke("occ", scope, handler, input as never, remainingMs),

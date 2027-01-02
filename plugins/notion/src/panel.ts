@@ -35,6 +35,7 @@ export interface Drawn {
   readonly table: boolean;
 }
 
+export const TOO_LONG = "Nothing was sent: the change is too long to show, split it.";
 export const IDLE =
   "Search Notion with /notion <words>, open a page or database with /notion <link>, query one with /notion db <link> <property>=<value>.";
 /** The Markdown a draft may hold: what one approval card shows whole; longer content goes through the model's tools in parts. */

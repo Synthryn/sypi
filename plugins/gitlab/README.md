@@ -68,7 +68,7 @@ numeric id works too.
 anything is shown), then **stages** the comment: the panel shows `Approve: Comment on !12` with the project, the
 item's title, the request, and the exact text, and the tool call waits for you. **Post** sends exactly that text;
 **Discard** (or no answer before the call's deadline) sends nothing and tells the model so. A comment typed in the
-panel and a **Retry** press stage the same card. A proposal no `POST` destination covers is refused before the card.
+panel and a **Retry** press stage the same card. A proposal no `POST` destination covers is refused before the card. A card that could not be shown is dropped: the call fails, and nothing can be sent from it later.
 
 `gitlab_mr_create` stages the same way: the card names `source → target` and the request, and shows the title and
 description exactly as sent (a draft gets the `Draft: ` title prefix). When the source branch is not on GitLab, the card

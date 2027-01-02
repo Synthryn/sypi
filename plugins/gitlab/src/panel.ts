@@ -44,6 +44,7 @@ export interface View {
   };
 }
 
+export const TOO_LONG = "Nothing was sent: the change is too long to show, split it.";
 export const IDLE =
   "Use /gitlab to see merge requests, issues and pipelines of this project; /gitlab issues, /gitlab pipelines, /gitlab !12, /gitlab #7 or /gitlab group/name.";
 /** The most bytes the comment field takes; the text sent is capped by MAX_BODY. */

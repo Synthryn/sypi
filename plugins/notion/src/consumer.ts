@@ -11,7 +11,7 @@ import { COMMAND, VIEW, root } from "./declarations.ts";
 import { viewDelivery } from "./delivery.ts";
 import { coverage, Host } from "./host.ts";
 import { idOf, record } from "./models.ts";
-import { IDLE, fit, interactionsOf, panelChildren, parts, type Drawn } from "./panel.ts";
+import { IDLE, fit, TOO_LONG, interactionsOf, panelChildren, parts, type Drawn } from "./panel.ts";
 import { addToDraft, navigate, startCreate, typed } from "./actions.ts";
 import { load, readDatabase, type Doc } from "./read.ts";
 import type { Session, WriteOutcome } from "./session.ts";
@@ -107,6 +107,26 @@ export class Consumer {
     const revision = record(result.value)["revision"];
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
     this.revisions.set(key, revision);
+  }
+  /**
+   * The panel with the card `id` in it. A card the host did not show is dropped: a later panel would
+   * bring it up, and Post would send it, after the call was reported as failed.
+   */
+  private async publishCard(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    session: Session,
+    config: Configuration | null,
+    id: string | undefined,
+  ) {
+    try {
+      await this.publish(occurrenceId, scope, session, config);
+    } catch (error) {
+      if (id === undefined) throw error;
+      // An earlier panel may have shown it already: then it was answered, and may have been sent.
+      if (!session.pending.delete(id)) return;
+      throw new NotionError(`${TOO_LONG} (${String(error)})`);
+    }
   }
   /** The panel is a convenience: a failure to draw it never fails the tool that asked. */
   private async show(
@@ -233,7 +253,7 @@ export class Consumer {
     // request that Post triggers. Nothing is sent unless Post is pressed before the deadline.
     const decision = Promise.withResolvers<WriteOutcome>();
     session.pending.set(id, { staged, config, decide: decision.resolve });
-    await this.publish(occurrenceId, scope, session, config);
+    await this.publishCard(occurrenceId, scope, session, config, id);
     const expiry = Promise.withResolvers<WriteOutcome>();
     const timer = setTimeout(
       () =>
@@ -273,17 +293,19 @@ export class Consumer {
     const config = await this.host.required(occurrenceId, scope);
     const api = this.api(occurrenceId, config);
     let settle: (() => void) | undefined;
+    let card: string | undefined;
     // What the last press reported is not about this one; a failure or an approval sets it again.
     session.notice = "";
     try {
       if (value.kind === "input") typed(session, nodeId, value.text);
       else if (value.kind !== "press") throw new NotionError("That action is no longer available.");
+      else if (nodeId === "stage") card = await this.stageDraft(api, session, config);
       else settle = await this.pressed(session, api, config, nodeId);
     } catch (error) {
       session.notice = error instanceof Error ? error.message : String(error);
     }
     try {
-      await this.publish(occurrenceId, scope, session, config);
+      await this.publishCard(occurrenceId, scope, session, config, card);
     } finally {
       // The waiting tool call is released only once the panel shows the result.
       settle?.();
@@ -299,12 +321,11 @@ export class Consumer {
   ): Promise<(() => void) | undefined> {
     const approval = /^(approve|discard)-(w\d+)$/u.exec(nodeId);
     if (approval?.[2]) return this.decide(api, session, approval[1] === "approve", approval[2]);
-    if (nodeId === "stage") await this.stageDraft(api, session, config);
-    else await navigate((doc) => this.open(session, doc), session, api, config, nodeId);
+    await navigate((doc) => this.open(session, doc), session, api, config, nodeId);
     return undefined;
   }
 
-  /** The draft as an approval card; the panel's own proposals have no tool call waiting on them. */
+  /** The draft as an approval card, by its id; the panel's own proposals have no tool call waiting on them. */
   private async stageDraft(api: Notion, session: Session, config: Configuration) {
     const draft = session.compose;
     if (!draft) throw new NotionError("Nothing to preview.");
@@ -314,8 +335,10 @@ export class Consumer {
         : await describeCreate(api, config, draft.target?.id, undefined, draft.title, draft.body);
     this.covered(config, staged);
     for (const [id, entry] of session.pending) if (!entry.decide) session.pending.delete(id);
-    session.pending.set(`w${++this.serial}`, { staged, config, decide: undefined });
+    const id = `w${++this.serial}`;
+    session.pending.set(id, { staged, config, decide: undefined });
     session.notice = "";
+    return id;
   }
 
   /** Sends or drops a pending change; returns what releases the tool call waiting on it. */

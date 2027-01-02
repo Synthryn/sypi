@@ -40,6 +40,7 @@ export interface View {
 /** What the panel says until Discord is connected: one action, not the setup steps (the command reports those). */
 const CONNECT_WHY =
   "Read channels and post with your approval. Connect with your Discord bot token.";
+export const TOO_LONG = "Nothing was sent: the change is too long to show, split it.";
 export const IDLE =
   "Use /discord to see the channels your bot can read; /discord #channel reads one, /discord post #channel text sends a message after you approve it.";
 export const INTERACTIONS = ["group", "text", "button", "input"] as const;

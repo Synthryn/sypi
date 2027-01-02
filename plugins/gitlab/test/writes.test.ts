@@ -334,3 +334,43 @@ describe("gitlab_mr_create", () => {
     expect(h.panels).toHaveLength(0);
   });
 });
+
+describe("a card the host did not show", () => {
+  const NOTE = `POST ${P}/merge_requests/12/notes`;
+
+  it("fails the call and is gone: the next comment still works and Post cannot send the failed one", async () => {
+    const h = start();
+    h.refuseNextPanel();
+    const failed = await h
+      .invoke("gitlab_comment", { ...COMMENT, body: "Never seen" })
+      .then(() => "", String);
+    const next = h.invoke("gitlab_comment", { ...COMMENT, body: "Seen" });
+    await waitFor(h, "approve-");
+    expect(h.panel()).not.toContain("Never seen");
+    await h.press("approve-w1");
+    expect(h.calls(NOTE)).toEqual([]);
+    await h.press("approve-w2");
+    expect(await next).toMatchObject({ status: "posted", preview: "Seen" });
+    expect(h.calls(NOTE)).toHaveLength(1);
+    expect(failed).toContain("Nothing was sent: the change is too long to show, split it.");
+  });
+
+  it("does not stay when the person wrote it, and the text goes back into the field", async () => {
+    const h = start();
+    await h.command("!12 acme/web");
+    h.refuseNextPanel();
+    const typed = await h.type("compose", "Never seen").then(() => "", String);
+    await h.press("approve-w1");
+    expect(h.calls(NOTE)).toEqual([]);
+    expect(h.panelIds()).not.toContain("approve-w1");
+    expect(h.nodes().find((node) => node.nodeId === "compose")?.value).toBe("Never seen");
+    expect(typed).toContain("Nothing was sent: the change is too long to show, split it.");
+
+    await h.command("pipelines 9001 acme/web");
+    h.refuseNextPanel();
+    const retry = h.panelIds().find((id) => id.startsWith("retry:")) ?? "";
+    await expect(h.press(retry)).rejects.toThrow("Nothing was sent");
+    await h.press("refresh");
+    expect(h.panelIds().filter((id) => id.startsWith("approve-"))).toEqual([]);
+  });
+});

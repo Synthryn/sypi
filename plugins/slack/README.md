@@ -49,7 +49,7 @@ you by the host (destination, revision and method), as for any network effect.
 channel, then **stage** the message: the panel shows `Approve: Post to #general` with the **exact text Slack will
 receive** and the **destination** (channel name and id, new message or the thread, and the method URL). **Post**
 sends exactly that; **Discard** (or no answer before the tool call's deadline) sends nothing and tells the model
-so. `slack_post` also asks the host for consent on every call.
+so. `slack_post` also asks the host for consent on every call. A card that could not be shown is dropped: the call fails, and nothing can be sent from it later.
 
 A message over 3000 characters, or too long once form-encoded for the host's 16 KiB request, is refused before a
 card shows. A failure after Post is reported as "Not confirmed"; one lost in transit says the message may have been

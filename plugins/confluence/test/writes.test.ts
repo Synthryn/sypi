@@ -340,3 +340,39 @@ describe("a draft written in the panel", () => {
     expect(h.panelIds()).not.toContain("approve-w1");
   });
 });
+
+describe("a card the host did not show", () => {
+  it("fails the call and is gone: the next change still works and Post cannot send the failed one", async () => {
+    const h = createHarness();
+    h.refuseNextPanel();
+    const failed = await h
+      .invoke("confluence_write", { mode: "append", id: PAGE, markdown: "Never seen" })
+      .then(() => "", String);
+    const next = h.invoke("confluence_write", { mode: "append", id: PAGE, markdown: "Seen" });
+    await eventually(() => expect(h.panels).not.toEqual([]));
+    expect(h.panel()).not.toContain("Never seen");
+    await h.press("approve-w1");
+    expect(h.writes()).toEqual([]);
+    await h.press("approve-w2");
+    expect(await next).toMatchObject({ status: "posted" });
+    expect(h.writes()).toHaveLength(1);
+    expect(failed).toContain("Nothing was sent: the change is too long to show, split it.");
+  });
+
+  it("does not stay when the person drafted it, and the draft does", async () => {
+    const h = createHarness();
+    await h.command(PAGE);
+    await h.press("append");
+    await h.type("c-body", "My draft");
+    h.refuseNextPanel();
+    const failed = await h.press("stage").then(() => "", String);
+    await h.press("approve-w1");
+    expect(h.writes()).toEqual([]);
+    expect(h.panelIds()).not.toContain("approve-w1");
+    expect(h.panelNodes("input").find((node) => node.nodeId === "c-body")?.value).toBe("My draft");
+    expect(failed).toContain("Nothing was sent: the change is too long to show, split it.");
+    await h.press("stage");
+    await h.press("approve-w2");
+    expect(h.writes()).toHaveLength(1);
+  });
+});
