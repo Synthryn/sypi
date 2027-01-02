@@ -61,21 +61,26 @@ export async function closeApproval(
   await ctx.commitApproval(approvalId, entry.target, decision);
 }
 
-/** Denies one approval of a revoked permission, whether or not the denial can be saved and told. */
-async function denyWaiting(
+/**
+ * Ends one approval of a turn that is being stopped, whether or not the decision can be saved and
+ * told. `unsaved` hears why it could not.
+ */
+export async function endApproval(
   ctx: RuntimeContext,
   approvalId: string,
   entry: ApprovalRecord,
+  decision: "denied" | "cancelled",
+  unsaved: (error: unknown) => void,
 ): Promise<void> {
   try {
-    await closeApproval(ctx, approvalId, entry, "denied");
+    await closeApproval(ctx, approvalId, entry, decision);
   } catch (error) {
-    ctx.reportFailure("the denial of a revoked permission's approval was not saved", error);
+    unsaved(error);
     // What waits is answered even if telling the windows fails as well.
-    entry.settle(entry.receipt?.decision ?? "denied");
+    entry.settle(entry.receipt?.decision ?? decision);
     if (entry.receipt) return;
     ctx.approvalRecords.delete(approvalId);
-    announceDecision(ctx, entry, { scope: entry.scope, approvalId, decision: "denied" });
+    announceDecision(ctx, entry, { scope: entry.scope, approvalId, decision });
   }
 }
 
@@ -89,13 +94,15 @@ export async function denyRevoked(
   profileId: string,
   family: GrantRecord["family"],
 ): Promise<void> {
+  const unsaved = (error: unknown) =>
+    ctx.reportFailure("the denial of a revoked permission's approval was not saved", error);
   try {
     for (const pending of ctx.pendingPluginApprovals.values())
       if (pending.target.execution.profileId === profileId) pending.settle(false);
     // Sent to the journal before the turns are stopped: it takes no decision for a turn that ended.
     const denials = [...ctx.approvalRecords]
       .filter(([, entry]) => !entry.receipt && entry.execution.profileId === profileId)
-      .map(([approvalId, entry]) => denyWaiting(ctx, approvalId, entry));
+      .map(([approvalId, entry]) => endApproval(ctx, approvalId, entry, "denied", unsaved));
     for (const active of ctx.activeTurns.values())
       if (active.execution.profileId === profileId) active.controller.abort();
     // No time limit ends a stdio server started under a command grant, so revoking one stops them.
