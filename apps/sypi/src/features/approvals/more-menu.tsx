@@ -19,7 +19,7 @@ export interface MoreItem {
 }
 
 /** The answers that allow more than this request: its command with other arguments, or its program. */
-export const patternItems = (
+const patternItems = (
   detail: ApprovalDetail | undefined,
   settings: SypiConfig["approvals"],
   approvals: Approvals,
@@ -34,6 +34,30 @@ export const patternItems = (
       note: `${settings.scopeLabel}: ${pattern.scope} ${pattern.risk}`,
       run: () => void approvals.decide(approvalId, "always", pattern.id),
     }));
+
+/** What the menu offers besides the answers that do not fit on the card. */
+export const otherItems = (
+  detail: ApprovalDetail | undefined,
+  settings: SypiConfig["approvals"],
+  approvals: Approvals,
+  approvalId: string,
+  reviewable: boolean,
+  reviewing: boolean,
+): MoreItem[] => [
+  ...(reviewable
+    ? [
+        {
+          id: "by-change",
+          text: settings.reviewByChange,
+          run: () => approvals.whole.set(undefined),
+        },
+      ]
+    : []),
+  ...(detail?.tool === "command"
+    ? [{ id: "deny-note", text: settings.denyNote, run: () => approvals.startNote(approvalId) }]
+    : []),
+  ...(reviewing ? [] : patternItems(detail, settings, approvals, approvalId)),
+];
 
 /** The card's "more" button and the menu of the answers that do not fit beside it. */
 export function MoreMenu({

@@ -208,6 +208,7 @@ export function ReviewKeys({
   masked,
   approvals,
   onLeave,
+  page,
   floating = false,
 }: {
   readonly approvalId: string;
@@ -215,6 +216,8 @@ export function ReviewKeys({
   readonly approvals: Approvals;
   /** Esc: back to the whole diff and the usual answers. */
   readonly onLeave: () => void;
+  /** How often a press went to the first unread row: one on the line that offers it moves the focus away. */
+  readonly page: number;
   /** The card floats above a sheet: the keys belong to the sheet until the card is used. */
   readonly floating?: boolean;
 }): ReactElement {
@@ -249,7 +252,7 @@ export function ReviewKeys({
   // In an open sheet the keys are the sheet's until the person is on the card (a click, or Tab).
   useEffect(() => {
     if (!state.editing && (!floating || cardFocus.current)) keys.current?.focus();
-  }, [state.editing, state.cursor, state.kept, floating]);
+  }, [state.editing, state.cursor, state.kept, page, floating]);
 
   const onKeyDown = (event: KeyEvent): void => {
     if (event.modifiers.length > 0) return;

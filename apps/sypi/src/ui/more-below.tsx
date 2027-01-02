@@ -47,10 +47,12 @@ export function MoreBelow({
   below,
   scroller,
   text,
+  onPress,
 }: {
   readonly below: boolean | undefined;
   /** Says something else in this row. */
   readonly text?: string | undefined;
+  readonly onPress?: (() => void) | undefined;
   readonly scroller: RefObject<DirectHandle | null>;
 }): ReactElement | null {
   const { config, theme } = useEnvironment();
@@ -61,6 +63,7 @@ export function MoreBelow({
   return (
     <div
       onWheel={onWheel}
+      {...(onPress ? { onClick: onPress } : {})}
       className={`flex flex-row items-center justify-center shrink-0 gap-1 text-subtle ${theme.typography.footnote}`}
     >
       {text !== undefined ? (

@@ -172,17 +172,21 @@ const MENU = [
   /^Always allow this program/u,
 ];
 
-/** Tries to allow the waiting request by every way the card has: each key, held; each button; each menu entry. */
-export async function allowEveryWay(t: Mounted): Promise<void> {
+/** Tries to allow the waiting request by every way the card has: each key, held; each button; each menu entry. A try may scroll: `look` runs after each. */
+export async function allowEveryWay(t: Mounted, look = (): void => undefined): Promise<void> {
+  const settled = async (): Promise<void> => {
+    await t.refresh();
+    look();
+  };
   for (const action of ["allowOnce", "allowSession", "allowAlways"])
     for (let held = 0; held < 3; held++) {
       await t.actions.run(`approval.${action}`);
-      await t.refresh();
+      await settled();
     }
   for (const name of ALLOWS) {
     const button = t.view.queryByRole("button", { name });
     if (button !== null) await t.view.user.press(button);
-    await t.refresh();
+    await settled();
   }
   for (const name of MENU) {
     const menu = t.view.queryByRole("button", { name: "More answers" });
@@ -192,7 +196,7 @@ export async function allowEveryWay(t: Mounted): Promise<void> {
     // A press beside the menu closes it. A lone Escape could be read as one key with the next press.
     if (entry === null) await t.view.user.pointer({ column: 0, row: 0, action: "click" });
     else await t.view.user.press(entry);
-    await t.refresh();
+    await settled();
   }
 }
 
@@ -200,18 +204,21 @@ export async function allowEveryWay(t: Mounted): Promise<void> {
 export async function allowedAfter(
   t: Mounted,
   ends: readonly string[],
-  allow: (t: Mounted) => unknown = allowEveryWay,
+  allow: (t: Mounted, look: () => void) => unknown = allowEveryWay,
   by: "scrollDown" | "pageDown" = "scrollDown",
 ): Promise<boolean> {
   const seen = new Set<string>();
   const look = (): void => {
+    // What was on screen before the press that allowed it.
+    if (t.control.answers.length > 0) return;
     const now = said(t);
     for (const end of ends) if (now.includes(end.replaceAll(" ", ""))) seen.add(end);
   };
   for (let step = 0; step < 400; step++) {
     look();
-    await allow(t);
+    await allow(t, look);
     if (t.control.answers.length > 0) return seen.size === ends.length;
+    await t.refresh();
     look();
     await t.actions.run(`approval.${by}`);
     await t.refresh();

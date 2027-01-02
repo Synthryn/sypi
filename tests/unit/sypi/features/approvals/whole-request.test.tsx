@@ -78,7 +78,7 @@ describe("a request of any tool", () => {
     for (const columns of [160, 70]) {
       const t = await mount(quick, 30, columns);
       try {
-        await t.ask("a1", tool(lines(30)));
+        await t.ask("a1", tool(lines(80)));
         await t.view.user.press(t.view.getByRole("button", { name: "Show all" }));
         for (const name of [/Allow once/u, /Allow for session/u, /Always allow/u]) {
           let answer = t.view.queryByRole("button", { name });
@@ -86,12 +86,14 @@ describe("a request of any tool", () => {
             await t.view.user.press(t.view.getByRole("button", { name: "More answers" }));
             answer = t.view.getByRole("menuitem", { name });
           }
+          const shown = t.view.frame();
           await t.view.user.press(answer);
           await t.refresh();
+          // The press shows the next rows instead.
+          expect(t.view.frame()).not.toBe(shown);
         }
         expect(seesEnd(t)).toBe(false);
         expect(t.control.answers).toEqual([]);
-        expect(t.view.frame()).toContain("out of sight");
       } finally {
         await t.view.unmount();
       }

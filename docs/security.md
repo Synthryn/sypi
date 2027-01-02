@@ -204,8 +204,11 @@ approval appears above the composer (slot `approval`). It shows what is asked, w
 arguments (`approvals.showArguments`, at most `approvals.maxArgumentLines` lines) and the scope a
 lasting answer would cover. With `approvals.showArguments` or `approvals.showDiff` off the card says so,
 and "Show all" has to be opened before the request can be allowed. A request longer than its card can be allowed
-only once every row of it was on screen: after a jump over some of them the card says which rows were not shown yet,
-and scrolling through them, up or down, is enough. Deny is always possible. If several wait, the panel says how many more are queued.
+only once every row of it was on screen. After a jump over some of them the card says how many rows were not shown yet
+and which key leads to them; scrolling through them, up or down, is enough. A press on that line or on "More below",
+and any Allow pressed while rows are left, goes to the first of them and allows nothing; the next answer counts after
+`ask.permissionGuardMillis`, so pressing Allow again and again pages through the request and allows it at the end.
+Deny is always possible. If several wait, the panel says how many more are queued.
 
 | Answer            | Key    | Effect                                                           |
 | ----------------- | ------ | ---------------------------------------------------------------- |
