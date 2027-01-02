@@ -117,6 +117,7 @@ export async function startPrivateRuntimeApplication(
       });
   }, 60_000);
   retentionTimer.unref();
+  let tornDown = false;
 
   return {
     socketPath: ctx.service.socketPath,
@@ -178,6 +179,12 @@ export async function startPrivateRuntimeApplication(
     async close(): Promise<void> {
       if (!ctx.service) return;
       const service = ctx.service;
+      const releaseService = async () => {
+        await service.close();
+        ctx.service = undefined;
+      };
+      // A request that was still running kept the socket and the lease; all else has ended.
+      if (tornDown) return releaseService();
       ctx.closing = true;
       stopWaitingForSpace(ctx.journal);
       // Every step runs even when one before it fails: a skipped journal close leaves its worker
@@ -208,14 +215,13 @@ export async function startPrivateRuntimeApplication(
       for (const controller of ctx.modelCatalogueControllers) controller.abort();
       await step(() => ctx.clearDetachTimer());
       await step(() => service.waitForActiveDispatches("client.provider.models.list"));
-      await step(() => service.close());
+      await step(releaseService);
       await step(() => closeAllWarmers());
       await step(() => closeAllKeepalives());
       await step(() => ctx.accounts.sockets.close());
       for (const sessionId of ctx.pluginSessions.keys())
         await step(() => ctx.sessionPluginEvent(sessionId, "session.closed"));
       ctx.pluginSessions.clear();
-      ctx.service = undefined;
       for (const entry of ctx.queue.values()) {
         await step(() => entry.lease?.release());
         await step(() => entry.releaseCustomization?.());
@@ -226,6 +232,7 @@ export async function startPrivateRuntimeApplication(
       await step(() => ctx.settleSessionHosts());
       await step(() => ctx.managedPlugins?.close());
       await step(() => ctx.journal.close());
+      tornDown = true;
       if (errors.length > 0)
         throw new AggregateError(errors, "could not cleanly close the runtime");
     },
