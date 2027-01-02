@@ -9,8 +9,8 @@ import type {
   RuntimeControl,
 } from "../../../../../apps/sypi/src/runtime/control.ts";
 import { shellKeys } from "../../../../../apps/sypi/src/shell/shell-keys.ts";
-import { createSlotRegistry } from "../../../../../apps/sypi/src/slots/registry.ts";
-import { Slot, SlotsProvider } from "../../../../../apps/sypi/src/slots/slot.tsx";
+import { createSlotRegistry, drawnAs } from "../../../../../apps/sypi/src/slots/registry.ts";
+import { Slot, SlotsProvider, UiModeProvider } from "../../../../../apps/sypi/src/slots/slot.tsx";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
 import { createClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
 import type { ApprovalDetail } from "../../../../../apps/sypi/src/state/entities.ts";
@@ -115,14 +115,16 @@ export async function mount(
       <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
         <SlotsProvider value={slots}>
           <EnvironmentProvider value={{ theme, config: current, actions, graphics: false }}>
-            <div
-              // The shell's own keys: they reach a card in an open sheet, where the page's do not.
-              {...shellKeys(actions, false)}
-              className="flex flex-col h-full w-full bg-canvas text-ink"
-            >
-              <Slot id="approval" />
-              {sheet}
-            </div>
+            <UiModeProvider value={drawnAs(current.ui.mode)}>
+              <div
+                // The shell's own keys: they reach a card in an open sheet, where the page's do not.
+                {...shellKeys(actions, false)}
+                className="flex flex-col h-full w-full bg-canvas text-ink"
+              >
+                <Slot id="approval" />
+                {sheet}
+              </div>
+            </UiModeProvider>
           </EnvironmentProvider>
         </SlotsProvider>
       </ThemeProvider>
@@ -187,7 +189,8 @@ export async function allowEveryWay(t: Mounted): Promise<void> {
     if (menu === null) return;
     await t.view.user.press(menu);
     const entry = t.view.queryByRole("menuitem", { name });
-    if (entry === null) await t.view.user.keyboard("{Escape}");
+    // A press beside the menu closes it. A lone Escape could be read as one key with the next press.
+    if (entry === null) await t.view.user.pointer({ column: 0, row: 0, action: "click" });
     else await t.view.user.press(entry);
     await t.refresh();
   }

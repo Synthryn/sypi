@@ -52,8 +52,7 @@ const refused = async (t: Mounted): Promise<void> => {
   await allowEveryWay(t);
   expect(t.control.answers).toEqual([]);
   expect(said(t)).toContain("outofsight");
-  // The menu lies over the page: nothing under it counts as seen.
-  await t.view.user.keyboard("{Escape}");
+  // A menu lies over the page: nothing under it counts as seen.
   expect(t.view.queryByRole("menuitem", { name: /./u })).toBeNull();
 };
 const byKey = (t: Mounted) => t.actions.run("approval.allowOnce");
