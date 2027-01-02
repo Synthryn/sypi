@@ -1,7 +1,8 @@
-import { useContext, useState, type ReactElement } from "react";
+import { useContext, type ReactElement } from "react";
 import { Separator, useRenderContext } from "@synthryn/sytui";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
+import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { builtinThemes } from "../../theme/themes/builtin.ts";
 import {
@@ -20,8 +21,7 @@ import {
 } from "../../ui/index.ts";
 import { FitScroll } from "./fit-scroll.tsx";
 import type { OnboardingPage, ThemeChoice } from "./page.ts";
-
-type SchemeFilter = "all" | "dark" | "light";
+import { shownThemes, type SchemeFilter } from "./theme-position.ts";
 
 interface SwatchTriple {
   readonly canvas: string;
@@ -192,8 +192,8 @@ export function ThemeColumns({
   const { config, theme } = useEnvironment();
   const text = config.onboarding.text;
   const { columns } = useRenderContext().viewport;
-  const [scheme, setScheme] = useState<SchemeFilter>("all");
-  const [query, setQuery] = useState("");
+  const { scheme, query } = useStore(page.state, (s) => s.themeFilter);
+  const setQuery = (next: string): void => page.filterThemes({ query: next });
   const [dark, light] = page.themeColumns();
   const swatches = swatchMap();
   const fallbackSwatch: SwatchTriple = {
@@ -203,18 +203,15 @@ export function ThemeColumns({
   };
   const swatchFor = (id: string): SwatchTriple => swatches.get(id) ?? fallbackSwatch;
 
-  const needle = query.trim().toLowerCase();
-  const matches = (choice: ThemeChoice): boolean =>
-    needle === "" ? true : `${choice.name} ${choice.id}`.toLowerCase().includes(needle);
-  const darkMatches = scheme === "light" ? [] : dark.filter(matches);
-  const lightMatches = scheme === "dark" ? [] : light.filter(matches);
+  const needle = query.trim();
+  const [darkMatches, lightMatches] = shownThemes([dark, light], { scheme, query });
   const combined = [...darkMatches, ...lightMatches];
 
   const chooseScheme = (next: string): void => {
     const filter = next as SchemeFilter;
-    setScheme(filter);
+    page.filterThemes({ scheme: filter });
     if (filter === "all") return;
-    const pool = filter === "dark" ? dark.filter(matches) : light.filter(matches);
+    const pool = shownThemes([dark, light], { scheme: filter, query }).flat();
     const activeChoice = [...dark, ...light].find((item) => item.id === current);
     if (activeChoice?.scheme !== filter && pool[0] !== undefined) {
       page.selectTheme(pool[0].id);

@@ -15,7 +15,7 @@ import { createBundles, firstRunBundles, type Bundles } from "../extensions/bund
 import { profileFlow, startersOf, START_FLOW, type Flow } from "./flow.ts";
 import { fill } from "../../text/template.ts";
 import { createToolSwitches, type ToolSwitches } from "../grants/tool-switches.ts";
-import { themePosition } from "./theme-position.ts";
+import { ALL_THEMES, themeKeys, type ThemeFilter } from "./theme-position.ts";
 import { flipSwitch, permSwitches, type PermSwitches } from "./perm-switches.ts";
 import { permRows, type PermRow } from "./permission-lines.ts";
 import { modelSources, modelsSources } from "../../config/domains/models-catalogs.ts";
@@ -48,6 +48,8 @@ interface PageState {
   /** A runtime call the flow waits on is out: its button shows it, and a second press does nothing. */
   readonly busy: boolean;
   readonly switches: PermSwitches;
+  /** The theme step's scheme choice and search, which the theme keys follow. */
+  readonly themeFilter: ThemeFilter;
 }
 
 export interface OnboardingPage {
@@ -68,13 +70,14 @@ export interface OnboardingPage {
   skipStep(): void;
   tour(): void;
   skipAll(): void;
-  /** Moves up or down the theme's column, previewing each theme live. */
+  /** Moves up or down the theme's column among the shown themes, previewing each one live. */
   moveTheme(delta: number): void;
   /** Moves to the other theme column on the same row, or returns false at the edge. */
   crossTheme(direction: 1 | -1): boolean;
   selectTheme(id: string): void;
   /** The themes on offer: dark column, then light column. */
   themeColumns(): readonly [readonly ThemeChoice[], readonly ThemeChoice[]];
+  filterThemes(change: Partial<ThemeFilter>): void;
   /** Key basics groups read from the live keymap. */
   keyGroups(): readonly KeyGroup[];
   reloadBundles(): void;
@@ -125,6 +128,7 @@ export function createOnboardingPage(deps: {
     flow: START_FLOW,
     busy: false,
     switches: { sandbox: false, trust: false },
+    themeFilter: ALL_THEMES,
   });
   const patch = (changes: Partial<PageState>): void => state.set((s) => ({ ...s, ...changes }));
   let inFlight = 0;
@@ -209,7 +213,7 @@ export function createOnboardingPage(deps: {
   const go = (to: number): void => {
     const { steps } = state.get();
     if (to >= steps.length) return close(true);
-    patch({ step: Math.max(0, to), notice: undefined });
+    patch({ step: Math.max(0, to), notice: undefined, themeFilter: ALL_THEMES });
     if (steps[to] === "grants") {
       const starter = state.get().flow.created?.offer.starter;
       const at = rowsOfPerms().findIndex((row) => row.kind === "preset" && row.starter === starter);
@@ -284,6 +288,7 @@ export function createOnboardingPage(deps: {
         flow: START_FLOW,
         busy: false,
         switches: permSwitches(settings),
+        themeFilter: ALL_THEMES,
       });
       bundles.clear(true);
       if (steps[0] === "import") void flow.scan();
@@ -331,24 +336,13 @@ export function createOnboardingPage(deps: {
       if (open && steps[step] === "bundles") void bundles.load(!deps.config().onboarding.done);
     },
     skipAll: () => close(false),
-    moveTheme(delta) {
-      const columns = themeColumns();
-      const { column, row } = themePosition(columns, app.get().themeId);
-      const list = columns[column];
-      const next = list[Math.max(0, Math.min(list.length - 1, (row < 0 ? 0 : row) + delta))];
-      if (next !== undefined) showTheme(next.id);
-    },
-    crossTheme(direction) {
-      const columns = themeColumns();
-      const { column, row } = themePosition(columns, app.get().themeId);
-      const other = column + direction;
-      if (other !== 0 && other !== 1) return false;
-      const list = columns[other];
-      const next = list[Math.min(list.length - 1, Math.max(0, row))];
-      if (next === undefined) return false;
-      showTheme(next.id);
-      return true;
-    },
+    ...themeKeys({
+      offered: themeColumns,
+      filter: () => state.get().themeFilter,
+      current: () => app.get().themeId,
+      show: showTheme,
+    }),
+    filterThemes: (change) => patch({ themeFilter: { ...state.get().themeFilter, ...change } }),
     starters,
     moveStarter: (delta) => flow.move(delta),
     chooseStarter: (at) => flow.move(at - state.get().flow.choice),
