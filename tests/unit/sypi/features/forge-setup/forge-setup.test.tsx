@@ -17,7 +17,7 @@ import {
   FORGE_SETUP_OPEN,
   forgeSetupFeature,
 } from "../../../../../apps/sypi/src/features/forge-setup/index.tsx";
-import { GIT_API, GIT_HOST, PLAIN } from "./details.ts";
+import { GIT_API, GIT_HOST, PLAIN, REACH } from "./details.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -136,6 +136,16 @@ describe("guided Git host setup", () => {
     expect(m.view.frame()).toContain("Connected http://127.0.0.1:3100");
     expect(m.view.frame()).not.toContain("s3cret");
   });
+
+  it.each(REACH)(
+    "saves %s with private %s and loopback %s",
+    async (url, allowPrivateAddresses, loopbackDevelopment) => {
+      const m = await mount();
+      await fill(m, [url]);
+      await connect(m);
+      expect(await listed(m)).toMatchObject([{ allowPrivateAddresses, loopbackDevelopment }]);
+    },
+  );
 
   it("refuses a bad address and writes nothing", async () => {
     const m = await mount();

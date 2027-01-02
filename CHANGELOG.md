@@ -43,6 +43,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   the settings of EMR and Dataproc clusters and in the app settings of Azure web and function apps.
 - More files have every value masked: `redaction.secretFiles` now also covers `.netrc`, `_netrc`,
   `.npmrc`, `.pypirc`, `.docker/config.json` and `.kube/config`.
+- The guided Git host and work tracker setups no longer allow private or loopback addresses for a host
+  name that only starts like one, such as `10.example.com`. Destinations saved before are unchanged.
 
 ### Added
 

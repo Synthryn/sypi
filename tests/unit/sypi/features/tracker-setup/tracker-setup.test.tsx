@@ -122,6 +122,24 @@ describe("guided work tracker setup", () => {
   });
 
   it.each([
+    ["https://10.example.com", false, false],
+    ["https://192.168.example.com", false, false],
+    ["https://localhost.example.com", false, false],
+    ["http://127.example.com", false, false],
+    ["https://172.16.0.1", true, false],
+    ["http://127.0.0.1:8080", true, true],
+  ])(
+    "saves %s with private %s and loopback %s",
+    async (url, allowPrivateAddresses, loopbackDevelopment) => {
+      const m = await mount();
+      await fill(m, [url, "acme", "key"]);
+      await connect(m);
+      const reach = { allowPrivateAddresses, loopbackDevelopment };
+      expect(await listed(m)).toMatchObject([reach, reach, reach]);
+    },
+  );
+
+  it.each([
     [
       "a bad address",
       ["https://user:pw@plane.example.invalid/", "acme", "key"],
