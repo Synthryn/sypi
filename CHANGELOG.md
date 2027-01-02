@@ -227,6 +227,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   its settings or its spend ledger. One wrong setting used to switch the limit off without a word.
 - The cost guard plugin keeps its limit after one failed read of its settings or ledger or a refused
   status line. It counted nothing from then on. It also says when SyPi could not report some spending.
+- The cost guard plugin says in every open folder when its spend ledger was damaged or removed and the
+  count starts from zero, not only in the one that found it.
 - The cost guard plugin counts the spending of all folders in use together. They overwrote each other's,
   so a daily or monthly limit stopped too late.
 - `/insights` keeps what several folders in use at the same time record, instead of the last one's only.

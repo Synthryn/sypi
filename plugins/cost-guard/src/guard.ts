@@ -107,16 +107,17 @@ export class Guard {
     const all = meters(config, this.ledger, input.scope.sessionId, this.now());
     // Without a limit that stops requests, an unreadable ledger switches nothing off.
     if (config.hardStop && all.length > 0) {
-      const { aside } = this.ledger;
-      this.ledger.aside = undefined;
       if (unread !== undefined)
         return refusal(
           `Nothing was sent. Turn Cost guard off in /plugins or move its spend file away: it cannot be read (${unread}). File: ${this.ledger.file}`,
         );
-      if (aside !== undefined)
+      const { restarted } = this.ledger;
+      if (restarted !== undefined) {
+        this.ledger.told();
         return refusal(
-          `Nothing was sent. Send it again to go on: Cost guard's spend file was damaged, so spending counts from zero again. The old file is ${aside}`,
+          `Nothing was sent. Send it again to go on: Cost guard's spend file was damaged or removed, so spending counts from zero again.${restarted.file === "" ? "" : ` The old file is ${restarted.file}`}`,
         );
+      }
       if (this.ended !== undefined)
         return refusal(
           `Nothing was sent. Turn Cost guard off in /plugins or restart SyPi: what requests cost is no longer reported to it (${this.ended}).`,

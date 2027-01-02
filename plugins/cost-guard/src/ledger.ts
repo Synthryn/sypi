@@ -36,6 +36,15 @@ interface Data {
   seen: string[];
   /** Warnings already raised, so each threshold speaks once per period and limit. */
   alerts: string[];
+  /** The last time the count started again from zero, for the processes that did not see it happen. */
+  restart?: Restart;
+}
+interface Restart {
+  readonly at: number;
+  /** Where the damaged ledger was moved; empty when the ledger was gone. */
+  readonly file: string;
+  /** Whether a refusal told it to the person. */
+  readonly told: boolean;
 }
 export interface Usage {
   readonly input: number | null;
@@ -64,6 +73,10 @@ const TOTALS = Object.keys(empty());
 const isTotals = (value: unknown): value is Totals => hasNumbers(value, TOTALS);
 const isSession = (value: unknown): value is Session =>
   hasNumbers(value, [...TOTALS, "at", "raiseUsd", "raiseTokens"]);
+const isRestart = (value: unknown): value is Restart =>
+  hasNumbers(value, ["at"]) &&
+  typeof value["file"] === "string" &&
+  typeof value["told"] === "boolean";
 const isStrings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 const isData = (value: unknown): value is Data =>
@@ -76,7 +89,8 @@ const isData = (value: unknown): value is Data =>
   isRecord(value["sessions"]) &&
   Object.values(value["sessions"]).every(isSession) &&
   isStrings(value["seen"]) &&
-  isStrings(value["alerts"]);
+  isStrings(value["alerts"]) &&
+  (value["restart"] === undefined || isRestart(value["restart"]));
 
 const part = (value: number) => String(value).padStart(2, "0");
 export function dayKey(at: number, utc: boolean): string {
@@ -127,8 +141,8 @@ export class Ledger {
   private unsaved: ((data: Data) => void)[] = [];
   /** Why they could not be written. */
   problem: string | undefined;
-  /** Where a damaged ledger was moved, until it was said that the count starts again. */
-  aside: string | undefined;
+  /** The count started again from zero, until `told`. */
+  restarted: Restart | undefined;
   readonly file: string;
 
   constructor(directory: string) {
@@ -144,25 +158,53 @@ export class Ledger {
   refresh(): void {
     this.flush();
     this.reload();
+    // A restart is written at once: the other processes learn of it from the file.
+    if (this.problem === undefined) this.flush();
+  }
+
+  /** The person was told that the count started again. */
+  told(): void {
+    this.restarted = undefined;
+    this.change((data) => {
+      if (data.restart) data.restart = { ...data.restart, told: true };
+    });
+  }
+
+  private restart(file: string): void {
+    const known = this.data.restart?.at;
+    const restart = { at: Date.now(), file, told: false };
+    this.unsaved.push((data) => {
+      // Another process may have noted the same one first.
+      if (data.restart === undefined || data.restart.at === known) data.restart = restart;
+    });
   }
 
   private reload(holding = false): void {
     const version = versionOf(this.file);
     if (version === this.version) return;
-    const data = this.load(holding);
+    const found = this.load(holding);
+    const data = found ?? blank();
     for (const change of this.unsaved) change(data);
+    const { restart } = data;
+    // One that was told before this process had a ledger is an old one.
+    if (restart && restart.at !== this.data.restart?.at && !(restart.told && this.version === ""))
+      this.restarted = restart;
     this.data = data;
-    this.version = version;
+    this.version = found ? version : "";
   }
 
-  /** A damaged ledger is set aside so the next save cannot reset the spend history. */
-  private load(holding: boolean): Data {
+  /**
+   * The ledger in the file; undefined when there is none. A damaged one is set aside so the next save
+   * cannot reset the spend history.
+   */
+  private load(holding: boolean): Data | undefined {
     let text: string;
     try {
       text = readFileSync(this.file, "utf8");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return blank();
-      throw error;
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (this.version !== "") this.restart("");
+      return undefined;
     }
     let parsed: unknown;
     try {
@@ -173,8 +215,8 @@ export class Ledger {
     if (isData(parsed)) return parsed;
     // Another process may have replaced it by now: only the holder of the lock may move it.
     if (!holding) return locked(this.file, () => this.load(true));
-    this.aside = setAside(this.file);
-    return blank();
+    this.restart(setAside(this.file));
+    return undefined;
   }
 
   /** Writes what is not in the file yet. What cannot be written is kept and tried again later. */

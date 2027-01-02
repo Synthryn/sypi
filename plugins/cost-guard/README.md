@@ -8,7 +8,7 @@ Counts what every model request costs and refuses the next one once a budget is 
 - **`/budget`** opens a panel: remaining budget per limit as bars, and today's and this month's spend by model (cost, tokens, requests) as bars scaled to the biggest spender.
 - **Raise limit** (a button in the panel, or `/budget raise`): adds `raiseAmount` and `raiseTokens` to every limit for that one session, so the stop lifts for it and no other.
 
-When Cost guard cannot tell whether a limit is reached, it refuses the request too instead of letting it go out without one. The message says what is wrong: a setting it does not take (correct it under [Package settings](#package-settings)), or a spend ledger it cannot read while a limit with `hardStop` is set. Turning the package off in `/plugins` always lets requests go again. A damaged ledger is kept beside the new one as `ledger.json.bad-<time>`; the next request is refused once to say that the count starts from zero.
+When Cost guard cannot tell whether a limit is reached, it refuses the request too instead of letting it go out without one. The message says what is wrong: a setting it does not take (correct it under [Package settings](#package-settings)), or a spend ledger it cannot read while a limit with `hardStop` is set. Turning the package off in `/plugins` always lets requests go again. A damaged ledger is kept beside the new one as `ledger.json.bad-<time>`; each folder in use refuses its next request once to say that the count starts from zero. The same happens when the ledger was deleted while SyPi ran.
 
 A request that is already running is never cut off: the count is exact after each finished provider call, so a limit can be passed by at most one request in each folder in use.
 
