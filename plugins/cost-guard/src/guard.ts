@@ -30,21 +30,29 @@ const log = (error: unknown) =>
 export class Guard {
   /** Usage that came in while the settings or the ledger could not be read; counted before the next request. */
   private readonly uncounted: Observed["event"][] = [];
+  /** The last settings that could be read: what is still uncounted when the process ends is counted by them. */
+  private known: Configuration | undefined;
+  /** Why the host stopped reporting usage; it does not start again by itself. */
+  private ended: string | undefined;
+  /** The same, until a refusal said that usage is missing. */
+  private missed: string | undefined;
   private toldUnsaved = false;
 
   constructor(
     private readonly host: Host,
     private readonly ledger: Ledger,
     private readonly publisher: Publisher,
+    /** Asks the host for the usage reports. */
+    private readonly subscribe: () => Promise<unknown>,
     private readonly now: () => number = Date.now,
   ) {}
 
-  private status(occurrenceId: string, scope: PluginHostScope, config: Configuration) {
+  private async status(occurrenceId: string, scope: PluginHostScope, config: Configuration) {
     const at = this.now();
     const all = meters(config, this.ledger, scope.sessionId, at);
     const today = this.ledger.total(dayKey(at, config.utc)).usd;
     const meter = tightest(all);
-    return this.publisher.status(
+    await this.publisher.status(
       occurrenceId,
       scope,
       config.statusSegment ? segment(config, meter, today) : "",
@@ -85,7 +93,9 @@ export class Guard {
             `Nothing was sent. Correct Cost guard in Settings > Plugins > Package settings or turn it off in /plugins: ${error.why}.`,
           );
     }
+    this.known = config;
     if (!config.enabled) return UNCHANGED;
+    await this.resume();
     let unread: string | undefined;
     try {
       this.ledger.refresh();
@@ -107,6 +117,17 @@ export class Guard {
         return refusal(
           `Nothing was sent. Send it again to go on: Cost guard's spend file was damaged, so spending counts from zero again. The old file is ${aside}`,
         );
+      if (this.ended !== undefined)
+        return refusal(
+          `Nothing was sent. Turn Cost guard off in /plugins or restart SyPi: what requests cost is no longer reported to it (${this.ended}).`,
+        );
+      if (this.missed !== undefined) {
+        const why = this.missed;
+        this.missed = undefined;
+        return refusal(
+          `Nothing was sent. Send it again to go on: some spending since the last request was not reported to Cost guard and is not counted (${why}).`,
+        );
+      }
     }
     const stops = blocking(config, all);
     if (stops.length > 0)
@@ -116,6 +137,33 @@ export class Guard {
     return all.some((meter) => meter.level === "stop")
       ? { status: "replaced", value: { instructions: [...input.instructions, WRAP_UP] } }
       : UNCHANGED;
+  }
+
+  /** The host reports no more usage: it gave up on a report, or too many were waiting. */
+  reportsEnded(reason: string): void {
+    this.ended = reason;
+    this.missed = reason;
+  }
+
+  /** Asks for the reports again after they ended. */
+  private async resume(): Promise<void> {
+    const reason = this.ended;
+    if (reason === undefined) return;
+    // Before the answer, so requests that go out together do not each subscribe.
+    this.ended = undefined;
+    try {
+      await this.subscribe();
+    } catch (error) {
+      this.ended = reason;
+      log(error);
+    }
+  }
+
+  /** The process ends: counts what is left and writes what is not in the file yet. */
+  finish(): void {
+    const config = this.known;
+    if (config?.enabled) for (const event of this.uncounted.splice(0)) this.count(event, config);
+    this.ledger.flush();
   }
 
   /** Adds one finished call to the ledger; false when it was counted before. */
@@ -145,6 +193,7 @@ export class Guard {
     );
   }
 
+  /** Never throws: the host ends the reports for good when one fails, and the limit with them. */
   async observe(params: Observed): Promise<void> {
     const { event } = params;
     if (event.phase !== "model.usage" || !event.usage || event.context.kind !== "operation") return;
@@ -152,16 +201,18 @@ export class Guard {
     let config: Configuration;
     try {
       config = await this.host.settings(params.occurrenceId, scope);
+      this.known = config;
       if (config.enabled) this.ledger.refresh();
     } catch (error) {
       if (error instanceof SettingError && error.off) return;
       this.uncounted.push(event);
-      throw error;
+      log(error);
+      return;
     }
     if (!config.enabled || !this.count(event, config)) return;
     const all = meters(config, this.ledger, scope.sessionId, this.now());
-    await this.status(params.occurrenceId, scope, config);
-    await this.unsaved(params.occurrenceId, scope);
+    await this.status(params.occurrenceId, scope, config).catch(log);
+    await this.unsaved(params.occurrenceId, scope).catch(log);
     if (!config.notify) return;
     const crossed = all.filter(
       (meter) =>
@@ -172,12 +223,14 @@ export class Guard {
     );
     if (crossed.length === 0) return;
     const stop = crossed.some((meter) => meter.level === "stop");
-    await this.publisher.notice(
-      params.occurrenceId,
-      scope,
-      stop && config.hardStop ? "error" : "warning",
-      `Budget: ${crossed.map((meter) => sentence(config, meter)).join(" ")}${stop && config.hardStop ? ` ${RAISE_HINT}` : ""}`,
-    );
+    await this.publisher
+      .notice(
+        params.occurrenceId,
+        scope,
+        stop && config.hardStop ? "error" : "warning",
+        `Budget: ${crossed.map((meter) => sentence(config, meter)).join(" ")}${stop && config.hardStop ? ` ${RAISE_HINT}` : ""}`,
+      )
+      .catch(log);
   }
 
   /** Says once that spending waits to be written; it counts here, but other folders do not see it. */

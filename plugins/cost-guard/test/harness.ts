@@ -71,7 +71,13 @@ export function rig(
     status: reg("status"),
     notice: reg("notice"),
   });
-  const guard = new Guard(host, ledger, publisher, () => clock);
+  const guard = new Guard(
+    host,
+    ledger,
+    publisher,
+    () => Promise.resolve(),
+    () => clock,
+  );
   let effects = 0;
   return {
     guard,
