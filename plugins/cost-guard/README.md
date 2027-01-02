@@ -8,7 +8,7 @@ Counts what every model request costs and refuses the next one once a budget is 
 - **`/budget`** opens a panel: remaining budget per limit as bars, and today's and this month's spend by model (cost, tokens, requests) as bars scaled to the biggest spender.
 - **Raise limit** (a button in the panel, or `/budget raise`): adds `raiseAmount` and `raiseTokens` to every limit for that one session, so the stop lifts for it and no other.
 
-When Cost guard cannot tell whether a limit is reached, it refuses the request too instead of letting it go out without one. The message says what is wrong: a setting it does not take (correct it in Settings → Plugins → Package settings), or a spend ledger it cannot read while a limit with `hardStop` is set. Turning the package off in `/plugins` always lets requests go again. A damaged ledger is kept beside the new one as `ledger.json.bad-<time>`; the next request is refused once to say that the count starts from zero.
+When Cost guard cannot tell whether a limit is reached, it refuses the request too instead of letting it go out without one. The message says what is wrong: a setting it does not take (correct it under [Package settings](#package-settings)), or a spend ledger it cannot read while a limit with `hardStop` is set. Turning the package off in `/plugins` always lets requests go again. A damaged ledger is kept beside the new one as `ledger.json.bad-<time>`; the next request is refused once to say that the count starts from zero.
 
 A request that is already running is never cut off: the count is exact after each finished provider call, so a limit can be passed by at most one request in each folder in use.
 
@@ -28,6 +28,8 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 The runtime reports each finished call's token counts (input including cached input, output, cached) and, for providers that report it, the cost in US dollars. A reported cost always wins. Otherwise the cost is worked out from your `prices`; a model with neither is counted in tokens only and the panel says how many requests were unpriced. Token limits need no prices.
 
 ## Package settings
+
+They belong to the profile: type `/profile`, choose the profile, edit the row **Package cost-guard** as JSON and press **Save**.
 
 | Setting                                                          | Meaning                                                                                      | Default        |
 | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------- |
