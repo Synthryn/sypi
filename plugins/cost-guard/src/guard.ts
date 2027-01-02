@@ -90,7 +90,7 @@ export class Guard {
       return error.off
         ? UNCHANGED
         : refusal(
-            `Nothing was sent. Correct Cost guard in Settings > Plugins > Package settings or turn it off in /plugins: ${error.why}.`,
+            `Nothing was sent. Correct the row "Package cost-guard" in /profile, or turn Cost guard off in /plugins: ${error.why}.`,
           );
     }
     this.known = config;

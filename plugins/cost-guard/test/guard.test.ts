@@ -175,7 +175,8 @@ describe("a guard that cannot tell whether a limit is reached", () => {
     box.setSettings(settings);
     const message = await shown(box);
     expect(message).toContain("Nothing was sent");
-    expect(message).toContain("Settings > Plugins > Package settings");
+    expect(message).toContain("/profile");
+    expect(message).toContain('"Package cost-guard"');
     expect(message).toContain("/plugins");
     expect(message).toContain(named);
     // The status line is no reason to hold anything back: not with these settings, not when it cannot be drawn.
