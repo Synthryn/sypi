@@ -177,7 +177,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   opened is not.
 - A plugin built with the SDK's manifest generator installs when it has an observer or a notification.
 - A plugin no longer stops answering after some hundred calls in one long session, and a request of a
-  plugin that SyPi refuses no longer ends the plugin.
+  plugin that SyPi refuses no longer ends the plugin. A plugin can keep at most 128 `host.keepAlive`
+  holds open at once.
 - An MCP server of the newest protocol that answers a call with an error no longer ends the turn: the
   agent gets the server's message. When such a server changes its tools, SyPi lists them again.
 - When a provider cannot be reached or fails itself while a sign-in is renewed, SyPi says to try again

@@ -1504,7 +1504,7 @@ The wire form is the host request `host.keepAlive {instanceId, reason}` answerin
 - Releasing twice, or releasing an id the host does not know, succeeds and changes nothing.
 - A hold belongs to one running host process. If that process exits, crashes or is restarted, its holds are gone and the
   new process starts with none; releasing an old hold later does not touch the new process's holds.
-- There is no limit on how many holds are open. The extensions view lists each open hold's reason on the plugin, so a
+- One host process can have 128 holds open; a further one is refused with `limit-exceeded`. The extensions view lists each open hold's reason on the plugin, so a
   hold that was never released can be found.
 
 ### Secrets (`secret.read`)
