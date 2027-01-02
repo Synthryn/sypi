@@ -209,6 +209,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   running SyPi at once instead of waiting for a restart, as their descriptions say.
 - The `handoff` command of `--mode ndjson` starts the new session again instead of answering that
   the runtime cannot hand off sessions.
+- A prompt template that cannot run its commands, or whose commands were not allowed, says
+  "commands" instead of "found".
 
 ### Removed
 
