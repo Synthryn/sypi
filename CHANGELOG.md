@@ -204,6 +204,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A profile's instructions and one-line context settings keep a typed `\n`, as in `C:\new`, when
   their row is opened and confirmed; it no longer becomes a line break. The field writes a backslash
   as `\\`.
+- A change to the base prompt or to the background job settings (jobs at once, output kept, time
+  limit, stop with the run, result delivery, move to the background and watched lines) reaches the
+  running SyPi at once instead of waiting for a restart, as their descriptions say.
 
 ### Removed
 
