@@ -284,6 +284,6 @@ describe("a notice and a screen reader", () => {
     const t = await mount();
     showToast(t.app, { text: "Turn stopped." });
     await t.settle();
-    expect(t.view.getByRole("alert").name).toBe("Turn stopped.");
+    expect(t.view.getByRole("alert").text).toBe("Turn stopped.");
   });
 });
