@@ -204,6 +204,7 @@ export class View {
     )
       throw new Error(USAGE);
     const config = await this.host.settings(occurrenceId, scope);
+    this.store.refresh();
     const words = (typeof argument === "string" ? argument.trim().toLowerCase() : "")
       .split(/\s+/u)
       .filter(Boolean);
@@ -226,6 +227,7 @@ export class View {
     const { occurrenceId, scope, nodeId, value } = params;
     if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.host.settings(occurrenceId, scope);
+    this.store.refresh();
     const filter = this.filter(scope.sessionId);
     let notice = "";
     if (value.kind === "choice") {

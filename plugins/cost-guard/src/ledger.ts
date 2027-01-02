@@ -3,16 +3,15 @@ import {
   constants,
   copyFileSync,
   linkSync,
-  mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
   unlinkSync,
-  writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Configuration, Price } from "./config.ts";
 import { isRecord } from "@synthryn/sypi/sdk/host";
+import { locked, replace, versionOf } from "./lock.ts";
 
 export interface Totals {
   n: number;
@@ -45,6 +44,7 @@ export interface Usage {
   readonly costUsd: number | null;
 }
 
+const blank = (): Data => ({ v: 1, days: {}, sessions: {}, seen: [], alerts: [] });
 const SEEN = 256;
 const ALERTS = 256;
 const SESSIONS = 200;
@@ -108,9 +108,25 @@ export function costOf(config: Configuration, model: string, usage: Usage): numb
   );
 }
 
+function prune(data: Data, retainDays: number): void {
+  const keep = new Set(Object.keys(data.days).toSorted().slice(-retainDays));
+  data.days = Object.fromEntries(Object.entries(data.days).filter(([key]) => keep.has(key)));
+  data.sessions = Object.fromEntries(
+    Object.entries(data.sessions)
+      .toSorted((a, b) => b[1].at - a[1].at)
+      .slice(0, SESSIONS),
+  );
+}
+
+/** The spending of every folder and session of the profile: each folder in use has its own process on the file. */
 export class Ledger {
-  private data: Data = { v: 1, days: {}, sessions: {}, seen: [], alerts: [] };
-  private loaded = false;
+  private data: Data = blank();
+  /** The version of the file that `data` was read from. */
+  private version = "";
+  /** Changes the file does not have yet, oldest first. `data` has them, so the limits hold here. */
+  private unsaved: ((data: Data) => void)[] = [];
+  /** Why they could not be written. */
+  problem: string | undefined;
   /** Where a damaged ledger was moved, until it was said that the count starts again. */
   aside: string | undefined;
   readonly file: string;
@@ -124,20 +140,28 @@ export class Ledger {
     }
   }
 
-  /** Reads the file unless that is done; throws when it cannot be read. */
+  /** Takes in what other processes wrote since; throws when the file cannot be read. */
   refresh(): void {
-    if (this.loaded) return;
-    this.data = this.load() ?? this.data;
-    this.loaded = true;
+    this.flush();
+    this.reload();
+  }
+
+  private reload(holding = false): void {
+    const version = versionOf(this.file);
+    if (version === this.version) return;
+    const data = this.load(holding);
+    for (const change of this.unsaved) change(data);
+    this.data = data;
+    this.version = version;
   }
 
   /** A damaged ledger is set aside so the next save cannot reset the spend history. */
-  private load(): Data | undefined {
+  private load(holding: boolean): Data {
     let text: string;
     try {
       text = readFileSync(this.file, "utf8");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return blank();
       throw error;
     }
     let parsed: unknown;
@@ -147,15 +171,34 @@ export class Ledger {
       parsed = undefined;
     }
     if (isData(parsed)) return parsed;
+    // Another process may have replaced it by now: only the holder of the lock may move it.
+    if (!holding) return locked(this.file, () => this.load(true));
     this.aside = setAside(this.file);
-    return undefined;
+    return blank();
   }
 
-  private save(): void {
-    mkdirSync(dirname(this.file), { recursive: true });
-    const temp = `${this.file}.tmp`;
-    writeFileSync(temp, JSON.stringify(this.data));
-    renameSync(temp, this.file);
+  /** Writes what is not in the file yet. What cannot be written is kept and tried again later. */
+  flush(): void {
+    if (this.unsaved.length === 0) return;
+    try {
+      locked(this.file, () => {
+        this.reload(true);
+        replace(this.file, JSON.stringify(this.data));
+        this.unsaved = [];
+        this.version = versionOf(this.file);
+      });
+      this.problem = undefined;
+    } catch (error) {
+      this.problem = String(error);
+    }
+  }
+
+  /** `change` runs again on a newer file, so it has to look at the data it is given. */
+  private change(change: (data: Data) => void): void {
+    change(this.data);
+    this.unsaved.push(change);
+    // After a failure only `refresh` tries again: each call waits for the lock once at most.
+    if (this.problem === undefined) this.flush();
   }
 
   /** Counts one finished call; false when its effect was already counted. */
@@ -165,8 +208,6 @@ export class Ledger {
     usd: number | null,
     retainDays: number,
   ): boolean {
-    if (this.data.seen.includes(call.effectId)) return false;
-    this.data.seen = [...this.data.seen, call.effectId].slice(-SEEN);
     const delta: Totals = {
       n: 1,
       input: usage.input ?? 0,
@@ -175,31 +216,24 @@ export class Ledger {
       usd: usd ?? 0,
       unpriced: usd === null ? 1 : 0,
     };
-    const day = (this.data.days[call.day] ??= {});
-    add((day[call.model] ??= empty()), delta);
-    const session = (this.data.sessions[call.sessionId] ??= {
-      ...empty(),
-      at: call.at,
-      raiseUsd: 0,
-      raiseTokens: 0,
+    let first = false;
+    this.change((data) => {
+      first = !data.seen.includes(call.effectId);
+      if (!first) return;
+      data.seen = [...data.seen, call.effectId].slice(-SEEN);
+      const day = (data.days[call.day] ??= {});
+      add((day[call.model] ??= empty()), delta);
+      const session = (data.sessions[call.sessionId] ??= {
+        ...empty(),
+        at: call.at,
+        raiseUsd: 0,
+        raiseTokens: 0,
+      });
+      add(session, delta);
+      session.at = Math.max(session.at, call.at);
+      prune(data, retainDays);
     });
-    add(session, delta);
-    session.at = call.at;
-    this.prune(retainDays);
-    this.save();
-    return true;
-  }
-
-  private prune(retainDays: number): void {
-    const keep = new Set(Object.keys(this.data.days).toSorted().slice(-retainDays));
-    this.data.days = Object.fromEntries(
-      Object.entries(this.data.days).filter(([key]) => keep.has(key)),
-    );
-    this.data.sessions = Object.fromEntries(
-      Object.entries(this.data.sessions)
-        .toSorted((a, b) => b[1].at - a[1].at)
-        .slice(0, SESSIONS),
-    );
+    return first;
   }
 
   session(sessionId: string): Session {
@@ -207,15 +241,16 @@ export class Ledger {
   }
 
   raise(sessionId: string, usd: number, tokens: number, at: number): void {
-    const session = (this.data.sessions[sessionId] ??= {
-      ...empty(),
-      at,
-      raiseUsd: 0,
-      raiseTokens: 0,
+    this.change((data) => {
+      const session = (data.sessions[sessionId] ??= {
+        ...empty(),
+        at,
+        raiseUsd: 0,
+        raiseTokens: 0,
+      });
+      session.raiseUsd += usd;
+      session.raiseTokens += tokens;
     });
-    session.raiseUsd += usd;
-    session.raiseTokens += tokens;
-    this.save();
   }
 
   /** Per-model totals of the keys that start with `prefix` (`YYYY-MM-DD` or `YYYY-MM`). */
@@ -240,9 +275,12 @@ export class Ledger {
   /** Marks a warning as raised; true the first time. */
   alert(key: string): boolean {
     if (this.data.alerts.includes(key)) return false;
-    this.data.alerts = [...this.data.alerts, key].slice(-ALERTS);
-    this.save();
-    return true;
+    let first = false;
+    this.change((data) => {
+      first = !data.alerts.includes(key);
+      if (first) data.alerts = [...data.alerts, key].slice(-ALERTS);
+    });
+    return first;
   }
 }
 

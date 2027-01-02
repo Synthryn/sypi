@@ -45,29 +45,53 @@ export class Recorder {
   /** The model each session last used: a failed request does not say which model it was for. */
   private readonly lastModel = new Map<string, string>();
 
-  constructor(
-    private readonly store: Store,
-    private readonly project: string,
-    private readonly now: () => number = Date.now,
-  ) {}
+  private readonly store: Store;
+  private readonly project: string;
+  private readonly now: () => number;
+
+  constructor(store: Store, project: string, now: () => number = Date.now) {
+    this.store = store;
+    this.project = project;
+    this.now = now;
+  }
 
   /** Counts one event; true when the ledger changed and was written. */
   record(event: PluginObserverInput, config: Configuration): boolean {
     if (!config.enabled || event.context.kind !== "operation") return false;
-    if (!this.store.fresh(event.eventId)) return false;
     const { scope } = event.context;
     const at =
       event.phase === "model.usage" ? (event.usage?.finishedAtMs ?? this.now()) : this.now();
-    const bucket = this.store.bucket(dayKey(at, config.utc), this.project);
-    this.store.touch(scope.sessionId, this.project, at);
     const related = event.relatedId ?? event.eventId;
+    /** Notes the event and its session; false when it was counted before. */
+    const fresh = () => {
+      if (!this.store.fresh(event.eventId)) return false;
+      // A start is not written by itself, so the ledger may have been read again since: note it once more.
+      this.store.touch(scope.sessionId, this.project, this.started.get(scope.runId) ?? at);
+      this.store.touch(scope.sessionId, this.project, at);
+      return true;
+    };
+    if (event.phase === "model.requested" || event.phase === "run.started") {
+      if (!fresh()) return false;
+      if (event.phase === "model.requested") remember(this.requested, related, at);
+      else remember(this.started, scope.runId, at);
+      return false;
+    }
+    return this.store.update(
+      config.retainDays,
+      () => fresh() && this.apply(event, config, scope, at, related),
+    );
+  }
+
+  /** Adds one event to the counters; false when it is not one that is counted. */
+  private apply(
+    event: PluginObserverInput,
+    config: Configuration,
+    scope: { readonly sessionId: string; readonly runId: string },
+    at: number,
+    related: string,
+  ): boolean {
+    const bucket = this.store.bucket(dayKey(at, config.utc), this.project);
     switch (event.phase) {
-      case "model.requested":
-        remember(this.requested, related, at);
-        return false;
-      case "run.started":
-        remember(this.started, scope.runId, at);
-        return false;
       case "model.completed":
         this.modelEnded(bucket, event, scope.sessionId);
         break;
@@ -103,7 +127,6 @@ export class Recorder {
       default:
         return false;
     }
-    this.store.save(config.retainDays);
     return true;
   }
 

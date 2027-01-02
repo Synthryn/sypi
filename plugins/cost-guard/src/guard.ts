@@ -30,6 +30,7 @@ const log = (error: unknown) =>
 export class Guard {
   /** Usage that came in while the settings or the ledger could not be read; counted before the next request. */
   private readonly uncounted: Observed["event"][] = [];
+  private toldUnsaved = false;
 
   constructor(
     private readonly host: Host,
@@ -55,8 +56,9 @@ export class Guard {
     if (input.phase === "model.before_request") return this.check(occurrenceId, input);
     try {
       const config = await this.host.settings(occurrenceId, input.scope);
-      if (config.enabled && input.phase === "message.before_request")
-        await this.status(occurrenceId, input.scope, config);
+      if (!config.enabled || input.phase !== "message.before_request") return UNCHANGED;
+      this.ledger.refresh();
+      await this.status(occurrenceId, input.scope, config);
     } catch (error) {
       // Only the status line: it never holds a request back.
       log(error);
@@ -159,6 +161,7 @@ export class Guard {
     if (!config.enabled || !this.count(event, config)) return;
     const all = meters(config, this.ledger, scope.sessionId, this.now());
     await this.status(params.occurrenceId, scope, config);
+    await this.unsaved(params.occurrenceId, scope);
     if (!config.notify) return;
     const crossed = all.filter(
       (meter) =>
@@ -175,6 +178,19 @@ export class Guard {
       stop && config.hardStop ? "error" : "warning",
       `Budget: ${crossed.map((meter) => sentence(config, meter)).join(" ")}${stop && config.hardStop ? ` ${RAISE_HINT}` : ""}`,
     );
+  }
+
+  /** Says once that spending waits to be written; it counts here, but other folders do not see it. */
+  private async unsaved(occurrenceId: string, scope: PluginHostScope): Promise<void> {
+    const { problem } = this.ledger;
+    if (problem !== undefined && !this.toldUnsaved)
+      await this.publisher.notice(
+        occurrenceId,
+        scope,
+        "warning",
+        `Budget: spending could not be saved and counts in this folder only. It is tried again with each request. ${problem}`,
+      );
+    this.toldUnsaved = problem !== undefined;
   }
 
   private children(config: Configuration, sessionId: string, notice: string): Node[] {
@@ -231,6 +247,7 @@ export class Guard {
 
   async command(occurrenceId: string, scope: PluginHostScope, said: string) {
     const config = await this.host.settings(occurrenceId, scope);
+    this.ledger.refresh();
     const word = said.trim().toLowerCase();
     if (word !== "" && word !== "raise" && word !== "refresh")
       throw new Error("Use /budget or /budget raise");
@@ -245,6 +262,7 @@ export class Guard {
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
     const config = await this.host.settings(occurrenceId, scope);
+    this.ledger.refresh();
     const notice =
       value.kind !== "press"
         ? "Not changed: that action is not supported."

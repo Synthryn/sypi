@@ -3,15 +3,14 @@ import {
   constants,
   copyFileSync,
   linkSync,
-  mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
   unlinkSync,
-  writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isRecord } from "@synthryn/sypi/sdk/host";
+import { locked, replace, versionOf } from "./lock.ts";
 
 /** Model requests of one model in one day and project. */
 export interface Req {
@@ -172,23 +171,38 @@ export function dayKey(at: number, utc: boolean): string {
 export const hourOf = (at: number, utc: boolean): number =>
   utc ? new Date(at).getUTCHours() : new Date(at).getHours();
 
-/** The usage ledger: per day, project, model and tool aggregates in one bounded file. */
+const blank = (): Data => ({ v: 1, days: {}, sessions: {}, seen: [] });
+
+/**
+ * The usage ledger: per day, project, model and tool aggregates in one bounded file. Each folder in use
+ * has its own process on that file.
+ */
 export class Store {
-  private data: Data = { v: 1, days: {}, sessions: {}, seen: [] };
+  private data: Data = blank();
+  /** The version of the file that `data` was read from. */
+  private version = "";
   private readonly file: string;
 
   constructor(directory: string) {
     this.file = join(directory, "insights.json");
-    this.data = this.load() ?? this.data;
+    this.refresh();
   }
 
-  /** The stored ledger; none when there is no file. A file that is not a ledger is set aside as `.bad-<time>` so the next save cannot erase the history. */
-  private load(): Data | undefined {
+  /** Takes in what other processes wrote since. */
+  refresh(holding = false): void {
+    const version = versionOf(this.file);
+    if (version === this.version) return;
+    this.data = this.load(holding);
+    this.version = version;
+  }
+
+  /** The stored ledger, empty when there is no file. A file that is not a ledger is set aside as `.bad-<time>` so the next save cannot erase the history. */
+  private load(holding: boolean): Data {
     let text: string;
     try {
       text = readFileSync(this.file, "utf8");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return blank();
       throw error;
     }
     let parsed: unknown;
@@ -198,8 +212,10 @@ export class Store {
       parsed = undefined;
     }
     if (isData(parsed)) return parsed;
+    // Another process may have replaced it by now: only the holder of the lock may move it.
+    if (!holding) return locked(this.file, () => this.load(true));
     setAside(this.file);
-    return undefined;
+    return blank();
   }
 
   get days(): Readonly<Record<string, Readonly<Record<string, Bucket>>>> {
@@ -250,8 +266,21 @@ export class Store {
     );
   }
 
+  /**
+   * Runs `change` on the newest ledger and writes the result when it returns true, while no other process
+   * does the same. Throws, with nothing counted, when its turn does not come in time.
+   */
+  update(retainDays: number, change: () => boolean): boolean {
+    return locked(this.file, () => {
+      this.refresh(true);
+      if (!change()) return false;
+      this.save(retainDays);
+      return true;
+    });
+  }
+
   /** Drops what is past retention, then writes the file; the oldest days go first while it is too big. */
-  save(retainDays: number): void {
+  private save(retainDays: number): void {
     this.keepNewest(retainDays);
     const live = Object.entries(this.data.sessions).toSorted((a, b) => b[1].last - a[1].last);
     if (live.length > SESSIONS) this.data.sessions = Object.fromEntries(live.slice(0, SESSIONS));
@@ -260,10 +289,8 @@ export class Store {
       this.keepNewest(Object.keys(this.data.days).length - 1);
       text = JSON.stringify(this.data);
     }
-    mkdirSync(dirname(this.file), { recursive: true });
-    const temp = `${this.file}.tmp`;
-    writeFileSync(temp, text);
-    renameSync(temp, this.file);
+    replace(this.file, text);
+    this.version = versionOf(this.file);
   }
 }
 

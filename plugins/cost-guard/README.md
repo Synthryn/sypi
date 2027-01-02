@@ -10,7 +10,9 @@ Counts what every model request costs and refuses the next one once a budget is 
 
 When Cost guard cannot tell whether a limit is reached, it refuses the request too instead of letting it go out without one. The message says what is wrong: a setting it does not take (correct it in Settings → Plugins → Package settings), or a spend ledger it cannot read while a limit with `hardStop` is set. Turning the package off in `/plugins` always lets requests go again. A damaged ledger is kept beside the new one as `ledger.json.bad-<time>`; the next request is refused once to say that the count starts from zero.
 
-A request that is already running is never cut off: the count is exact after each finished provider call, so a limit can be passed by at most one request.
+A request that is already running is never cut off: the count is exact after each finished provider call, so a limit can be passed by at most one request in each folder in use.
+
+Several folders in use at the same time share the ledger: each adds its spending to what the others wrote and reads theirs before a request goes out. When a folder cannot write its spending (a full disk, or another SyPi process that does not give the file free within a second), it says so once, counts it for its own limits and tries again with each request and when it ends; until then the other folders do not see it.
 
 ## Install
 
