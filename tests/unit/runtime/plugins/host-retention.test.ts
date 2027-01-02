@@ -295,7 +295,7 @@ it("one worker answers thousands of calls in a row and holds no more afterwards"
       });
     expect(ledger.snapshot()).toEqual(before);
   });
-}, 60_000);
+});
 
 it("a plugin request that is refused gets an error answer and the plugin keeps working", async () => {
   await withWorker(async (host) => {
