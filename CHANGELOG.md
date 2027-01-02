@@ -209,6 +209,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Revoking a permission while a request waits for your answer also closes its card, in every window.
 - Stopping an agent at the moment you answer its request no longer keeps the next message from
   starting.
+- What subagents spend counts towards the limits of Cost guard: the daily and monthly limits include
+  it, and a session limit applies to each subagent's own session.
 - A message that was left waiting when SyPi ended can be resumed when it uses an MCP server of another
   folder than the one SyPi was started in.
 - A profile's instructions and one-line context settings keep a typed `\n`, as in `C:\new`, when
