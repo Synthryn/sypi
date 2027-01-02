@@ -2,6 +2,7 @@ import { hintKey } from "../../actions/hint-keys.ts";
 import { useMemo, type ReactElement } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import type { AppStore } from "../../state/app-state.ts";
+import { useEdition } from "./edition.ts";
 import { shellLine } from "./shell-line.ts";
 import { cutName, useCardRoom } from "./card-room.ts";
 import { defaultCatalog } from "../../actions/defaults.ts";
@@ -83,16 +84,18 @@ export function ApprovalDock({
   const plan = useMemo(() => planReview(current?.detail, config), [current?.detail, config]);
   const reviewing = plan !== undefined && current !== undefined && wholeId !== current.id;
   const request = current === undefined ? undefined : requestKey(current);
-  // The palette and the card's own menu may answer a request that could be allowed when they opened.
-  const answers = (palette || approvals.menuOpen.current) && approvals.armed.current === request;
-  const over = overPage && !(answers && approvals.read.current === request);
-  const reading = useReadToEnd(approvals.scrollBox, floating, over);
   // Only the copy on screen drives the shared review: the other one is mounted but draws nothing.
   const visible = floating === overSheet;
   const revealed = request !== undefined && ui.revealed === request;
   // "Show all" also shows what the settings leave off the card.
   const showDiff = settings.showDiff || revealed;
   const { args, patch } = useMasked(visible ? current?.detail : undefined, config, showDiff);
+  const drawn = [request, config, mode, short, narrow, reviewing, revealed, args, patch];
+  const edition = useEdition(approvals, visible, drawn);
+  // The palette and the card's own menu may answer a request that could be allowed when they opened.
+  const answers = (palette || approvals.menuOpen.current) && approvals.armed.current === request;
+  const over = overPage && !(answers && approvals.read.current === request);
+  const reading = useReadToEnd(approvals.scrollBox, floating, over);
   const all = settings.reviewDefault === "all";
   useReview(approvals, visible, reviewing ? plan : undefined, request, all);
   const shownAbove = floating && overSheet && current !== undefined && settings.enabled;
@@ -140,7 +143,7 @@ export function ApprovalDock({
   const whole = !clipped && hidden === 0 && (reviewing || !diffClipped);
   const bodied = detail !== undefined && (lines.length > 0 || change !== undefined || !asCommand);
   // A resized window is laid out once with the old height: what that showed was not read.
-  const subject = `${request} ${maxRows}`;
+  const subject = `${request} ${maxRows} ${edition}`;
   const read = reading(bodied ? subject : undefined, whole, settings.notShown);
   const bodyKey = `${subject} ${whole}`;
   // What stands around the request scrolls with it where its lines wrap to too many rows.
@@ -375,7 +378,7 @@ export function ApprovalDock({
   const armed = (
     <>
       <Arm
-        key={`guard-${request}-${revealed}-${read.shown}`}
+        key={`guard-${request}-${edition}-${read.shown}`}
         approvals={approvals}
         request={read.shown ? request : ""}
         millis={config.ask.permissionGuardMillis}
