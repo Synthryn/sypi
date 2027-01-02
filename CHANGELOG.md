@@ -201,6 +201,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Revoking a permission while a request waits for your answer also closes its card, in every window.
 - A message that was left waiting when SyPi ended can be resumed when it uses an MCP server of another
   folder than the one SyPi was started in.
+- A profile's instructions and one-line context settings keep a typed `\n`, as in `C:\new`, when
+  their row is opened and confirmed; it no longer becomes a line break. The field writes a backslash
+  as `\\`.
 
 ### Removed
 

@@ -106,9 +106,14 @@ export function resolveProfile(
   return named.length > 1 ? null : named[0]?.id;
 }
 
-/** Newlines are typed as `\n` in the one-line field and back again when committed. */
-const escapeLines = (text: string): string => text.replaceAll("\n", "\\n");
-export const unescapeLines = (text: string): string => text.replaceAll("\\n", "\n");
+/**
+ * The one-line field writes a line break as `\n` and a backslash as `\\`, both read back in one
+ * pass so that neither becomes the other. A backslash before anything else stays as typed.
+ */
+const escapeLines = (text: string): string =>
+  text.replace(/[\\\n]/g, (found) => (found === "\n" ? "\\n" : "\\\\"));
+export const unescapeLines = (text: string): string =>
+  text.replace(/\\([\\n])/g, (_, after: string) => (after === "n" ? "\n" : "\\"));
 
 export function linkText(link: Link, labels: ProfileEditorConfig): string {
   if (link.kind === "follow") return fill(labels.linkFollow, { from: link.from });
