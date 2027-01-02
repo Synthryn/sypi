@@ -4,6 +4,7 @@ import { useRenderContext } from "@synthryn/sytui";
 import type { AppStore } from "../../state/app-state.ts";
 import { useEdition } from "./edition.ts";
 import { shellLine } from "./shell-line.ts";
+import { skippedWords } from "./skipped-words.ts";
 import { cutName, useCardRoom } from "./card-room.ts";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import type { ApprovalChoice } from "../../runtime/control.ts";
@@ -41,7 +42,7 @@ import { useCardRows } from "../../ui/card-rows.ts";
 import { paletteOpen, useOverPage, useRaised } from "../../ui/modals-open.ts";
 import { useOverSheet, AboveSheets, answerChord } from "./above-sheets.tsx";
 import { planReview } from "./review.ts";
-import { patternItems, type MoreItem } from "./more-menu.tsx";
+import { otherItems, type MoreItem } from "./more-menu.tsx";
 import { ReviewButtons, ReviewKeys, ReviewList, useReview } from "./review-view.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 import { cardIsShort, isShortCard, sheetCardRows, waitingRows } from "../../shell/shell-classes.ts";
@@ -144,7 +145,7 @@ export function ApprovalDock({
   const bodied = detail !== undefined && (lines.length > 0 || change !== undefined || !asCommand);
   // A resized window is laid out once with the old height: what that showed was not read.
   const subject = `${request} ${maxRows} ${edition}`;
-  const read = reading(bodied ? subject : undefined, whole, settings.notShown);
+  const read = reading(bodied ? subject : undefined, whole, skippedWords(settings, chords));
   const bodyKey = `${subject} ${whole}`;
   // What stands around the request scrolls with it where its lines wrap to too many rows.
   const tucked = short || (read.crowded && (narrow || !roomy));
@@ -160,6 +161,9 @@ export function ApprovalDock({
       (!reviewing && change?.truncated === true));
   approvals.held.current = unseen || (!reviewing && diffClipped) ? request : undefined;
   approvals.read.current = read.unread ? "" : request;
+  approvals.showUnread.current = read.showUnread;
+  // Under its own menu or the palette an unread request can still be asked for its next rows.
+  const standing = read.shown || (answers && read.unread);
   const turn = (): void => (revealed ? approvals.fold() : approvals.reveal(request));
   const toggle = (unseen || cut) && <DetailToggle open={revealed} onPress={turn} />;
   const chordLabel = (choice: ApprovalChoice): string => {
@@ -181,25 +185,7 @@ export function ApprovalDock({
       text: chordLabel(choice),
       run: () => void approvals.decide(current.id, choice),
     })),
-    ...(plan === undefined
-      ? []
-      : [
-          {
-            id: "by-change",
-            text: settings.reviewByChange,
-            run: () => approvals.whole.set(undefined),
-          },
-        ]),
-    ...(asCommand
-      ? [
-          {
-            id: "deny-note",
-            text: settings.denyNote,
-            run: () => approvals.startNote(current.id),
-          },
-        ]
-      : []),
-    ...(reviewing ? [] : patternItems(detail, settings, approvals, current.id)),
+    ...otherItems(detail, settings, approvals, current.id, plan !== undefined, reviewing),
   ];
   // Without its call the runtime has no name for the request, only its id.
   const unnamed = loading && current.prompt === current.id;
@@ -347,6 +333,7 @@ export function ApprovalDock({
             masked={plan.masked}
             approvals={approvals}
             onLeave={leave}
+            page={read.page}
             floating={floating}
           />
           <ReviewButtons
@@ -378,9 +365,9 @@ export function ApprovalDock({
   const armed = (
     <>
       <Arm
-        key={`guard-${request}-${edition}-${read.shown}`}
+        key={`guard-${request}-${edition}-${standing}-${read.unread}-${read.page}`}
         approvals={approvals}
-        request={read.shown ? request : ""}
+        request={standing ? request : ""}
         millis={config.ask.permissionGuardMillis}
       />
       {panel}

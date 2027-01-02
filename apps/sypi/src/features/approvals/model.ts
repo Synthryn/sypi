@@ -118,6 +118,8 @@ export interface Approvals {
    * has been in sight; "" until a card says so.
    */
   readonly read: { current: string };
+  /** Set by the view: scrolls its card to the first row that was not in sight; false where it cannot. */
+  readonly showUnread: { current: () => boolean };
   /** The waiting approval, and whether it came while the command palette was open; shared by both docks. */
   readonly arrival: {
     current: { readonly id: string | undefined; readonly underPalette: boolean } | undefined;
@@ -152,6 +154,7 @@ export function createApprovals(deps: {
   const held: { current: string | undefined } = { current: undefined };
   const armed = { current: "" };
   const read = { current: "" };
+  const showUnread = { current: () => false };
   const reveal = (key: string): void => {
     // The key that opened it is not an answer to what it shows, however long it is held.
     armed.current = "";
@@ -203,6 +206,13 @@ export function createApprovals(deps: {
     }
     // Opening the card does not show what its height cuts off: only scrolling through it does.
     if (choice !== "deny" && drawn && read.current !== key) {
+      if (showUnread.current()) {
+        // The press that scrolled is no answer to what it shows, however long it is held.
+        armed.current = "";
+        ui.set({ ...ui.get(), failure: undefined });
+        const reason = "this shows the next part of the request; read it, then answer again";
+        return { ok: false, reason } as const;
+      }
       const reason =
         "part of this request is still out of sight; scroll up or down to it, then answer again";
       ui.set({ ...ui.get(), failure: { approvalId, reason } });
@@ -266,6 +276,7 @@ export function createApprovals(deps: {
     held,
     armed,
     read,
+    showUnread,
     arrival: { current: undefined },
     startNote: (approvalId) => ui.set({ ...ui.get(), note: { approvalId, text: "" } }),
     setNote: (text) => {

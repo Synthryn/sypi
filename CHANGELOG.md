@@ -15,10 +15,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - An approval's card wraps long lines, draws every row it was sent and says what of a change it
   cannot show. A request can be allowed only once its details are there and every row of it was on
   screen, and again from the start when they change or the card shows them another way (change by
-  change, as a whole): a jump to the end does not count for the rows it skips, and the card names those
-  until you scroll through them. Screen-reader mode offers Allow after the last part. What
-  `approvals.showDiff` or `approvals.showArguments` leaves off has to be opened first. This does not
-  cover `approvals.enabled` switched off, and linear mode only advises to hear the rest first.
+  change, as a whole): a jump to the end does not count for the rows it skips. The card then says how
+  many rows were not shown yet and which key leads to them. A press on that line, or on Allow while rows
+  are left, goes to the first of them and allows nothing. Screen-reader mode offers Allow after the last
+  part. What `approvals.showDiff` or `approvals.showArguments` leaves off has to be opened first. This
+  does not cover `approvals.enabled` switched off, and linear mode only advises to hear the rest first.
 - The same holds for a package's permission, a settings change and any question of a package, an MCP
   server or SyPi itself: while part of it was not shown, the button says "Show rest" and shows it.
 - SyPi shows the whole request before it can be allowed, also in everything you open yourself:

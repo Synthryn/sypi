@@ -19,9 +19,9 @@ const details = textTable(
       "Shown when `approvals.showArguments` or `approvals.showDiff` leaves the request's details off the card.",
     ],
     notShown: [
-      "Not shown yet: rows {from} to {to}",
+      "Rows not shown yet: {count}",
       "Skipped rows note",
-      'Shown in place of "More below" after a jump over rows of a request, until they were on screen; {from} and {to} are the first rows jumped over.',
+      'Shown in place of "More below" after a jump over rows of a request, until they were on screen; {count} is how many. The key that leads there follows, and a press shows them.',
     ],
   },
 );
