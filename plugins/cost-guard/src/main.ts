@@ -66,24 +66,15 @@ async function handle(frame: PluginHostRequest) {
     const p = frame.params;
     try {
       if (!cancelled.delete(p.observationId)) await guard.observe(p);
-      send({
-        jsonrpc: "2.0",
-        id: frame.id,
-        result: { instanceId: p.instanceId, observationId: p.observationId, status: "observed" },
-      });
     } catch (error) {
+      // Not answered as failed: the host would report no usage again.
       diagnostic(error);
-      send({
-        jsonrpc: "2.0",
-        id: frame.id,
-        result: {
-          instanceId: p.instanceId,
-          observationId: p.observationId,
-          status: "failed",
-          reason: String(error).slice(0, 1024),
-        },
-      });
     }
+    send({
+      jsonrpc: "2.0",
+      id: frame.id,
+      result: { instanceId: p.instanceId, observationId: p.observationId, status: "observed" },
+    });
     return;
   }
   if (frame.method !== "plugin.invoke" && frame.method !== "plugin.view.action") return;
@@ -179,7 +170,8 @@ process.stdin.on("data", (bytes: Buffer) => {
               : { instanceId: frame.params.instanceId, observationId: id, status: "accepted" },
         });
       } else if (frame.method === "host.events.closed") {
-        // The usage observer is the only subscription; a closed one is not resubscribed.
+        // The usage observer is the only subscription.
+        guard.reportsEnded(frame.params.reason);
       } else if ("id" in frame) {
         // Hooks and observers run beside a waiting command: the agent's own requests call them.
         if (isHook(frame) || frame.method === "plugin.observe")
@@ -243,7 +235,14 @@ initialized = (async () => {
   };
   const host = new Host(handshake.instance, tracker.request);
   const ledger = new Ledger(dataDirectory);
-  process.on("exit", () => ledger.flush());
+  const usage = registration("cost-guard-model-usage");
+  const subscribe = () =>
+    request("host.events.subscribe", {
+      instanceId: handshake.instance.instanceId,
+      registrationId: usage.registrationId,
+      expectedRevision: usage.revision,
+      remainingMs: 30000,
+    });
   guard = new Guard(
     host,
     ledger,
@@ -252,14 +251,10 @@ initialized = (async () => {
       status: registration("cost-guard-status-view"),
       notice: registration(NOTICE),
     }),
+    subscribe,
   );
-  const usage = registration("cost-guard-model-usage");
-  await request("host.events.subscribe", {
-    instanceId,
-    registrationId: usage.registrationId,
-    expectedRevision: usage.revision,
-    remainingMs: 30000,
-  });
+  process.on("exit", () => guard.finish());
+  await subscribe();
 })();
 void initialized.catch((error) => {
   diagnostic(error);

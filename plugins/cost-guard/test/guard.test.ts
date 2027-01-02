@@ -234,7 +234,7 @@ describe("a guard that cannot tell whether a limit is reached", () => {
   it("counts a cost that came in while its settings could not be read before the next request", async () => {
     const box = make({ sessionLimit: 5 });
     box.setSettings(new Error("deadline-exceeded"));
-    await expect(box.usage({ costUsd: 5 })).rejects.toThrow("deadline-exceeded");
+    await box.usage({ costUsd: 5 });
     box.setSettings({ sessionLimit: 5 });
     expect(await refused(box)).toContain("session spend limit is reached ($5.00 of $5.00)");
   });
