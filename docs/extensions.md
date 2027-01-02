@@ -116,9 +116,10 @@ it disappears on its own when the asker stops waiting. The card's wording and co
   `transport.protocolVersion: "2026-07-28"`, or an unmarked one that refuses `initialize` with a
   protocol or method error and keeps running, is asked `server/discover` instead, on the same
   process: a server is launched and approved once. A server that exits or stays silent fails to
-  connect; SyPi never probes before `initialize`. A `2026-07-28` server's changed tool, prompt or
-  resource list is not read again by itself: the changed entries are withdrawn until you refresh the
-  connection. A call that asks for input SyPi cannot give ends as a failed result that says why.
+  connect; SyPi never probes before `initialize`. A `2026-07-28` server's changed tool list is read
+  again by itself, as an older server's is; changed prompts and resources are withdrawn until you
+  refresh the connection. A call that asks for input SyPi cannot give ends as a failed result that
+  says why.
 - **Timeout per server** (`timeoutSeconds`, 1 to 600) replaces `mcp.connectTimeoutSeconds` for that
   server from its next connection.
 - **Tool filter per server** (`tools.include`, `tools.exclude`): only the included tools are offered

@@ -64,6 +64,8 @@ export interface Connection {
   contextCatalogue?: ModernContextCatalogue;
   contexts?: ContextSnapshot;
   stopListening?: () => void;
+  /** Set from a notice that the tool list changed until it is read again. */
+  relistTimer?: ReturnType<typeof setTimeout>;
   lastUsed: number;
   idleTimer?: ReturnType<typeof setTimeout>;
   contextPending: boolean;

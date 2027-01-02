@@ -21,9 +21,8 @@ import { randomUUID } from "node:crypto";
 import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
 import type { McpContextEntry, McpContextPage } from "../../../protocol/src/mcp-context.ts";
 import { ModernContextCatalogue } from "./modern-context-catalogue.ts";
-import { listenModernMcp } from "./modern-listener.ts";
+import { watchModernLists } from "./modern-notices.ts";
 import { shareMcpStdio, watchInitialize } from "./modern-stdio.ts";
-import { batchNotifications } from "./notification-batch.ts";
 import { digest, mcpContextDeclarationBinding } from "./context-consent.ts";
 import type { SelectedMcpContext } from "./context-operation.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
@@ -31,6 +30,7 @@ import type { ManagedFileExecution } from "../tools/managed-files/types.ts";
 import { filterMcpTools, type McpServerSetting } from "./settings.ts";
 import {
   CurrentMcpCatalogue,
+  LIST_CHANGED_DELAY_MS,
   type CurrentMcpCatalogueEntry,
   type CurrentMcpContextFamily,
 } from "./tool-catalogue.ts";
@@ -196,17 +196,20 @@ export class McpConnectionRuntime {
     connection.idleTimer.unref();
   }
 
-  #idleCheck(connection: Connection, window: number): void {
-    if (connection.status !== "connected" || connection.controller.signal.aborted) return;
-    // A call, refresh or context read in flight is use: the server is never stopped under it.
-    if (
+  #busy(connection: Connection): boolean {
+    return Boolean(
       connection.pending ||
       connection.refreshing ||
       connection.contextPending ||
       connection.catalogue?.isBusy ||
-      connection.contextCatalogue?.isBusy
-    )
-      this.#touch(connection);
+      connection.contextCatalogue?.isBusy,
+    );
+  }
+
+  #idleCheck(connection: Connection, window: number): void {
+    if (connection.status !== "connected" || connection.controller.signal.aborted) return;
+    // A call, refresh or context read in flight is use: the server is never stopped under it.
+    if (this.#busy(connection)) this.#touch(connection);
     const remaining = connection.lastUsed + window - Date.now();
     if (remaining > 0) return this.#armIdle(connection, remaining);
     const id = key(connection.profileId, connection.serverId);
@@ -438,8 +441,8 @@ export class McpConnectionRuntime {
     connection: Connection,
     budget = this.#budget(connection.profileId, connection.serverId),
   ): Promise<void> {
-    connection.stopListening?.();
-    delete connection.stopListening;
+    clearTimeout(connection.relistTimer);
+    delete connection.relistTimer;
     const { transport, stdio, fetch } = connection;
     const target =
       transport.kind === "remote"
@@ -493,6 +496,7 @@ export class McpConnectionRuntime {
         signal: connection.controller.signal,
         isCurrentAuthority: () =>
           this.#live(connection) && connection.modernGeneration === generation,
+        onListChanged: () => this.#relistSoon(connection),
         timeoutMs: budget.connectMs,
         callTimeoutMs: callTimeoutMs(
           this.#input.settings(connection.profileId).servers[connection.serverId]?.definition,
@@ -506,52 +510,57 @@ export class McpConnectionRuntime {
       delete connection.contexts;
       connection.discoveryGeneration = revision;
       connection.excludedTools = generation.excludedTools;
+      // The earlier listener heard of a change while this list was being read.
+      if (connection.relistTimer) catalogue.listChanged();
       await this.#listenModern(connection, []);
     } finally {
       clearTimeout(timer);
     }
   }
 
-  async #listenModern(connection: Connection, resources: readonly string[]): Promise<void> {
-    const generation = connection.modernGeneration;
-    if (!generation) return;
-    connection.stopListening?.();
-    delete connection.stopListening;
-    const invalidate = (method: string) => {
-      if (
-        method === "notifications/tools/list_changed" &&
-        connection.catalogue instanceof ModernToolCatalogue
-      )
-        connection.catalogue.invalidate();
-      if (method === "notifications/prompts/list_changed")
-        connection.contextCatalogue?.invalidate("prompts");
-      if (
-        method === "notifications/resources/list_changed" ||
-        method === "notifications/resources/updated"
-      )
-        connection.contextCatalogue?.invalidate("resources");
-    };
-    const policy = this.#input.notifications?.() ?? { enabled: true, debounceMs: 0 };
-    // Off: the server is never asked to send them, so a changed list is only seen on an explicit refresh.
-    if (!policy.enabled) return;
-    const batch = batchNotifications(policy.debounceMs, (methods) => methods.forEach(invalidate));
-    const stop = await listenModernMcp({
-      generation,
+  #listenModern(connection: Connection, resources: readonly string[]): Promise<void> {
+    return watchModernLists(connection, {
       resources,
-      signal: connection.controller.signal,
-      current: () => this.#live(connection) && connection.modernGeneration === generation,
-      notification: (method) => batch.push(method),
-      unavailable: () => {
-        batch.cancel();
-        invalidate("notifications/tools/list_changed");
-        invalidate("notifications/prompts/list_changed");
-        invalidate("notifications/resources/list_changed");
-      },
+      live: () => this.#live(connection),
+      policy: this.#input.notifications?.() ?? { enabled: true, debounceMs: 0 },
     });
-    connection.stopListening = () => {
-      batch.cancel();
-      stop();
-    };
+  }
+
+  async #relist(connection: Connection): Promise<void> {
+    connection.refreshing = true;
+    try {
+      await this.#loadModern(connection);
+    } catch (error) {
+      connection.stopListening?.();
+      delete connection.stopListening;
+      delete connection.modernGeneration;
+      throw error;
+    } finally {
+      connection.refreshing = false;
+    }
+  }
+
+  /** Reads a changed tool list again, as the older protocol does: once notices pause and the server is idle. */
+  #relistSoon(connection: Connection): void {
+    clearTimeout(connection.relistTimer);
+    const delay = Math.max(LIST_CHANGED_DELAY_MS, this.#input.notifications?.().debounceMs ?? 0);
+    connection.relistTimer = setTimeout(() => {
+      delete connection.relistTimer;
+      if (connection.controller.signal.aborted || !this.#live(connection)) return;
+      if (this.#busy(connection)) return this.#relistSoon(connection);
+      const owner =
+        connection.shared?.holders(connection).find((holder) => holder.#current(connection)) ??
+        this;
+      // Resources are watched by the list that was read before; the fresh listener has none yet.
+      const contexts = connection.contexts !== undefined;
+      const relist = async () => {
+        await owner.#relist(connection);
+        if (contexts) await owner.pageContexts(connection.profileId, connection.serverId);
+      };
+      // A failure has already withdrawn what could not be read.
+      void relist().catch(() => {});
+    }, delay);
+    connection.relistTimer.unref();
   }
 
   async refreshTools(profileId: string, serverId: string): Promise<void> {
@@ -564,15 +573,7 @@ export class McpConnectionRuntime {
     if (catalogue instanceof ModernToolCatalogue) {
       if (catalogue.isBusy || connection.refreshing)
         throw new Error("MCP discovery or invocation is busy");
-      connection.refreshing = true;
-      try {
-        await this.#loadModern(connection);
-      } catch (error) {
-        delete connection.modernGeneration;
-        throw error;
-      } finally {
-        connection.refreshing = false;
-      }
+      await this.#relist(connection);
     } else await catalogue.refresh();
     if (!this.#current(connection)) throw new Error("MCP configuration changed during discovery");
   }
@@ -948,6 +949,7 @@ export class McpConnectionRuntime {
   async #teardown(connection: Connection): Promise<void> {
     connection.shared?.drop(connection);
     clearTimeout(connection.idleTimer);
+    clearTimeout(connection.relistTimer);
     const pending = connection.pending;
     connection.status = "disconnected";
     connection.controller.abort(new Error("User disconnected MCP server"));

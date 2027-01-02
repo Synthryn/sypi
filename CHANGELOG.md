@@ -178,6 +178,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A plugin built with the SDK's manifest generator installs when it has an observer or a notification.
 - A plugin no longer stops answering after some hundred calls in one long session, and a request of a
   plugin that SyPi refuses no longer ends the plugin.
+- An MCP server of the newest protocol that answers a call with an error no longer ends the turn: the
+  agent gets the server's message. When such a server changes its tools, SyPi lists them again.
 - Nothing in the conversation moves when a code block closes or the message buttons load, and the
   button that jumps to the live reply no longer covers its last words.
 - Hints on every page, in the settings editors, beside a running turn and in the first-run tour name

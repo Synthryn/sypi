@@ -29,6 +29,7 @@ import {
   catalogueEntry,
   freezeMetadata,
   contextCallResult,
+  refusedCallResult,
   toolCallResult,
 } from "./catalogue-validation.ts";
 import {
@@ -49,7 +50,7 @@ const MAX_CATALOGUE_ITEMS = 500;
 const MAX_CATALOGUE_BYTES = 4 * MAX_CONTROL_FRAME_BYTES;
 const MAX_DISCOVERY_FRAMES = 256;
 const MAX_LISTING_RETRIES = 3;
-const LIST_CHANGED_DELAY_MS = 250;
+export const LIST_CHANGED_DELAY_MS = 250;
 const CANCEL_NOTICE_MS = 500;
 export const MAX_CALL_TIMEOUT_MS = 10 * 60_000;
 /** Progress extends a call's time limit, up to this many times the limit. */
@@ -739,16 +740,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
             throw new TypeError("JSON-RPC response ID mismatch");
           }
           if (pending.invocationFamily && "error" in message) {
-            // A refusal is an answer: the model gets the server's message, not an unknown outcome.
-            pending.acceptedInvocationResult = {
-              isError: true,
-              content: [
-                {
-                  type: "text",
-                  text: `MCP error ${message.error.code}: ${message.error.message}`,
-                },
-              ],
-            };
+            pending.acceptedInvocationResult = refusedCallResult(message.error);
           } else if (pending.invocationFamily && "result" in message) {
             if (
               pending.invocationFamily === "tools" &&
