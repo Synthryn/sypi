@@ -84,24 +84,15 @@ async function observe(frame: Extract<PluginHostRequest, { method: "plugin.obser
       if (recorder.record(event, config))
         await quota.show(p.occurrenceId, scope, config).catch(() => undefined);
     }
-    send({
-      jsonrpc: "2.0",
-      id: frame.id,
-      result: { instanceId: p.instanceId, observationId: p.observationId, status: "observed" },
-    });
   } catch (error) {
+    // Not answered as failed: the host would send no event of this kind again, for one that is missing.
     diagnostic(error);
-    send({
-      jsonrpc: "2.0",
-      id: frame.id,
-      result: {
-        instanceId: p.instanceId,
-        observationId: p.observationId,
-        status: "failed",
-        reason: String(error).slice(0, 1024),
-      },
-    });
   }
+  send({
+    jsonrpc: "2.0",
+    id: frame.id,
+    result: { instanceId: p.instanceId, observationId: p.observationId, status: "observed" },
+  });
 }
 
 async function handle(frame: Invocation) {
