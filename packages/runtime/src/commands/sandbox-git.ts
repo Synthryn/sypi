@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, type ExecFileSyncOptions } from "node:child_process";
 import {
   accessSync,
   closeSync,
@@ -171,18 +171,36 @@ function submoduleGitDirs(dir: string, depth = 0): { dirs: string[]; parents: st
   return { dirs: [...dirs], parents: [...parents] };
 }
 
-/** The `core.hooksPath` git itself resolves for `root` (includes, comments, global config), relative to `base`. */
-function hooksPath(root: string, base: string): string | undefined {
+const GIT_MS = 5_000;
+
+/**
+ * What `git config` prints; nothing when it has no answer. When git hangs the command is refused:
+ * without the answer a file git later runs could be left writable.
+ */
+function gitConfig(
+  args: readonly string[],
+  options: Pick<ExecFileSyncOptions, "cwd" | "env">,
+): string | undefined {
   try {
-    const value = execFileSync("git", ["config", "--type=path", "--get", "core.hooksPath"], {
-      cwd: root,
+    return execFileSync("git", ["config", ...args], {
+      ...options,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-    return value === "" ? undefined : resolve(base, value);
-  } catch {
-    return undefined;
+      timeout: GIT_MS,
+    });
+  } catch (error) {
+    if (!hasCode(error, "ETIMEDOUT")) return undefined;
+    throw new SandboxRefused(
+      `The command was not run: git did not answer within ${GIT_MS / 1000} seconds, so the sandbox cannot tell which files to protect. Try again.`,
+      { cause: error },
+    );
   }
+}
+
+/** The `core.hooksPath` git itself resolves for `root` (includes, comments, global config), relative to `base`. */
+function hooksPath(root: string, base: string): string | undefined {
+  const value = gitConfig(["--type=path", "--get", "core.hooksPath"], { cwd: root })?.trim();
+  return value ? resolve(base, value) : undefined;
 }
 
 /** `path` with its links followed as far as it exists. */
@@ -210,23 +228,17 @@ function includedFiles(configs: readonly string[], on: SandboxHost): string[] {
   // shortcut: 100 included files, far above a real setup.
   for (let i = 0; i < queue.length && found.size < 100; i++) {
     const file = queue[i];
-    let listed: string;
     try {
       if (file === undefined || !/include/iu.test(readFileSync(file, "utf8"))) continue;
-      listed = execFileSync(
-        "git",
-        ["config", "--file", file, "--type=path", "-z", "--get-regexp", "^include.*\\.path$"],
-        {
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "ignore"],
-          env: { ...process.env, HOME: on.home },
-        },
-      );
     } catch {
-      // Missing or unreadable to git as well, or no include in it.
+      // Missing or unreadable to git as well.
       continue;
     }
-    for (const entry of listed.split("\0")) {
+    const listed = gitConfig(
+      ["--file", file, "--type=path", "-z", "--get-regexp", "^include.*\\.path$"],
+      { env: { ...process.env, HOME: on.home } },
+    );
+    for (const entry of listed?.split("\0") ?? []) {
       const at = entry.indexOf("\n");
       if (at < 0) continue;
       const path = resolve(dirname(file), entry.slice(at + 1));
@@ -373,6 +385,7 @@ export function gitAccess(root: string, on: SandboxHost, areas: readonly string[
         if (at !== undefined && inside.some((area) => at === area || at.startsWith(area + sep)))
           readOnly.push(at);
       } catch (error) {
+        if (error instanceof SandboxRefused) throw error;
         // A command can make a git folder unreadable (by its permissions, or a path too long to
         // open), and the next one undo that. Only a repository that is gone needs no protection.
         if (!hasCode(error, "ENOENT"))
