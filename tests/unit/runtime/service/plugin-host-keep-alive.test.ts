@@ -13,8 +13,10 @@ let next = 0;
 /** The plugin's side of a hold request, sent as the worker would write it; returns the response the host wrote. */
 async function ask(host: ProcessPluginHost, method: string, params: Record<string, unknown>) {
   const core = internals(host).live.core;
-  const written: { result?: { holdId?: string; status?: string }; error?: { message?: string } }[] =
-    [];
+  const written: {
+    result?: { holdId?: string; status?: string };
+    error?: { message?: string; data?: { kind?: string } };
+  }[] = [];
   const write = vi.spyOn(core.ops, "write").mockImplementation((frame) => {
     written.push(frame as never);
   });
@@ -105,7 +107,7 @@ it("a crash clears holds, and a late release of an old hold leaves the new worke
   });
 });
 
-it("takes any number of holds, lists each reason while open, and parks only once all are released", async () => {
+it("takes many holds, lists each reason while open, and parks only once all are released", async () => {
   await withIdleHosts(async ({ hosts, runtime }) => {
     const host = hosts[0] as ProcessPluginHost;
     const reasons = Array.from({ length: 20 }, (_, index) => `listener ${index}`);
@@ -120,6 +122,19 @@ it("takes any number of holds, lists each reason while open, and parks only once
     await release(host, ids[19] ?? "");
     expect((await runtime.resources())[0]?.holds).toBeUndefined();
     await park([host]);
+  });
+});
+
+it("refuses a hold beyond 128 open ones until one is released", async () => {
+  await withIdleHosts(async ({ hosts }) => {
+    const host = hosts[0] as ProcessPluginHost;
+    const first = await hold(host);
+    for (let index = 1; index < 128; index++) expect(await hold(host)).not.toBe("");
+    const refused = await ask(host, "host.keepAlive", { reason: "one more" });
+    expect(refused?.error?.data?.kind).toBe("limit-exceeded");
+    expect(host.holds()).toHaveLength(128);
+    await release(host, first);
+    expect(await hold(host)).not.toBe("");
   });
 });
 

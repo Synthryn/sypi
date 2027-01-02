@@ -16,6 +16,9 @@ import {
 } from "../../../protocol/src/plugin-contribution-validation.ts";
 import type { ContributionDescriptor } from "../../../protocol/src/plugin-contribution-contract.ts";
 
+/** One hold covers one child, listener or state that must live; as many as a worker's open actions. */
+const MAX_HOLDS = 128;
+
 /** One handler per id; a clash of contracts is refused. */
 export function reviewedHandlers(
   descriptors: readonly ContributionDescriptor[],
@@ -243,6 +246,7 @@ export async function answerHostRequest(host: HostCore, request: PluginHostReque
         request.params.subscriptionId,
       );
     } else if (request.method === "host.keepAlive") {
+      if (host.holds.size >= MAX_HOLDS) throw new EffectRefusal("limit-exceeded");
       const holdId = randomUUID();
       host.holds.set(holdId, request.params.reason);
       result = { instanceId: host.input.instance.instanceId, holdId };
