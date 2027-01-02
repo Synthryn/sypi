@@ -1,11 +1,13 @@
+import type * as fs from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { ttyWriter } from "../../../../../apps/sypi/src/features/terminal-status/osc.ts";
 
 const opened = vi.hoisted(() => [] as string[]);
 
-vi.mock("node:fs", () => ({
+vi.mock("node:fs", async (original) => ({
+  ...(await original<typeof fs>()),
   openSync: (path: string) => (opened.push(path), 7),
-  writeSync: () => 0,
+  writeSync: (_fd: number, text: string | Uint8Array) => text.length,
 }));
 
 describe("ttyWriter", () => {

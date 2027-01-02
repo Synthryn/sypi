@@ -3,6 +3,7 @@ import { openSync, writeSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import type { AppControls } from "@synthryn/sytui";
 import { clipLine } from "../../../../../packages/plugin-sdk/src/text.ts";
+import { NON_BLOCKING, writeAvailable } from "../../terminal-write.ts";
 
 /** What OSC 7501 reports about the agent. */
 export type RunState = "idle" | "working" | "blocked" | "done" | "error";
@@ -123,19 +124,22 @@ export const forMultiplexer = (sequence: string, env: NodeJS.ProcessEnv = proces
  */
 export function ttyWriter(platform: NodeJS.Platform = process.platform): (text: string) => void {
   // Windows has no /dev/tty; CONOUT$ is the console output of the process.
-  const device = platform === "win32" ? "\\\\.\\CONOUT$" : "/dev/tty";
+  const windows = platform === "win32";
   let fd: number | null | undefined;
   return (text) => {
     if (fd === undefined) {
       try {
-        fd = process.stdout.isTTY ? openSync(device, "w") : null;
+        fd = process.stdout.isTTY
+          ? openSync(windows ? "\\\\.\\CONOUT$" : "/dev/tty", windows ? "w" : NON_BLOCKING)
+          : null;
       } catch {
         fd = null;
       }
     }
     if (fd === null) return;
     try {
-      writeSync(fd, text);
+      if (windows) writeSync(fd, text);
+      else writeAvailable(fd, text);
     } catch {
       fd = null;
     }

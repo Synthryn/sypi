@@ -2,7 +2,9 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const module = fileURLToPath(new URL("../../../apps/sypi/src/close-signals.ts", import.meta.url));
+const source = (name: string) =>
+  fileURLToPath(new URL(`../../../apps/sypi/src/${name}`, import.meta.url));
+const module = source("close-signals.ts");
 
 // Runs argv on a pseudo-terminal, relays its output, and exits as it did (128 + signal for a signal).
 const PTY = `
@@ -52,6 +54,13 @@ function run(then: string, terminal = PTY) {
   return { status: result.status, output: result.stdout };
 }
 
+/** Fills a terminal nobody reads until it takes nothing more. */
+const FILLED = `
+  const { constants, openSync, writeSync } = await import("node:fs");
+  const tty = openSync("/dev/tty", constants.O_WRONLY | constants.O_NONBLOCK);
+  try { for (;;) writeSync(tty, "x".repeat(64)); } catch {}
+`;
+
 const RESTORED = "\x1b[?1049l\x1b[?25h";
 
 describe("a client that cannot finish closing", () => {
@@ -65,14 +74,7 @@ describe("a client that cannot finish closing", () => {
   });
 
   it("SIGTERM: dies by the signal on a terminal that has stopped reading", () => {
-    const ended = run(
-      `
-      const { constants, openSync, writeSync } = await import("node:fs");
-      const tty = openSync("/dev/tty", constants.O_WRONLY | constants.O_NONBLOCK);
-      try { for (;;) writeSync(tty, "x".repeat(64)); } catch { process.kill(process.pid, "SIGTERM"); }
-      `,
-      UNREAD_PTY,
-    );
+    const ended = run(`${FILLED} process.kill(process.pid, "SIGTERM");`, UNREAD_PTY);
     expect(ended.status).toBe(143);
   });
 
@@ -84,5 +86,26 @@ describe("a client that cannot finish closing", () => {
     expect(ended.output.indexOf(RESTORED)).toBeGreaterThanOrEqual(0);
     expect(ended.output.indexOf("late fault")).toBeGreaterThan(ended.output.indexOf(RESTORED));
     expect(ended.status).toBe(1);
+  });
+});
+
+describe("the last words of a client", () => {
+  const say = `
+    const { partingStderr, partingStdout } = await import(${JSON.stringify(source("terminal-write.ts"))});
+    partingStdout("resume with this\\n" + "line\\n".repeat(5_000) + "last line\\n");
+    partingStderr("one file was kept\\n");
+    process.exit(7);
+  `;
+
+  it("do not hold the process on a terminal that has stopped reading", () => {
+    expect(run(`${FILLED} ${say}`, UNREAD_PTY).status).toBe(7);
+  });
+
+  it("arrive whole on a terminal that reads, however long they are", () => {
+    const ended = run(say);
+    expect(ended.output).toContain("resume with this");
+    expect(ended.output.match(/^line\r?$/gmu)).toHaveLength(5_000);
+    expect(ended.output).toMatch(/last line\r?\none file was kept/u);
+    expect(ended.status).toBe(7);
   });
 });

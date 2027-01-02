@@ -1,7 +1,7 @@
 import type { Feature } from "../feature.ts";
 import { transcriptText } from "./transcript.ts";
 import { writtenStore } from "../../shell/inline-written.ts";
-import { writeStdout } from "../../terminal-text.ts";
+import { partingStdout } from "../../terminal-write.ts";
 
 /** A long session would flood the terminal, so only its last turns are printed. */
 const TURNS = 10;
@@ -17,7 +17,7 @@ export function printOnExitFeature(
     readonly interactive?: () => boolean;
   } = {},
 ): Feature {
-  const write = deps.write ?? writeStdout;
+  const write = deps.write ?? partingStdout;
   const interactive = deps.interactive ?? (() => process.stdout.isTTY);
   return {
     id: "print-on-exit",
