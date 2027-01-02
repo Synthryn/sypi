@@ -13,12 +13,13 @@ import { createAgentMaintenance } from "./login-agent.ts";
 import { createCustomFile, type CustomFile } from "./login-custom-file.ts";
 import { freeLabel, remoteOrigin, routeSettingsOf } from "./login-route.ts";
 import { CLOSED, type LoginField, type LoginState } from "./login-state.ts";
+import { signInId } from "./model.ts";
 
 export interface Login {
   readonly state: Store<LoginState>;
   readonly customFile: CustomFile;
   /**
-   * Lists the providers and shows them; with `provider` (an entry id) goes straight to its form.
+   * Lists the providers and shows them; with `provider` (a sign-in id, `id` or `id:flow`) goes straight to its form.
    * Refuses, with the runtime's reason, when the providers cannot be read. `done` runs after a
    * sign-in finished, in place of the sheet's own closing message.
    */
@@ -150,10 +151,13 @@ export function createLogin(deps: {
         storageWarning: listing.storageWarning,
       });
       customFile.load(listing.customFile);
-      const wanted = listing.providers.find(
-        (entry) =>
-          `${entry.id}:${entry.flow}` === options.provider || entry.id === options.provider,
-      );
+      // The picker names one sign-in exactly; a typed `id` or `id:flow` takes the first of them.
+      const wanted =
+        listing.providers.find((entry) => signInId(entry) === options.provider) ??
+        listing.providers.find(
+          (entry) =>
+            `${entry.id}:${entry.flow}` === options.provider || entry.id === options.provider,
+        );
       if (wanted !== undefined) login.choose(wanted);
       return { ok: true };
     },

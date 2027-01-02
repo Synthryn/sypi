@@ -6,6 +6,7 @@ import type {
 } from "../../../../../apps/sypi/src/runtime/models.ts";
 import { createLogin } from "../../../../../apps/sypi/src/features/models/login.ts";
 import { routeSettingsOf } from "../../../../../apps/sypi/src/features/models/login-route.ts";
+import { signInId } from "../../../../../apps/sypi/src/features/models/model.ts";
 
 const entry = (requires: string[]): ProviderEntry => ({
   id: "scoped",
@@ -118,6 +119,33 @@ function endpointLogin(provider: ProviderEntry, config: Record<string, unknown> 
     },
   };
 }
+
+describe("opening straight at a sign-in", () => {
+  const entries: ProviderEntry[] = [
+    { ...endpoint(), method: "builder", label: "By builder" },
+    { ...endpoint(), method: "idc", label: "By IdC" },
+  ];
+  const opened = async (wanted: string) => {
+    const source = { providers: async () => ({ ok: true, providers: entries }) };
+    const login = createLogin({
+      source: source as unknown as ModelsSource,
+      config: () => WORDS as never,
+    });
+    await login.open({ provider: wanted });
+    return login.state.get();
+  };
+
+  it.each(entries)("shows the form of the entry the picker named ($method)", async (wanted) => {
+    expect(await opened(signInId(wanted))).toMatchObject({ stage: "form", provider: wanted });
+  });
+
+  it.each(["scoped", `scoped:${endpoint().flow}`])(
+    "still takes %s, for the first entry of that name",
+    async (wanted) => {
+      expect(await opened(wanted)).toMatchObject({ stage: "form", provider: entries[0] });
+    },
+  );
+});
 
 describe("confirming a remote host", () => {
   it("asks before storing a remote https address; Allow records its origin, Cancel stores nothing", async () => {
