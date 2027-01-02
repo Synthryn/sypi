@@ -160,7 +160,7 @@ it("the status segment's tone follows the level, and statusTone turns it off", a
 });
 
 /** A folder where the ledger should be cannot be read as one. */
-const unreadable = (directory: string) => void mkdirSync(join(directory, "ledger.json"));
+const unreadable = (directory: string) => mkdirSync(join(directory, "ledger.json"));
 
 describe("a guard that cannot tell whether a limit is reached", () => {
   /** What the runtime shows of a refusal. */

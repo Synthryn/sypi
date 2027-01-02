@@ -86,12 +86,12 @@ export class Guard {
           );
     }
     if (!config.enabled) return UNCHANGED;
-    let unread: unknown;
+    let unread: string | undefined;
     try {
       this.ledger.refresh();
       for (const event of this.uncounted.splice(0)) this.count(event, config);
     } catch (error) {
-      unread = error;
+      unread = String(error);
       log(error);
     }
     const all = meters(config, this.ledger, input.scope.sessionId, this.now());
@@ -101,7 +101,7 @@ export class Guard {
       this.ledger.aside = undefined;
       if (unread !== undefined)
         return refusal(
-          `Nothing was sent. Turn Cost guard off in /plugins or move its spend file away: it cannot be read (${String(unread)}). File: ${this.ledger.file}`,
+          `Nothing was sent. Turn Cost guard off in /plugins or move its spend file away: it cannot be read (${unread}). File: ${this.ledger.file}`,
         );
       if (aside !== undefined)
         return refusal(
