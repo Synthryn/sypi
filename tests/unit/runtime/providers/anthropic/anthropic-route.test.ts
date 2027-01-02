@@ -179,12 +179,10 @@ describe("anthropic subscription: a refresh that got no answer", () => {
     const box = routeFixture(() => new Response(null, { status: 500 }));
     const login = new ProviderAuth(
       new CredentialStore(box.state, box.workspace),
-      (() =>
+      () =>
         down
           ? fail()
-          : Promise.resolve(
-              json({ access_token: "access-synthetic-2", expires_in: 3600 }),
-            )) as unknown as typeof fetch,
+          : Promise.resolve(json({ access_token: "access-synthetic-2", expires_in: 3600 })),
       () => NOW,
     );
     const saved = login.store.save(
