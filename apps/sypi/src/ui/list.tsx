@@ -169,7 +169,10 @@ export function ListRow({
       </div>
     );
   }
-  const size = look !== undefined || (dense && !metrics.touch) ? "small" : metrics.button;
+  const size =
+    look !== undefined || (dense && !metrics.touch) || metrics.button === "small"
+      ? "small"
+      : "large";
   return (
     <Pressable
       ref={self}
@@ -193,7 +196,7 @@ export function ListRow({
         }
         // Centred: under NO_COLOR SyTUI wraps the content in "[ " and " ]", which must meet the words, not a card's padding row.
         return cn(defaultClassName, [
-          `h-auto ${size === "small" ? "" : "mt-0 py-[16px]"} ${wide} items-center text-left ${px(tight || bleed ? 1 : 2)}`,
+          `h-auto ${wide} items-center text-left ${px(tight || bleed ? 1 : 2)}`,
           // The kit's hover would paint over the selected fill: a chosen row keeps it under the pointer.
           selected ? "bg-selected data-[hovered]:bg-selected" : card ? "bg-raised" : "",
           card ? py(1) : "",
