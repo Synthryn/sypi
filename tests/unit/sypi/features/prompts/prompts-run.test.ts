@@ -16,6 +16,7 @@ import type { ClientStore } from "../../../../../apps/sypi/src/state/client-stor
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 import { mountFeature } from "../testing.tsx";
 import { mountKit } from "../../ui/testing.tsx";
+import { mountPrompts } from "./rig.ts";
 import { eventually } from "../../../../helpers/eventually.ts";
 
 const entry = (key: string, efforts: string[]): ModelEntry => ({
@@ -181,9 +182,23 @@ describe("prompt commands", () => {
       expect(m.view.frame()).toContain("make all");
     });
     await m.view.user.press(m.view.getByRole("button", { name: "Cancel" }));
-    expect(await pending).toMatchObject({ ok: false });
+    expect(await pending).toMatchObject({
+      ok: false,
+      reason: 'the commands in "build" were not allowed',
+    });
     expect(m.ran).toEqual([]);
     expect(m.draft()).toBe("");
+  });
+
+  it("says what a session without a runtime cannot do for a prompt", async () => {
+    const m = await mountPrompts({}, {}, ({ global }) =>
+      writeFileSync(join(global, "diff.md"), "!`git diff`\n"),
+    );
+    await eventually(() => expect(m.actions.get("prompts.use.diff")).toBeDefined());
+    expect(await m.actions.run("prompts.use.diff", "")).toMatchObject({
+      ok: false,
+      reason: "this session cannot run that prompt's commands or switch its model",
+    });
   });
 
   it("runs a project prompt's command once the person allows it", async () => {

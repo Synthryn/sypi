@@ -104,14 +104,14 @@ export function createPromptsFeature(
         if ((named || found.length > 0) && wired === undefined)
           return {
             ok: false,
-            reason: "this session cannot run that prompt's found or switch its model",
+            reason: "this session cannot run that prompt's commands or switch its model",
           };
         if (
           found.length > 0 &&
           isProjectTemplate(template) &&
           !(await consent.ask(template.name, found))
         )
-          return { ok: false, reason: `the found in "${template.name}" were not allowed` };
+          return { ok: false, reason: `the commands in "${template.name}" were not allowed` };
         if (wired !== undefined && named) {
           const { models, modelRoles } = config.get();
           const reason = await switchForPrompt(template, {
