@@ -213,6 +213,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   "commands" instead of "found".
 - A refused follow of another profile's appearance, such as one that would form a circle, leaves the
   draft as it was.
+- On the theme step of the first run, the arrow keys pick only among the themes the scheme choice
+  and the search show.
 
 ### Removed
 
