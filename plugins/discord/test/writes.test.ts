@@ -329,3 +329,49 @@ describe("messages proposed in the panel", () => {
     expect(h.panel()).toContain("401: Unauthorized");
   });
 });
+
+describe("a card the host did not show", () => {
+  it("fails the call and is gone: the next message still works and Post cannot send the failed one", async () => {
+    const h = start();
+    h.refuseNextPanel();
+    const failed = await h
+      .invoke("discord_post", { channel: "#general", text: "Never seen" })
+      .then(() => "", String);
+    const next = h.invoke("discord_post", { channel: "#general", text: "Seen" });
+    await shownButton(h, "approve");
+    expect(h.panel()).not.toContain("Never seen");
+    await h.press("approve-w1");
+    expect(posts(h)).toEqual([]);
+    await h.press(button(h, "approve") ?? "");
+    expect(await next).toMatchObject({ status: "posted", preview: "Seen" });
+    expect(posts(h)).toHaveLength(1);
+    expect(failed).toContain("Nothing was sent: the change is too long to show, split it.");
+  });
+
+  it("does not stay when the person wrote it, and the text goes back where it was", async () => {
+    const h = start();
+    await h.press(`open:${GENERAL.id}`);
+    h.refuseNextPanel();
+    const typed = await h.type("compose", "Never seen").then(() => "", String);
+    await h.press("reload");
+    expect(button(h, "approve")).toBeUndefined();
+    await h.press("approve-w1");
+    expect(posts(h)).toEqual([]);
+    expect(h.nodes().find((node) => node.nodeId === "compose")?.value).toBe("Never seen");
+    expect(typed).toContain("Nothing was sent: the change is too long to show, split it.");
+
+    h.refuseNextPanel();
+    const command = await h.command("post #general Not seen either").then(() => "", String);
+    await h.command("share Some text");
+    expect(button(h, "approve")).toBeUndefined();
+    expect(command).toContain("Nothing was sent");
+
+    h.refuseNextPanel();
+    await expect(h.press(`share:${GENERAL.id}`)).rejects.toThrow("Nothing was sent");
+    await h.press("close");
+    expect(h.panelIds()).toContain("draft");
+    await h.press(`share:${GENERAL.id}`);
+    await h.press(button(h, "approve") ?? "");
+    expect(posts(h).map((post) => post.body["content"])).toEqual(["Some text"]);
+  });
+});

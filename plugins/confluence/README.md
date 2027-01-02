@@ -49,7 +49,7 @@ A write tool never sends on its own. It looks up the page or the space, converts
 format, then **stages** the change: the panel shows `Approve: <action>` with the space, the parent (for a new page)
 or the page (for an append) and the **exact Markdown**, and the tool call waits for you. **Post** sends exactly the
 previewed change; **Discard** (or no answer before the call's deadline) sends nothing and tells the model so. The tool
-also asks the host for consent on every call. The panel's own drafts stage the same card.
+also asks the host for consent on every call. The panel's own drafts stage the same card. A card that could not be shown is dropped: the call fails, and nothing can be sent from it later.
 
 - **Append** has no server-side append in the API, so Post reads the page again, adds the new markup after its last
   block and writes it back as the next version (a page edited since the preview keeps those edits; one edited

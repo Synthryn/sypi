@@ -55,7 +55,7 @@ A write tool never sends on its own. It looks up the page (or the database's tit
 Markdown to Notion blocks, then **stages** the change: the panel shows `Approve: <action>` with the target,
 the block count and a preview of the Markdown limited to 1,500 characters, and the tool call waits for you.
 **Post** sends the whole staged change, including any text beyond the preview; **Discard** (or no answer before the call's deadline) sends nothing and tells the model so. Each
-write tool also asks the host for consent on every call. The panel's own drafts stage the same card.
+write tool also asks the host for consent on every call. The panel's own drafts stage the same card. A card that could not be shown is dropped: the call fails, and nothing can be sent from it later.
 
 A proposal no destination covers is refused before anything is shown. Long text goes out in several requests
 (at most 100 blocks and about 13 KB each, the host's 16 KiB request cap); if a later part fails the result says

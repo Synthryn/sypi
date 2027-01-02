@@ -20,7 +20,14 @@ import { viewDelivery } from "./delivery.ts";
 import { currentBranch, originProject, runGit } from "./git.ts";
 import { coverage, Host } from "./host.ts";
 import { record } from "./models.ts";
-import { COMPOSE_BYTES, IDLE, interactionsOf, panelChildren, type Drawn } from "./panel.ts";
+import {
+  COMPOSE_BYTES,
+  IDLE,
+  TOO_LONG,
+  interactionsOf,
+  panelChildren,
+  type Drawn,
+} from "./panel.ts";
 import { loadItem, loadList, loadPipeline } from "./read.ts";
 import type { Opened, Session, WriteOutcome } from "./session.ts";
 import { projectOf, readTool, str, type Args } from "./tools.ts";
@@ -121,6 +128,26 @@ export class Consumer {
     const revision = record(result.value)["revision"];
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
     this.revisions.set(key, revision);
+  }
+  /**
+   * The panel with the card `id` in it. A card the host did not show is dropped: a later panel would
+   * bring it up, and Post would send it, after the call was reported as failed.
+   */
+  private async publishCard(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    session: Session,
+    config: Configuration,
+    id: string | undefined,
+  ) {
+    try {
+      await this.publish(occurrenceId, scope, session, config);
+    } catch (error) {
+      if (id === undefined) throw error;
+      // An earlier panel may have shown it already: then it was answered, and may have been sent.
+      if (!session.pending.delete(id)) return;
+      throw new GitlabError(`${TOO_LONG} (${String(error)})`);
+    }
   }
   /** The panel is a convenience: a failure to draw it never fails the tool that asked. */
   private async show(
@@ -228,7 +255,7 @@ export class Consumer {
     // request that Post triggers. Nothing is sent unless Post is pressed before the deadline.
     const decision = Promise.withResolvers<WriteOutcome>();
     session.pending.set(id, { staged, config, decide: decision.resolve });
-    await this.publish(occurrenceId, scope, session, config);
+    await this.publishCard(occurrenceId, scope, session, config, id);
     const expiry = Promise.withResolvers<WriteOutcome>();
     const timer = setTimeout(
       () =>
@@ -257,12 +284,14 @@ export class Consumer {
     if (!Host.destination(config, "POST", `${config.baseUrl}/projects/`))
       throw new GitlabError(coverage(config, "POST"));
   }
-  /** A card the panel proposes itself; it replaces the panel's earlier one, and no tool call waits on it. */
-  private propose(session: Session, config: Configuration, staged: Staged) {
+  /** A card the panel proposes itself, by its id; it replaces the panel's earlier one, and no tool call waits on it. */
+  private propose(session: Session, config: Configuration, staged: Staged): string {
     this.covered(config);
     for (const [id, entry] of session.pending) if (!entry.decide) session.pending.delete(id);
-    session.pending.set(`w${++this.serial}`, { staged, config, decide: undefined });
+    const id = `w${++this.serial}`;
+    session.pending.set(id, { staged, config, decide: undefined });
     session.notice = "";
+    return id;
   }
 
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]): Promise<Json> {
@@ -280,14 +309,23 @@ export class Consumer {
     const config = await this.host.required(occurrenceId, scope);
     const api = this.api(occurrenceId, config);
     let settle: (() => void) | undefined;
+    let card: string | undefined;
     try {
-      if (value.kind === "input") await this.comment(session, api, config, value.text);
-      else settle = await this.pressed(session, api, config, nodeId);
+      if (value.kind === "input") card = await this.comment(session, api, config, value.text);
+      else {
+        const done = await this.pressed(session, api, config, nodeId);
+        if (typeof done === "string") card = done;
+        else settle = done;
+      }
     } catch (error) {
       session.notice = error instanceof Error ? error.message : String(error);
     }
     try {
-      await this.publish(occurrenceId, scope, session, config);
+      await this.publishCard(occurrenceId, scope, session, config, card);
+    } catch (error) {
+      // The text goes back to where the card took it from.
+      if (card !== undefined && value.kind === "input") session.compose = value.text;
+      throw error;
     } finally {
       // The waiting tool call is released only once the panel shows the result.
       settle?.();
@@ -301,26 +339,28 @@ export class Consumer {
     if (shown?.kind !== "item") throw new GitlabError("Open a merge request or an issue first.");
     session.compose = body;
     const { item } = shown;
-    this.propose(
+    const card = this.propose(
       session,
       config,
       await describeComment(api, session.project, item.kind, item.iid, body, config.baseUrl),
     );
     session.compose = "";
+    return card;
   }
 
+  /** What a press did: the id of the card it proposed, or what releases the tool call it answered. */
   private async pressed(
     session: Session,
     api: Gitlab,
     config: Configuration,
     nodeId: string,
-  ): Promise<(() => void) | undefined> {
+  ): Promise<(() => void) | string | undefined> {
     const approval = /^(approve|discard)-(w\d+)$/u.exec(nodeId);
     if (approval?.[2])
       return this.decide(api, config, session, approval[1] === "approve", approval[2]);
     const next = await navigate(session, api, config, nodeId);
     if (typeof next === "string") session.notice = next;
-    else if ("run" in next) this.propose(session, config, next);
+    else if ("run" in next) return this.propose(session, config, next);
     else this.put(session, session.project, next);
     return undefined;
   }

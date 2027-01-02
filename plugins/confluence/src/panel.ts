@@ -35,6 +35,7 @@ export interface Drawn {
   readonly table: boolean;
 }
 
+export const TOO_LONG = "Nothing was sent: the change is too long to show, split it.";
 export const IDLE =
   "Search Confluence with /confluence <words>, open a page with /confluence <link>, list spaces with /confluence spaces.";
 /** The Markdown a draft may hold: what one approval card shows whole. */

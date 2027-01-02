@@ -183,6 +183,7 @@ export function createHarness(options: HarnessOptions = {}) {
   const routes = [...(options.routes ?? []), ...ROUTES];
   const pending = new Map<string, Record<string, unknown>>();
   let serial = 0;
+  let refusing = false;
   let live = options.settings === undefined ? SETTINGS : options.settings;
   let revision = scope.configRevision;
   const now = () => ({ ...scope, configRevision: revision });
@@ -194,6 +195,11 @@ export function createHarness(options: HarnessOptions = {}) {
         configuration: live,
       };
     if (method === "host.effect.admit") {
+      const { kind } = params["effect"] as { kind?: unknown };
+      if (refusing && kind === "presentation.publish") {
+        refusing = false;
+        throw new Error("Host frame refused before sending");
+      }
       const actionId = `a${++serial}`;
       pending.set(actionId, params["effect"] as Record<string, unknown>);
       return { actionId, actionRevision: "ar", remainingMs: 5000 };
@@ -281,6 +287,10 @@ export function createHarness(options: HarnessOptions = {}) {
     consumer,
     sent,
     panels,
+    /** The host refuses the next publication, as it does one it cannot take. */
+    refuseNextPanel() {
+      refusing = true;
+    },
     /** The profile's package settings changed and the host admits calls under a new revision. */
     reconfigure(settings: Settings, next: string) {
       live = settings;
